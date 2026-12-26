@@ -18,5 +18,7 @@ export interface NoticeBooking extends SmsBooking {
   createdByUserId: string | null;
   /** The group session of the booking was cancelled, not the booking alone. */
   sessionCancelled: boolean;
+  /** The abonement of the client pays for some of it. */
+  byAbonement: boolean;
   items: NoticeBookingItem[];
 }

@@ -23,6 +23,7 @@ function access(
 ): StaffNotificationAccess {
   return {
     bookings: null,
+    manageBookings: false,
     manageSettings: false,
     inventory: false,
     loyalty: false,

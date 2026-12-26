@@ -6,6 +6,7 @@ import {
   StaffKind,
 } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { ClientNoticeChannel } from '../enums/client-notice-channel.enum.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
@@ -26,6 +27,7 @@ function visit(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     version: 5,
     channel: BookingChannel.MANUAL,
     createdAt: NOW,
+    clientId: 'c1',
     clientPhone: '+375291112233',
     clientEmail: 'anna@example.com',
     clientFirstName: 'Анна',
@@ -38,6 +40,7 @@ function visit(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     sessionCancelled: false,
     serviceTitle: 'Стрижка',
     staffNames: ['Ольга'],
+    byAbonement: false,
     items: [
       {
         serviceTitle: 'Стрижка',
@@ -74,28 +77,40 @@ function setup({
     Parameters<ReturnType<typeof fakeNoticeStore>['seed']>[0] | null,
   booking = visit() as NoticeBooking | null,
   settings = defaultClientNotifications('l1') as ClientNotificationsRow,
+  channel = null as ClientNoticeChannel | null,
 } = {}) {
   const store = fakeNoticeStore();
   if (row) store.seed(row);
   const emails = { queueCreated: vi.fn(), queueStatus: vi.fn() };
-  const sms = { queueEvent: vi.fn() };
+  const messenger = {
+    queueEvent: vi.fn(async (..._args: unknown[]) => ({
+      channel: null as ClientNoticeChannel | null,
+      messageId: null as string | null,
+    })),
+    channel: vi.fn(async () => channel),
+  };
+  const bot = { deliver: vi.fn() };
   const sender = new BookingNoticeSender(
     store.db as never,
     store.inbox as never,
     { findForNotice: vi.fn().mockResolvedValue(booking) } as never,
     store.notices,
     emails as never,
-    sms as never,
+    messenger as never,
     { get: vi.fn().mockResolvedValue(settings) } as never,
+    {
+      profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+    } as never,
+    bot as never,
   );
-  return { sender, emails, sms, store };
+  return { sender, emails, messenger, bot, store };
 }
 
 type Ctx = ReturnType<typeof setup>;
 const nothingSent = (ctx: Ctx) => {
   expect(ctx.emails.queueCreated).not.toHaveBeenCalled();
   expect(ctx.emails.queueStatus).not.toHaveBeenCalled();
-  expect(ctx.sms.queueEvent).not.toHaveBeenCalled();
+  expect(ctx.messenger.queueEvent).not.toHaveBeenCalled();
 };
 
 describe('BookingNoticeSender', () => {
@@ -103,10 +118,12 @@ describe('BookingNoticeSender', () => {
     const ctx = setup();
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueCreated).toHaveBeenCalledOnce();
-    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+    expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
       ctx.store.tx,
       expect.anything(),
       SmsMessageKind.STAFF_CREATED,
+      expect.objectContaining({ eventId: expect.any(String) }),
+      NOW,
     );
     expect(ctx.store.rows.get('b1')).toMatchObject({
       knownStatus: BookingStatus.CONFIRMED,
@@ -128,10 +145,12 @@ describe('BookingNoticeSender', () => {
       'RESCHEDULED',
       { previousStartAt: FROM, previousServicesTotal: '45.00' },
     );
-    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+    expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
       ctx.store.tx,
       expect.anything(),
       SmsMessageKind.STAFF_RESCHEDULED,
+      expect.objectContaining({ eventId: expect.any(String) }),
+      NOW,
     );
   });
 
@@ -161,7 +180,7 @@ describe('BookingNoticeSender', () => {
     });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueCreated).not.toHaveBeenCalled();
-    expect(ctx.sms.queueEvent).toHaveBeenCalledOnce();
+    expect(ctx.messenger.queueEvent).toHaveBeenCalledOnce();
   });
 
   it('sends nothing when the client is not to be told, yet they know the booking after', async () => {
@@ -237,6 +256,46 @@ describe('BookingNoticeSender', () => {
   });
 });
 
+describe('BookingNoticeSender: at night', () => {
+  // 22:02 in Minsk.
+  const NIGHT = new Date('2026-12-04T19:02:00Z');
+  const MORNING = new Date('2026-12-05T06:00:00Z');
+  const moved = { ...knownRow(FROM, 2), dueAt: NIGHT };
+
+  it('tells a client of the bot at once, the email with it', async () => {
+    const ctx = setup({ row: moved, channel: ClientNoticeChannel.TELEGRAM });
+    ctx.messenger.queueEvent.mockResolvedValue({
+      channel: ClientNoticeChannel.TELEGRAM,
+      messageId: 'm1',
+    });
+    await ctx.sender.onDue(due(NIGHT), NIGHT);
+    expect(ctx.bot.deliver).toHaveBeenCalledExactlyOnceWith('m1');
+    expect(ctx.emails.queueStatus).toHaveBeenCalledTimes(1);
+    expect(ctx.store.rows.get('b1')).toMatchObject({
+      knownStartAt: START,
+      dueAt: null,
+    });
+  });
+
+  it('waits for the morning when the chat is gone: the client still knows the old time', async () => {
+    const ctx = setup({ row: moved, channel: ClientNoticeChannel.SMS });
+    await ctx.sender.onDue(due(NIGHT), NIGHT);
+    nothingSent(ctx);
+    expect(ctx.store.rows.get('b1')).toMatchObject({
+      knownStartAt: FROM,
+      dueAt: MORNING,
+    });
+    await ctx.sender.onDue(due(MORNING), MORNING);
+    expect(ctx.messenger.queueEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a clock a moment behind does not take the morning check for the night', async () => {
+    const ctx = setup({ row: { ...moved, dueAt: MORNING } });
+    await ctx.sender.onDue(due(MORNING), new Date(MORNING.getTime() - 50));
+    expect(ctx.messenger.queueEvent).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('BookingNoticeSender: a group session', () => {
   it('cancelled with its session: the texts of the session', async () => {
     const ctx = setup({
@@ -255,10 +314,12 @@ describe('BookingNoticeSender: a group session', () => {
       'SESSION_CANCELLED',
       { cancellationReason: 'Тренер заболел' },
     );
-    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+    expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
       ctx.store.tx,
       expect.anything(),
       SmsMessageKind.SESSION_CANCELLED,
+      expect.objectContaining({ eventId: expect.any(String) }),
+      NOW,
     );
   });
 
@@ -273,10 +334,12 @@ describe('BookingNoticeSender: a group session', () => {
       expect.anything(),
       'STAFF_CHANGED',
     );
-    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+    expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
       ctx.store.tx,
       expect.anything(),
       SmsMessageKind.SESSION_STAFF_CHANGED,
+      expect.objectContaining({ eventId: expect.any(String) }),
+      NOW,
     );
     expect(ctx.store.rows.get('b1')?.knownStaffIds).toEqual(['s1']);
   });
@@ -291,12 +354,17 @@ describe('BookingNoticeSender: a seat from the waitlist', () => {
 
   it('tells the guest by SMS that a seat freed up, without waiting for the online creation', async () => {
     const ctx = setup({ booking: fromWaitlist });
-    ctx.sms.queueEvent.mockResolvedValue(true);
+    ctx.messenger.queueEvent.mockResolvedValue({
+      channel: ClientNoticeChannel.SMS,
+      messageId: null,
+    });
     await ctx.sender.onDue(due(), NOW);
-    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+    expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
       ctx.store.tx,
       expect.anything(),
       SmsMessageKind.WAITLIST_ENROLLED,
+      expect.objectContaining({ eventId: expect.any(String) }),
+      NOW,
     );
     expect(ctx.emails.queueStatus).not.toHaveBeenCalled();
     expect(ctx.emails.queueCreated).not.toHaveBeenCalled();
@@ -305,7 +373,10 @@ describe('BookingNoticeSender: a seat from the waitlist', () => {
 
   it('sends the email when the SMS does not go', async () => {
     const ctx = setup({ booking: fromWaitlist });
-    ctx.sms.queueEvent.mockResolvedValue(false);
+    ctx.messenger.queueEvent.mockResolvedValue({
+      channel: null,
+      messageId: null,
+    });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
       ctx.store.tx,

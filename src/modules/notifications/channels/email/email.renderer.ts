@@ -46,6 +46,7 @@ const TEAM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.ACCESS_INVITATION,
   EmailTemplate.STAFF_BOOKING_EVENT,
   EmailTemplate.STAFF_SMS_SERVICE_FAILED,
+  EmailTemplate.STAFF_CLIENT_WAITING,
   EmailTemplate.STAFF_LOW_STOCK,
   EmailTemplate.STAFF_REQUESTS_UNANSWERED,
   EmailTemplate.STAFF_SCHEDULE_ENDING,
@@ -57,6 +58,7 @@ const TEAM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
 const STAFF_NOTIFICATION_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.STAFF_BOOKING_EVENT,
   EmailTemplate.STAFF_SMS_SERVICE_FAILED,
+  EmailTemplate.STAFF_CLIENT_WAITING,
   EmailTemplate.STAFF_LOW_STOCK,
   EmailTemplate.STAFF_REQUESTS_UNANSWERED,
   EmailTemplate.STAFF_SCHEDULE_ENDING,

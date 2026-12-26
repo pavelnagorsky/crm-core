@@ -56,6 +56,14 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
   sms: BookingSmsDto[];
 
   @ApiProperty({
+    type: Date,
+    nullable: true,
+    description:
+      'The last message about the visit reached the client nowhere, neither in the bot of the salon nor by SMS; null once a later one gets through',
+  })
+  clientNotReachedAt: Date | null;
+
+  @ApiProperty({
     type: () => BookingReviewRequestDto,
     nullable: true,
     description:
@@ -97,6 +105,7 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
       isClientAcquisition: traffic.isClientAcquisition,
       payment: BookingPaymentDto.fromSummary(payment),
       sms,
+      clientNotReachedAt: booking.clientNotReachedAt,
       reviewRequest: reviewRequest
         ? BookingReviewRequestDto.fromState(reviewRequest)
         : null,

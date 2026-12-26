@@ -1,7 +1,8 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AiFeature, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
+import { AiAddonService } from './addons/services/ai-addon.service.js';
 import { AiAccessCalculator } from './compute/ai-access.calculator.js';
 import { EffectiveLimitsCalculator } from './compute/effective-limits.calculator.js';
 import { SubscriptionStateCalculator } from './compute/subscription-state.calculator.js';
@@ -9,7 +10,10 @@ import { BrandClosedReason } from './enums/brand-closed-reason.enum.js';
 import { SubscriptionState } from './enums/subscription-state.enum.js';
 import { UsageResource } from './enums/usage-resource.enum.js';
 import { AiAccess } from './interfaces/ai-access.interface.js';
+import { AiAddonTerms } from './interfaces/ai-addon-terms.interface.js';
 import { LimitReachedPayload } from './interfaces/limit-reached-payload.interface.js';
+import { PaidAiFeature } from './interfaces/paid-ai-feature.type.js';
+import { PlanAiFeature } from './interfaces/plan-ai-feature.type.js';
 import { SubscriptionOrigin } from './interfaces/subscription-origin.interface.js';
 import { BillingSettingsService } from './settings/services/billing-settings.service.js';
 import { SubscriptionAccessService } from './subscriptions/services/subscription-access.service.js';
@@ -31,6 +35,7 @@ export class BillingFacade {
     private readonly starts: SubscriptionStartService,
     private readonly requests: PaymentRequestService,
     private readonly access: SubscriptionAccessService,
+    private readonly addons: AiAddonService,
   ) {}
 
   async endingNotice(
@@ -166,10 +171,10 @@ export class BillingFacade {
       : BrandClosedReason.UNPAID;
   }
 
-  /** What the brand may use of a feature of the AI, from the cache. */
+  /** What the brand may use of a feature of the AI that comes with its plan, from the cache. */
   async aiAccess(
     brandId: string,
-    feature: AiFeature,
+    feature: PlanAiFeature,
     now = new Date(),
   ): Promise<AiAccess> {
     const { view, snapshot } = await this.access.state(brandId, now);
@@ -179,6 +184,39 @@ export class BillingFacade {
       view.isBlocked,
       now,
     );
+  }
+
+  /**
+   * The trial and the paid months of a feature of the AI paid apart from the plan; null: no subscription. Not cached, so
+   * a dialogue counts by the rows its transaction sees.
+   */
+  addonTerms(
+    brandId: string,
+    feature: PaidAiFeature,
+    tx?: Prisma.TransactionClient,
+    now = new Date(),
+  ): Promise<AiAddonTerms | null> {
+    return this.addons.terms(brandId, feature, tx, now);
+  }
+
+  /** The same under the lock of the subscription: a payment confirmed at this moment waits. */
+  lockAddonTerms(
+    brandId: string,
+    feature: PaidAiFeature,
+    tx: Prisma.TransactionClient,
+    now = new Date(),
+  ): Promise<AiAddonTerms | null> {
+    return this.addons.lockTerms(brandId, feature, tx, now);
+  }
+
+  /** The last dialogue of the trial is taken; the terms are of `lockAddonTerms` of the same transaction. */
+  endAddonTrial(
+    terms: AiAddonTerms,
+    feature: PaidAiFeature,
+    tx: Prisma.TransactionClient,
+    now = new Date(),
+  ): Promise<void> {
+    return this.addons.endTrial(terms, feature, tx, now);
   }
 
   /** Booking setup and public booking creation (plan section 6.2). */

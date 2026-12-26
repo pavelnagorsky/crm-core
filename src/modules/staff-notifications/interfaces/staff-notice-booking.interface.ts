@@ -8,6 +8,8 @@ export interface StaffNoticeBooking {
   locationId: string;
   status: BookingStatus;
   deleted: boolean;
+  /** The client made it in the Telegram bot of the business. */
+  viaBot: boolean;
   startAt: Date;
   endAt: Date;
   clientFirstName: string;

@@ -216,6 +216,8 @@ enum BookingChannel {
   PUBLIC_PAGE
   WIDGET
   MANUAL
+  /// The salon's own bot in Telegram (docs/client-bot-api.md).
+  BOT
 }
 
 enum TrafficSource {
@@ -439,6 +441,7 @@ enum AuditEntity {
   MAILING_SCENARIO
   MAILING_SETTINGS
   MAILING_CAMPAIGN
+  CLIENT_BOT
 }
 
 enum AuditEvent {
@@ -583,6 +586,15 @@ enum AuditEvent {
   MAILING_CAMPAIGN_UPDATED
   MAILING_CAMPAIGN_CANCELLED
   CLIENT_MAILINGS_OPT_OUT_CHANGED
+  CLIENT_BOT_CREATED
+  CLIENT_BOT_ACTIVATED
+  CLIENT_BOT_PAUSED
+  CLIENT_BOT_TOKEN_ROTATED
+  CLIENT_BOT_SETTINGS_UPDATED
+  CLIENT_BOT_CLIENT_LINKED
+  CLIENT_BOT_CLIENT_UNLINKED
+  CLIENT_BOT_PERSON_MUTED
+  CLIENT_BOT_PERSON_UNMUTED
 }
 
 enum AuditActorRole {
@@ -925,6 +937,9 @@ model User {
   oauthRequests             OAuthAuthorizationRequest[]
   telegramLink              TelegramLink?
   telegramLinkTokens        TelegramLinkToken[]
+  clientBots                ClientBot[]
+  clientBotCreations        ClientBotCreation[]
+  clientBotConversations    ClientBotConversation[]
 }
 
 model RefreshToken {
@@ -995,6 +1010,13 @@ model Brand {
   aiUsageDaily                  AiUsageDaily[]
   telegramLinks                 TelegramLink[]
   telegramCards                 TelegramCard[]
+  clientBots                    ClientBot[]
+  clientBotSettings             ClientBotSettings?
+  clientBotCreations            ClientBotCreation[]
+  clientBotLinks                ClientBotLink[]
+  clientBotGuestUses            ClientBotGuestUse[]
+  aiAddons                      AiAddon[]
+  aiAddonPeriods                AiAddonPeriod[]
 
   @@index([deletedAt])
 }
@@ -1128,6 +1150,10 @@ model Location {
   groupSessions              GroupSession[]
   groupWaitlist              GroupWaitlistEntry[]
   groupSeries                GroupSeries[]
+  clientBotLocation          ClientBotLocation?
+  clientBotChats             ClientBotChat[]
+  clientBotLinks             ClientBotLink[]
+  clientBotConversations     ClientBotConversation[]
 
   @@unique([brandId, bookingSlug])
   @@index([brandId, deletedAt])
@@ -2277,6 +2303,7 @@ model Client {
   smsMessages        SmsMessage[]
   mailingSends       MailingSend[]
   groupSeriesMembers GroupSeriesMember[]
+  clientBotPhones    ClientBotPhone[]
 
   @@unique([brandId, phone])
   @@index([brandId])
@@ -2657,13 +2684,14 @@ model File {
   fileSizeBytes Int
   createdAt     DateTime @default(now())
 
-  user                User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   staffAvatars        Staff[]
   brandLogos          Brand[]
   serviceImages       Service[]
   serviceBundleImages ServiceBundle[]
   productImages       Product[]
   bookingPageCovers   BookingPage[]
+  clientBotLogos      ClientBotSettings[]
 
   @@index([userId])
 }
@@ -2829,6 +2857,8 @@ model Booking {
 
   bookingPageId   String?
   bookingWidgetId String?
+  /// The bot the visit was booked in.
+  clientBotId     String?
 
   clientFirstName String  @db.VarChar(100)
   clientLastName  String  @db.VarChar(100)
@@ -2865,21 +2895,29 @@ model Booking {
   // Only of such a request, for the limit per IP; cleared after 30 days.
   requestIp       String? @db.VarChar(64)
 
+  /// The last message about the visit reached the client nowhere: neither Telegram nor SMS.
+  clientNotReachedAt DateTime?
+
   createdAt DateTime  @default(now())
   /// +1 on every published booking event (BookingEventsService.publish); staff requests send it as expectedVersion.
   version   Int       @default(0)
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  location            Location             @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  client              Client?              @relation("BookingClient", fields: [clientId], references: [id], onDelete: Restrict)
-  acquiredClient      Client?              @relation("ClientAcquisition")
-  referredBy          Client?              @relation("BookingReferredBy", fields: [referredById], references: [id], onDelete: SetNull)
-  bundle              ServiceBundle?       @relation(fields: [bundleId], references: [id], onDelete: SetNull)
+  location            Location                 @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  client              Client?                  @relation("BookingClient", fields: [clientId], references: [id], onDelete: Restrict)
+  acquiredClient      Client?                  @relation("ClientAcquisition")
+  referredBy          Client?                  @relation("BookingReferredBy", fields: [referredById], references: [id], onDelete: SetNull)
+  bundle              ServiceBundle?           @relation(fields: [bundleId], references: [id], onDelete: SetNull)
   items               BookingItem[]
   earnings            StaffEarning[]
-  bookingPage         BookingPage?         @relation(fields: [bookingPageId], references: [id], onDelete: SetNull)
-  bookingWidget       BookingWidget?       @relation(fields: [bookingWidgetId], references: [id], onDelete: SetNull)
+  bookingPage         BookingPage?             @relation(fields: [bookingPageId], references: [id], onDelete: SetNull)
+  bookingWidget       BookingWidget?           @relation(fields: [bookingWidgetId], references: [id], onDelete: SetNull)
+  clientBot           ClientBot?               @relation(fields: [clientBotId], references: [id], onDelete: SetNull)
+  clientBotMessages   ClientBotMessage[]
+  clientBotAccesses   ClientBotBookingAccess[]
+  clientBotDrafts     ClientBotDraft[]
+  clientBotLinks      ClientBotLink[]
   orders              Order[]
   review              Review?
   trafficTouch        BookingTrafficTouch?
@@ -2897,8 +2935,8 @@ model Booking {
   /// Version of the session the lines were last brought to (docs/companies-groups-tech.md, 8.1).
   groupSessionVersion Int?
   /// Booked from the waitlist of the session.
-  fromWaitlist        Boolean              @default(false)
-  groupSession        GroupSession?        @relation(fields: [groupSessionId], references: [id], onDelete: NoAction)
+  fromWaitlist        Boolean                  @default(false)
+  groupSession        GroupSession?            @relation(fields: [groupSessionId], references: [id], onDelete: NoAction)
   waitlistEntry       GroupWaitlistEntry?
   // Raw SQL: Booking_group_session_idx (groupSessionId) WHERE groupSessionId IS NOT NULL AND deletedAt IS NULL;
   // Booking_group_client_uq UNIQUE (groupSessionId, clientId) over occupying bookings with a client.
@@ -2912,6 +2950,7 @@ model Booking {
   @@index([referredById])
   @@index([bookingPageId])
   @@index([bookingWidgetId])
+  @@index([clientBotId])
 }
 
 /// One step of the status path of a visit (P1): created, confirmed, completed, cancelled and so on.
@@ -2973,14 +3012,16 @@ model BookingClientNotice {
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 }
 
-/// The next SMS reminder of a booking, kept in step with booking events by client-notifications.
+/// The next reminder of a booking (by the bot of the salon or SMS), kept in step with booking events by client-notifications.
 /// A delayed `client-notifications.booking-reminder-due` event carries `sendAt`; only the event of
 /// the current `sendAt` sends (docs/refactoring-plan.md, Ф8). Reminders already sent are keyed on
-/// `SmsMessage.reminderKey`.
+/// `SmsMessage.reminderKey` and `ClientBotMessage.reminderKey`.
 model BookingReminder {
-  bookingId String   @id
-  sendAt    DateTime
-  updatedAt DateTime @updatedAt
+  bookingId   String   @id
+  sendAt      DateTime
+  /// The reminder the row waits for; `sendAt` is later than its moment only while SMS are not connected.
+  reminderKey String
+  updatedAt   DateTime @updatedAt
 
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 }
@@ -3117,66 +3158,79 @@ model DomainEventInbox {
 
 /// What clients of the location hear about their bookings, by event and channel. A null text is the default one.
 model LocationClientNotifications {
-  locationId               String   @id
-  emailStaffCreated        Boolean  @default(true)
-  emailStaffRescheduled    Boolean  @default(true)
-  emailStaffCancelled      Boolean  @default(true)
-  smsSelfBooked            Boolean  @default(false)
-  smsSelfRescheduled       Boolean  @default(false)
-  smsRequestConfirmed      Boolean  @default(false)
-  smsStaffCreated          Boolean  @default(false)
-  smsStaffRescheduled      Boolean  @default(false)
-  smsStaffCancelled        Boolean  @default(false)
-  textSelfBooked           String?  @db.VarChar(300)
-  textSelfRescheduled      String?  @db.VarChar(300)
-  textRequestConfirmed     String?  @db.VarChar(300)
-  textStaffCreated         String?  @db.VarChar(300)
-  textStaffRescheduled     String?  @db.VarChar(300)
-  textStaffCancelled       String?  @db.VarChar(300)
-  textReminder             String?  @db.VarChar(300)
-  smsReviewRequest         Boolean  @default(false)
-  textReviewRequest        String?  @db.VarChar(300)
-  smsCertificateRedeemed   Boolean  @default(false)
-  smsCertificateExpiring   Boolean  @default(false)
-  emailCertificateRedeemed Boolean  @default(true)
-  emailCertificateExpiring Boolean  @default(true)
-  textCertificateLink      String?  @db.VarChar(300)
-  textCertificateRedeemed  String?  @db.VarChar(300)
-  textCertificateExpiring  String?  @db.VarChar(300)
-  smsAbonementExpiring     Boolean  @default(false)
-  emailAbonementExpiring   Boolean  @default(true)
-  textAbonementExpiring    String?  @db.VarChar(300)
-  smsBonusEarned           Boolean  @default(false)
-  emailBonusEarned         Boolean  @default(false)
-  smsBonusReferral         Boolean  @default(false)
-  smsBonusExpiring         Boolean  @default(false)
-  smsLevelUp               Boolean  @default(false)
-  smsLevelExpiring         Boolean  @default(false)
-  emailBonusReferral       Boolean  @default(true)
-  emailBonusExpiring       Boolean  @default(true)
-  emailLevelUp             Boolean  @default(true)
-  emailLevelExpiring       Boolean  @default(true)
-  textBonusEarned          String?  @db.VarChar(300)
-  textBonusReferral        String?  @db.VarChar(300)
-  textBonusExpiring        String?  @db.VarChar(300)
-  textLevelUp              String?  @db.VarChar(300)
-  textLevelExpiring        String?  @db.VarChar(300)
-  smsSessionStaffChanged   Boolean  @default(false)
-  textSessionStaffChanged  String?  @db.VarChar(300)
-  smsSessionCancelled      Boolean  @default(false)
-  textSessionCancelled     String?  @db.VarChar(300)
-  smsSeriesEnrolled        Boolean  @default(false)
-  textSeriesEnrolled       String?  @db.VarChar(300)
-  smsSeriesChanged         Boolean  @default(false)
-  textSeriesChanged        String?  @db.VarChar(300)
-  smsSeriesEnded           Boolean  @default(false)
-  textSeriesEnded          String?  @db.VarChar(300)
-  smsSeriesLeft            Boolean  @default(false)
-  textSeriesLeft           String?  @db.VarChar(300)
+  locationId                  String   @id
+  emailStaffCreated           Boolean  @default(true)
+  emailStaffRescheduled       Boolean  @default(true)
+  emailStaffCancelled         Boolean  @default(true)
+  smsSelfBooked               Boolean  @default(false)
+  smsSelfRescheduled          Boolean  @default(false)
+  smsRequestConfirmed         Boolean  @default(false)
+  smsStaffCreated             Boolean  @default(false)
+  smsStaffRescheduled         Boolean  @default(false)
+  smsStaffCancelled           Boolean  @default(false)
+  textSelfBooked              String?  @db.VarChar(300)
+  textSelfRescheduled         String?  @db.VarChar(300)
+  textRequestConfirmed        String?  @db.VarChar(300)
+  textStaffCreated            String?  @db.VarChar(300)
+  textStaffRescheduled        String?  @db.VarChar(300)
+  textStaffCancelled          String?  @db.VarChar(300)
+  textReminder                String?  @db.VarChar(300)
+  smsReviewRequest            Boolean  @default(false)
+  textReviewRequest           String?  @db.VarChar(300)
+  smsCertificateRedeemed      Boolean  @default(false)
+  smsCertificateExpiring      Boolean  @default(false)
+  emailCertificateRedeemed    Boolean  @default(true)
+  emailCertificateExpiring    Boolean  @default(true)
+  textCertificateLink         String?  @db.VarChar(300)
+  textCertificateRedeemed     String?  @db.VarChar(300)
+  textCertificateExpiring     String?  @db.VarChar(300)
+  smsAbonementExpiring        Boolean  @default(false)
+  emailAbonementExpiring      Boolean  @default(true)
+  textAbonementExpiring       String?  @db.VarChar(300)
+  smsBonusEarned              Boolean  @default(false)
+  emailBonusEarned            Boolean  @default(false)
+  smsBonusReferral            Boolean  @default(false)
+  smsBonusExpiring            Boolean  @default(false)
+  smsLevelUp                  Boolean  @default(false)
+  smsLevelExpiring            Boolean  @default(false)
+  emailBonusReferral          Boolean  @default(true)
+  emailBonusExpiring          Boolean  @default(true)
+  emailLevelUp                Boolean  @default(true)
+  emailLevelExpiring          Boolean  @default(true)
+  textBonusEarned             String?  @db.VarChar(300)
+  textBonusReferral           String?  @db.VarChar(300)
+  textBonusExpiring           String?  @db.VarChar(300)
+  textLevelUp                 String?  @db.VarChar(300)
+  textLevelExpiring           String?  @db.VarChar(300)
+  smsSessionStaffChanged      Boolean  @default(false)
+  textSessionStaffChanged     String?  @db.VarChar(300)
+  smsSessionCancelled         Boolean  @default(false)
+  textSessionCancelled        String?  @db.VarChar(300)
+  smsSeriesEnrolled           Boolean  @default(false)
+  textSeriesEnrolled          String?  @db.VarChar(300)
+  smsSeriesChanged            Boolean  @default(false)
+  textSeriesChanged           String?  @db.VarChar(300)
+  smsSeriesEnded              Boolean  @default(false)
+  textSeriesEnded             String?  @db.VarChar(300)
+  smsSeriesLeft               Boolean  @default(false)
+  textSeriesLeft              String?  @db.VarChar(300)
   /// On by default: the guest is booked without being asked and must hear of it.
-  smsWaitlistEnrolled      Boolean  @default(false)
-  textWaitlistEnrolled     String?  @db.VarChar(300)
-  updatedAt                DateTime @updatedAt
+  smsWaitlistEnrolled         Boolean  @default(false)
+  textWaitlistEnrolled        String?  @db.VarChar(300)
+  /// The salon's bot in Telegram: on from the start, it costs nothing and the client pressed «Начать» themselves.
+  telegramSelfBooked          Boolean  @default(true)
+  telegramSelfRescheduled     Boolean  @default(true)
+  telegramStaffCreated        Boolean  @default(true)
+  telegramStaffRescheduled    Boolean  @default(true)
+  telegramStaffCancelled      Boolean  @default(true)
+  telegramSessionStaffChanged Boolean  @default(true)
+  telegramSessionCancelled    Boolean  @default(true)
+  telegramSeriesEnrolled      Boolean  @default(true)
+  telegramSeriesChanged       Boolean  @default(true)
+  telegramSeriesEnded         Boolean  @default(true)
+  telegramSeriesLeft          Boolean  @default(true)
+  telegramWaitlistEnrolled    Boolean  @default(true)
+  updatedAt                   DateTime @updatedAt
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 }
@@ -3218,6 +3272,10 @@ enum StaffNotificationKind {
   WAITLIST_ENROLLED
   /// The trial or the paid term of the AI ends, or its requests run out.
   AI_NOTICE
+  /// A client asked for a person in the salon's bot.
+  CLIENT_WAITING
+  /// The salon's bot stopped working or belongs to a former owner.
+  CLIENT_BOT_NOTICE
 }
 
 /// Rows of the «Мои» settings: CANCELLED covers BOOKING_CANCELLED and BOOKING_UNASSIGNED.
@@ -3246,6 +3304,8 @@ enum StaffNotificationTopic {
   TEAM
   /// Brand topic: brand owners. Saved to every location of the brand.
   SUBSCRIPTION
+  /// Only people who manage all bookings of the location get it.
+  CLIENT_WAITING
 }
 
 enum StaffNotificationScope {
@@ -3304,7 +3364,7 @@ model StaffNotificationSettings {
   inApp            StaffNotificationTopic[]
   email            StaffNotificationTopic[]
   /// Counts only while the person has a connected Telegram. The database default serves rows of the previous release.
-  telegram         StaffNotificationTopic[] @default([NEW, REQUESTED, REQUESTS_UNANSWERED, CHANGED, CANCELLED, REVIEW, SMS_FAILED, SMS_SERVICE, SMS_BALANCE, SUBSCRIPTION])
+  telegram         StaffNotificationTopic[] @default([NEW, REQUESTED, REQUESTS_UNANSWERED, CHANGED, CANCELLED, REVIEW, SMS_FAILED, SMS_SERVICE, SMS_BALANCE, SUBSCRIPTION, CLIENT_WAITING])
   /// Telegram at 20:00: the person's schedule of tomorrow.
   tomorrowSchedule Boolean                  @default(true)
   /// Telegram at 22:00: the totals of the location's day.
@@ -3324,7 +3384,10 @@ model LocationSmsReminder {
   locationId String
   /// 1..3, the order on screen.
   position   Int
+  /// By SMS.
   enabled    Boolean         @default(false)
+  /// In the salon's bot.
+  telegram   Boolean         @default(false)
   kind       SmsReminderKind
   /// DAYS_AT_TIME: 1..3 days before, at `time` of the location.
   days       Int?
@@ -4040,6 +4103,8 @@ enum SubscriptionEventType {
   CUSTOM_PLAN_REQUESTED
   /// Until when the AI is paid and its own allowance.
   AI_LIMIT_CHANGED
+  AI_TRIAL_STARTED
+  AI_TERMS_CHANGED
 }
 
 enum SubscriptionNoticeKind {
@@ -4047,6 +4112,21 @@ enum SubscriptionNoticeKind {
   PERIOD_ENDING
   ACCESS_ENDED
   ACCESS_LIMITED
+  AI_TRIAL_ENDING
+  AI_PERIOD_ENDING
+}
+
+/// What a payment is for: each has its own open request and its own term.
+enum SubscriptionPaymentPurpose {
+  PLAN
+  AI_CLIENT_BOOKING
+}
+
+enum AiAddonPaymentKind {
+  /// Months of a pack after the paid ones.
+  PERIOD
+  /// A bigger pack for the months already paid.
+  UPGRADE
 }
 
 enum BillingActorRole {
@@ -4099,17 +4179,19 @@ model BillingPlanPrice {
 
 // Single row (id = 1), created by migration.
 model BillingSettings {
-  id                         Int                         @id @default(1)
-  defaultCountryCode         String                      @default("BY") @db.VarChar(2)
-  trialDays                  Int                         @default(30) @db.SmallInt
-  graceDays                  Int                         @default(3) @db.SmallInt
-  reminderDaysBefore         Int[]                       @default([7, 3, 1])
-  paymentRequestTtlDays      Int                         @default(14) @db.SmallInt
-  pendingRequestGraceDays    Int                         @default(3) @db.SmallInt
-  enforcementEnabled         Boolean                     @default(false)
+  id                         Int      @id @default(1)
+  defaultCountryCode         String   @default("BY") @db.VarChar(2)
+  trialDays                  Int      @default(30) @db.SmallInt
+  graceDays                  Int      @default(3) @db.SmallInt
+  reminderDaysBefore         Int[]    @default([7, 3, 1])
+  paymentRequestTtlDays      Int      @default(14) @db.SmallInt
+  pendingRequestGraceDays    Int      @default(3) @db.SmallInt
+  enforcementEnabled         Boolean  @default(false)
   /// US dollars a day the model may cost in each feature of the AI; over it the feature pauses until midnight.
-  aiDailySpendingLimit       Int                         @default(10)
-  updatedAt                  DateTime                    @updatedAt
+  aiDailySpendingLimit       Int      @default(10)
+  /// The same for the AI of the clients: trials stop at a half, paid brands work up to the double.
+  aiClientDailySpendingLimit Int      @default(20)
+  updatedAt                  DateTime @updatedAt
   updatedById                String?
 }
 
@@ -4194,12 +4276,20 @@ model SubscriptionPayment {
   subscriptionId String
   brandId        String
 
-  planId        String
-  planName      String        @db.VarChar(100)
-  billingPeriod BillingPeriod
-  countryCode   String        @db.VarChar(2)
-  currency      String        @db.VarChar(3)
-  amount        Decimal       @db.Decimal(10, 2)
+  purpose       SubscriptionPaymentPurpose @default(PLAN)
+  /// The plan and the period are of PLAN payments (CHECK SubscriptionPayment_plan_ck).
+  planId        String?
+  planName      String?                    @db.VarChar(100)
+  billingPeriod BillingPeriod?
+  countryCode   String                     @db.VarChar(2)
+  currency      String                     @db.VarChar(3)
+  amount        Decimal                    @db.Decimal(10, 2)
+
+  /// Of an AI payment: the size of the pack and what is paid.
+  addonDialogs   Int?
+  addonKind      AiAddonPaymentKind?
+  /// UPGRADE: the months the bigger pack is for.
+  addonPeriodIds String[]
 
   provider SubscriptionPaymentProvider
   status   SubscriptionPaymentStatus   @default(PENDING)
@@ -4224,9 +4314,11 @@ model SubscriptionPayment {
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
-  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-  plan         BillingPlan  @relation(fields: [planId], references: [id], onDelete: Restrict)
+  subscription Subscription    @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  plan         BillingPlan?    @relation(fields: [planId], references: [id], onDelete: Restrict)
+  addonPeriods AiAddonPeriod[]
 
+  // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING'.
   @@unique([provider, externalId])
   @@index([brandId, createdAt, id])
   @@index([status, createdAt, id])
@@ -5069,9 +5161,10 @@ model TelegramLink {
   currentBrandId String?
   connectedAt    DateTime @default(now())
 
-  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  currentBrand Brand?         @relation(fields: [currentBrandId], references: [id], onDelete: SetNull)
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentBrand Brand?                 @relation(fields: [currentBrandId], references: [id], onDelete: SetNull)
   cards        TelegramCard[]
+  replyPrompts ClientBotReplyPrompt[]
 }
 
 /// A one-time link of 10 minutes that connects a Telegram.
@@ -5120,6 +5213,7 @@ model TelegramCard {
   brand Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
 
   @@index([bookingId])
+  @@index([sourceId])
   @@index([linkId])
   @@index([createdAt])
 }
@@ -5214,6 +5308,8 @@ model AssistantAction {
 enum AiFeature {
   /// Answers the people of the team in Telegram; part of every plan.
   TEAM_ASSISTANT
+  /// Books and answers the clients in the salon's bot; paid apart from the plan.
+  CLIENT_BOOKING
 }
 
 enum AiNoticeKind {
@@ -5227,7 +5323,7 @@ model AiNotice {
   feature   AiFeature
   kind      AiNoticeKind
   /// «period:limit»: a raised allowance is told about again.
-  subject   String       @db.VarChar(40)
+  subject   String       @db.VarChar(60)
   createdAt DateTime     @default(now())
 
   brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
@@ -5239,9 +5335,9 @@ model AiNotice {
 model AiAllowanceUse {
   brandId String
   feature AiFeature
-  /// 2026-12 or «trial».
-  period  String @db.VarChar(10)
-  used    Int    @default(0)
+  /// 2026-12, «trial» or the id of a paid month (AiAddonPeriod).
+  period  String    @db.VarChar(36)
+  used    Int       @default(0)
 
   brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
 
@@ -5261,4 +5357,457 @@ model AiSpendingDaily {
   cost         Decimal   @default(0) @db.Decimal(12, 6)
 
   @@id([day, feature, brandId])
+}
+
+enum ClientBotStatus {
+  /// Answers only the team.
+  TESTING
+  ACTIVE
+  PAUSED
+  /// Another bot of the brand works instead.
+  REPLACED
+}
+
+/// The bot of a brand in Telegram (docs/client-bot-api.md). Raw SQL: at most one ACTIVE or PAUSED and one TESTING of a brand.
+model ClientBot {
+  id            String          @id @default(uuid())
+  brandId       String
+  telegramBotId BigInt          @unique
+  /// Without «@».
+  username      String          @db.VarChar(64)
+  /// SecretCipher with CLIENT_BOT_TOKENS_KEY, bound to `id`.
+  tokenCipher   String          @db.VarChar(500)
+  /// Created it, so the bot is theirs in Telegram.
+  ownerUserId   String?
+  status        ClientBotStatus @default(TESTING)
+  /// Telegram does not take the token any more; whatever the status.
+  brokenAt      DateTime?
+  errorCode     String?         @db.VarChar(64)
+  checkedAt     DateTime?
+  /// The creator is no longer an owner of the brand.
+  ownerLostAt   DateTime?
+  /// Stopped by an administrator of Klendo; the owner sees the reason.
+  stoppedAt     DateTime?
+  stopReason    String?         @db.VarChar(500)
+  activatedAt   DateTime?
+  replacedAt    DateTime?
+  createdAt     DateTime        @default(now())
+
+  brand    Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  owner    User?            @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+  chats    ClientBotChat[]
+  phones   ClientBotPhone[]
+  bookings Booking[]
+
+  @@index([brandId])
+}
+
+/// What the bot says and who it answers; outlives the bot.
+model ClientBotSettings {
+  brandId     String   @id
+  greeting    String?  @db.VarChar(300)
+  /// The own logo of the bot; null: the logo of the brand.
+  logoFileId  String?
+  /// «Что рассказать клиентам».
+  about       String?  @db.VarChar(2000)
+  aiEnabled   Boolean  @default(true)
+  /// The limit for people without a phone is lifted by the owner.
+  guestCapOff Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+
+  brand    Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  logoFile File? @relation(fields: [logoFileId], references: [id], onDelete: Restrict)
+}
+
+/// Whether a location takes bookings in the bot; no row - it does.
+model ClientBotLocation {
+  locationId String  @id
+  enabled    Boolean
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+}
+
+/// Which brand a bot is being created for: Telegram tells only who created it.
+model ClientBotCreation {
+  id             String    @id @default(uuid())
+  /// sha256 of the token of the link.
+  tokenHash      String    @unique @db.VarChar(64)
+  brandId        String
+  userId         String
+  /// Opened the link; the bot they create next is for this brand.
+  telegramUserId BigInt?
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([telegramUserId])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// A person in a bot.
+model ClientBotChat {
+  id             String    @id @default(uuid())
+  botId          String
+  /// The id of the private chat too.
+  telegramUserId BigInt
+  name           String    @db.VarChar(130)
+  /// Chosen by the person.
+  locationId     String?
+  blockedAt      DateTime?
+  /// «Не отвечать этому человеку».
+  mutedAt        DateTime?
+  /// When to answer the last messages; a job of another time does nothing. Raw SQL: ClientBotChat_answerAt_idx.
+  answerAt       DateTime?
+  /// The next text goes to a person of the salon, asked for by the button.
+  asksAdminAt    DateTime?
+  /// The next text is the name for this draft.
+  namesDraftId   String?
+  lastMessageAt  DateTime  @default(now())
+  createdAt      DateTime  @default(now())
+
+  bot           ClientBot                @relation(fields: [botId], references: [id], onDelete: Cascade)
+  location      Location?                @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  phone         ClientBotPhone?
+  accesses      ClientBotBookingAccess[]
+  messages      ClientBotMessage[]
+  drafts        ClientBotDraft[]
+  dialogs       ClientBotDialog[]
+  requests      ClientBotRequest[]
+  conversations ClientBotConversation[]
+
+  @@unique([botId, telegramUserId])
+  @@index([botId, lastMessageAt])
+}
+
+/// A phone Telegram confirmed, with the client card it stands for: they go together.
+model ClientBotPhone {
+  id          String   @id @default(uuid())
+  botId       String
+  chatId      String   @unique
+  phone       String   @db.VarChar(30)
+  confirmedAt DateTime @default(now())
+  /// The confirmation or the last booking the person made in this bot; expires 12 months after it.
+  lastUsedAt  DateTime @default(now())
+  /// Set by staff: «Привязать к клиенту»; null - the client with this phone.
+  clientId    String?
+  linkedById  String?
+
+  bot    ClientBot     @relation(fields: [botId], references: [id], onDelete: Cascade)
+  chat   ClientBotChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  client Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@unique([botId, phone])
+  @@index([clientId])
+}
+
+/// The code of a `t.me` link: Telegram takes no more than 64 characters.
+model ClientBotLink {
+  code         String         @id @db.VarChar(12)
+  brandId      String
+  locationId   String?
+  serviceId    String?
+  staffId      String?
+  /// Opens this booking: works once, 7 days.
+  bookingId    String?
+  source       TrafficSource?
+  expiresAt    DateTime?
+  usedByChatId String?
+  createdAt    DateTime       @default(now())
+
+  brand    Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  booking  Booking?  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([brandId, locationId])
+  @@index([bookingId])
+  @@index([expiresAt])
+}
+
+/// A booking the person came with from the booking page, without a phone.
+model ClientBotBookingAccess {
+  chatId    String
+  bookingId String
+  createdAt DateTime @default(now())
+
+  chat    ClientBotChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  booking Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@id([chatId, bookingId])
+  @@index([bookingId])
+}
+
+enum ClientBotAuthor {
+  CLIENT
+  BOT
+  STAFF
+}
+
+enum ClientBotMessageStatus {
+  /// Of the client.
+  RECEIVED
+  /// Of the client, waits for an answer of the bot.
+  UNANSWERED
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+/// A message of a chat: the conversation and the queue of sending. Kept 30 days.
+model ClientBotMessage {
+  id                String                 @id @default(uuid())
+  chatId            String
+  author            ClientBotAuthor
+  staffUserId       String?
+  /// Names the builder of the screen, ClientBotMessageKind.
+  kind              String                 @db.VarChar(40)
+  /// Facts the builder needs.
+  payload           Json                   @default("{}")
+  /// What was said, for the conversation in the cabinet.
+  text              String?                @db.VarChar(4000)
+  /// Object of the private storage.
+  photoKey          String?                @db.VarChar(200)
+  bookingId         String?
+  dialogId          String?
+  /// Message of Telegram: of the client - received once, of the bot - for later edits.
+  telegramMessageId Int?
+  /// One reminder per moment of a visit, as in SmsMessage.
+  reminderKey       String?                @db.VarChar(64)
+  dedupeKey         String?                @unique @db.VarChar(250)
+  /// sha256 of the screen shown now.
+  sentHash          String?                @db.VarChar(64)
+  silent            Boolean                @default(false)
+  status            ClientBotMessageStatus
+  sendAt            DateTime               @default(now())
+  /// Taken by a sender; older than a minute - may be taken again. Of the client - being answered.
+  claimedAt         DateTime?
+  /// Telegram has been putting it off since then.
+  busySince         DateTime?
+  /// Not sent for the first time after this moment.
+  expiresAt         DateTime?
+  createdAt         DateTime               @default(now())
+
+  chat    ClientBotChat    @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  booking Booking?         @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  dialog  ClientBotDialog? @relation(fields: [dialogId], references: [id], onDelete: SetNull)
+
+  // Raw SQL: ClientBotMessage_received_key UNIQUE (chatId, telegramMessageId) WHERE author = 'CLIENT';
+  // ClientBotMessage_unsent_idx (sendAt) WHERE status IN ('PENDING', 'SENDING').
+  @@index([chatId, createdAt])
+  @@index([bookingId, reminderKey])
+  @@index([dialogId])
+  @@index([createdAt])
+}
+
+enum ClientBotDraftStatus {
+  READY
+  CONFIRMING
+  DONE
+  DROPPED
+}
+
+/// What stands on the card with «Записаться»: nothing is booked until the press. Lives an hour.
+model ClientBotDraft {
+  id             String               @id @default(uuid())
+  chatId         String
+  status         ClientBotDraftStatus @default(READY)
+  locationId     String
+  /// What to book, without who the person is.
+  request        Json
+  /// The sum on the card: another one asks again.
+  total          Decimal?             @db.Decimal(10, 2)
+  /// The booking that was made.
+  bookingId      String?
+  idempotencyKey String               @default(uuid()) @db.VarChar(36)
+  expiresAt      DateTime
+  createdAt      DateTime             @default(now())
+
+  chat    ClientBotChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  booking Booking?      @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([chatId, status])
+  @@index([createdAt])
+}
+
+/// A talk of one person with the AI: 24 hours, up to 20 answers. This is what the brand pays for.
+model ClientBotDialog {
+  id          String    @id @default(uuid())
+  chatId      String
+  startedAt   DateTime  @default(now())
+  endsAt      DateTime
+  answers     Int       @default(0)
+  /// Requests in a row that were not about the salon.
+  offTopic    Int       @default(0)
+  /// Period of AiAllowanceUse it was counted in; null: a test.
+  period      String?   @db.VarChar(36)
+  /// Counted for people without a phone too.
+  isGuest     Boolean   @default(false)
+  isTest      Boolean   @default(false)
+  returnedAt  DateTime?
+  /// Returned because the salon has muted the person: once a person, a few a month.
+  isMutedBack Boolean   @default(false)
+  /// A booking was made in it.
+  bookedAt    DateTime?
+
+  chat     ClientBotChat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  messages ClientBotMessage[]
+  requests ClientBotRequest[]
+
+  @@index([chatId, startedAt])
+  @@index([startedAt])
+}
+
+/// One answer of the AI to a client. Texts live in ClientBotMessage. Raw SQL: one active of a chat.
+model ClientBotRequest {
+  id           String                 @id @default(uuid())
+  chatId       String
+  dialogId     String
+  status       AssistantRequestStatus @default(QUEUED)
+  model        String?                @db.VarChar(120)
+  steps        Int                    @default(0)
+  inputTokens  Int                    @default(0)
+  outputTokens Int                    @default(0)
+  /// US dollars, as the provider tells.
+  cost         Decimal                @default(0) @db.Decimal(12, 6)
+  errorCode    String?                @db.VarChar(64)
+  createdAt    DateTime               @default(now())
+  startedAt    DateTime?
+  /// The answer is on its way: a new message does not stop it any more.
+  sendingAt    DateTime?
+  finishedAt   DateTime?
+
+  chat   ClientBotChat   @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  dialog ClientBotDialog @relation(fields: [dialogId], references: [id], onDelete: Cascade)
+
+  @@index([chatId, createdAt])
+  @@index([dialogId])
+  @@index([status, createdAt])
+}
+
+enum ClientBotConversationStatus {
+  WAITING
+  HUMAN
+  CLOSED
+}
+
+/// A question to a person of the salon. Raw SQL: one open of a chat.
+model ClientBotConversation {
+  id           String                      @id @default(uuid())
+  chatId       String
+  locationId   String?
+  status       ClientBotConversationStatus @default(WAITING)
+  /// Leads the conversation.
+  staffUserId  String?
+  /// The first message of the client nobody has answered.
+  waitingSince DateTime?
+  lastStaffAt  DateTime?
+  /// The second notice was sent for this wait.
+  remindedAt   DateTime?
+  /// Nobody came in an hour or the person gave it back: the bot answers again.
+  releasedAt   DateTime?
+  /// +1 with every change; a change of a stale one is refused.
+  version      Int                         @default(0)
+  createdAt    DateTime                    @default(now())
+  closedAt     DateTime?
+
+  chat     ClientBotChat          @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  location Location?              @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  staff    User?                  @relation(fields: [staffUserId], references: [id], onDelete: SetNull)
+  prompts  ClientBotReplyPrompt[]
+
+  @@index([chatId])
+  @@index([locationId, status])
+  @@index([createdAt])
+}
+
+/// «Напишите ответ» in the team bot: which conversation a reply to that message belongs to. Kept a day.
+model ClientBotReplyPrompt {
+  linkId         String
+  messageId      Int
+  conversationId String
+  createdAt      DateTime @default(now())
+
+  link         TelegramLink          @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  conversation ClientBotConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@id([linkId, messageId])
+  @@index([conversationId])
+  @@index([createdAt])
+}
+
+/// Dialogues of people without a phone: strangers must not burn what the brand paid for.
+model ClientBotGuestUse {
+  brandId String
+  /// A day of the brand or a period of AiAllowanceUse.
+  period  String @db.VarChar(36)
+  used    Int    @default(0)
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, period])
+}
+
+/// A feature of the AI paid apart from the plan (billing).
+model AiAddon {
+  brandId        String
+  feature        AiFeature
+  trialStartedAt DateTime?
+  trialEndsAt    DateTime?
+  /// Raw SQL: one trial of a feature per owner, AiAddon_trial_user_key.
+  trialUserId    String?
+  /// Own terms, set by an administrator.
+  customDialogs  Int?
+  customPrice    Decimal?  @db.Decimal(10, 2)
+  /// Switched off by an administrator.
+  disabledAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, feature])
+}
+
+/// A paid month of the AI with its own allowance; a year is twelve of them. They never overlap: written under the
+/// lock of the subscription.
+model AiAddonPeriod {
+  id        String    @id @default(uuid())
+  brandId   String
+  feature   AiFeature
+  startsAt  DateTime
+  endsAt    DateTime
+  dialogs   Int
+  /// Given by an administrator, for this month only.
+  extra     Int       @default(0)
+  paymentId String?
+
+  brand   Brand                @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  payment SubscriptionPayment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@unique([brandId, feature, startsAt])
+  @@index([paymentId])
+}
+
+/// A size of the monthly pack of dialogues, sold in every country with a price.
+model AiPack {
+  dialogs   Int           @id
+  active    Boolean       @default(true)
+  updatedAt DateTime      @updatedAt
+  prices    AiPackPrice[]
+}
+
+model AiPackPrice {
+  dialogs       Int
+  countryCode   String        @db.VarChar(2)
+  billingPeriod BillingPeriod
+  currency      String        @db.VarChar(3)
+  amount        Decimal       @db.Decimal(10, 2)
+
+  pack AiPack @relation(fields: [dialogs], references: [dialogs], onDelete: Cascade)
+
+  @@id([dialogs, countryCode, billingPeriod])
 }

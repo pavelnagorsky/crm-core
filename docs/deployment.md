@@ -61,7 +61,10 @@ IMAGE_TAG=<sha> bash scripts/deploy/deploy.sh
 Telegram-бот команды (репозиторий `klendo-bots`) работает рядом своим compose-проектом. Общая с ним сеть - `BOTS_NETWORK` из
 `.env` (`klendo-bots-stage`), в ней только `api` (имя `klendo-api`), `worker` и бот. Redis и остальное боту не видны. Сеть
 создаёт этот `compose.yaml`, поэтому ядро выкатывается первым. Переменные `TELEGRAM_BOT_KEY`, `BOT_OUTBOX_KEY`,
-`BOT_OUTBOX_URL`, `TELEGRAM_BOT_USERNAME` - все четыре или ни одной, иначе приложение не стартует. Выкладка бота:
+`BOT_OUTBOX_URL`, `TELEGRAM_BOT_USERNAME` - все четыре или ни одной, иначе приложение не стартует. Боты салонов для клиентов -
+второй процесс того же репозитория, `client-bot`: `CLIENT_BOT_KEY`, `CLIENT_BOT_OUTBOX_KEY`, `CLIENT_BOT_OUTBOX_URL`,
+`CLIENT_BOT_TOKENS_KEY`, `TEAM_BOT_MANAGED_URL` - все пять или ни одной, и только вместе с ботом команды. Без них раздела
+«Telegram-бот» в кабинете нет. `CLIENT_BOT_TOKENS_KEY` не менять: каждому владельцу придётся подключать бота заново. Выкладка:
 `klendo-bots/docs/deployment.md`.
 
 ## Сервер стейджа

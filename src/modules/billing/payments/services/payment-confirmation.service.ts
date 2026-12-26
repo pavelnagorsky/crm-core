@@ -4,6 +4,7 @@ import {
   BillingPlanPricingMode,
   SubscriptionEventType,
   SubscriptionPayment,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
@@ -13,6 +14,7 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingPeriodCalculator } from '../../compute/billing-period.calculator.js';
 import { EventPayload } from '../../compute/event-payload.js';
 import { PaymentReference } from '../../compute/payment-reference.js';
+import { PaymentTermsResolver } from '../../compute/payment-terms.resolver.js';
 import { PAYMENT_DATE_FUTURE_TOLERANCE_MS } from '../../constants/payment-date-tolerance.js';
 import { ConfirmPaymentInput } from '../../interfaces/confirm-payment-input.interface.js';
 import { ConfirmPaymentResult } from '../../interfaces/confirm-payment-result.interface.js';
@@ -20,6 +22,7 @@ import { PaymentToApply } from '../../interfaces/payment-to-apply.interface.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { PaymentProviderRegistry } from '../payment-provider.registry.js';
+import { AiPaymentApplicationService } from './ai-payment-application.service.js';
 import { PaymentApplicationService } from './payment-application.service.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
@@ -46,6 +49,7 @@ export class PaymentConfirmationService {
     private readonly events: SubscriptionEventService,
     private readonly application: PaymentApplicationService,
     private readonly providers: PaymentProviderRegistry,
+    private readonly aiApplication: AiPaymentApplicationService,
   ) {}
 
   async confirm(
@@ -94,6 +98,7 @@ export class PaymentConfirmationService {
       // The terms of «Сеть» are agreed by hand: an old request must neither erase them nor bring the plan back without them.
       if (
         byAdmin &&
+        current.purpose === SubscriptionPaymentPurpose.PLAN &&
         current.planId !== locked.planId &&
         [current.plan, locked.plan].some(
           (plan) => plan?.pricingMode === BillingPlanPricingMode.CUSTOM,
@@ -120,20 +125,28 @@ export class PaymentConfirmationService {
             failureReason: null,
           },
         });
-      const applied = await this.application.apply(
-        locked,
-        {
-          terms: {
-            planId: current.planId,
-            billingPeriod: current.billingPeriod,
-            paidAt: input.paidAt,
-          },
-          persist,
-        },
-        input.actor,
-        tx,
-        now,
-      );
+      const applied =
+        current.purpose === SubscriptionPaymentPurpose.PLAN
+          ? await this.application.apply(
+              locked,
+              {
+                terms: PaymentTermsResolver.ofPlan(current, input.paidAt),
+                persist,
+              },
+              input.actor,
+              tx,
+              now,
+            )
+          : await this.aiApplication.apply(
+              locked,
+              {
+                terms: PaymentTermsResolver.ofAi(current, input.paidAt),
+                persist,
+              },
+              input.actor,
+              tx,
+              now,
+            );
       return { payment: applied, applied: true };
     });
   }

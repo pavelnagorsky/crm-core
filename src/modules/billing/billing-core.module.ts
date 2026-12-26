@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AppCacheModule } from '../../shared/cache/app-cache.module.js';
+import { AiAddonService } from './addons/services/ai-addon.service.js';
+import { AiPackService } from './addons/services/ai-pack.service.js';
 import { BillingFacade } from './billing.facade.js';
 import { PAYMENT_PROVIDERS } from './constants/payment-providers.token.js';
 import { ComplimentaryPaymentProvider } from './payments/complimentary/complimentary-payment.provider.js';
 import { OfflinePaymentProvider } from './payments/offline/offline-payment.provider.js';
 import { PaymentProviderRegistry } from './payments/payment-provider.registry.js';
+import { AiPaymentApplicationService } from './payments/services/ai-payment-application.service.js';
 import { ManualPaymentService } from './payments/services/manual-payment.service.js';
 import { PaymentApplicationService } from './payments/services/payment-application.service.js';
 import { PaymentConfirmationService } from './payments/services/payment-confirmation.service.js';
@@ -53,7 +56,10 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     SubscriptionCustomPlanService,
     SubscriptionAccessService,
     SubscriptionPaymentService,
+    AiAddonService,
+    AiPackService,
     PaymentApplicationService,
+    AiPaymentApplicationService,
     PaymentRequestService,
     PaymentConfirmationService,
     ManualPaymentService,
@@ -61,6 +67,8 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
   ],
   exports: [
     BillingFacade,
+    AiAddonService,
+    AiPackService,
     BillingSettingsService,
     BillingPlanService,
     PaymentProviderRegistry,

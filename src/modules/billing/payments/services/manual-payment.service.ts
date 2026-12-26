@@ -1,24 +1,32 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import {
+  AiAddonPaymentKind,
+  AiFeature,
   BillingPeriod,
   BillingPlanPricingMode,
+  Prisma,
   SubscriptionPayment,
   SubscriptionPaymentMethod,
   SubscriptionPaymentProvider,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { AiAddonService } from '../../addons/services/ai-addon.service.js';
+import { AiPackQuoteCalculator } from '../../compute/ai-pack-quote.calculator.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { PAYMENT_DATE_FUTURE_TOLERANCE_MS } from '../../constants/payment-date-tolerance.js';
+import { AdminAiPaymentInput } from '../../interfaces/admin-ai-payment-input.interface.js';
 import { AdminPaymentInput } from '../../interfaces/admin-payment-input.interface.js';
 import { ComplimentaryExtensionInput } from '../../interfaces/complimentary-extension-input.interface.js';
 import { PaymentToApply } from '../../interfaces/payment-to-apply.interface.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { AiPaymentApplicationService } from './ai-payment-application.service.js';
 import { PaymentApplicationService } from './payment-application.service.js';
 
 /** Payments an admin creates already PAID: an offline payment or a free extension. */
@@ -29,6 +37,8 @@ export class ManualPaymentService {
     private readonly application: PaymentApplicationService,
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
+    private readonly addons: AiAddonService,
+    private readonly aiApplication: AiPaymentApplicationService,
   ) {}
 
   /** «Записать оплату»: an OFFLINE payment created PAID and applied at once. */
@@ -37,17 +47,7 @@ export class ManualPaymentService {
     input: AdminPaymentInput,
     now = new Date(),
   ): Promise<SubscriptionPayment> {
-    const amount = MoneyUtils.quantize(input.amount);
-    if (amount.lte(0))
-      throw new BadRequestException('amount must be greater than 0');
-    if (
-      input.paidAt.getTime() >
-      now.getTime() + PAYMENT_DATE_FUTURE_TOLERANCE_MS
-    )
-      throw new AppException(
-        ErrorCode.SUBSCRIPTION_PAYMENT_DATE_INVALID,
-        HttpStatus.BAD_REQUEST,
-      );
+    const amount = paidAmount(input, now);
     const [settings, plans] = await Promise.all([
       this.settings.get(),
       this.plans.findAllCached(),
@@ -77,18 +77,8 @@ export class ManualPaymentService {
               settings.defaultCountryCode,
               now,
             ),
-            currency: input.currency.toUpperCase(),
             amount,
-            provider: SubscriptionPaymentProvider.OFFLINE,
-            status: SubscriptionPaymentStatus.PAID,
-            method: input.method,
-            reference: input.reference,
-            adminNote: input.adminNote,
-            paidAt: input.paidAt,
-            confirmedAt: now,
-            confirmedById: input.actor.id,
-            createdById: input.actor.id,
-            createdByRole: input.actor.role,
+            ...recordedByHand(input, now),
           },
         });
       return this.application.apply(
@@ -100,6 +90,62 @@ export class ManualPaymentService {
             paidAt: input.paidAt,
           },
           persist,
+        },
+        input.actor,
+        tx,
+        now,
+      );
+    });
+  }
+
+  /** «Записать оплату» for the AI: any pack and amount. The plan and its term stay. */
+  async recordAiPayment(
+    brandId: string,
+    input: AdminAiPaymentInput,
+    now = new Date(),
+  ): Promise<SubscriptionPayment> {
+    const amount = paidAmount(input, now);
+    const { kind, dialogs } = input;
+    const isUpgrade = kind === AiAddonPaymentKind.UPGRADE;
+    const billingPeriod = isUpgrade ? null : input.billingPeriod;
+    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      const terms = await this.addons.termsOf(
+        subscription,
+        AiFeature.CLIENT_BOOKING,
+        tx,
+        now,
+      );
+      const monthIds = isUpgrade
+        ? AiPackQuoteCalculator.upgradable(terms, dialogs, now).map(
+            ({ id }) => id,
+          )
+        : [];
+      return this.aiApplication.apply(
+        subscription,
+        {
+          terms: {
+            kind,
+            dialogs,
+            billingPeriod,
+            monthIds,
+            paidAt: input.paidAt,
+          },
+          persist: (period) =>
+            tx.subscriptionPayment.create({
+              data: {
+                ...period,
+                subscriptionId: subscription.id,
+                brandId,
+                purpose: SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
+                billingPeriod,
+                addonKind: kind,
+                addonDialogs: dialogs,
+                addonPeriodIds: monthIds,
+                countryCode: subscription.countryCode,
+                amount,
+                ...recordedByHand(input, now),
+              },
+            }),
         },
         input.actor,
         tx,
@@ -178,4 +224,41 @@ export class ManualPaymentService {
       );
     });
   }
+}
+
+type RecordedPayment = Omit<AdminPaymentInput, 'plan' | 'billingPeriod'>;
+
+function paidAmount(
+  { amount: value, paidAt }: RecordedPayment,
+  now: Date,
+): Prisma.Decimal {
+  const amount = MoneyUtils.quantize(value);
+  if (amount.lte(0))
+    throw new BadRequestException('amount must be greater than 0');
+  if (paidAt.getTime() > now.getTime() + PAYMENT_DATE_FUTURE_TOLERANCE_MS)
+    throw new AppException(
+      ErrorCode.SUBSCRIPTION_PAYMENT_DATE_INVALID,
+      HttpStatus.BAD_REQUEST,
+    );
+  return amount;
+}
+
+/** The columns of an OFFLINE payment that is PAID from the start. */
+function recordedByHand(
+  { currency, method, reference, adminNote, paidAt, actor }: RecordedPayment,
+  now: Date,
+) {
+  return {
+    currency: currency.toUpperCase(),
+    provider: SubscriptionPaymentProvider.OFFLINE,
+    status: SubscriptionPaymentStatus.PAID,
+    method,
+    reference,
+    adminNote,
+    paidAt,
+    confirmedAt: now,
+    confirmedById: actor.id,
+    createdById: actor.id,
+    createdByRole: actor.role,
+  };
 }

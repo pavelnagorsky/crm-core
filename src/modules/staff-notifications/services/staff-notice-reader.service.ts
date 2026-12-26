@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Location } from '@prisma/client';
+import { BookingChannel, Location } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { BookingStaffNoticeRow } from '../../bookings/interfaces/booking-staff-notice-row.interface.js';
 import { BookingStaffNoticeReadService } from '../../bookings/services/read/booking-staff-notice-read.service.js';
@@ -159,6 +159,7 @@ function noticeBooking(row: BookingStaffNoticeRow): StaffNoticeBooking {
     locationId: row.locationId,
     status: row.status,
     deleted: row.deletedAt !== null,
+    viaBot: row.channel === BookingChannel.BOT,
     startAt: row.startAt,
     endAt: row.endAt,
     clientFirstName: row.clientFirstName,

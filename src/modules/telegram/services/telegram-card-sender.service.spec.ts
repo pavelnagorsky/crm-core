@@ -29,6 +29,7 @@ const screen = (version = '1'): TelegramScreen => ({
     url: null,
     supportUrl: null,
     freed: null,
+    links: [],
   },
 });
 

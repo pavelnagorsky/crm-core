@@ -5,6 +5,7 @@ import {
   SubscriptionPayment,
   SubscriptionPaymentMethod,
   SubscriptionPaymentProvider,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { NOW, SOLO } from '../../testing/admin-billing.fixtures.js';
@@ -18,10 +19,14 @@ function payment(
     number: 123,
     subscriptionId: 'sub-brand-1',
     brandId: 'brand-1',
+    purpose: SubscriptionPaymentPurpose.PLAN,
     planId: SOLO.id,
     planName: 'Solo',
     billingPeriod: BillingPeriod.MONTH,
     countryCode: 'BY',
+    addonKind: null,
+    addonDialogs: null,
+    addonPeriodIds: [],
     currency: 'BYN',
     amount: new Prisma.Decimal('25'),
     provider: SubscriptionPaymentProvider.OFFLINE,

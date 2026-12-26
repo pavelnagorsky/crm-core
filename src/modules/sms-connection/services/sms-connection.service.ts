@@ -27,7 +27,6 @@ import {
   SmsBalanceLow,
   SmsServiceFailed,
 } from '../events/sms-connection.events.js';
-import { SMS_DEFAULT_REMINDERS } from '../constants/sms-default-reminders.constants.js';
 import { SMS_TAKEN_STATUSES } from '../constants/sms-taken-statuses.constants.js';
 import { ActiveSmsConnection } from '../interfaces/active-sms-connection.interface.js';
 import { SmsConnectionHealth } from '../interfaces/sms-connection-health.interface.js';
@@ -78,8 +77,7 @@ export class SmsConnectionService {
   }
 
   /**
-   * Checks the login again and replaces the connection. The first connection of a location also creates its
-   * default reminders, switched off.
+   * Checks the login again and replaces the connection.
    */
   async connect(
     locationId: string,
@@ -109,25 +107,10 @@ export class SmsConnectionService {
       // Entered again: the next breakdown is news.
       failureNotifiedAt: null,
     };
-    const connection = await this.db.$transaction(async (tx) => {
-      const saved = await tx.smsConnection.upsert({
-        where: { locationId },
-        create: { locationId, ...data },
-        update: data,
-      });
-      // The reminders belong to client notifications; created here so they appear with the first connection.
-      const reminders = await tx.locationSmsReminder.count({
-        where: { locationId },
-      });
-      if (reminders === 0)
-        await tx.locationSmsReminder.createMany({
-          data: SMS_DEFAULT_REMINDERS.map((reminder) => ({
-            ...reminder,
-            locationId,
-          })),
-          skipDuplicates: true,
-        });
-      return saved;
+    const connection = await this.db.smsConnection.upsert({
+      where: { locationId },
+      create: { locationId, ...data },
+      update: data,
     });
     return { connection, balance: await gateway.balance() };
   }
@@ -165,8 +148,10 @@ export class SmsConnectionService {
     });
     return {
       status: connection?.status ?? null,
-      lowBalance: connection?.lowBalanceNotifiedAt !== null && connection !== null,
-      serviceFailed: connection?.failureNotifiedAt !== null && connection !== null,
+      lowBalance:
+        connection?.lowBalanceNotifiedAt !== null && connection !== null,
+      serviceFailed:
+        connection?.failureNotifiedAt !== null && connection !== null,
     };
   }
 

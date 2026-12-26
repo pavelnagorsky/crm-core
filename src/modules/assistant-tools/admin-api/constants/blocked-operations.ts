@@ -178,6 +178,57 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
   },
   // The payment details owners pay to and the admin's payment email.
   { method: 'PUT', template: '/admin/billing/settings', reason: MONEY },
+  // Private talks of clients: only their salon reads them and answers.
+  {
+    method: '*',
+    template: '/locations/{locationId}/client-dialogs',
+    prefix: true,
+    reason: SERVICE,
+  },
+  // Bots of salons: their process, their life, and the AI the salon pays for.
+  {
+    method: '*',
+    template: '/client-bot',
+    prefix: true,
+    reason: SERVICE,
+  },
+  {
+    method: 'POST',
+    template: '/brands/{brandId}/client-bot',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'PUT',
+    template: '/brands/{brandId}/client-bot',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'DELETE',
+    template: '/brands/{brandId}/client-bot',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/client-bots',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/subscriptions/{brandId}/ai',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'PUT',
+    template: '/admin/subscriptions/{brandId}/ai',
+    prefix: true,
+    reason: MONEY,
+  },
+  { method: 'PUT', template: '/admin/ai-packs', reason: MONEY },
   { method: 'DELETE', template: '/brands/{brandId}', reason: MONEY },
   { method: '*', template: '/health', prefix: true, reason: SERVICE },
   { method: '*', template: '/metrics', prefix: true, reason: SERVICE },

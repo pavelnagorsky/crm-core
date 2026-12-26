@@ -1,5 +1,10 @@
 import { HttpStatus } from '@nestjs/common';
-import { BillingActorRole, BillingPlanStatus, Prisma } from '@prisma/client';
+import {
+  BillingActorRole,
+  BillingPlanStatus,
+  Prisma,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -141,6 +146,7 @@ describe('AdminSubscriptionBillingService', () => {
       if (closes)
         expect(ctx.requests.cancelPending).toHaveBeenCalledWith(
           expect.anything(),
+          SubscriptionPaymentPurpose.PLAN,
           expect.anything(),
           'terms_changed',
           TX,
@@ -163,6 +169,7 @@ describe('AdminSubscriptionBillingService', () => {
 
       expect(ctx.requests.cancelPending).toHaveBeenCalledWith(
         current,
+        SubscriptionPaymentPurpose.PLAN,
         { id: 'admin-1', role: BillingActorRole.ADMIN },
         'plan_changed',
         TX,

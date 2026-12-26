@@ -900,7 +900,7 @@ type PaymentNextAction =
 | Метод | Путь | Описание |
 | --- | --- | --- |
 | GET | `/admin/billing/settings` | Настройки |
-| PUT | `/admin/billing/settings` | `defaultCountryCode`, `trialDays`, `graceDays`, `reminderDaysBefore`, `paymentRequestTtlDays`, `pendingRequestGraceDays`, `enforcementEnabled`, `aiDailySpendingLimit` (долларов в день на функцию ИИ, без поля не меняется). |
+| PUT | `/admin/billing/settings` | `defaultCountryCode`, `trialDays`, `graceDays`, `reminderDaysBefore`, `paymentRequestTtlDays`, `pendingRequestGraceDays`, `enforcementEnabled`, `aiDailySpendingLimit` и `aiClientDailySpendingLimit` (долларов в день на ИИ для команды и на ИИ для клиентов, без поля не меняются). |
 
 **Подписки**
 
@@ -1196,9 +1196,26 @@ interface PaymentProvider {
 8. Вебхук: сырое тело (`rawBody`) для подписи, без общего лимита запросов, `FAILED` не окончательный.
 9. Мелочи: `paidAt` провайдера не позже «сейчас», одно событие на одно расхождение суммы, порядок блокировок в `expireDue`, письмо админу только для `INSTRUCTIONS`, валюты по провайдерам, возвраты отдельным событием и `refundedAt`.
 
-#### Платные ИИ-боты для клиентов
+#### ИИ для клиентов
 
-Отдельная покупка рядом с тарифом: у платежа появляется назначение, `planId` и `billingPeriod` становятся необязательными, таблица `SubscriptionAddon` хранит срок, лимиты - по функциям, одна открытая заявка - на назначение. Потолок расхода на ИИ общий. Подробности: `crm-frontend/docs/team-bot-tech-plan.md`.
+Отдельная покупка рядом с тарифом, сделана до онлайн-оплаты. Продукт: `crm-frontend/docs/client-bot-plan.md`, раздел 8, код: `client-bot-tech-plan.md`, раздел 10.
+
+- `SubscriptionPayment.purpose`: `PLAN` или `AI_CLIENT_BOOKING`. У `PLAN` в базе обязательны `planId`, `planName` и `billingPeriod`, у ИИ - `addonKind` и `addonDialogs`.
+- Открытая заявка одна на назначение. Оплата ИИ не меняет тариф, его срок, льготные дни и «Сеть».
+- `confirm()` и «Записать оплату» общие, дальше развилка: `PaymentApplicationService` или `AiPaymentApplicationService`. Вебхук ничего не знает о назначении.
+- Проба и свои условия - `AiAddon`, оплаченные месяцы - `AiAddonPeriod`, пакеты и цены - `AiPack`, `AiPackPrice`. Расход считает `ai-allowance`, не биллинг.
+- Больший пакет (`UPGRADE`) - доплата за оплаченные месяцы. Заявка живёт не дольше первого из них, позже - `409 AI_UPGRADE_OUTDATED`. Онлайн-провайдеру нужен тот же срок у страницы оплаты.
+- Напоминания `AI_TRIAL_ENDING` и `AI_PERIOD_ENDING` за 3 дня и в последний день, `AiNoticesCron`.
+- Потолок расхода у каждой функции ИИ свой: у ИИ для команды `aiDailySpendingLimit`, неоплаченные бренды стоят с половины; у ИИ для клиентов `aiClientDailySpendingLimit`, пробы стоят с половины, оплаченные - с двойной суммы. Письма о второй - на половине и на всей сумме.
+
+| Метод | Путь | Что делает |
+|---|---|---|
+| GET, PUT | `/admin/ai-packs` | Размеры и цены пакетов |
+| GET | `/admin/subscriptions/:brandId/ai` | Срок, проба, месяцы с расходом, стоимость, платежи |
+| POST | `/admin/subscriptions/:brandId/ai/payments` | «Записать оплату» за ИИ |
+| POST | `/admin/subscriptions/:brandId/ai/days` | «Подарить дни» |
+| POST | `/admin/subscriptions/:brandId/ai/return-dialogs` | «Вернуть диалоги» этого месяца или пробы |
+| PUT | `/admin/subscriptions/:brandId/ai` | Свой пакет, включить и выключить |
 
 #### Осознанно оставлено
 

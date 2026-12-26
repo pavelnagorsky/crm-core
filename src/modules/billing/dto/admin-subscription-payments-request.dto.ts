@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   SubscriptionPaymentProvider,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import {
@@ -41,6 +42,14 @@ export class AdminSubscriptionPaymentsRequestDto extends PaginationRequestDto<Su
   @IsArray()
   @IsEnum(SubscriptionPaymentProvider, { each: true })
   provider?: SubscriptionPaymentProvider[];
+
+  @ApiPropertyOptional({
+    enum: SubscriptionPaymentPurpose,
+    enumName: 'SubscriptionPaymentPurpose',
+  })
+  @IsOptional()
+  @IsEnum(SubscriptionPaymentPurpose)
+  purpose?: SubscriptionPaymentPurpose;
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

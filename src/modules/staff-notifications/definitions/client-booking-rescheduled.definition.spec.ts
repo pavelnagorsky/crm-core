@@ -1,5 +1,9 @@
 import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
-import { BookingStatus, StaffNotificationKind, StaffKind } from '@prisma/client';
+import {
+  BookingStatus,
+  StaffNotificationKind,
+  StaffKind,
+} from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { StaffBookingEvent } from '../../notifications/enums/staff-booking-event.enum.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
@@ -12,6 +16,7 @@ function notice(status: BookingStatus): StaffNoticeBooking {
     locationId: 'l1',
     status,
     deleted: false,
+    viaBot: false,
     startAt: new Date('2026-12-06T10:00:00Z'),
     endAt: new Date('2026-12-06T11:00:00Z'),
     clientFirstName: 'Анна',
@@ -52,9 +57,12 @@ const event = {
 };
 
 async function content(status: BookingStatus) {
-  const composed = await clientBookingRescheduled.compose(event as never, {
-    booking: vi.fn().mockResolvedValue(notice(status)),
-  } as never);
+  const composed = await clientBookingRescheduled.compose(
+    event as never,
+    {
+      booking: vi.fn().mockResolvedValue(notice(status)),
+    } as never,
+  );
   return composed!.content({} as never)!;
 }
 

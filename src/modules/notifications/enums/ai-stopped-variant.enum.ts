@@ -4,4 +4,8 @@ export enum AiStoppedVariant {
   TRIAL = 'TRIAL',
   /** Of a month: new ones come with the next month. */
   REQUESTS = 'REQUESTS',
+  /** The AI for clients: dialogues of the trial. */
+  CLIENT_TRIAL = 'CLIENT_TRIAL',
+  /** The AI for clients: dialogues of a paid month. */
+  CLIENT_PACK = 'CLIENT_PACK',
 }

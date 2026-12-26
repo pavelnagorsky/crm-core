@@ -23,6 +23,7 @@ export const SETTINGS: BillingSettings = {
   pendingRequestGraceDays: 3,
   enforcementEnabled: true,
   aiDailySpendingLimit: 10,
+  aiClientDailySpendingLimit: 20,
   updatedAt: NOW,
   updatedById: null,
 };

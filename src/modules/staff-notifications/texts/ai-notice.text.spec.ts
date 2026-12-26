@@ -1,4 +1,4 @@
-import { AiNoticeKind, StaffNotificationKind } from '@prisma/client';
+import { AiFeature, AiNoticeKind, StaffNotificationKind } from '@prisma/client';
 import { StaffNotificationTextContext } from '../interfaces/staff-notification-text-context.interface.js';
 import { aiNoticeText } from './ai-notice.text.js';
 
@@ -8,10 +8,16 @@ const context = {
   place: 'Локон',
 } as StaffNotificationTextContext;
 
-function text(notice: AiNoticeKind, used: number, renewsOn: string | null) {
+function text(
+  notice: AiNoticeKind,
+  used: number,
+  renewsOn: string | null,
+  feature?: AiFeature,
+) {
   const { title, lines } = aiNoticeText(
     {
       kind: StaffNotificationKind.AI_NOTICE,
+      feature,
       notice,
       requests: { used, limit: 1_000, renewsOn },
     },
@@ -42,5 +48,30 @@ describe('aiNoticeText', () => {
       'После оплаты тарифа запросов станет больше',
       'Остальное в боте работает',
     ]);
+  });
+
+  it.each([
+    [
+      AiNoticeKind.REQUESTS_LOW,
+      '2027-01-14',
+      [
+        'Диалоги с ИИ заканчиваются',
+        'Использовано 120 из 1 000',
+        'Возьмите больший пакет или напишите нам',
+      ],
+    ],
+    [
+      AiNoticeKind.REQUESTS_OVER,
+      null,
+      [
+        'Пробные диалоги с ИИ закончились',
+        'Выберите пакет, чтобы ИИ отвечал дальше',
+        'Бот для клиентов записывает кнопками',
+      ],
+    ],
+  ])('dialogues of the AI for clients: %s', (notice, renewsOn, lines) => {
+    expect(text(notice, 120, renewsOn, AiFeature.CLIENT_BOOKING)).toEqual(
+      lines,
+    );
   });
 });

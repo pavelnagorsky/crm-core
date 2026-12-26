@@ -47,6 +47,7 @@ describe('PaymentConfirmationService', () => {
       m.events as never,
       m.application,
       m.providers,
+      {} as never,
     );
     m.db.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
     m.tx.subscriptionPayment.findUniqueOrThrow.mockResolvedValue(

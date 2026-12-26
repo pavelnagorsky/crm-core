@@ -19,12 +19,15 @@ export interface BookingChannels {
 const CHANNELS: readonly BookingReportChannel[] = [
   BookingReportChannel.PUBLIC_PAGE,
   BookingReportChannel.WIDGET,
+  BookingReportChannel.BOT,
   BookingReportChannel.ADMIN,
   BookingReportChannel.STAFF,
 ];
 
-/** The four report channels from the grouped rows; a channel without bookings is listed with zeros. */
-export function bookingChannels(rows: readonly BookingChannelRow[]): BookingChannels {
+/** The report channels from the grouped rows; a channel without bookings is listed with zeros. */
+export function bookingChannels(
+  rows: readonly BookingChannelRow[],
+): BookingChannels {
   const count = new Map<BookingReportChannel, number>();
   const cancelled = new Map<BookingReportChannel, number>();
   let online = 0;

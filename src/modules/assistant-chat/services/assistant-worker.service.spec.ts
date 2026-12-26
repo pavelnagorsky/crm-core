@@ -7,7 +7,7 @@ import {
   ANSWER_TIMEOUT_MS,
   STOP_CHECK_MS,
 } from '../constants/assistant-chat.constants.js';
-import { AiModel } from '../model/ai-model.js';
+import { AiModel } from '../../ai-model/ai-model.js';
 import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 import { AssistantDialogService } from './assistant-dialog.service.js';
 import { AssistantRequestsService } from './assistant-requests.service.js';

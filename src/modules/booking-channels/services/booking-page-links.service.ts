@@ -5,6 +5,7 @@ import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
 import { BookingPageScope } from '../enums/booking-page-scope.enum.js';
 import { BookingPageLink } from '../interfaces/booking-page-link.interface.js';
+import { PerformersShown } from '../interfaces/performers-shown.interface.js';
 import { bookingPagePath } from '../rules/booking-page-path.js';
 
 /**
@@ -72,6 +73,17 @@ export class BookingPageLinksService {
     return result;
   }
 
+  /** Whom each page lets a guest see and pick. */
+  async performersShown(
+    pageIds: readonly string[],
+  ): Promise<Map<string, PerformersShown>> {
+    const pages = await this.db.bookingPage.findMany({
+      where: { id: { in: [...new Set(pageIds)] } },
+      select: { id: true, showStaff: true, showResources: true },
+    });
+    return new Map(pages.map(({ id, ...shown }) => [id, shown]));
+  }
+
   /**
    * The path of a published page for a location of it: the slug of a location page, the location
    * address in a network page; null when the page is not published or the location left it.
@@ -98,6 +110,8 @@ export class BookingPageLinksService {
     if (!page) return null;
     if (page.scope === BookingPageScope.LOCATION) return page.slug;
     const [member] = page.locations;
-    return member ? bookingPagePath(page.slug, member.location.bookingSlug) : null;
+    return member
+      ? bookingPagePath(page.slug, member.location.bookingSlug)
+      : null;
   }
 }

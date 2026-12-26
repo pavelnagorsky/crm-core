@@ -16,4 +16,6 @@ export interface StaffNotificationBookingData {
   previousStartAt: string | null;
   /** A client move the salon confirms again; absent on other notifications. */
   awaitsConfirmation?: boolean;
+  /** Made in the Telegram bot of the business; absent on other bookings. */
+  viaBot?: boolean;
 }

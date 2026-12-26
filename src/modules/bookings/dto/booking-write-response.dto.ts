@@ -9,7 +9,7 @@ export class BookingWriteResponseDto extends IdResponseDto {
     type: () => BookingClientNoticeDto,
     nullable: true,
     description:
-      'The email this change queued for the client; null when the client will not be emailed',
+      'What the client will be told about this change; null when nothing',
   })
   clientNotice: BookingClientNoticeDto | null;
 

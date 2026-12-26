@@ -26,6 +26,8 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     startAt: new Date('2026-12-06T10:00:00Z'),
     endAt: new Date('2026-12-06T11:00:00Z'),
     createdAt: new Date('2026-12-04T10:00:00Z'),
+    clientId: null,
+    byAbonement: false,
     clientPhone: null,
     clientEmail: 'anna@example.com',
     clientFirstName: 'Анна',

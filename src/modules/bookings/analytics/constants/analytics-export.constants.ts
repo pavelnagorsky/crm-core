@@ -6,6 +6,7 @@ import { SourcesFunnelStep } from '../enums/sources-funnel-step.enum.js';
 export const BOOKING_CHANNEL_LABELS: Record<BookingReportChannel, string> = {
   [BookingReportChannel.PUBLIC_PAGE]: 'Страница записи',
   [BookingReportChannel.WIDGET]: 'Виджет на сайте',
+  [BookingReportChannel.BOT]: 'Бот в Telegram',
   [BookingReportChannel.ADMIN]: 'Администратор',
   [BookingReportChannel.STAFF]: 'Сотрудник',
 };

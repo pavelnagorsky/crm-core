@@ -63,5 +63,17 @@ export function defaultClientNotifications(
     textSeriesLeft: null,
     smsWaitlistEnrolled: false,
     textWaitlistEnrolled: null,
+    telegramSelfBooked: true,
+    telegramSelfRescheduled: true,
+    telegramStaffCreated: true,
+    telegramStaffRescheduled: true,
+    telegramStaffCancelled: true,
+    telegramSessionStaffChanged: true,
+    telegramSessionCancelled: true,
+    telegramSeriesEnrolled: true,
+    telegramSeriesChanged: true,
+    telegramSeriesEnded: true,
+    telegramSeriesLeft: true,
+    telegramWaitlistEnrolled: true,
   };
 }

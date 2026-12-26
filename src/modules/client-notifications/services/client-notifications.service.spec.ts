@@ -1,4 +1,4 @@
-import { SmsReminderKind } from '@prisma/client';
+import { ClientBot, ClientBotStatus, SmsReminderKind } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import { SMS_DEFAULT_TEXTS } from '../constants/sms-default-texts.js';
@@ -74,7 +74,7 @@ function dto(
   };
 }
 
-function setup() {
+function setup(bot: Partial<ClientBot> | null = null) {
   const settings = {
     get: vi.fn().mockResolvedValue(defaultClientNotifications('l1')),
     reminders: vi.fn().mockResolvedValue([]),
@@ -99,6 +99,10 @@ function setup() {
     connections as unknown as SmsConnectionFacade,
     locations as unknown as SmsLocationService,
     { resyncLocation: vi.fn().mockResolvedValue(undefined) } as never,
+    {
+      getBookingSettings: vi.fn().mockResolvedValue({ brandId: 'brand' }),
+    } as never,
+    { opened: vi.fn().mockResolvedValue(bot) } as never,
   );
   return { service, settings };
 }
@@ -111,6 +115,31 @@ async function codeOf(promise: Promise<unknown>) {
     payload: (error as AppException).payload,
   };
 }
+
+describe('ClientNotificationsService.view', () => {
+  const working = {
+    status: ClientBotStatus.ACTIVE,
+    stoppedAt: null,
+    brokenAt: null,
+  };
+
+  it('tells whether the brand has a bot and whether it sends now', async () => {
+    const clientBot = async (bot: Partial<ClientBot> | null) =>
+      (await setup(bot).service.view('l1')).clientBot;
+
+    expect(await clientBot(null)).toBeNull();
+    expect(await clientBot(working)).toEqual({ sendsNow: true });
+    expect(
+      await clientBot({ ...working, status: ClientBotStatus.PAUSED }),
+    ).toEqual({ sendsNow: false });
+    expect(await clientBot({ ...working, stoppedAt: new Date() })).toEqual({
+      sendsNow: false,
+    });
+    expect(await clientBot({ ...working, brokenAt: new Date() })).toEqual({
+      sendsNow: false,
+    });
+  });
+});
 
 describe('ClientNotificationsService.update', () => {
   it('saves switches, texts and reminders in order, dropping foreign values', async () => {
@@ -140,6 +169,7 @@ describe('ClientNotificationsService.update', () => {
         days: 1,
         time: '12:00',
         hours: null,
+        telegram: false,
       },
       {
         enabled: false,
@@ -147,6 +177,7 @@ describe('ClientNotificationsService.update', () => {
         days: null,
         time: null,
         hours: 1,
+        telegram: false,
       },
     ]);
   });

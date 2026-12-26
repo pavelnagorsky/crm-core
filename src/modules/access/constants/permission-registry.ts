@@ -371,8 +371,9 @@ export const PERMISSION_REGISTRY: Readonly<
       ),
     },
   },
+  // Of a location: pages and widgets; of the brand: its bot in Telegram.
   [Claim.BOOKING_CHANNEL]: {
-    scope: PermissionScope.LOCATION,
+    scope: PermissionScope.BRAND_OR_LOCATION,
     actions: {
       [PermissionAccess.READ]: action([BusinessRole.MANAGER]),
       [PermissionAccess.WRITE]: action(

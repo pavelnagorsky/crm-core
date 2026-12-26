@@ -11,6 +11,7 @@ import {
   memberAbonementEndedText,
   waitlistEnrolledText,
 } from './booking.texts.js';
+import { clientBotNoticeText, clientWaitingText } from './client-bot.texts.js';
 import { aiNoticeText } from './ai-notice.text.js';
 import { invitationAcceptedText } from './invitation-accepted.text.js';
 import { lowStockText } from './low-stock.text.js';
@@ -63,6 +64,10 @@ export function staffNotificationText(
       return subscriptionNoticeText(data, context);
     case StaffNotificationKind.AI_NOTICE:
       return aiNoticeText(data, context);
+    case StaffNotificationKind.CLIENT_WAITING:
+      return clientWaitingText(data, context);
+    case StaffNotificationKind.CLIENT_BOT_NOTICE:
+      return clientBotNoticeText(data, context);
     case StaffNotificationKind.REQUESTS_UNANSWERED:
       return requestsUnansweredText(data, context);
     case StaffNotificationKind.SCHEDULE_ENDING:

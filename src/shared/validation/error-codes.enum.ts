@@ -1672,6 +1672,26 @@ export const ErrorCode = {
     code: 'AI_PAUSED',
     message: 'The AI is paused for everybody until midnight',
   },
+  AI_TRIAL_USED: {
+    code: 'AI_TRIAL_USED',
+    message: 'The trial of this AI has been used by the business or its owner',
+  },
+  AI_PACK_NOT_AVAILABLE: {
+    code: 'AI_PACK_NOT_AVAILABLE',
+    message: 'This pack of dialogues has no price for the business',
+  },
+  AI_QUOTE_CHANGED: {
+    code: 'AI_QUOTE_CHANGED',
+    message: 'The amount has changed since it was shown',
+  },
+  AI_UPGRADE_OUTDATED: {
+    code: 'AI_UPGRADE_OUTDATED',
+    message: 'The months of this bigger pack are over or have changed',
+  },
+  AI_NO_PERIOD: {
+    code: 'AI_NO_PERIOD',
+    message: 'The AI has no trial or paid month now',
+  },
   AI_DAILY_LIMIT: {
     code: 'AI_DAILY_LIMIT',
     message: 'The person has used all their requests to the AI for today',
@@ -1687,6 +1707,63 @@ export const ErrorCode = {
   TELEGRAM_NOT_CONNECTED: {
     code: 'TELEGRAM_NOT_CONNECTED',
     message: 'This Telegram is not connected to a Klendo user',
+  },
+  TELEGRAM_UNAVAILABLE: {
+    code: 'TELEGRAM_UNAVAILABLE',
+    message: 'Telegram does not answer now',
+  },
+  CLIENT_BOT_NOT_FOUND: {
+    code: 'CLIENT_BOT_NOT_FOUND',
+    message: 'The business has no such bot',
+  },
+  CLIENT_BOT_NOT_READY: {
+    code: 'CLIENT_BOT_NOT_READY',
+    message: 'Online booking is not ready for the bot',
+  },
+  CLIENT_BOT_BROKEN: {
+    code: 'CLIENT_BOT_BROKEN',
+    message: 'Telegram does not take the token of the bot',
+  },
+  CLIENT_BOT_STOPPED: {
+    code: 'CLIENT_BOT_STOPPED',
+    message: 'Klendo has stopped the bot of the business',
+  },
+  CLIENT_BOT_GONE: {
+    code: 'CLIENT_BOT_GONE',
+    message: 'The bot is deleted in Telegram or is not managed by Klendo',
+  },
+  CLIENT_BOT_LOGO_INVALID: {
+    code: 'CLIENT_BOT_LOGO_INVALID',
+    message: 'The logo must be JPG, PNG or WEBP up to 5 MB',
+  },
+  CLIENT_BOT_VISIT_LIMIT: {
+    code: 'CLIENT_BOT_VISIT_LIMIT',
+    message: 'The person has made as many bookings in the bot as it allows',
+  },
+  CLIENT_BOT_PHONE_INVALID: {
+    code: 'CLIENT_BOT_PHONE_INVALID',
+    message: 'Telegram gave no phone',
+  },
+  CLIENT_DIALOG_NOT_FOUND: {
+    code: 'CLIENT_DIALOG_NOT_FOUND',
+    message: 'There is no such person in the bot of this location',
+  },
+  CLIENT_DIALOG_TAKEN: {
+    code: 'CLIENT_DIALOG_TAKEN',
+    message: 'Another employee answers this client now',
+  },
+  CLIENT_DIALOG_MUTED: {
+    code: 'CLIENT_DIALOG_MUTED',
+    message: 'The salon does not answer this person: allow it first',
+  },
+  CLIENT_DIALOG_UNREACHABLE: {
+    code: 'CLIENT_DIALOG_UNREACHABLE',
+    message: 'The person has blocked the bot, or the bot is off in Telegram',
+  },
+  CLIENT_DIALOG_NO_PHONE: {
+    code: 'CLIENT_DIALOG_NO_PHONE',
+    message:
+      'The person has not confirmed a phone: there is nothing to tie to a client',
   },
   TELEGRAM_BRAND_CLOSED: {
     code: 'TELEGRAM_BRAND_CLOSED',

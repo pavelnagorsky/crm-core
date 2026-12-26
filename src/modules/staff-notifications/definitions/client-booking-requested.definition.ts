@@ -31,5 +31,10 @@ export const clientBookingRequested = defineStaffNotification({
   data: ({ booking }) =>
     bookingData(StaffNotificationKind.BOOKING_REQUESTED, booking),
   link: ({ booking }) => bookingLink(booking.locationId, booking.id),
-  email: staffBookingEmail(StaffBookingEvent.REQUESTED),
+  email: (context) =>
+    staffBookingEmail(
+      'viaBot' in context.data && context.data.viaBot
+        ? StaffBookingEvent.REQUESTED_IN_BOT
+        : StaffBookingEvent.REQUESTED,
+    )(context),
 });

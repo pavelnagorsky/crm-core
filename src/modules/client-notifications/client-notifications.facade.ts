@@ -8,7 +8,10 @@ import {
 } from '@prisma/client';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
-import { SMS_BONUS_KINDS, SMS_DEFAULT_TEXTS } from './constants/sms-default-texts.js';
+import {
+  SMS_BONUS_KINDS,
+  SMS_DEFAULT_TEXTS,
+} from './constants/sms-default-texts.js';
 import {
   CERTIFICATE_LINK_TEXT_FIELD,
   smsEventSetting,
@@ -18,9 +21,9 @@ import { BookingSmsOutlook } from './interfaces/booking-sms-outlook.interface.js
 import { BookingSmsSummary } from './interfaces/booking-sms-summary.interface.js';
 import { BookingNoticeBooking } from './interfaces/booking-notice-booking.interface.js';
 import { BookingNoticeContact } from './interfaces/booking-notice-contact.interface.js';
-import { BookingNoticeSubject } from './interfaces/booking-notice-subject.interface.js';
 import { KnownBooking } from './interfaces/known-booking.interface.js';
 import { PendingNotice } from './interfaces/pending-notice.interface.js';
+import { PendingNoticeBooking } from './interfaces/pending-notice-booking.type.js';
 import { QueueAbonementSmsInput } from './interfaces/queue-abonement-sms-input.interface.js';
 import { QueueBonusSmsInput } from './interfaces/queue-bonus-sms-input.interface.js';
 import { SmsBonusKind } from './interfaces/sms-bonus-kind.interface.js';
@@ -28,6 +31,7 @@ import { QueueMailingSmsInput } from './interfaces/queue-mailing-sms-input.inter
 import { SmsLengthContext } from './interfaces/sms-length-context.interface.js';
 import { SmsSearchResult } from './interfaces/sms-search-result.interface.js';
 import { SmsStatusEntry } from './interfaces/sms-status-entry.interface.js';
+import { ClientNoticeChannel } from './enums/client-notice-channel.enum.js';
 import { SmsTextFamily } from './enums/sms-text-family.enum.js';
 import { SmsTextProblem } from './enums/sms-text-problem.enum.js';
 import { composeMailingSms } from './rules/sms-mailing-compose.rules.js';
@@ -39,6 +43,7 @@ import { composeBonusSms } from './rules/sms-bonus-compose.rules.js';
 import { composeCertificateSms } from './rules/sms-certificate-compose.rules.js';
 import { eventSendAt } from './rules/sms-night.rules.js';
 import { confirmationIsTold } from './rules/booking-notice.rules.js';
+import { BookingMessengerService } from './services/booking-messenger.service.js';
 import { BookingNoticePreviewService } from './services/booking-notice-preview.service.js';
 import { BookingNoticeService } from './services/booking-notice.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
@@ -76,6 +81,7 @@ export class ClientNotificationsFacade {
     private readonly noticePreview: BookingNoticePreviewService,
     private readonly smsOutlook: BookingSmsOutlookService,
     private readonly tests: SmsTestService,
+    private readonly messenger: BookingMessengerService,
   ) {}
 
   /** What the client knows of the booking, read before a write whose events change it. */
@@ -85,14 +91,14 @@ export class ClientNotificationsFacade {
 
   /** The notices of staff changes still waiting to go to the clients, by booking id. */
   pendingNotices(
-    bookings: readonly (BookingNoticeSubject & { id: string })[],
+    bookings: readonly PendingNoticeBooking[],
   ): Promise<Map<string, PendingNotice>> {
     return this.noticePreview.pending(bookings, new Date());
   }
 
   /** The notice still waiting to go to the client of the booking, null when none. */
   async pendingNotice(
-    booking: BookingNoticeSubject & { id: string },
+    booking: PendingNoticeBooking,
   ): Promise<PendingNotice | null> {
     return (await this.pendingNotices([booking])).get(booking.id) ?? null;
   }
@@ -108,6 +114,19 @@ export class ClientNotificationsFacade {
     at: Date,
   ): Promise<PendingNotice | null> {
     return this.noticePreview.expected(known, booking, at);
+  }
+
+  /** Where the answer to a request will go, beside the email; null - nowhere. */
+  confirmationChannel(
+    booking: BookingNoticeBooking,
+    at: Date,
+  ): Promise<ClientNoticeChannel | null> {
+    return this.messenger.channel(
+      { ...booking, status: BookingStatus.CONFIRMED },
+      SmsMessageKind.REQUEST_CONFIRMED,
+      null,
+      at,
+    );
   }
 
   /**
@@ -137,7 +156,7 @@ export class ClientNotificationsFacade {
     return this.messages.latestOfKind(bookingId, SmsMessageKind.REVIEW_REQUEST);
   }
 
-  /** The SMS the guest of the booking will get from now on, for the guest booking screen. */
+  /** The messages the guest of the booking will get from now on, by the bot of the salon or by SMS, for the guest booking screen. */
   bookingSmsOutlook(bookingId: string): Promise<BookingSmsOutlook> {
     return this.smsOutlook.outlook(bookingId);
   }
@@ -273,7 +292,9 @@ export class ClientNotificationsFacade {
    */
   async bonusSmsOn(locationId: string): Promise<boolean> {
     const row = await this.settings.get(locationId);
-    const anyOn = SMS_BONUS_KINDS.some((kind) => row[smsEventSetting(kind).toggle]);
+    const anyOn = SMS_BONUS_KINDS.some(
+      (kind) => row[smsEventSetting(kind).toggle],
+    );
     return anyOn && (await this.smsReady(locationId));
   }
 
@@ -328,7 +349,9 @@ export class ClientNotificationsFacade {
   // ─── Mailings (docs/mailings-api.md) ──────────────────────────────────────
 
   /** Values the length of a mailing text of a brand is checked with; `locationIds` - its active locations, the oldest first. */
-  mailingLengthContext(locationIds: readonly string[]): Promise<SmsLengthContext> {
+  mailingLengthContext(
+    locationIds: readonly string[],
+  ): Promise<SmsLengthContext> {
     return this.locations.mailingLengthContext(locationIds);
   }
 
@@ -388,7 +411,10 @@ export class ClientNotificationsFacade {
   }
 
   /** Mailing tests sent from these locations since then. */
-  countMailingTests(locationIds: readonly string[], since: Date): Promise<number> {
+  countMailingTests(
+    locationIds: readonly string[],
+    since: Date,
+  ): Promise<number> {
     return this.messages.countMailingTests(locationIds, since);
   }
 

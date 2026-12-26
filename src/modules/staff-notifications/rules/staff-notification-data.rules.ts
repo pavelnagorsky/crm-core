@@ -42,6 +42,7 @@ export function bookingData(
     ...visitFields(booking),
     previousStartAt:
       previousStartAt === null ? null : new Date(previousStartAt).toISOString(),
+    ...(booking.viaBot && { viaBot: true }),
   };
 }
 

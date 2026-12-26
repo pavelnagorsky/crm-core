@@ -5,6 +5,7 @@ import {
   Subscription,
   SubscriptionEventType,
   SubscriptionPayment,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
@@ -17,9 +18,12 @@ import { EventPayload } from '../../compute/event-payload.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
 import { SubscriptionPaymentRequested } from '../../events/billing.events.js';
+import { AiPaymentRequestInput } from '../../interfaces/ai-payment-request-input.interface.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { PaymentCancelOptions } from '../../interfaces/payment-cancel-options.interface.js';
 import { PaymentRequestInput } from '../../interfaces/payment-request-input.interface.js';
+import { RequestedPurchase } from '../../interfaces/requested-purchase.type.js';
+import { SubscriptionPrice } from '../../interfaces/subscription-price.interface.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionPeriodService } from '../../subscriptions/services/subscription-period.service.js';
@@ -53,56 +57,58 @@ export class PaymentRequestService {
     tx: Tx,
     now = new Date(),
   ): Promise<SubscriptionPayment> {
-    const settings = await this.settings.read(tx);
-    const provider = this.providers.forOwners();
-    await this.cancelPending(subscription, input.actor, 'replaced', tx);
-    const payment = await tx.subscriptionPayment.create({
-      data: {
-        subscriptionId: subscription.id,
-        brandId: subscription.brandId,
+    const payment = await this.open(
+      subscription,
+      {
+        purpose: SubscriptionPaymentPurpose.PLAN,
         planId: input.plan.id,
         planName: input.plan.name,
         billingPeriod: input.billingPeriod,
-        countryCode: input.price.countryCode,
-        currency: input.price.currency,
-        amount: MoneyUtils.quantize(input.price.amount),
-        provider: provider.code,
         ownerComment: input.comment,
-        expiresAt: TimeUtils.addDaysInTz(
-          now,
-          settings.paymentRequestTtlDays,
-          subscription.timezone,
-        ),
-        createdById: input.actor.id,
-        createdByRole: input.actor.role,
       },
-    });
-    await this.events.record(
-      subscription,
-      SubscriptionEventType.PAYMENT_CREATED,
+      input.price,
       input.actor,
-      EventPayload.payment(payment),
       tx,
+      now,
     );
-    if (provider.capabilities.adminConfirmable)
+    if (this.providers.find(payment.provider)?.capabilities.adminConfirmable)
       await this.periods.extendGraceForRequest(
         subscription,
         input.actor,
         tx,
         now,
       );
-    await this.publisher.publish(tx, SubscriptionPaymentRequested, {
-      brandId: subscription.brandId,
-      actor: BillingActors.audit(input.actor),
-      subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
-      data: { subscriptionId: subscription.id, paymentId: payment.id },
-    });
     return payment;
   }
 
-  /** Cancels the open request of the subscription; returns it when there was one. */
+  /** Request for the AI: another one than of the plan, both may be open. It gives no grace days to anything. */
+  createForAi(
+    subscription: Subscription,
+    { quote, actor }: AiPaymentRequestInput,
+    tx: Tx,
+    now = new Date(),
+  ): Promise<SubscriptionPayment> {
+    return this.open(
+      subscription,
+      {
+        purpose: SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
+        billingPeriod: quote.billingPeriod,
+        addonKind: quote.kind,
+        addonDialogs: quote.dialogs,
+        addonPeriodIds: quote.monthIds,
+      },
+      quote.price,
+      actor,
+      tx,
+      now,
+      quote.validUntil,
+    );
+  }
+
+  /** Cancels the open request of this purpose; returns it when there was one. */
   async cancelPending(
     subscription: Pick<Subscription, 'id' | 'brandId'>,
+    purpose: SubscriptionPaymentPurpose,
     actor: BillingActor,
     reason: string,
     tx: Tx,
@@ -110,6 +116,7 @@ export class PaymentRequestService {
     const pending = await tx.subscriptionPayment.findFirst({
       where: {
         subscriptionId: subscription.id,
+        purpose,
         status: SubscriptionPaymentStatus.PENDING,
       },
     });
@@ -172,16 +179,18 @@ export class PaymentRequestService {
     });
   }
 
-  /** Brand deletion (plan section 4.7): the open request is canceled in the same transaction. */
+  /** Brand deletion (plan section 4.7): the open requests are canceled in the same transaction. */
   async cancelOpenPayments(brandId: string, tx: Tx): Promise<void> {
     const subscription = await this.subscriptions.lock(brandId, tx);
     if (!subscription) return;
-    await this.cancelPending(
-      subscription,
-      BillingActors.system(),
-      'brand_deleted',
-      tx,
-    );
+    for (const purpose of Object.values(SubscriptionPaymentPurpose))
+      await this.cancelPending(
+        subscription,
+        purpose,
+        BillingActors.system(),
+        'brand_deleted',
+        tx,
+      );
   }
 
   /** PENDING past expiresAt → EXPIRED in one statement. Returns the expired payments. */
@@ -207,5 +216,57 @@ export class PaymentRequestService {
     });
     await this.subscriptions.invalidateMany(expired.map((p) => p.brandId));
     return expired;
+  }
+
+  /** A new PENDING request instead of the open one of the same purpose. */
+  private async open(
+    subscription: Subscription,
+    what: RequestedPurchase,
+    price: SubscriptionPrice,
+    actor: BillingActor,
+    tx: Tx,
+    now: Date,
+    validUntil: Date | null = null,
+  ): Promise<SubscriptionPayment> {
+    const settings = await this.settings.read(tx);
+    const dueAt = TimeUtils.addDaysInTz(
+      now,
+      settings.paymentRequestTtlDays,
+      subscription.timezone,
+    );
+    const provider = this.providers.forOwners();
+    await this.cancelPending(subscription, what.purpose, actor, 'replaced', tx);
+    const payment = await tx.subscriptionPayment.create({
+      data: {
+        ...what,
+        subscriptionId: subscription.id,
+        brandId: subscription.brandId,
+        countryCode: price.countryCode,
+        currency: price.currency,
+        amount: MoneyUtils.quantize(price.amount),
+        provider: provider.code,
+        expiresAt: validUntil && validUntil < dueAt ? validUntil : dueAt,
+        createdById: actor.id,
+        createdByRole: actor.role,
+      },
+    });
+    await this.events.record(
+      subscription,
+      SubscriptionEventType.PAYMENT_CREATED,
+      actor,
+      EventPayload.payment(payment),
+      tx,
+    );
+    await this.publisher.publish(tx, SubscriptionPaymentRequested, {
+      brandId: subscription.brandId,
+      actor: BillingActors.audit(actor),
+      subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
+      data: {
+        subscriptionId: subscription.id,
+        paymentId: payment.id,
+        purpose: what.purpose,
+      },
+    });
+    return payment;
   }
 }

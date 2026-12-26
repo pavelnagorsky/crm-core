@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, SubscriptionPaymentStatus } from '@prisma/client';
+import {
+  Prisma,
+  SubscriptionPaymentPurpose,
+  SubscriptionPaymentStatus,
+} from '@prisma/client';
 import { AccessService } from '../../../access/services/access.service.js';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { UserService } from '../../../user/services/user.service.js';
@@ -34,7 +38,10 @@ export class AdminSubscriptionFilter {
         },
       });
     if (dto.hasPendingPayment !== undefined) {
-      const pending = { status: SubscriptionPaymentStatus.PENDING };
+      const pending = {
+        purpose: SubscriptionPaymentPurpose.PLAN,
+        status: SubscriptionPaymentStatus.PENDING,
+      };
       and.push({
         payments: dto.hasPendingPayment ? { some: pending } : { none: pending },
       });

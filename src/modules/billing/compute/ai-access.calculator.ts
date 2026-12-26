@@ -1,7 +1,8 @@
-import { AiFeature, BillingPlan, Subscription } from '@prisma/client';
+import { BillingPlan, Subscription } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AI_FEATURES, AI_TRIAL_PERIOD } from '../constants/ai-features.js';
 import { AiAccess } from '../interfaces/ai-access.interface.js';
+import { PlanAiFeature } from '../interfaces/plan-ai-feature.type.js';
 
 type AiPlan = Pick<BillingPlan, 'aiMonthlyRequests' | 'pricingMode'>;
 type AiSubscription = Pick<
@@ -13,12 +14,12 @@ type AiSubscription = Pick<
   | 'timezone'
 > & { plan: AiPlan | null };
 
-/** The AI is part of the plan: so many requests a month, and one small allowance before the first payment. */
+/** A feature of the AI that is part of the plan: so many requests a month, and one small allowance before the first payment. */
 export class AiAccessCalculator {
   private constructor() {}
 
   static compute(
-    feature: AiFeature,
+    feature: PlanAiFeature,
     subscription: AiSubscription | null,
     isBlocked: boolean,
     now: Date,
@@ -52,7 +53,7 @@ export class AiAccessCalculator {
   }
 
   /** A month of the plan. */
-  static planLimit(feature: AiFeature, plan: AiPlan | null): number {
+  static planLimit(feature: PlanAiFeature, plan: AiPlan | null): number {
     const { limitField, monthlyLimit } = AI_FEATURES[feature];
     return plan?.[limitField] ?? monthlyLimit[plan?.pricingMode ?? 'STANDARD'];
   }

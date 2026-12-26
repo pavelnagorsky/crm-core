@@ -3,6 +3,7 @@ import {
   BillingPeriod,
   BillingPlan,
   SubscriptionNoticeKind,
+  SubscriptionPaymentPurpose,
 } from '@prisma/client';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { SubscriptionEmailData } from '../../../notifications/interfaces/subscription-email-data.interface.js';
@@ -10,6 +11,7 @@ import { SubscriptionAccessEndedNotification } from '../../../notifications/mess
 import { SubscriptionAccessLimitedNotification } from '../../../notifications/messages/subscription-access-limited.notification.js';
 import { SubscriptionPeriodEndingNotification } from '../../../notifications/messages/subscription-period-ending.notification.js';
 import { SubscriptionTrialEndingNotification } from '../../../notifications/messages/subscription-trial-ending.notification.js';
+import { PaymentReference } from '../../compute/payment-reference.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { SubscriptionStateCalculator } from '../../compute/subscription-state.calculator.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
@@ -31,6 +33,9 @@ const PENDING_VARIANT = 'PENDING';
 const REQUESTED_VARIANT = 'REQUESTED';
 /** Trial-ending variant when no standard plan fits the brand: the manager writes first. */
 const DISCUSS_VARIANT = 'DISCUSS';
+/** The AI for clients, which has a term of its own. */
+const AI_VARIANT = 'AI';
+const AI_PENDING_VARIANT = 'AI_PENDING';
 
 /** TRIAL_ENDING, PERIOD_ENDING, ACCESS_ENDED, ACCESS_LIMITED (plan section 9.1). */
 @Injectable()
@@ -57,12 +62,21 @@ export class SubscriptionNoticeMailService {
     due: SubscriptionNoticeDue,
     now = new Date(),
   ): Promise<BillingEmail[]> {
+    const { kind } = due;
+    if (
+      kind === SubscriptionNoticeKind.AI_TRIAL_ENDING ||
+      kind === SubscriptionNoticeKind.AI_PERIOD_ENDING
+    )
+      return this.buildAi(subscription, kind, due.anchorAt, now);
     const brandId = subscription.brandId;
     const [recipients, brandName, settings, pending] = await Promise.all([
       this.sender.owners(brandId),
       this.brands.findName(brandId),
       this.settings.get(),
-      this.payments.findPendingByBrand(brandId),
+      this.payments.findPendingByBrand(
+        brandId,
+        SubscriptionPaymentPurpose.PLAN,
+      ),
     ]);
     if (!recipients.length || !brandName) {
       this.logger.warn(
@@ -97,7 +111,7 @@ export class SubscriptionNoticeMailService {
     );
 
     let create: SubscriptionNotificationFactory;
-    switch (due.kind) {
+    switch (kind) {
       case SubscriptionNoticeKind.TRIAL_ENDING:
         create = (to, d) => new SubscriptionTrialEndingNotification(to, d);
         data.daysLeft = daysLeft;
@@ -134,6 +148,47 @@ export class SubscriptionNoticeMailService {
     if (data.variant === DISCUSS_VARIANT)
       emails.push(...(await this.customPlanMail.needed(subscription)));
     return emails;
+  }
+
+  /** The trial or the paid term of the AI for clients ends: a term and a request of its own. */
+  private async buildAi(
+    subscription: SubscriptionWithPlan,
+    kind:
+      | typeof SubscriptionNoticeKind.AI_TRIAL_ENDING
+      | typeof SubscriptionNoticeKind.AI_PERIOD_ENDING,
+    endsAt: Date,
+    now: Date,
+  ): Promise<BillingEmail[]> {
+    const { brandId, timezone } = subscription;
+    const [recipients, brandName, pending] = await Promise.all([
+      this.sender.owners(brandId),
+      this.brands.findName(brandId),
+      this.payments.findPendingByBrand(
+        brandId,
+        SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
+      ),
+    ]);
+    if (!brandName) return [];
+    const data: SubscriptionEmailData = {
+      brandId,
+      brandName,
+      recipientFirstName: null,
+      timezone,
+      actionLink: this.links.clientBot(brandId),
+      variant: pending ? AI_PENDING_VARIANT : AI_VARIANT,
+      paymentNumber: pending && PaymentReference.format(pending.number),
+      daysLeft: SubscriptionStateCalculator.calendarDaysBetween(
+        now,
+        endsAt,
+        timezone,
+      ),
+      lastDay: BillingEmailFormat.lastMoment(endsAt),
+    };
+    return this.sender.build(recipients, data, (to, d) =>
+      kind === SubscriptionNoticeKind.AI_TRIAL_ENDING
+        ? new SubscriptionTrialEndingNotification(to, d)
+        : new SubscriptionPeriodEndingNotification(to, d),
+    );
   }
 
   /** Trial end: the first standard plan that fits, or a link that leaves a «Сеть» request. */

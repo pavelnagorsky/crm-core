@@ -4,6 +4,7 @@ import { PrivateFilesController } from './controllers/private-files.controller.j
 import { FileStorageService } from './services/file-storage.service.js';
 import { FilesService } from './services/files.service.js';
 import { PrivateFileCleanupService } from './services/private-file-cleanup.service.js';
+import { PrivateObjectsService } from './services/private-objects.service.js';
 import { PrivateFilesService } from './services/private-files.service.js';
 
 @Module({
@@ -12,8 +13,9 @@ import { PrivateFilesService } from './services/private-files.service.js';
     FileStorageService,
     FilesService,
     PrivateFilesService,
+    PrivateObjectsService,
     PrivateFileCleanupService,
   ],
-  exports: [FilesService, PrivateFilesService],
+  exports: [FilesService, PrivateFilesService, PrivateObjectsService],
 })
 export class FilesModule {}

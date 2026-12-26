@@ -1,19 +1,13 @@
 import { AiFeature, BillingPlanPricingMode } from '@prisma/client';
+import { AiFeatureTerms } from '../interfaces/ai-feature-terms.type.js';
 
+/** The allowance of a trial in AiAllowanceUse. */
 export const AI_TRIAL_PERIOD = 'trial';
 
-interface AiFeatureTerms {
-  /** Requests a brand that has never paid gets, in all. */
-  trialLimit: number;
-  /** Requests a month in a plan without its own number. */
-  monthlyLimit: Record<BillingPlanPricingMode, number>;
-  /** The number of the plan, and of a brand with its own one. */
-  limitField: 'aiMonthlyRequests';
-}
-
-/** What every feature of the AI gives by the plan. */
-export const AI_FEATURES: Record<AiFeature, AiFeatureTerms> = {
+/** What every feature of the AI gives and what opens it: the plan or a payment of its own. */
+export const AI_FEATURES = {
   [AiFeature.TEAM_ASSISTANT]: {
+    kind: 'plan',
     trialLimit: 100,
     monthlyLimit: {
       [BillingPlanPricingMode.STANDARD]: 300,
@@ -21,4 +15,10 @@ export const AI_FEATURES: Record<AiFeature, AiFeatureTerms> = {
     },
     limitField: 'aiMonthlyRequests',
   },
-};
+  [AiFeature.CLIENT_BOOKING]: {
+    kind: 'paid',
+    trialDays: 14,
+    trialLimit: 50,
+    purpose: 'AI_CLIENT_BOOKING',
+  },
+} as const satisfies Record<AiFeature, AiFeatureTerms>;

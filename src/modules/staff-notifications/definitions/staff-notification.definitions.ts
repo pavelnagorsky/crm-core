@@ -6,6 +6,8 @@ import { clientBookingCancelled } from './client-booking-cancelled.definition.js
 import { clientBookingCreated } from './client-booking-created.definition.js';
 import { clientBookingRequested } from './client-booking-requested.definition.js';
 import { clientBookingRescheduled } from './client-booking-rescheduled.definition.js';
+import { clientBotNotice } from './client-bot-notice.definition.js';
+import { clientWaiting } from './client-waiting.definition.js';
 import { colleagueBookingChange } from './colleague-booking-change.definition.js';
 import { invitationAccepted } from './invitation-accepted.definition.js';
 import { lowStock } from './low-stock.definition.js';
@@ -47,4 +49,6 @@ export const STAFF_NOTIFICATION_DEFINITIONS: readonly StaffNotificationDefinitio
     abonementsExpiring,
     memberAbonementEnded,
     waitlistEnrolled,
+    clientWaiting,
+    clientBotNotice,
   ];

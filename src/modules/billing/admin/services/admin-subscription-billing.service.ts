@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { BillingPlanStatus, Prisma, Subscription } from '@prisma/client';
+import {
+  BillingPlanStatus,
+  Prisma,
+  Subscription,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
@@ -51,6 +56,7 @@ export class AdminSubscriptionBillingService {
       if (planChanged || pricesChange(subscription, terms))
         await this.requests.cancelPending(
           subscription,
+          SubscriptionPaymentPurpose.PLAN,
           actor,
           planChanged ? 'plan_changed' : 'terms_changed',
           tx,

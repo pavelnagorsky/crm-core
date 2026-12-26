@@ -38,6 +38,8 @@ export const BookingRescheduled = defineDomainEvent<{
   previousServicesTotal: string;
   /** The booking followed its group session; absent when a person moved it. */
   origin?: BookingEventOrigin;
+  /** The client did it in the bot of the salon, which has answered them. */
+  viaBot?: true;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
 }>('booking.rescheduled', 2);

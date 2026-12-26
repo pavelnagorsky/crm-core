@@ -5,7 +5,7 @@ import { defineStaffNotification } from './define-staff-notification.js';
 import { placeSource } from './staff-notification-sources.js';
 
 /**
- * The requests to the AI run out: the brand owners, a row of the whole brand. Its email goes with the billing ones,
+ * The requests to the AI or the dialogues of the AI for clients run out: the brand owners, a row of the whole brand. Its email goes with the billing ones,
  * whatever the settings of the person.
  */
 export const aiNotice = defineStaffNotification({
@@ -16,8 +16,9 @@ export const aiNotice = defineStaffNotification({
   topic: StaffNotificationTopic.SUBSCRIPTION,
   source: () => placeSource(null),
   audience: { byAccess: (access) => access.owner },
-  data: (_source, { data: { kind, requests } }) => ({
+  data: (_source, { data: { feature, kind, requests } }) => ({
     kind: StaffNotificationKind.AI_NOTICE,
+    feature,
     notice: kind,
     requests,
   }),

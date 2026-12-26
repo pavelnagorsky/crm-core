@@ -27,6 +27,7 @@ export function cardBooking(
     locationId: 'loc',
     status: BookingStatus.PENDING,
     deleted: false,
+    viaBot: false,
     startAt: new Date('2026-12-05T11:00:00Z'),
     endAt: new Date('2026-12-05T12:30:00Z'),
     clientFirstName: 'Анна',

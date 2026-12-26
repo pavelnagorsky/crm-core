@@ -49,15 +49,21 @@ export class TelegramConnectService {
   ): Promise<TelegramLinkUrl> {
     const { config } = this.settings;
     if (!config) throw new NotFoundException();
-    const token = newLinkToken();
-    const expiresAt = new Date(now.getTime() + LINK_TOKEN_TTL_MS);
-    await this.db.telegramLinkToken.create({
-      data: { userId: user.sub, tokenHash: hashLinkToken(token), expiresAt },
-    });
+    const { token, expiresAt } = await this.issue(user.sub, now);
     return {
       url: `https://t.me/${config.botUsername}?start=${token}`,
       expiresAt,
     };
+  }
+
+  /** The person came to the bot by another one-time link of theirs, so this one is not needed. */
+  async connectNow(
+    userId: string,
+    contact: TelegramContact,
+    now = new Date(),
+  ): Promise<TelegramConnectResult> {
+    const { token } = await this.issue(userId, now);
+    return this.connect(token, contact, now);
   }
 
   async connect(
@@ -94,6 +100,18 @@ export class TelegramConnectService {
       where: { expiresAt: { lt: now } },
     });
     return count;
+  }
+
+  private async issue(
+    userId: string,
+    now: Date,
+  ): Promise<{ token: string; expiresAt: Date }> {
+    const token = newLinkToken();
+    const expiresAt = new Date(now.getTime() + LINK_TOKEN_TTL_MS);
+    await this.db.telegramLinkToken.create({
+      data: { userId, tokenHash: hashLinkToken(token), expiresAt },
+    });
+    return { token, expiresAt };
   }
 
   private async connectIn(

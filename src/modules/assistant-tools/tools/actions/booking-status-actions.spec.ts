@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { ClientNoticeChannel } from '../../../client-notifications/enums/client-notice-channel.enum.js';
 import { PendingNotice } from '../../../client-notifications/interfaces/pending-notice.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { CancelBookingTool } from './cancel-booking.tool.js';
@@ -44,8 +45,11 @@ function setup(current = visit()) {
     expectedNotice: vi.fn(async (): Promise<PendingNotice | null> => ({
       type: BookingClientNoticeType.RESCHEDULED,
       sendAt: new Date('2026-12-22T12:02:00Z'),
+      channel: ClientNoticeChannel.SMS,
+      email: false,
     })),
     confirmationIsTold: vi.fn(confirmationIsTold),
+    confirmationChannel: vi.fn(async () => ClientNoticeChannel.TELEGRAM),
   };
   const calendarView = {
     getManualAvailableSlots: vi.fn(async () => [
@@ -225,7 +229,9 @@ describe('booking actions', () => {
         }),
       );
       expect(result.text).toContain('Подтверждено.');
-      expect(result.text).toContain('Клиент получит подтверждение');
+      expect(result.text).toContain(
+        'Клиент получит подтверждение в Telegram-боте салона.',
+      );
     });
 
     it('answers a confirmed booking without a write', async () => {
@@ -255,6 +261,8 @@ describe('booking actions', () => {
       notifications.expectedNotice.mockResolvedValueOnce({
         type: BookingClientNoticeType.CANCELLED,
         sendAt: new Date('2026-12-22T12:02:00Z'),
+        channel: ClientNoticeChannel.SMS,
+        email: false,
       });
       const result = await cancel.run(
         cancel.input.parse({ ...ref, by_client: true, reason: 'Заболела' }),

@@ -20,23 +20,28 @@ import {
 import { PROGRESS_TEXTS, THINKING_TEXT } from '../constants/progress-texts.js';
 import {
   AiCompletion,
-  AiCompletionInput,
   AiMessage,
   AiToolCall,
-  AiUsage,
   AiToolSpec,
-} from '../interfaces/ai-model.interface.js';
-import {
-  AssistantAnswer,
-  AssistantSpending,
-} from '../interfaces/assistant-answer.interface.js';
-import { AiModel, AiRefusal } from '../model/ai-model.js';
+} from '../../ai-model/interfaces/ai-model.interface.js';
+import { AssistantAnswer } from '../interfaces/assistant-answer.interface.js';
+import { AiModel } from '../../ai-model/ai-model.js';
 import { assistantPrompt } from '../rules/assistant-prompt.js';
-import { lostUsage } from '../rules/estimate-usage.js';
-import { hasHiddenContacts, hideContacts } from '../rules/hide-contacts.js';
+import {
+  askModel,
+  readCall,
+  repeatableCalls,
+} from '../../ai-model/rules/ask-model.js';
+import { AiRunUsage } from '../../ai-model/interfaces/ai-run-usage.interface.js';
+import {
+  hasHiddenContacts,
+  hideContacts,
+} from '../../ai-model/rules/hide-contacts.js';
+import { answerFault } from '../rules/answer-fault.js';
 import { HistoryRow, historyMessages } from '../rules/history-messages.js';
 import { OFFER_CHOICES, readChoices } from '../rules/offer-choices.js';
-import { toolSpec } from '../rules/tool-spec.js';
+import { OFF_TOPIC, OFF_TOPIC_ANSWER } from '../rules/off-topic.js';
+import { toolSpec } from '../../ai-model/rules/tool-spec.js';
 import { AssistantContextService } from './assistant-context.service.js';
 
 /** Its answer is in the prompt already. */
@@ -46,7 +51,7 @@ interface DialogRun {
   request: Pick<AssistantRequest, 'userId' | 'brandId'> & { text: string };
   /** Earlier questions with their answers, the oldest first. */
   history: HistoryRow[];
-  spending: AssistantSpending;
+  spending: AiRunUsage;
   signal: AbortSignal;
   onProgress: (text: string) => void;
 }
@@ -100,13 +105,16 @@ export class AssistantDialogService {
       { role: 'user', content: request.text },
     ];
     const toolbox = this.toolbox(ctx, onProgress);
+    const told = messages.filter(({ role }) => role === 'assistant');
     let left = TOOL_ANSWERS_LIMIT;
     let isUnread = true;
+    let isRewritten = false;
 
     for (let step = 1; step <= maxSteps; step++) {
       const isLast = step === maxSteps || left <= 0;
       if (isLast) messages.push(...LAST_STEP);
-      const said = await this.complete(
+      const said = await askModel(
+        this.model,
         {
           messages,
           tools: toolbox.specs,
@@ -115,13 +123,16 @@ export class AssistantDialogService {
         },
         spending,
       );
-      if (isLast) return plainAnswer(said);
-      if (!said.toolCalls.length) {
-        if (!isUnread) return plainAnswer(said);
-        isUnread = false;
+      if (isLast || !said.toolCalls.length) {
+        const fault = faultOf(said.text, told, messages, toolbox);
+        if (!fault && (isLast || !isUnread)) return plainAnswer(said);
+        if (fault && (isLast || isRewritten)) return UNCLEAR_ANSWER;
+        // A faulty answer has not been told to read first.
+        if (!fault) isUnread = false;
+        isRewritten = fault !== null;
         messages.push(
           { role: 'assistant', content: said.text, toolCalls: [] },
-          { role: 'user', content: READ_FIRST },
+          { role: 'user', content: fault ? rewriteRequest(fault) : READ_FIRST },
         );
         continue;
       }
@@ -130,19 +141,29 @@ export class AssistantDialogService {
       messages.push({
         role: 'assistant',
         content: said.text,
-        // Broken JSON sent back makes some services refuse the whole request.
-        toolCalls: said.toolCalls.map((call) =>
-          parse(call) === undefined ? { ...call, arguments: '{}' } : call,
-        ),
+        toolCalls: repeatableCalls(said.toolCalls),
       });
       const extra = extraCalls(said.toolCalls, toolbox.actions);
       for (const call of said.toolCalls) {
         signal.throwIfAborted();
         const mistake = extra.get(call);
-        const result: CallResult = mistake
+        let result: CallResult = mistake
           ? { forModel: mistake }
           : await this.handle(call, toolbox);
-        if ('answer' in result) return result.answer;
+        if ('answer' in result) {
+          const { answer } = result;
+          // An action is worded by the server.
+          const fault =
+            !answer.action &&
+            faultOf(
+              [answer.text, ...answer.choices].join('\n'),
+              told,
+              messages,
+              toolbox,
+            );
+          if (!fault) return answer;
+          result = { forModel: rewriteRequest(fault) };
+        }
         const content = cut(
           hideContacts(result.forModel),
           Math.min(TOOL_ANSWER_LIMIT, left),
@@ -156,32 +177,14 @@ export class AssistantDialogService {
     throw new Error('unreachable: the last step always answers');
   }
 
-  /** One step of the model. An empty answer happens by chance, so it is asked for once more. */
-  private async complete(
-    input: AiCompletionInput,
-    spending: AssistantSpending,
-  ): Promise<AiCompletion> {
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      input.signal.throwIfAborted();
-      const said = await this.model.complete(input).catch((error: unknown) => {
-        // Broken off on the way: the service may have answered, so it is counted as paid for.
-        if (!(error instanceof AiRefusal)) spend(spending, lostUsage(input));
-        throw error;
-      });
-      spend(spending, said.usage);
-      if (said.text || (input.mayCallTools && said.toolCalls.length))
-        return said;
-    }
-    throw new Error('the model gave an empty answer');
-  }
-
   private async handle(
     call: AiToolCall,
     { ctx, actions, onProgress }: Toolbox,
   ): Promise<CallResult> {
-    const input = parse(call);
+    const input = readCall(call);
     if (input === undefined)
       return { forModel: 'Неверный вход: нужен JSON по схеме инструмента.' };
+    if (call.name === OFF_TOPIC.name) return { answer: OFF_TOPIC_ANSWER };
     if (call.name === OFFER_CHOICES.name) {
       const choices = readChoices(input);
       return 'mistake' in choices
@@ -229,7 +232,7 @@ export class AssistantDialogService {
       .filter(({ name }) => name !== CONTEXT_TOOL);
     return {
       ctx,
-      specs: [...visible.map(toolSpec), OFFER_CHOICES],
+      specs: [...visible.map(toolSpec), OFFER_CHOICES, OFF_TOPIC],
       actions: new Set(
         visible
           .filter(({ kind }) => kind === ToolKind.WRITE)
@@ -267,15 +270,6 @@ function extraCalls(
   ]);
 }
 
-/** undefined: broken JSON. */
-function parse(call: AiToolCall): unknown {
-  try {
-    return JSON.parse(call.arguments || '{}');
-  } catch {
-    return undefined;
-  }
-}
-
 const plainAnswer = ({ text, isCut }: AiCompletion): AssistantAnswer => ({
   text:
     isCut && text.length <= ANSWER_LIMIT
@@ -305,6 +299,32 @@ const LAST_STEP: AiMessage[] = [
 const READ_FIRST =
   'Этот ответ дан без инструментов. Если в нём есть что-то о записях, клиентах, сменах, деньгах, лимитах или других данных, прочитай их инструментом сейчас, даже если они были в прошлых ответах, и ответь на мой вопрос заново. Если данные не нужны, повтори ответ слово в слово. Об этой проверке не упоминай.';
 
+const rewriteRequest = (fault: string) =>
+  `Человек этого не увидел. ${fault} Ответь на мой вопрос заново без этой ошибки или вызови подходящий инструмент. Об этой проверке не упоминай.`;
+
+const UNCLEAR_ANSWER: AssistantAnswer = {
+  text: 'Не получилось ответить. Спросите, пожалуйста, другими словами.',
+  choices: [],
+  clarifies: false,
+};
+
+/** The words of the person and refused answers prove nothing. `told`: answers of the model already shown. */
+const faultOf = (
+  text: string,
+  told: readonly AiMessage[],
+  messages: readonly AiMessage[],
+  { specs }: Toolbox,
+) =>
+  answerFault(text, {
+    read: [
+      ...told,
+      ...messages.filter(({ role }) => role === 'system' || role === 'tool'),
+    ]
+      .map(({ content }) => content)
+      .join('\n'),
+    tools: specs.map(({ name }) => name),
+  });
+
 const LONG = 'Ответ длинный, это его начало. Уточните вопрос.';
 
 const cutAnswer = (text: string) => cut(text, ANSWER_LIMIT, LONG);
@@ -315,11 +335,4 @@ function cut(text: string, limit: number, note: string): string {
   const head = textStart(text, limit);
   const end = head.lastIndexOf('\n');
   return `${end > limit / 2 ? head.slice(0, end) : head}\n\n${note}`.trim();
-}
-
-function spend(spending: AssistantSpending, usage: AiUsage): void {
-  spending.steps++;
-  spending.inputTokens += usage.inputTokens;
-  spending.outputTokens += usage.outputTokens;
-  spending.cost += usage.cost;
 }

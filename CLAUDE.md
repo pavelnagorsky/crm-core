@@ -135,7 +135,8 @@ Every write transaction takes its locks in this order. It may skip a step, never
    participant takes the session before the booking row; the waitlist entries are written under the session lock.
 4. The booking row (FOR UPDATE; FOR SHARE in order money operations).
 5. Staff-day slot locks (`StaffDayLock`, calendar): visits and group sessions take the same ones.
-6. The phone of an online request (`phone-request-ip`, then `phone-request`).
+6. The phone of an online request (`phone-request-ip`, then `phone-request`), or of a guest of the bot
+   (`client-bot-booking`: the phone, then the client card).
 7. The order (FOR UPDATE). A sale order (no visit) comes before the loyalty accounts it sold or pays back;
    booking writes never lock a sale order. A new booking or order takes its number here, right before its insert:
    the `BOOKING` counter, then `ORDER` (`BrandCounterService.nextForLocation`, one `BrandCounter` row per brand
@@ -166,6 +167,13 @@ Every write transaction takes its locks in this order. It may skip a step, never
 - A question to the AI writes its own request row, then takes the brand subscription, then the allowance row of the period.
   A press under an action starts it by a single update outside of any transaction; the action takes the locks of its
   operation.
+- The bot of a salon takes only its own locks: `client-bot` (brand id) in a change of the bot or its settings,
+  `client-bot-phone` (bot id, phone) in a shared phone. A dialogue with the AI takes the `ClientBotChat` row, then the brand
+  subscription, then `AiAllowanceUse` of the period, then `ClientBotGuestUse`.
+- A talk of a client with the salon (`ConversationStore`) takes `client-bot-guest-questions` (advisory, brand id) for a new
+  question of a person without a phone, then the `ClientBotConversation` row, then the `ClientBotChat` row, the message, the
+  timer job and the Telegram cards. Nothing else takes the conversation row after the chat row: muting closes the talk in
+  a transaction of its own.
 - Booking channels take only their own locks, after any of the steps above: a page write takes
   `booking-page-limits` (brand id), then the page row (FOR UPDATE); a widget write takes only the widget row. A channel
   write takes no other lock. The draft page of a new location takes `booking-page-limits` after its location subject

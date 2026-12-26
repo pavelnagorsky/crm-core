@@ -36,6 +36,8 @@ describe('ManualPaymentService', () => {
       m.application,
       m.settings as never,
       m.plans as never,
+      {} as never,
+      {} as never,
     );
   });
 

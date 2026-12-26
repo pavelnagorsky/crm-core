@@ -1,4 +1,8 @@
-import { SubscriptionNoticeKind, SubscriptionPayment } from '@prisma/client';
+import {
+  SubscriptionNoticeKind,
+  SubscriptionPayment,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import type { DomainEventMessage } from '../../../domain-events/interfaces/domain-event-message.interface.js';
 import { BILLING_MAIL_QUEUE } from '../../constants/billing-mail.constants.js';
@@ -108,6 +112,7 @@ describe('BillingMailSubscriber', () => {
         subscriptionId: 'sub-1',
         paymentId: 'pay-1',
         complimentary: false,
+        purpose: SubscriptionPaymentPurpose.PLAN,
       }),
     );
 
@@ -120,7 +125,11 @@ describe('BillingMailSubscriber', () => {
     await ctx.subscriber.onPaymentRequested(
       message(
         'billing.payment-requested',
-        { subscriptionId: 'sub-1', paymentId: 'pay-1' },
+        {
+          subscriptionId: 'sub-1',
+          paymentId: 'pay-1',
+          purpose: SubscriptionPaymentPurpose.PLAN,
+        },
         'user-1',
       ),
     );
@@ -170,6 +179,7 @@ describe('BillingMailSubscriber', () => {
         subscriptionId: 'sub-1',
         paymentId: 'pay-1',
         complimentary: true,
+        purpose: SubscriptionPaymentPurpose.PLAN,
       }),
     );
 
@@ -187,6 +197,7 @@ describe('BillingMailSubscriber', () => {
           subscriptionId: 'sub-1',
           paymentId: 'pay-1',
           complimentary: false,
+          purpose: SubscriptionPaymentPurpose.PLAN,
         }),
       ),
     ).rejects.toThrow('db down');

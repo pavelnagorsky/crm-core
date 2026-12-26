@@ -189,18 +189,23 @@ clientWarnedById String?   // null при отметке доставленны�
   `sendAt = eventSendAt(now)`. Заявка (`PENDING`) SMS не получает.
 - **Действия сотрудника** (`STAFF_CREATED`, `STAFF_RESCHEDULED`, `STAFF_CANCELLED`): одно ожидающее уведомление на
   запись (`BookingClientNotice`, 2 минуты, склейка серии) общее для письма и SMS. `BookingNoticeScheduler` ведёт его по
-  событиям записи: `sendAt = eventSendAt(occurredAt + 2 мин)`, «было» - от первого изменения серии. Отмена сотрудником
+  событиям записи: `sendAt = eventSendAt(occurredAt + 2 мин)`, для клиента с чатом в боте салона - через 2 минуты и
+  ночью; «было» - от того, что клиент знает. Отмена сотрудником
   ставит `CANCELLED`. Каждый новый `sendAt` публикует отложенное `client-notifications.booking-notice-due`
   (`deliverAt`); `BookingNoticeSender` отправляет только событие с текущим `sendAt` и решает по
-  текущему состоянию: письмо - по `email*` и наличию email, SMS - по `sms*`, подключению и телефону. Отменённая
+  текущему состоянию: письмо - по `email*` и наличию email; сообщение - одно, бот салона по `telegram*` или SMS по
+  `sms*`, подключению и телефону (раздел «Telegram-бот салона»). Отменённая
   после создания запись в одной серии - ничего.
-- **Напоминания** - cron раз в минуту (`ClientRemindersCron`). Для каждого включённого напоминания подключённого
-  филиала: подтверждённые записи с телефоном, `startAt > now`, у которых `reminderSendAt(due) <= now`; `due` =
-  `startAt - hours` или «за N дней в ЧЧ:ММ» по зоне филиала. `reminderKey` уникален в записи; несколько напоминаний
-  одной записи с одинаковым `sendAt` - одна SMS (первая позиция).
+- **Напоминания**: на запись одна строка `BookingReminder` - следующее напоминание впереди (`sendAt`, `reminderKey`).
+  `BookingReminderScheduler` пересчитывает её по каждому событию записи, `BookingReminderService.resyncLocation` - после
+  правки настроек. Момент, прошедший до того, как строка появилась (визит перенесли ближе, филиал добавил напоминание),
+  не навёрстывается. В `sendAt` приходит отложенное `client-notifications.booking-reminder-due`, и
+  `BookingReminderSender` шлёт: бот салона, если клиент там, иначе SMS. SMS не подключены - ещё раз через 15 минут, до
+  начала визита. `due` = `startAt - hours` или «за N дней в ЧЧ:ММ» по зоне филиала, ночью - по правилу выше. Несколько
+  напоминаний с одинаковым `sendAt` - одно сообщение (первая позиция). Получают `PENDING` и `CONFIRMED`.
 - `SmsMessage` создаётся со статусом `QUEUED` и заданием pg-boss `sms-send` (`startAfter = sendAt`). Обработчик:
-  подключение не `ACTIVE` или нет имени - `FAILED` с `errorCode` `AUTH_FAILED` / `NO_SENDER`; визит уже начался -
-  `CANCELLED`; иначе `send`. `SENT` - `providerMessageId`; отказ - `FAILED` с кодом; неясно - `UNKNOWN` без повтора.
+  подключение не `ACTIVE` или нет имени - `FAILED` с `errorCode` `AUTH_FAILED` / `NO_SENDER`; визит уже начался или
+  запись изменилась - строка удаляется; иначе `send`. `SENT` - `providerMessageId`; отказ - `FAILED` с кодом; неясно - `UNKNOWN` без повтора.
   Ошибка сети до отправки - повтор до 3 раз через 1 минуту. Отказ входа - подключение `AUTH_FAILED`.
 - Без `SMS_CREDENTIALS_KEY` модуль не стартует. При `CLIENT_NOTIFICATIONS_ENABLED=false` текст пишется в лог,
   статус `SENT`, `providerMessageId = null`.
@@ -257,17 +262,18 @@ SmsConnectionDto { provider; login; sender: string | null; status: SmsConnection
   balance: { sms: number | null; money: string | null } | null }  // null: сервис не ответил
 ClientNotificationsDto {
   connection: SmsConnectionDto | null
+  clientBot: { sendsNow: boolean } | null   // бот салона в Telegram; null: не открыт клиентам; false: на паузе или не работает
   email: { staffCreated; staffRescheduled; staffCancelled }
   sms: Record<'selfBooked'|'selfRescheduled'|'requestConfirmed'|'staffCreated'|'staffRescheduled'|'staffCancelled',
-    { enabled: boolean; text: string; isDefault: boolean }>
-  reminders: { id; position; enabled; kind; days: number | null; time: string | null; hours: number | null }[]
+    { enabled: boolean; telegram: boolean | null; text: string; isDefault: boolean }>  // telegram=null: переключателя нет
+  reminders: { id; position; enabled; telegram: boolean; kind; days: number | null; time: string | null; hours: number | null }[]
   reminderText: { text: string; isDefault: boolean }
   defaults: Record<SmsMessageKind без TEST, string>    // для «Вернуть исходный»
   lengthContext: { salon: string; address: string | null; locationPhone: string | null; longestStaff: string;
     clientNameReserve: 20; maxUcs2: 134; maxGsm: 306 }
 }
-UpdateClientNotificationsDto { email; sms: Record<..., { enabled; text: string | null }>;   // null - по умолчанию
-  reminders: { enabled; kind; days?; time?; hours? }[] (0..3, позиции по порядку); reminderText: string | null }
+UpdateClientNotificationsDto { email; sms: Record<..., { enabled; telegram?: boolean; text: string | null }>;   // null - по умолчанию
+  reminders: { enabled; telegram?: boolean; kind; days?; time?; hours? }[] (0..3, позиции по порядку); reminderText: string | null }
 SmsMessageDto { id; kind; status; errorCode; phone; clientName; bookingId; bookingStartAt: string | null;
   text; segments; provider; sendAt; sentAt; finishedAt; createdAt }
 ```
@@ -432,3 +438,37 @@ SmsMessageDto { id; kind; status; errorCode; phone; clientName; bookingId; booki
   `{days}` («по четвергам», «вт, чт», «каждый день»), `{time}`, `{date}` («17.12» или «17.12 по 04.03»), `{staff}`,
   `{reason}`, `{link}` (страница онлайн-записи).
 - Пустая причина и пустая ссылка пропадают вместе со словами, которые к ним ведут.
+
+## Telegram-бот салона (2026-12-25)
+
+Сообщение о визите уходит **одним** каналом: в бота салона, если клиент там есть и событие включено для Telegram, иначе
+по SMS по правилам выше. Письмо живёт само по себе.
+
+- **Выбор** - `BookingMessengerService.queueEvent` в транзакции события, под локом записи. Чат ищет
+  `ClientBotChats.findForNews`: по телефону записи, по клиенту, по открытой записи. Ответ на заявку (подтверждена, не
+  принята, занятие отменено до ответа) в боте уходит всегда, переключателя у него нет.
+- **Текст** строится перед самой отправкой из записи, какая она сейчас (`telegram/builders`). Время визита другое или
+  статус уже не тот - сообщение не уходит. Виды сообщений - `BookingMessageKind`, правила видов -
+  `VISIT_MESSAGE_RULES`.
+- **Напоминание**: сначала бот, потом SMS. Строка `BookingReminder` есть и у записи без телефона. Отправленные ключи
+  читаются из `SmsMessage` и из `ClientBotMessage`.
+- **Серия**: один клиент - один канал, решается для каждого отдельно. Сообщения отправляют их задания, а не обработчик
+  события: в серии бывают десятки клиентов.
+- **Ночь**: если чат есть, проверка идёт через две минуты и ночью, сообщение приходит без звука. Чат пропал к моменту
+  проверки - проверка переезжает на 9:00, известное клиенту не меняется.
+- **Telegram не принял** (`ClientBotMessageFailed`): `BotMessageFailedSubscriber` под локом записи проверяет ту же
+  правду и ставит SMS. Напоминание уходит по SMS, только если оно включено для SMS. SMS тоже невозможна - у записи
+  появляется `clientNotReachedAt`; следующее доставленное сообщение её снимает. Версия записи при этом не растёт. Та же
+  отметка ставится, когда SMS о записи окончательно не ушла (отказ сервиса, нет подключения), кроме просьбы об отзыве.
+  Место из листа ожидания, о котором не сказали ни бот, ни SMS, - уходит письмо.
+- **Запись вернули после отмены**: бот пишет «Запись снова в силе», если об отмене клиент уже знал и запись - с
+  уведомлениями. SMS об этом нет, письмо уходит как раньше.
+- **Действие клиента в боте** второй раз не объявляется: он видит экран бота. Запись узнаётся по каналу `BOT`, перенос -
+  по `viaBot` в событии; об отмене самим клиентом сообщений нет ни из какого канала.
+  Письмо уходит как раньше.
+
+Новое в ответах: `clientNotice.channel` и `pendingNotice.channel` (`TELEGRAM`, `SMS` или `null`), `clientNotReachedAt` в
+подробном ответе записи, `nextTelegramReminderAt` и `confirmationTelegram` в ответе записи гостю.
+
+После выката один раз: `DATABASE_URL=<url> yarn booking-reminders:resync [brandId]` - напоминания включились для
+Telegram, и записи, созданные раньше, получают свои строки. Повтор безопасен.

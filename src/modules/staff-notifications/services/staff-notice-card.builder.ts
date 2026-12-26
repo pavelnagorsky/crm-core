@@ -268,7 +268,21 @@ export class StaffNoticeCardBuilder
           ? this.pages.support()
           : null,
       freed: null,
+      links: viewer ? this.botLinks(card) : [],
     };
+  }
+
+  /** What mends the bot of the business. */
+  private botLinks(card: TelegramCard): CardData['links'] {
+    const { data } = payloadOf(card);
+    if (data.kind !== StaffNotificationKind.CLIENT_BOT_NOTICE) return [];
+    return [
+      {
+        label:
+          data.trouble === 'BROKEN' ? 'Подключить снова' : 'Создать нового',
+        url: this.pages.clientBot(card.brandId),
+      },
+    ];
   }
 }
 

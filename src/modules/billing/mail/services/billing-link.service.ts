@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SubscriptionPayment } from '@prisma/client';
+import {
+  SubscriptionPayment,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { IFrontendConfig } from '../../../../config/interfaces/frontend-config.interface.js';
 import { PaymentReference } from '../../compute/payment-reference.js';
 
@@ -22,6 +25,21 @@ export class BillingLinkService {
     const url = new URL(this.billing(brandId));
     url.searchParams.set('request', 'custom-plan');
     return url.toString();
+  }
+
+  /** «Бот для клиентов», the AI is paid for there. */
+  clientBot(brandId: string): string {
+    return new URL(`/app/brands/${brandId}/client-bot`, this.domain).toString();
+  }
+
+  /** The page a payment is made from. */
+  ofPayment({
+    brandId,
+    purpose,
+  }: Pick<SubscriptionPayment, 'brandId' | 'purpose'>): string {
+    return purpose === SubscriptionPaymentPurpose.PLAN
+      ? this.billing(brandId)
+      : this.clientBot(brandId);
   }
 
   adminSettings(): string {

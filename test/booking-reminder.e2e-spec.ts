@@ -17,12 +17,15 @@ import {
   BookingCreated,
   BookingRescheduled,
 } from '../src/modules/bookings/events/booking.events.js';
+import { BookingReachService } from '../src/modules/bookings/services/booking-reach.service.js';
 import { BookingReminderDue } from '../src/modules/client-notifications/events/client-notifications.events.js';
 import { BookingReminderService } from '../src/modules/client-notifications/services/booking-reminder.service.js';
 import { ClientNotificationSettingsService } from '../src/modules/client-notifications/services/client-notification-settings.service.js';
+import { ReminderSmsService } from '../src/modules/client-notifications/services/reminder-sms.service.js';
 import { SmsBookingReader } from '../src/modules/client-notifications/services/sms-booking-reader.service.js';
 import { SmsMessageService } from '../src/modules/client-notifications/services/sms-message.service.js';
 import { SmsOutboxService } from '../src/modules/client-notifications/services/sms-outbox.service.js';
+import { SmsReadyConnectionService } from '../src/modules/client-notifications/services/sms-ready-connection.service.js';
 import { BookingReminderScheduler } from '../src/modules/client-notifications/subscribers/booking-reminder-scheduler.subscriber.js';
 import { BookingReminderSender } from '../src/modules/client-notifications/subscribers/booking-reminder-sender.subscriber.js';
 import { DomainEventType } from '../src/modules/domain-events/interfaces/domain-event-type.interface.js';
@@ -98,6 +101,8 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
         locationPhone: '',
       }),
     } as never;
+    // Nobody is in the bot of the salon: the way of an SMS.
+    const bot = { reminderKeys: async () => [] } as never;
     const reminders = new BookingReminderService(
       inTx,
       publisher,
@@ -105,6 +110,7 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
       settings,
       locations,
       messages,
+      bot,
     );
     const inbox = new DomainEventInbox();
     const scheduler = new BookingReminderScheduler(inTx, reminders);
@@ -133,11 +139,18 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
       inbox,
       reminders,
       reader,
-      settings,
-      { active: async () => connection } as never,
       locations,
-      outbox,
-      { url: async () => 'k.by/x' } as never,
+      new ReminderSmsService(
+        settings,
+        new SmsReadyConnectionService({
+          active: async () => connection,
+        } as never),
+        locations,
+        outbox,
+        { url: async () => 'k.by/x' } as never,
+      ),
+      { ofBooking: async () => null } as never,
+      bot,
     );
     const bus = new DomainEventTestBus(tx, [scheduler]);
     await tx.locationSmsReminder.create({
@@ -295,6 +308,33 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
       // The same events again (redelivery): still one SMS.
       await dueEventsFire();
       expect(await sent()).toHaveLength(1);
+    });
+  });
+
+  it('moved closer than the reminder: nothing goes for the moment that has passed', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const { act, row, dueEvents, sent } = await world(tx);
+      await act.create();
+      const soon = new Date(Date.now() + HOUR / 2);
+      await act.move(A, soon);
+      expect(await row()).toBeNull();
+      expect(await dueEvents()).toHaveLength(1);
+      expect(await sent()).toHaveLength(0);
+    });
+  });
+
+  it('the mark «not reached» touches neither the version nor `updatedAt`', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const { location } = await world(tx);
+      const read = () =>
+        tx.booking.findFirstOrThrow({ where: { locationId: location.id } });
+      const { clientNotReachedAt, ...before } = await read();
+      expect(clientNotReachedAt).toBeNull();
+      const reach = new BookingReachService(tx as never);
+      await reach.markNotReached(before.id, tx, T0);
+      expect(await read()).toEqual({ ...before, clientNotReachedAt: T0 });
+      await reach.markReached(before.id);
+      expect(await read()).toEqual({ ...before, clientNotReachedAt: null });
     });
   });
 

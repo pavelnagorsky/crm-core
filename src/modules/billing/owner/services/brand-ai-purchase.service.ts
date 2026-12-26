@@ -1,0 +1,123 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import {
+  AiFeature,
+  SubscriptionPayment,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
+import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { AppException } from '../../../../shared/exceptions/app.exception.js';
+import { AiAddonService } from '../../addons/services/ai-addon.service.js';
+import { AiPackService } from '../../addons/services/ai-pack.service.js';
+import { AiPackOfferResolver } from '../../compute/ai-pack-offer.resolver.js';
+import { AiPackQuoteCalculator } from '../../compute/ai-pack-quote.calculator.js';
+import { BillingActors } from '../../constants/billing-actors.js';
+import { CreateAiPaymentDto } from '../../dto/create-ai-payment.dto.js';
+import { AiAddonTerms } from '../../interfaces/ai-addon-terms.interface.js';
+import { AiPackChoice } from '../../interfaces/ai-pack-choice.interface.js';
+import { AiPackOffer } from '../../interfaces/ai-pack-offer.interface.js';
+import { AiPackQuote } from '../../interfaces/ai-pack-quote.interface.js';
+import { PaymentWithNextAction } from '../../interfaces/payment-with-next-action.interface.js';
+import { PaymentNextActionService } from '../../mail/services/payment-next-action.service.js';
+import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
+import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
+import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+
+const FEATURE = AiFeature.CLIENT_BOOKING;
+const PURPOSE = SubscriptionPaymentPurpose.AI_CLIENT_BOOKING;
+
+/** An owner buys the AI for clients: packs, what is paid now, the request. The plan is not touched. */
+@Injectable()
+export class BrandAiPurchaseService {
+  constructor(
+    private readonly subscriptions: SubscriptionService,
+    private readonly addons: AiAddonService,
+    private readonly packs: AiPackService,
+    private readonly requests: PaymentRequestService,
+    private readonly payments: SubscriptionPaymentService,
+    private readonly nextActions: PaymentNextActionService,
+  ) {}
+
+  async offers(terms: AiAddonTerms): Promise<AiPackOffer[]> {
+    return AiPackOfferResolver.offers(await this.packs.findAll(), terms);
+  }
+
+  pending(brandId: string): Promise<SubscriptionPayment | null> {
+    return this.payments.findPendingByBrand(brandId, PURPOSE);
+  }
+
+  async quote(
+    brandId: string,
+    choice: AiPackChoice,
+    now = new Date(),
+  ): Promise<AiPackQuote> {
+    const terms = await this.addons.terms(brandId, FEATURE, undefined, now);
+    if (!terms)
+      throw new AppException(
+        ErrorCode.SUBSCRIPTION_NOT_STARTED,
+        HttpStatus.CONFLICT,
+      );
+    return AiPackQuoteCalculator.quote(
+      terms,
+      await this.packs.findAll(),
+      choice,
+      now,
+    );
+  }
+
+  /** Counted anew under the lock: the owner pays what the screen showed or sees a new sum. */
+  async request(
+    brandId: string,
+    { expectedAmount, ...choice }: CreateAiPaymentDto,
+    userId: string,
+    now = new Date(),
+  ): Promise<PaymentWithNextAction> {
+    const payment = await this.subscriptions.withLock(
+      brandId,
+      async (subscription, tx) => {
+        // Money does not lift a suspension.
+        if (subscription.suspendedAt)
+          throw new AppException(
+            ErrorCode.SUBSCRIPTION_SUSPENDED,
+            HttpStatus.CONFLICT,
+          );
+        const terms = await this.addons.termsOf(subscription, FEATURE, tx, now);
+        if (terms.addon?.disabledAt)
+          throw new AppException(ErrorCode.AI_OFF, HttpStatus.CONFLICT, {
+            brandId,
+          });
+        const quote = AiPackQuoteCalculator.quote(
+          terms,
+          await this.packs.findAll(tx),
+          choice,
+          now,
+        );
+        if (!quote.price.amount.eq(expectedAmount))
+          throw new AppException(
+            ErrorCode.AI_QUOTE_CHANGED,
+            HttpStatus.CONFLICT,
+          );
+        const actor = BillingActors.owner(userId);
+        return this.requests.createForAi(
+          subscription,
+          { quote, actor },
+          tx,
+          now,
+        );
+      },
+    );
+    return { payment, nextAction: await this.nextActions.forPayment(payment) };
+  }
+
+  /** Without an open request nothing happens: it may have just been paid or expired. */
+  async cancelPending(brandId: string, userId: string): Promise<void> {
+    await this.subscriptions.withLock(brandId, (subscription, tx) =>
+      this.requests.cancelPending(
+        subscription,
+        PURPOSE,
+        BillingActors.owner(userId),
+        'canceled_by_owner',
+        tx,
+      ),
+    );
+  }
+}

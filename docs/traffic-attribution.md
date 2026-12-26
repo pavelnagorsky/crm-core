@@ -1,11 +1,11 @@
 # Источники записей
 
 Откуда пришла запись и клиент. Технический канал записи (`channel`: страница, виджет,
-журнал) и маркетинговый источник (`trafficSource`) - разные поля.
+бот в Telegram, журнал) и маркетинговый источник (`trafficSource`) - разные поля.
 
 ## Модель
 
-- `Booking.channel` (`BookingChannel`): `PUBLIC_PAGE`, `WIDGET`, `MANUAL`. Раньше
+- `Booking.channel` (`BookingChannel`): `PUBLIC_PAGE`, `WIDGET`, `BOT`, `MANUAL`. Раньше
   назывался `source` (`BookingSource`); миграция `20261120120000_traffic_attribution`
   переименовала тип и колонку, данные сохранены.
 - `Booking.trafficSource` (`TrafficSource`) и `trafficSourceDetail` (до 64 символов).
@@ -108,7 +108,8 @@ yandex_maps/maps, 2gis/maps, google_maps/maps, vk/social, telegram/social, ре�
   `formOpens`, `bookings`, `newClients`, `completedVisits`, `completedRevenue`,
   `conversionPct`. Записи считаются по `createdAt` в периоде
   (`BookingsAggregatesService.trafficSourceTotals`, один запрос с GROUPING SETS).
-  Конверсия = записи со страницы или виджета / просмотры * 100, `null` без просмотров.
+  Конверсия = записи со страницы или виджета / просмотры * 100, `null` без просмотров. Записи из бота просмотров не имеют:
+  они входят в плитки «Источников», но не в воронку и не в конверсию.
   С `staffId` просмотры, открытия и конверсия - `null`. Без сравнения с прошлым периодом.
 - `BOOKINGS_BY_TRAFFIC_SOURCE` в аналитике записей и на дашборде: столбцы по источнику,
   `value` - записи, `secondaryValue` - новые клиенты.

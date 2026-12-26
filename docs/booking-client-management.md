@@ -61,9 +61,10 @@ API принимает диапазон слотов строго в форма�
 - `changesUntil` - последний момент для переноса и отмены онлайн; `null`, если изменения выключены или визит не впереди. После него `canCancel` и `canReschedule` ложны;
 - `cancelledBy` (`CLIENT` / `STAFF`), `bookingPagePath` (путь после `/b/`, куда ведёт «Записаться снова»), `theme` и `showStaff` канала записи;
 - `nextSmsReminderAt` - ближайшее SMS-напоминание, которое правда уйдёт, иначе `null`; `confirmationSms` - уйдёт ли SMS о подтверждении ожидающей записи;
+- `nextTelegramReminderAt` и `confirmationTelegram` - то же про Telegram-бота салона. Канал один: когда сообщение придёт в бота, поле про SMS - `null` или `false`;
 - `shortUrl` - короткая ссылка, как в SMS. Её код отдаёт файл календаря: `GET /public/booking-links/{code}/calendar.ics` (UID - id записи, SEQUENCE следует за изменениями, отменённая запись - `STATUS:CANCELLED`).
 
-Ответ создания дополнительно содержит `shortUrl` и `manageLinkSent` (ссылка ушла гостю письмом или SMS с `{link}`).
+Ответ создания дополнительно содержит `shortUrl` и `manageLinkSent` (ссылка ушла гостю письмом или SMS с `{link}`; сообщение в боте ссылки не несёт).
 
 ## Отзыв о визите
 

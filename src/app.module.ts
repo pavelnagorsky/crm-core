@@ -65,9 +65,14 @@ import { ThrottlerStorageModule } from './shared/throttling/throttler-storage.mo
 import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.js';
 import { LocationSetupModule } from './modules/location-setup/location-setup.module.js';
 import { AiNoticesModule } from './modules/ai-allowance/ai-notices.module.js';
+import { ClientAiModule } from './modules/ai-allowance/client-ai.module.js';
 import { AiSpendingReportModule } from './modules/ai-allowance/ai-spending-report.module.js';
 import { AssistantChatModule } from './modules/assistant-chat/assistant-chat.module.js';
 import { McpModule } from './modules/mcp/mcp.module.js';
+import { ClientBotModule } from './modules/client-bot/client-bot.module.js';
+import { ClientBotBookingModule } from './modules/client-bot-booking/client-bot-booking.module.js';
+import { ClientBotConversationsModule } from './modules/client-bot-conversations/client-bot-conversations.module.js';
+import { ClientBotDialogsModule } from './modules/client-bot-dialogs/client-bot-dialogs.module.js';
 import { TelegramModule } from './modules/telegram/telegram.module.js';
 
 @Module({
@@ -146,8 +151,13 @@ import { TelegramModule } from './modules/telegram/telegram.module.js';
     CertificateLookupModule,
     LoyaltyPublicModule,
     TelegramModule,
+    ClientBotModule,
+    ClientBotBookingModule,
+    ClientBotConversationsModule,
+    ClientBotDialogsModule,
     AiNoticesModule,
     AiSpendingReportModule,
+    ClientAiModule,
     AssistantChatModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],

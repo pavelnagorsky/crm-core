@@ -60,8 +60,8 @@ describe('SubscriptionPeriodService', () => {
       const projection = await service.project(
         sub,
         {
-          planId: paid.planId,
-          billingPeriod: paid.billingPeriod,
+          planId: paid.planId!,
+          billingPeriod: paid.billingPeriod!,
           paidAt: paid.paidAt ?? now,
         },
         tx as never,

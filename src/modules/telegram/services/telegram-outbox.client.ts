@@ -5,6 +5,7 @@ import { TelegramOutboxStatus } from '../enums/telegram-outbox-status.enum.js';
 import { TelegramDraft } from '../interfaces/telegram-draft.interface.js';
 import { TelegramOutboxAnswer } from '../interfaces/telegram-outbox-answer.type.js';
 import { TelegramOutboxMessage } from '../interfaces/telegram-outbox-message.interface.js';
+import { readSendAnswer } from '../utils/read-send-answer.js';
 import { TelegramSettings } from './telegram-settings.service.js';
 
 /** Hands a message to the bot. Anything but a known answer throws, and the queue repeats the job. */
@@ -18,7 +19,7 @@ export class TelegramOutboxClient {
       await response.body?.cancel();
       throw new Error(`telegram outbox answered ${response.status}`);
     }
-    const answer = readAnswer(await response.json());
+    const answer = readSendAnswer(await response.json(), TelegramOutboxStatus);
     if (!answer) throw new Error('telegram outbox answered something unknown');
     return answer;
   }
@@ -49,26 +50,5 @@ export class TelegramOutboxClient {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(OUTBOX_TIMEOUT_MS),
     });
-  }
-}
-
-function readAnswer(body: unknown): TelegramOutboxAnswer | null {
-  if (typeof body !== 'object' || body === null) return null;
-  const { status, messageId, after } = body as Record<string, unknown>;
-  switch (status) {
-    case TelegramOutboxStatus.SENT:
-      return Number.isInteger(messageId)
-        ? { status, messageId: messageId as number }
-        : null;
-    case TelegramOutboxStatus.RETRY:
-      return typeof after === 'number' && Number.isFinite(after)
-        ? { status, after }
-        : null;
-    case TelegramOutboxStatus.BLOCKED:
-    case TelegramOutboxStatus.GONE:
-    case TelegramOutboxStatus.REJECTED:
-      return { status };
-    default:
-      return null;
   }
 }

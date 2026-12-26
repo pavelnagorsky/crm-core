@@ -17,7 +17,11 @@ export class AnalyticsSourcesDto {
   @ApiProperty({ type: () => AnalyticsSourcesTilesDto })
   tiles: AnalyticsSourcesTilesDto;
 
-  @ApiProperty({ type: () => [AnalyticsFunnelStepDto], description: 'From the page view to the visit' })
+  @ApiProperty({
+    type: () => [AnalyticsFunnelStepDto],
+    description:
+      'From the page view to the visit; bookings of the Telegram bot are not here',
+  })
   funnel: AnalyticsFunnelStepDto[];
 
   @ApiProperty({
@@ -29,12 +33,21 @@ export class AnalyticsSourcesDto {
   })
   funnelStepsSince: string | null;
 
-  @ApiProperty({ type: () => [AnalyticsSourceRowDto], description: 'Revenue first' })
+  @ApiProperty({
+    type: () => [AnalyticsSourceRowDto],
+    description: 'Revenue first',
+  })
   sources: AnalyticsSourceRowDto[];
 
-  @ApiProperty({ type: () => AnalyticsSourceRowDto, description: 'All sources together' })
+  @ApiProperty({
+    type: () => AnalyticsSourceRowDto,
+    description: 'All sources together',
+  })
   totals: AnalyticsSourceRowDto;
 
-  @ApiProperty({ type: Number, description: 'Bookings from a direct visit or without a source' })
+  @ApiProperty({
+    type: Number,
+    description: 'Bookings from a direct visit or without a source',
+  })
   untaggedBookings: number;
 }

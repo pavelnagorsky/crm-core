@@ -79,6 +79,15 @@ describe('staffNotificationText', () => {
     ).toBe('Суббота, 5 декабря · 13:00-14:30');
   });
 
+  it('a booking from the bot of the salon names Telegram', () => {
+    expect(
+      text({ kind: Kind.BOOKING_CREATED, ...visit, viaBot: true }).title,
+    ).toBe('Новая запись из Telegram');
+    expect(
+      text({ kind: Kind.BOOKING_REQUESTED, ...visit, viaBot: true }).title,
+    ).toBe('Из Telegram, ждёт подтверждения');
+  });
+
   it('a request moved by the client: both times and what happens to the request', () => {
     expect(
       text({

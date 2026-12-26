@@ -21,6 +21,7 @@ const current: StaffNoticeBooking = {
   locationId: 'loc',
   status: BookingStatus.CONFIRMED,
   deleted: false,
+  viaBot: false,
   startAt: new Date('2026-12-05T12:00:00Z'),
   endAt: new Date('2026-12-05T13:00:00Z'),
   clientFirstName: 'Анна',
@@ -90,6 +91,7 @@ function setup(found: StaffNotification) {
   const reader = { booking: vi.fn().mockResolvedValue(current) };
   const person = {
     bookings: 'ALL',
+    manageBookings: true,
     manageSettings: false,
     inventory: true,
     loyalty: true,
@@ -383,6 +385,7 @@ describe('StaffNotificationDeliveryService', () => {
     );
     access.staffNotificationBrandAccess.mockResolvedValue({
       bookings: 'ALL',
+      manageBookings: false,
       manageSettings: false,
       inventory: false,
       loyalty: false,
@@ -428,5 +431,69 @@ describe('StaffNotificationDeliveryService', () => {
     expect(String(email.toEmail().data.balance).replace(/\s/g, ' ')).toBe(
       '150,00 BYN',
     );
+  });
+
+  describe('a client of the bot waits', () => {
+    const waiting = (isReminder = false) =>
+      row({
+        bookingId: null,
+        kind: StaffNotificationKind.CLIENT_WAITING,
+        payload: {
+          kind: StaffNotificationKind.CLIENT_WAITING,
+          conversationId: 'conversation',
+          clientName: 'Анна',
+          messageText: 'Можно с собакой?',
+          isReminder,
+        },
+        link: {
+          type: StaffNotificationLinkType.CLIENT_DIALOG,
+          locationId: 'loc',
+          chatId: 'chat',
+        },
+      });
+    const linked = new Map([['olga', { linkId: 'link', userId: 'olga' }]]);
+
+    it('the bell, one email and the card of the question itself', async () => {
+      const { service, cards, notifications, rows, tx } = setup(waiting());
+      cards.liveLinks.mockResolvedValue(linked);
+      await service.process('n1', NOW);
+      expect(rows.markDelivered).toHaveBeenCalled();
+      expect(cards.create).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            kind: 'client-question',
+            sourceId: 'conversation',
+            dedupeKey: 'link:n1',
+            payload: {},
+          }),
+        ],
+        tx,
+      );
+      const [email] = notifications.enqueue.mock.calls[0];
+      expect(email.toEmail().data).toMatchObject({
+        clientName: 'Анна',
+        messageText: 'Можно с собакой?',
+        dialogUrl:
+          'https://app.example.com/app/locations/loc/client-dialogs?chat=chat',
+      });
+    });
+
+    it('the reminder has no second email', async () => {
+      const { service, cards, notifications } = setup(waiting(true));
+      cards.liveLinks.mockResolvedValue(linked);
+      await service.process('n1', NOW);
+      expect(cards.create).toHaveBeenCalled();
+      expect(notifications.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('the owner nobody else answers for gets it with the topic off', async () => {
+      const { service, cards, saved, rows, notifications } = setup(waiting());
+      saved.current = { inApp: [], email: [], telegram: [] };
+      cards.liveLinks.mockResolvedValue(linked);
+      await service.process('n1', NOW);
+      expect(rows.markDelivered).toHaveBeenCalled();
+      expect(cards.create).toHaveBeenCalled();
+      expect(notifications.enqueue).not.toHaveBeenCalled();
+    });
   });
 });

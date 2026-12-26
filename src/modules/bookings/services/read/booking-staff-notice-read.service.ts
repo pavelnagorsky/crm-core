@@ -14,6 +14,7 @@ const NOTICE_SELECT = {
   id: true,
   locationId: true,
   status: true,
+  channel: true,
   deletedAt: true,
   startAt: true,
   endAt: true,

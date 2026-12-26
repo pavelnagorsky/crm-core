@@ -1,0 +1,65 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { AiAddonPaymentKind, BillingPeriod } from '@prisma/client';
+import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
+import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { AiPackQuote } from '../interfaces/ai-pack-quote.interface.js';
+
+/** What is paid now and from when it works. */
+export class AiPackQuoteDto {
+  @ApiProperty({
+    enum: AiAddonPaymentKind,
+    enumName: 'AiAddonPaymentKind',
+    description:
+      'PERIOD: new months. UPGRADE: a bigger pack for the paid months, the amount is the difference',
+  })
+  kind: AiAddonPaymentKind;
+
+  @ApiProperty({ example: 500, description: 'Dialogues a month' })
+  dialogs: number;
+
+  @ApiProperty({
+    enum: BillingPeriod,
+    enumName: 'BillingPeriod',
+    nullable: true,
+    description: 'null for UPGRADE',
+  })
+  billingPeriod: BillingPeriod | null;
+
+  @ApiPrice()
+  amount: string;
+
+  @ApiProperty({ example: 'BYN' })
+  currency: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  startsAt: Date;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    description: 'Exclusive',
+  })
+  endsAt: Date;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'The plan ends before this term, at this moment: the AI does not work in a closed business. null: it does not',
+  })
+  planEndsAt: Date | null;
+
+  static fromEntity(quote: AiPackQuote): AiPackQuoteDto {
+    return Object.assign(new AiPackQuoteDto(), {
+      kind: quote.kind,
+      dialogs: quote.dialogs,
+      billingPeriod: quote.billingPeriod,
+      amount: MoneyUtils.format(quote.price.amount),
+      currency: quote.price.currency,
+      startsAt: quote.periodStart,
+      endsAt: quote.periodEnd,
+      planEndsAt: quote.planEndsAt,
+    });
+  }
+}

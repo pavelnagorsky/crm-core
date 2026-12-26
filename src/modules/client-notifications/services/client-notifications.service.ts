@@ -2,6 +2,9 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { SmsMessageKind, SmsReminderKind } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { sendsNews } from '../../client-bot/rules/client-bot-state.js';
+import { ClientBots } from '../../client-bot/services/client-bots.service.js';
+import { LocationService } from '../../location/services/location.service.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import {
   SMS_ABONEMENT_KINDS,
@@ -20,7 +23,10 @@ import { ClientNotificationsFormRow } from '../interfaces/client-notifications-f
 import { ClientNotificationsView } from '../interfaces/client-notifications-view.interface.js';
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
 import { smsTextProblem } from '../rules/sms-length.rules.js';
-import { hasDuplicateReminders } from '../rules/sms-reminder.rules.js';
+import {
+  hasDuplicateReminders,
+  sameReminder,
+} from '../rules/sms-reminder.rules.js';
 import { BookingReminderService } from './booking-reminder.service.js';
 import { ClientNotificationSettingsService } from './client-notification-settings.service.js';
 import { SmsLocationService } from './sms-location.service.js';
@@ -39,17 +45,30 @@ export class ClientNotificationsService {
     private readonly connections: SmsConnectionFacade,
     private readonly locations: SmsLocationService,
     private readonly reminders: BookingReminderService,
+    private readonly brands: LocationService,
+    private readonly bots: ClientBots,
   ) {}
 
   async view(locationId: string): Promise<ClientNotificationsView> {
     const lengthContext = await this.locations.lengthContext(locationId);
-    const [connection, row, reminders, reviewsEnabled] = await Promise.all([
-      this.connections.view(locationId),
-      this.settings.get(locationId),
-      this.settings.reminders(locationId),
-      this.locations.reviewsEnabled(locationId),
-    ]);
-    return { connection, row, reminders, lengthContext, reviewsEnabled };
+    const { brandId } = await this.brands.getBookingSettings(locationId);
+    const [connection, row, reminders, reviewsEnabled, bot] = await Promise.all(
+      [
+        this.connections.view(locationId),
+        this.settings.get(locationId),
+        this.settings.reminders(locationId),
+        this.locations.reviewsEnabled(locationId),
+        this.bots.opened(brandId),
+      ],
+    );
+    return {
+      connection,
+      row,
+      reminders,
+      lengthContext,
+      reviewsEnabled,
+      clientBot: bot && { sendsNow: sendsNews(bot) },
+    };
   }
 
   /**
@@ -60,7 +79,11 @@ export class ClientNotificationsService {
     locationId: string,
     dto: UpdateClientNotificationsDto,
   ): Promise<ClientNotificationsView> {
-    const context = await this.locations.lengthContext(locationId);
+    const [context, current, currentReminders] = await Promise.all([
+      this.locations.lengthContext(locationId),
+      this.settings.get(locationId),
+      this.settings.reminders(locationId),
+    ]);
     if (hasDuplicateReminders(dto.reminders.map(toRule)))
       throw new AppException(ErrorCode.SMS_REMINDER_DUPLICATE);
 
@@ -126,6 +149,18 @@ export class ClientNotificationsService {
       textSeriesLeft: null,
       smsWaitlistEnrolled: false,
       textWaitlistEnrolled: null,
+      telegramSelfBooked: current.telegramSelfBooked,
+      telegramSelfRescheduled: current.telegramSelfRescheduled,
+      telegramStaffCreated: current.telegramStaffCreated,
+      telegramStaffRescheduled: current.telegramStaffRescheduled,
+      telegramStaffCancelled: current.telegramStaffCancelled,
+      telegramSessionStaffChanged: current.telegramSessionStaffChanged,
+      telegramSessionCancelled: current.telegramSessionCancelled,
+      telegramSeriesEnrolled: current.telegramSeriesEnrolled,
+      telegramSeriesChanged: current.telegramSeriesChanged,
+      telegramSeriesEnded: current.telegramSeriesEnded,
+      telegramSeriesLeft: current.telegramSeriesLeft,
+      telegramWaitlistEnrolled: current.telegramWaitlistEnrolled,
       textReminder: storedText(
         dto.reminderText,
         SmsMessageKind.REMINDER,
@@ -136,6 +171,8 @@ export class ClientNotificationsService {
     for (const setting of SMS_EVENT_SETTINGS) {
       const event = dto.sms[setting.key];
       row[setting.toggle] = event.enabled;
+      if (setting.telegram)
+        row[setting.telegram] = event.telegram ?? row[setting.telegram];
       row[setting.text] = storedText(
         event.text,
         setting.kind,
@@ -143,7 +180,21 @@ export class ClientNotificationsService {
         `sms.${setting.key}`,
       );
     }
-    await this.settings.save(locationId, row, dto.reminders.map(toRule));
+    await this.settings.save(
+      locationId,
+      row,
+      dto.reminders.map((reminder) => {
+        const rule = toRule(reminder);
+        return {
+          ...rule,
+          telegram:
+            reminder.telegram ??
+            currentReminders.some(
+              (old) => old.telegram && sameReminder(old, rule),
+            ),
+        };
+      }),
+    );
     await this.reminders.resyncLocation(locationId);
     return this.view(locationId);
   }

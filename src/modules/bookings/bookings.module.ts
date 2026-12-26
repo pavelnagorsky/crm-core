@@ -78,6 +78,7 @@ import { BookingPaymentReadService } from './services/read/booking-payment-read.
 import { BookingPriceRuleStatsService } from './services/read/booking-price-rule-stats.service.js';
 import { BookingPriceAnalyticsService } from './services/read/booking-price-analytics.service.js';
 import { BookingPromotionReportService } from './services/read/booking-promotion-report.service.js';
+import { ClientVisitsReadService } from './services/read/client-visits-read.service.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
 import { BookingReviewRequestReadService } from './services/read/booking-review-request-read.service.js';
 import { BookingSummaryReadService } from './services/read/booking-summary-read.service.js';
@@ -211,6 +212,7 @@ import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.stra
     BookingPromotionReportService,
     BookingHistoryReadService,
     ClientBookingHistoryService,
+    ClientVisitsReadService,
     BookingSetupService,
     BookingsExportService,
     PublicBookingRateLimiter,
@@ -227,6 +229,10 @@ import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.stra
     BookingClientService,
     BookingHistoryReadService,
     ClientBookingHistoryService,
+    ClientVisitsReadService,
+    PublicGroupSessionsService,
+    PublicSlotPricingService,
+    BookingSetupService,
     GroupWaitlistJoinService,
     WaitlistGuestService,
     WaitlistGuestLeaveService,

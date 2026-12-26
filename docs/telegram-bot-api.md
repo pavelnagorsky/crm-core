@@ -253,6 +253,7 @@ interface CardScreen {
     phoneUnverified: boolean;
     url: string | null;
     supportUrl: string | null; // «Написать нам», only on the notices about the AI
+    links: { label: string; url: string }[]; // instead of «Открыть в Klendo» when there are any, otherwise []
     freed: { location: string; day: string } | null;
   };
 }
@@ -267,6 +268,12 @@ interface CardText {
   lines: string[];
   quote: string | null;
   place: string | null;
+}
+
+/** A question of a client of the salon's bot: `ClientQuestionCard` of client-bot-api.md. */
+interface ClientQuestionScreen {
+  kind: 'clientQuestion';
+  data: ClientQuestionCard;
 }
 
 /** 20:00, schedule of tomorrow. */

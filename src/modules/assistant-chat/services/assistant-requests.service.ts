@@ -16,7 +16,7 @@ import {
   RUNNING_LOST_AFTER_SECONDS,
   TEXT_RETENTION_DAYS,
 } from '../constants/assistant-chat.constants.js';
-import { AssistantSpending } from '../interfaces/assistant-answer.interface.js';
+import { AiRunCost } from '../../ai-model/interfaces/ai-run-cost.interface.js';
 import { AssistantOutcome } from '../interfaces/assistant-outcome.type.js';
 import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 import { AssistantActionsService } from './assistant-actions.service.js';
@@ -34,7 +34,7 @@ interface Ending {
   outcome: AssistantOutcome;
   /** Ended only from these: a late end is lost. */
   from: AssistantRequestStatus[];
-  spent?: AssistantSpending & { model: string };
+  spent?: AiRunCost;
 }
 
 /** The life of a question after it is asked: taken by the worker, answered, stopped or lost. */
@@ -92,7 +92,7 @@ export class AssistantRequestsService {
   finish(
     id: string,
     outcome: AssistantOutcome,
-    spent: AssistantSpending & { model: string },
+    spent: AiRunCost,
   ): Promise<boolean> {
     return this.end(id, { outcome, from: [RUNNING, STOPPING], spent });
   }

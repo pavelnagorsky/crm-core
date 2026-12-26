@@ -86,7 +86,8 @@ export class GroupSeriesNoticeSender {
 
   /**
    * A transaction per client with the mark that they were told: a client that fails does not hold
-   * the others, and the retry of the queue reaches only those left.
+   * the others, and the retry of the queue reaches only those left. The jobs of the messages deliver them: a series may
+   * have dozens of clients.
    */
   private async tell(
     kind: SmsSeriesKind,
@@ -112,7 +113,7 @@ export class GroupSeriesNoticeSender {
         await this.db.$transaction(async (tx) => {
           const consumer = `${CLIENT_SERIES_NOTICES_QUEUE}:${clientId}`;
           if (await this.inbox.claim(tx, { id: cause }, consumer))
-            await this.notices.queue(tx, notice, client);
+            await this.notices.queue(tx, notice, client, cause);
         });
       } catch (error) {
         this.logger.error(

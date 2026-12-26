@@ -13,6 +13,10 @@ import { StaffNotificationAbonementsDataDto } from './staff-notification-aboneme
 import { StaffNotificationAbonementsLinkDto } from './staff-notification-abonements-link.dto.js';
 import { StaffNotificationCertificatesDataDto } from './staff-notification-certificates-data.dto.js';
 import { StaffNotificationCertificatesLinkDto } from './staff-notification-certificates-link.dto.js';
+import { StaffNotificationClientBotDataDto } from './staff-notification-client-bot-data.dto.js';
+import { StaffNotificationClientBotLinkDto } from './staff-notification-client-bot-link.dto.js';
+import { StaffNotificationClientDialogLinkDto } from './staff-notification-client-dialog-link.dto.js';
+import { StaffNotificationClientWaitingDataDto } from './staff-notification-client-waiting-data.dto.js';
 import { StaffNotificationInventoryDocumentLinkDto } from './staff-notification-inventory-document-link.dto.js';
 import { StaffNotificationInventoryLinkDto } from './staff-notification-inventory-link.dto.js';
 import { StaffNotificationInvitationDataDto } from './staff-notification-invitation-data.dto.js';
@@ -60,6 +64,10 @@ const BOOKING_DATA = getSchemaPath(StaffNotificationBookingDataDto);
   StaffNotificationTeamMemberLinkDto,
   StaffNotificationCertificatesLinkDto,
   StaffNotificationAbonementsLinkDto,
+  StaffNotificationClientWaitingDataDto,
+  StaffNotificationClientBotDataDto,
+  StaffNotificationClientDialogLinkDto,
+  StaffNotificationClientBotLinkDto,
 )
 export class StaffNotificationDto {
   @ApiProperty({ type: String, format: 'uuid' })
@@ -100,6 +108,8 @@ export class StaffNotificationDto {
       { $ref: getSchemaPath(StaffNotificationTeamMemberLinkDto) },
       { $ref: getSchemaPath(StaffNotificationCertificatesLinkDto) },
       { $ref: getSchemaPath(StaffNotificationAbonementsLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationClientDialogLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationClientBotLinkDto) },
     ],
     discriminator: {
       propertyName: 'type',
@@ -134,6 +144,12 @@ export class StaffNotificationDto {
         [StaffNotificationLinkType.CERTIFICATES_EXPIRING]: getSchemaPath(
           StaffNotificationCertificatesLinkDto,
         ),
+        [StaffNotificationLinkType.CLIENT_DIALOG]: getSchemaPath(
+          StaffNotificationClientDialogLinkDto,
+        ),
+        [StaffNotificationLinkType.CLIENT_BOT]: getSchemaPath(
+          StaffNotificationClientBotLinkDto,
+        ),
         [StaffNotificationLinkType.ABONEMENTS_EXPIRING]: getSchemaPath(
           StaffNotificationAbonementsLinkDto,
         ),
@@ -159,6 +175,8 @@ export class StaffNotificationDto {
       { $ref: getSchemaPath(StaffNotificationInvitationDataDto) },
       { $ref: getSchemaPath(StaffNotificationCertificatesDataDto) },
       { $ref: getSchemaPath(StaffNotificationAbonementsDataDto) },
+      { $ref: getSchemaPath(StaffNotificationClientWaitingDataDto) },
+      { $ref: getSchemaPath(StaffNotificationClientBotDataDto) },
     ],
     discriminator: {
       propertyName: 'kind',
@@ -208,6 +226,12 @@ export class StaffNotificationDto {
         ),
         [StaffNotificationKind.CERTIFICATES_EXPIRING]: getSchemaPath(
           StaffNotificationCertificatesDataDto,
+        ),
+        [StaffNotificationKind.CLIENT_WAITING]: getSchemaPath(
+          StaffNotificationClientWaitingDataDto,
+        ),
+        [StaffNotificationKind.CLIENT_BOT_NOTICE]: getSchemaPath(
+          StaffNotificationClientBotDataDto,
         ),
         [StaffNotificationKind.ABONEMENTS_EXPIRING]: getSchemaPath(
           StaffNotificationAbonementsDataDto,

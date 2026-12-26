@@ -1,10 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
+  AiAddonPaymentKind,
   BillingActorRole,
   BillingPeriod,
   SubscriptionPayment,
   SubscriptionPaymentMethod,
   SubscriptionPaymentProvider,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
@@ -26,13 +28,43 @@ export class SubscriptionPaymentDto {
   displayNumber: string;
 
   @ApiProperty({
-    example: 'Team',
-    description: 'Plan name at the moment of the request',
+    enum: SubscriptionPaymentPurpose,
+    enumName: 'SubscriptionPaymentPurpose',
+    description: 'What it pays for: the plan or the AI for clients',
   })
-  planName: string;
+  purpose: SubscriptionPaymentPurpose;
 
-  @ApiProperty({ enum: BillingPeriod, enumName: 'BillingPeriod' })
-  billingPeriod: BillingPeriod;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'Team',
+    description:
+      'Plan name at the moment of the request; null when it is not for the plan',
+  })
+  planName: string | null;
+
+  @ApiProperty({
+    enum: BillingPeriod,
+    enumName: 'BillingPeriod',
+    nullable: true,
+    description: 'null for a bigger pack of the AI',
+  })
+  billingPeriod: BillingPeriod | null;
+
+  @ApiProperty({
+    enum: AiAddonPaymentKind,
+    enumName: 'AiAddonPaymentKind',
+    nullable: true,
+    description: 'AI: new months or a bigger pack for the paid ones',
+  })
+  addonKind: AiAddonPaymentKind | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'AI: dialogues a month',
+  })
+  addonDialogs: number | null;
 
   @ApiProperty({ example: 'BY' })
   countryCode: string;
@@ -120,8 +152,11 @@ export class SubscriptionPaymentDto {
       id: payment.id,
       number: payment.number,
       displayNumber: PaymentReference.format(payment.number),
+      purpose: payment.purpose,
       planName: payment.planName,
       billingPeriod: payment.billingPeriod,
+      addonKind: payment.addonKind,
+      addonDialogs: payment.addonDialogs,
       countryCode: payment.countryCode,
       currency: payment.currency,
       amount: MoneyUtils.format(payment.amount),

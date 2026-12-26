@@ -1,4 +1,4 @@
-import { BookingStatus, StaffKind } from '@prisma/client';
+import { BookingChannel, BookingStatus, StaffKind } from '@prisma/client';
 import { TermForms } from '../../location/terms/interfaces/term-forms.interface.js';
 
 /** A booking with its masters as staff notifications read it; deleted ones too. */
@@ -6,6 +6,7 @@ export interface BookingStaffNoticeRow {
   id: string;
   locationId: string;
   status: BookingStatus;
+  channel: BookingChannel;
   deletedAt: Date | null;
   startAt: Date;
   endAt: Date;

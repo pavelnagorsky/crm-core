@@ -1,3 +1,4 @@
+import { BookingChannel } from '@prisma/client';
 import { LocaleService } from './locale.service.js';
 
 describe('LocaleService', () => {
@@ -29,6 +30,12 @@ describe('LocaleService', () => {
     );
     expect(messages.fields.PAYROLL.startDate).toBe('Начало');
     expect(messages.fields.STAFF.hourlyRate).toBe('Почасовая ставка');
+  });
+
+  it('names every channel of a booking', () => {
+    expect(Object.keys(locale.get().bookingChannel).sort()).toEqual(
+      Object.values(BookingChannel).sort(),
+    );
   });
 
   it('falls back to Russian for an unknown language', () => {

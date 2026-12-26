@@ -3,13 +3,13 @@ import { TelegramCard, TelegramCardStatus, TelegramLink } from '@prisma/client';
 import { subDays } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
-import { MAX_POSTPONE_SECONDS } from '../constants/telegram-card-queue.constants.js';
 import { CARD_RETENTION_DAYS } from '../constants/telegram.constants.js';
 import { TelegramOutboxStatus } from '../enums/telegram-outbox-status.enum.js';
 import { TelegramCardJobData } from '../interfaces/telegram-card-job-data.type.js';
 import { TelegramOutboxAnswer } from '../interfaces/telegram-outbox-answer.type.js';
 import { TelegramReplacedNotice } from '../interfaces/telegram-replaced-notice.interface.js';
 import { TelegramScreen } from '../interfaces/telegram-screen.type.js';
+import { postponeSeconds } from '../utils/postpone-seconds.js';
 import { screenHash } from '../utils/screen-hash.js';
 import { TelegramCardBuilders } from './telegram-card-builders.service.js';
 import { TelegramLinksService } from './telegram-links.service.js';
@@ -163,8 +163,4 @@ export class TelegramCardSender {
       data: { status: TelegramCardStatus.CLOSED },
     });
   }
-}
-
-function postponeSeconds(seconds: number): number {
-  return Math.min(Math.max(Math.ceil(seconds), 1), MAX_POSTPONE_SECONDS);
 }

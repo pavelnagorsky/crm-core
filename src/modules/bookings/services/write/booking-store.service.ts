@@ -104,6 +104,7 @@ export class BookingStore {
         notifyClient: prepared.notifyClient,
         bookingPageId: attribution.bookingPageId,
         bookingWidgetId: attribution.bookingWidgetId,
+        clientBotId: attribution.clientBotId ?? null,
         clientFirstName: client.firstName,
         clientLastName: client.lastName,
         clientPhone: client.phone,

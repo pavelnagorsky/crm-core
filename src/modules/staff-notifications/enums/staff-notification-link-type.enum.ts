@@ -22,4 +22,8 @@ export enum StaffNotificationLinkType {
   CERTIFICATES_EXPIRING = 'CERTIFICATES_EXPIRING',
   /** Abonements sold by the location that expire soon. */
   ABONEMENTS_EXPIRING = 'ABONEMENTS_EXPIRING',
+  /** A chat of the bot in «Диалоги». */
+  CLIENT_DIALOG = 'CLIENT_DIALOG',
+  /** «Бот в Telegram» of the brand. */
+  CLIENT_BOT = 'CLIENT_BOT',
 }

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
   SubscriptionPayment,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
@@ -43,19 +44,22 @@ export class SubscriptionPaymentService {
     return payment;
   }
 
+  /** The open request of a purpose: the plan and the AI may have one each. */
   findPendingByBrand(
     brandId: string,
+    purpose: SubscriptionPaymentPurpose,
     tx: Tx = this.db,
   ): Promise<SubscriptionPayment | null> {
     return tx.subscriptionPayment.findFirst({
-      where: { brandId, status: SubscriptionPaymentStatus.PENDING },
+      where: { brandId, purpose, status: SubscriptionPaymentStatus.PENDING },
     });
   }
 
-  /** Brands with an open request, from the given ones. */
+  /** Brands with an open request for the plan, from the given ones. */
   async findBrandIdsWithPending(brandIds?: string[]): Promise<Set<string>> {
     const rows = await this.db.subscriptionPayment.findMany({
       where: {
+        purpose: SubscriptionPaymentPurpose.PLAN,
         status: SubscriptionPaymentStatus.PENDING,
         ...(brandIds ? { brandId: { in: brandIds } } : {}),
       },
@@ -67,9 +71,10 @@ export class SubscriptionPaymentService {
   findRecentForBrand(
     brandId: string,
     take: number,
+    purpose?: SubscriptionPaymentPurpose,
   ): Promise<SubscriptionPayment[]> {
     return this.db.subscriptionPayment.findMany({
-      where: { brandId },
+      where: { brandId, purpose },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take,
     });
@@ -88,6 +93,7 @@ export class SubscriptionPaymentService {
     const where: Prisma.SubscriptionPaymentWhereInput = {
       status: dto.status?.length ? { in: dto.status } : undefined,
       provider: dto.provider?.length ? { in: dto.provider } : undefined,
+      purpose: dto.purpose,
       brandId: dto.brandId,
     };
     if (dto.createdFrom || dto.createdTo)

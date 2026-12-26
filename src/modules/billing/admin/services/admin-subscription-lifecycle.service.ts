@@ -1,5 +1,4 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { AiFeature } from '@prisma/client';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { BillingOrigin } from '../../compute/billing-origin.js';
@@ -13,6 +12,7 @@ import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-de
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionStartService } from '../../subscriptions/services/subscription-start.service.js';
 import { SubscriptionTermsService } from '../../subscriptions/services/subscription-terms.service.js';
+import { PlanAiFeature } from '../../interfaces/plan-ai-feature.type.js';
 import { AdminSubscriptionsQueryService } from './admin-subscriptions-query.service.js';
 
 /** Admin actions on the subscription itself: pilot start, trial, country, the AI, suspension. */
@@ -90,7 +90,7 @@ export class AdminSubscriptionLifecycleService {
 
   async setAiLimit(
     brandId: string,
-    feature: AiFeature,
+    feature: PlanAiFeature,
     dto: SetAiLimitDto,
     actorId: string,
   ): Promise<AdminSubscriptionDetails> {

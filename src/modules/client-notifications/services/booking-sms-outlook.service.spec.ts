@@ -11,6 +11,7 @@ function smsBooking(overrides: Partial<SmsBooking> = {}): SmsBooking {
     status: BookingStatus.CONFIRMED,
     startAt: new Date('2026-12-05T12:00:00Z'),
     createdAt: NOW,
+    clientId: 'c1',
     clientPhone: '+375291112233',
     clientFirstName: 'Анна',
     clientLastName: 'Петрова',
@@ -25,11 +26,14 @@ function setup({
   current = smsBooking() as SmsBooking | null,
   connected = true,
   row = {} as Record<string, unknown>,
+  inBot = false,
 } = {}) {
   const reminders = {
-    upcoming: vi
-      .fn()
-      .mockResolvedValue({ sendAt: new Date('2026-12-04T12:00:00Z') }),
+    upcoming: vi.fn().mockResolvedValue({
+      sendAt: new Date('2026-12-04T12:00:00Z'),
+      sms: true,
+      telegram: true,
+    }),
   };
   const service = new BookingSmsOutlookService(
     { findForReminder: vi.fn().mockResolvedValue(current) } as never,
@@ -39,6 +43,7 @@ function setup({
     {
       get: vi.fn().mockResolvedValue({
         smsSelfBooked: true,
+        telegramSelfBooked: true,
         textSelfBooked: null,
         smsRequestConfirmed: true,
         ...row,
@@ -48,13 +53,18 @@ function setup({
       profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
     } as never,
     reminders as never,
+    {
+      ofBooking: vi.fn().mockResolvedValue(inBot ? { id: 'ch1' } : null),
+    } as never,
   );
   return { service, reminders };
 }
 
 const NONE = {
   nextReminderAt: null,
+  nextTelegramReminderAt: null,
   confirmationSms: false,
+  confirmationTelegram: false,
   bookedSmsWithLink: false,
 };
 
@@ -62,9 +72,28 @@ describe('BookingSmsOutlookService', () => {
   it('a confirmed visit: the reminder time and the booking SMS with its link', async () => {
     const { service } = setup();
     expect(await service.outlook('b1', NOW)).toEqual({
+      ...NONE,
       nextReminderAt: new Date('2026-12-04T12:00:00Z'),
-      confirmationSms: false,
       bookedSmsWithLink: true,
+    });
+  });
+
+  it('a client of the bot: the same there, even without SMS', async () => {
+    for (const connected of [true, false]) {
+      const { service } = setup({ inBot: true, connected });
+      expect(await service.outlook('b1', NOW)).toEqual({
+        ...NONE,
+        nextTelegramReminderAt: new Date('2026-12-04T12:00:00Z'),
+      });
+    }
+    const request = setup({
+      inBot: true,
+      current: smsBooking({ status: BookingStatus.PENDING }),
+      row: { smsRequestConfirmed: false },
+    });
+    expect(await request.service.outlook('b1', NOW)).toMatchObject({
+      confirmationSms: false,
+      confirmationTelegram: true,
     });
   });
 

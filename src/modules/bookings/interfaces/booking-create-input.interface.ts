@@ -4,6 +4,7 @@ import { PublicCreateBookingDto } from '../dto/public-create-booking.dto.js';
 import { BookingTraffic } from './booking-traffic.interface.js';
 import { ResolvedBookingChannel } from './resolved-booking-channel.interface.js';
 import { WaitlistSeat } from './waitlist-seat.interface.js';
+import { TrustedBookingGuest } from './trusted-booking-guest.interface.js';
 import { VisitPaymentPlan } from './visit-payment-plan.interface.js';
 
 /** What a create request brings besides its body. */
@@ -23,4 +24,8 @@ export interface BookingCreateInput {
   canOverridePrice: boolean;
   ip: string;
   phoneToken?: string;
+  /** The phone is confirmed already, the client may be known by a link. */
+  trusted?: TrustedBookingGuest;
+  /** Only shows what would be written: the total is not agreed to yet. */
+  isDraft?: boolean;
 }

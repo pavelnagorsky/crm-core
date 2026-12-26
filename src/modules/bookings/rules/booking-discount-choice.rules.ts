@@ -14,7 +14,7 @@ const AUTO: BookingItemDiscountChoice = {
   discountChoiceRuleId: null,
 };
 
-/** The promotion channel of a booking: staff book as ADMIN, the booking page and widget ONLINE. */
+/** The promotion channel of a booking: staff book as ADMIN, the booking page, the widget and the bot ONLINE. */
 export function promotionChannelOf(channel: BookingChannel): PromotionChannel {
   return channel === BookingChannel.MANUAL
     ? PromotionChannel.ADMIN

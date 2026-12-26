@@ -296,6 +296,7 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
     pendingRequestGraceDays: 3,
     enforcementEnabled: true,
     aiDailySpendingLimit: 10,
+    aiClientDailySpendingLimit: 20,
     updatedAt: new Date('2026-10-01T00:00:00Z'),
     updatedById: null,
   };
@@ -345,6 +346,7 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
       events,
       new PaymentApplicationService(periods, requests, publisher as never),
       registry,
+      {} as never,
     );
   };
 

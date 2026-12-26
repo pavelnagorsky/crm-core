@@ -31,7 +31,9 @@
     "events:replay": "tsx scripts/replay-domain-event.ts",
     "payroll:convergence": "tsx scripts/payroll-convergence.ts",
     "ledger:convergence": "tsx scripts/ledger-convergence.ts",
+    "booking-reminders:resync": "tsx scripts/booking-reminders-resync.ts",
     "client-activity:backfill": "tsx scripts/client-activity-backfill.ts",
+    "client-waiting-topic:add": "tsx scripts/client-waiting-topic.ts",
     "loyalty-purchases:backfill": "tsx scripts/loyalty-purchases-backfill.ts"
   },
   "dependencies": {

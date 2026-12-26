@@ -67,7 +67,12 @@ export class CreateBookingTool implements AssistantTool<Input> {
       );
       const notice = await this.notifications.expectedNotice(
         null,
-        { ...draft, updatedAt: ctx.now },
+        {
+          ...draft,
+          id: null,
+          clientId: draft.client.id,
+          updatedAt: ctx.now,
+        },
         ctx.now,
       );
       return createBookingPreview(

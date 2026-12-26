@@ -57,8 +57,11 @@ function event(
   };
 }
 
-function setup() {
+function setup({ inBot = false } = {}) {
   const store = fakeNoticeStore();
+  const chats = {
+    ofBooking: vi.fn().mockResolvedValue(inBot ? { id: 'ch1' } : null),
+  };
   const scheduler = new BookingNoticeScheduler(
     store.db as never,
     store.inbox as never,
@@ -66,8 +69,10 @@ function setup() {
     {
       profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
     } as never,
+    { findForNotice: vi.fn().mockResolvedValue({ id: 'b1' }) } as never,
+    chats as never,
   );
-  return { store, scheduler };
+  return { store, scheduler, chats };
 }
 
 describe('BookingNoticeScheduler', () => {
@@ -158,5 +163,46 @@ describe('BookingNoticeScheduler', () => {
     expect(BookingChannel.MANUAL).toBeDefined();
     await scheduler.onBookingChanged(event(BookingRescheduled, { version: 3 }));
     expect(store.rows.get('b1')?.dueAt).not.toBeNull();
+  });
+});
+
+describe('BookingNoticeScheduler: a change at night', () => {
+  // 22:00 in Minsk.
+  const NIGHT = new Date('2026-12-04T19:00:00Z');
+  const SOON = new Date('2026-12-04T19:02:00Z');
+  const MORNING = new Date('2026-12-05T06:00:00Z');
+  const moved = (version: number, occurredAt = NIGHT) =>
+    event(BookingRescheduled, { version, occurredAt });
+
+  it('waits for the morning without the bot, two minutes with it', async () => {
+    const without = setup();
+    await without.scheduler.onBookingChanged(moved(3));
+    expect(without.store.rows.get('b1')?.dueAt).toEqual(MORNING);
+    const withBot = setup({ inBot: true });
+    await withBot.scheduler.onBookingChanged(moved(3));
+    expect(withBot.store.rows.get('b1')?.dueAt).toEqual(SOON);
+  });
+
+  it('comes back from the morning once the client has opened the bot', async () => {
+    const { store, scheduler, chats } = setup();
+    await scheduler.onBookingChanged(moved(3));
+    chats.ofBooking.mockResolvedValue({ id: 'ch1' });
+    await scheduler.onBookingChanged(
+      moved(4, new Date(NIGHT.getTime() + 60_000)),
+    );
+    expect(store.rows.get('b1')?.dueAt).toEqual(
+      new Date(SOON.getTime() + 60_000),
+    );
+    // An older change handled late moves nothing back.
+    await scheduler.onBookingChanged(moved(2));
+    expect(store.rows.get('b1')?.dueAt).toEqual(
+      new Date(SOON.getTime() + 60_000),
+    );
+  });
+
+  it('asks for the chat only at night', async () => {
+    const { scheduler, chats } = setup({ inBot: true });
+    await scheduler.onBookingChanged(moved(3, AT));
+    expect(chats.ofBooking).not.toHaveBeenCalled();
   });
 });

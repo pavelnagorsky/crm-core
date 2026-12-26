@@ -5,7 +5,7 @@ import { ChannelPayload } from '../interfaces/channel-payload.interface.js';
 import { HasEmailChannel } from '../interfaces/has-email-channel.interface.js';
 import { AbstractNotification } from './abstract.notification.js';
 
-/** Tells Klendo that a feature of the AI cost as much as a day may cost and is paused for everybody. */
+/** Tells Klendo that what a feature of the AI costs reached a step of the ceiling of a day. */
 export class AiPausedNotification
   extends AbstractNotification
   implements HasEmailChannel

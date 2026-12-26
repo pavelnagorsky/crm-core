@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { BillingPeriod } from '@prisma/client';
+import { BillingPeriod, SubscriptionPaymentPurpose } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
@@ -100,6 +100,7 @@ export class BrandPlanChangeService {
       );
       await this.requests.cancelPending(
         subscription,
+        SubscriptionPaymentPurpose.PLAN,
         actor,
         'plan_changed',
         tx,

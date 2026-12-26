@@ -24,10 +24,15 @@ export class BillingSettingsResponseDto {
   enforcementEnabled: boolean;
 
   @ApiProperty({
-    description:
-      'US dollars a day the model may cost in each feature of the AI',
+    description: 'US dollars a day the model may cost in the AI of the team',
   })
   aiDailySpendingLimit: number;
+
+  @ApiProperty({
+    description:
+      'The same for the AI for clients: paid brands work up to the double',
+  })
+  aiClientDailySpendingLimit: number;
 
   @ApiProperty({ type: String, format: 'date-time' })
   updatedAt: Date;
@@ -42,6 +47,7 @@ export class BillingSettingsResponseDto {
       pendingRequestGraceDays: settings.pendingRequestGraceDays,
       enforcementEnabled: settings.enforcementEnabled,
       aiDailySpendingLimit: settings.aiDailySpendingLimit,
+      aiClientDailySpendingLimit: settings.aiClientDailySpendingLimit,
       updatedAt: settings.updatedAt,
     });
   }

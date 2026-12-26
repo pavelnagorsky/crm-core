@@ -6,6 +6,6 @@ export interface AiStoppedNotificationData {
   brandId: string;
   brandName: string;
   variant: AiStoppedVariant;
-  /** «Подписка» of the business. */
+  /** Where it is paid for. */
   actionLink: string;
 }

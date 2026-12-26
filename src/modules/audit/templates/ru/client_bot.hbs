@@ -1,0 +1,9 @@
+{{#if payload.username}}@{{payload.username}}{{/if}}
+{{#if payload.name}}{{payload.name}}{{/if}}
+{{#if payload.changes}}
+<ul>
+  {{#each payload.changes}}
+  <li>{{t "fields" ../entityType this.field}}: <s>{{formatValue this.field this.from}}</s> -> {{formatValue this.field this.to}}</li>
+  {{/each}}
+</ul>
+{{/if}}

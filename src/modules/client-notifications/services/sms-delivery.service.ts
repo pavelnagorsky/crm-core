@@ -12,6 +12,7 @@ import { INotificationsConfig } from '../../../config/interfaces/notifications-c
 import { SmsErrorCode } from '../../../shared/sms/enums/sms-error-code.enum.js';
 import { SmsGatewaySendStatus } from '../../../shared/sms/enums/sms-gateway-send-status.enum.js';
 import { smsServiceError } from '../../../shared/sms/sms-service-error.js';
+import { BookingReachService } from '../../bookings/services/booking-reach.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import {
@@ -19,8 +20,10 @@ import {
   SMS_ERROR_NO_SENDER,
   SMS_ERROR_UNAVAILABLE,
 } from '../constants/sms-queue.constants.js';
-import { SMS_CANCELLATION_KINDS } from '../constants/sms-default-texts.js';
-import { SMS_REMINDED_STATUSES } from '../rules/sms-reminder.rules.js';
+import {
+  isStillTrue,
+  smsStatuses,
+} from '../rules/booking-message-fit.rules.js';
 import { SmsJobContext } from '../interfaces/sms-job-context.interface.js';
 import { SmsBookingReader } from './sms-booking-reader.service.js';
 import { SmsFailureService } from './sms-failure.service.js';
@@ -57,6 +60,7 @@ export class SmsDeliveryService {
     private readonly reviews: ReviewsFacade,
     private readonly failures: SmsFailureService,
     private readonly mailings: SmsMailingReader,
+    private readonly reach: BookingReachService,
     config: ConfigService,
   ) {
     this.enabled = config.get<INotificationsConfig>(
@@ -98,7 +102,7 @@ export class SmsDeliveryService {
       this.logger.log(
         `[SMS muted] messageId=${message.id} kind=${message.kind} text="${message.text}"`,
       );
-      return this.messages.markSent(message.id, null);
+      return this.sent(message, null);
     }
 
     const result = await connection.gateway.send({
@@ -108,7 +112,7 @@ export class SmsDeliveryService {
     });
     switch (result.status) {
       case SmsGatewaySendStatus.SENT:
-        await this.messages.markSent(message.id, result.providerMessageId);
+        await this.sent(message, result.providerMessageId);
         await this.connections.serviceWorks(message.locationId);
         return;
       case SmsGatewaySendStatus.UNKNOWN:
@@ -134,6 +138,14 @@ export class SmsDeliveryService {
         await this.messages.markRetrying(message.id);
         throw new Error(`SMS service unavailable: ${result.detail}`);
     }
+  }
+
+  private async sent(
+    message: SmsMessage,
+    providerMessageId: string | null,
+  ): Promise<void> {
+    await this.messages.markSent(message.id, providerMessageId);
+    if (message.bookingId) await this.reach.markReached(message.bookingId);
   }
 
   /** The service refused the message; a refusal of the whole account is reported to the connection first. */
@@ -176,7 +188,11 @@ export class SmsDeliveryService {
         errorCode,
         tx,
       );
-      if (finished && !isConnectionError(errorCode))
+      if (!finished) return;
+      // A visit that is over has nothing more to tell.
+      if (message.bookingId && message.kind !== SmsMessageKind.REVIEW_REQUEST)
+        await this.reach.markNotReached(message.bookingId, tx);
+      if (!isConnectionError(errorCode))
         await this.failures.publish(tx, message);
     });
   }
@@ -205,12 +221,7 @@ export class SmsDeliveryService {
           booking.id,
         )
       );
-    if (booking.startAt <= new Date()) return false;
-    if (SMS_CANCELLATION_KINDS.includes(message.kind))
-      return booking.status === BookingStatus.CANCELLED;
-    return message.kind === SmsMessageKind.REMINDER
-      ? SMS_REMINDED_STATUSES.includes(booking.status)
-      : booking.status === BookingStatus.CONFIRMED;
+    return isStillTrue(booking, smsStatuses(message.kind), new Date());
   }
 
   /**

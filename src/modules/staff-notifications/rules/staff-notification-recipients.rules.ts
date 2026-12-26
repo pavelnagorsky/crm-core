@@ -16,7 +16,8 @@ import {
  * and those subscribed to the whole location (`toAll`) get it whole; masters (`own`) and people
  * the event names (`named`) get their part. Masters need some booking read now, the location
  * subscription needs `booking` read. Never the author (unless the definition says so), never
- * someone who switched the topic off everywhere; Telegram counts only when connected.
+ * someone who switched the topic off everywhere; Telegram counts only when connected. With `ownersWhenNobody` the owners
+ * get what nobody else would.
  */
 export function staffNotificationRecipients(input: {
   reach: StaffNotificationReach;
@@ -49,5 +50,8 @@ export function staffNotificationRecipients(input: {
       (own.has(userId) && access.bookings !== null) || named.has(userId);
     if (whole || part) recipients.push({ userId, whole });
   }
-  return recipients;
+  if (recipients.length || !reach.ownersWhenNobody) return recipients;
+  return [...input.readers]
+    .filter(([userId, { owner }]) => owner && userId !== input.actorUserId)
+    .map(([userId]) => ({ userId, whole: true }));
 }

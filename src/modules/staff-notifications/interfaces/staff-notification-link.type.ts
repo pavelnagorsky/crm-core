@@ -3,6 +3,8 @@ import { StaffNotificationBillingLink } from './staff-notification-billing-link.
 import { StaffNotificationBookingLink } from './staff-notification-booking-link.interface.js';
 import { StaffNotificationCalendarDayLink } from './staff-notification-calendar-day-link.interface.js';
 import { StaffNotificationCertificatesLink } from './staff-notification-certificates-link.interface.js';
+import { StaffNotificationClientBotLink } from './staff-notification-client-bot-link.interface.js';
+import { StaffNotificationClientDialogLink } from './staff-notification-client-dialog-link.interface.js';
 import { StaffNotificationInventoryDocumentLink } from './staff-notification-inventory-document-link.interface.js';
 import { StaffNotificationInventoryLink } from './staff-notification-inventory-link.interface.js';
 import { StaffNotificationReviewsLink } from './staff-notification-reviews-link.interface.js';
@@ -22,4 +24,6 @@ export type StaffNotificationLink =
   | StaffNotificationInventoryDocumentLink
   | StaffNotificationTeamMemberLink
   | StaffNotificationCertificatesLink
+  | StaffNotificationClientDialogLink
+  | StaffNotificationClientBotLink
   | StaffNotificationAbonementsLink;

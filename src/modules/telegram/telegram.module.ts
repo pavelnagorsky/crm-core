@@ -57,6 +57,13 @@ import { TelegramSettings } from './services/telegram-settings.service.js';
     TelegramCardsService,
     TelegramCleanupCron,
   ],
-  exports: [TelegramCardsService, TelegramCabinetLinks],
+  exports: [
+    TelegramCardsService,
+    TelegramCabinetLinks,
+    // The bots of salons are created in this bot (docs/client-bot-api.md).
+    TelegramSettings,
+    TelegramLinksService,
+    TelegramConnectService,
+  ],
 })
 export class TelegramModule {}

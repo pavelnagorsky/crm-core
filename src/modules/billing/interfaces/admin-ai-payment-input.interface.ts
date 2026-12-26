@@ -1,0 +1,21 @@
+import {
+  AiAddonPaymentKind,
+  BillingPeriod,
+  Prisma,
+  SubscriptionPaymentMethod,
+} from '@prisma/client';
+import { BillingActor } from './billing-actor.interface.js';
+
+/** A payment for the AI recorded by an admin: any pack and any amount. */
+export interface AdminAiPaymentInput {
+  kind: AiAddonPaymentKind;
+  dialogs: number;
+  billingPeriod: BillingPeriod;
+  amount: Prisma.Decimal;
+  currency: string;
+  paidAt: Date;
+  method: SubscriptionPaymentMethod;
+  reference: string | null;
+  adminNote: string | null;
+  actor: BillingActor;
+}

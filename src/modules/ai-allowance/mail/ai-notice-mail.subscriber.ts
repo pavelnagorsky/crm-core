@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AiNoticeKind } from '@prisma/client';
+import { AiFeature, AiNoticeKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { BillingLinkService } from '../../billing/mail/services/billing-link.service.js';
 import { BillingMailSender } from '../../billing/mail/services/billing-mail-sender.service.js';
@@ -19,8 +19,8 @@ import { AI_NOTICE_MAIL_QUEUE } from '../constants/ai-notice-mail.constants.js';
 import { AiNoticeDue, AiPaused } from '../events/ai-allowance.events.js';
 
 /**
- * To the owners when their requests ran out; that they are about to goes to the bell and Telegram. To Klendo when a
- * feature is paused.
+ * To the owners when their requests or dialogues ran out; that they are about to goes to the bell and Telegram. To Klendo
+ * when the ceiling of a day is near or reached.
  */
 @Injectable()
 @DomainEventSubscriber(AI_NOTICE_MAIL_QUEUE)
@@ -40,7 +40,7 @@ export class AiNoticeMailSubscriber {
   ): Promise<void> {
     const {
       brandId,
-      data: { kind, requests },
+      data: { feature, kind, requests },
     } = message;
     if (!brandId || kind !== AiNoticeKind.REQUESTS_OVER) return;
     const [recipients, brandName] = await Promise.all([
@@ -48,6 +48,21 @@ export class AiNoticeMailSubscriber {
       this.brands.findName(brandId),
     ]);
     if (!brandName) return;
+    const isTrial = !requests.renewsOn;
+    const stopped =
+      feature === AiFeature.CLIENT_BOOKING
+        ? {
+            variant: isTrial
+              ? AiStoppedVariant.CLIENT_TRIAL
+              : AiStoppedVariant.CLIENT_PACK,
+            actionLink: this.links.clientBot(brandId),
+          }
+        : {
+            variant: isTrial
+              ? AiStoppedVariant.TRIAL
+              : AiStoppedVariant.REQUESTS,
+            actionLink: this.links.billing(brandId),
+          };
     await this.enqueueOnce(
       message,
       recipients.map(
@@ -57,10 +72,7 @@ export class AiNoticeMailSubscriber {
             recipientFirstName: firstName,
             brandId,
             brandName,
-            variant: requests.renewsOn
-              ? AiStoppedVariant.REQUESTS
-              : AiStoppedVariant.TRIAL,
-            actionLink: this.links.billing(brandId),
+            ...stopped,
           }),
       ),
     );
@@ -70,7 +82,7 @@ export class AiNoticeMailSubscriber {
   async onPaused(
     message: DomainEventMessage<DomainEventData<typeof AiPaused>>,
   ): Promise<void> {
-    const { feature, limit } = message.data;
+    const { feature, step, limit } = message.data;
     await this.enqueueOnce(
       message,
       this.sender.admins().map(
@@ -78,6 +90,7 @@ export class AiNoticeMailSubscriber {
           new AiPausedNotification({
             recipientEmail: email,
             feature,
+            variant: step,
             limit,
             actionLink: this.links.adminSettings(),
           }),

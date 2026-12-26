@@ -5,6 +5,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { hasGlobalPermission } from '../../access/utils/has-global-permission.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
+import { PlanAiFeature } from '../../billing/interfaces/plan-ai-feature.type.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { AiAllowance } from '../interfaces/ai-allowance.interface.js';
 import { AiScope } from '../interfaces/ai-scope.interface.js';
@@ -23,8 +24,8 @@ const aiOff = (brandId: string) =>
   new AppException(ErrorCode.AI_OFF, HttpStatus.PAYMENT_REQUIRED, { brandId });
 
 /**
- * Whether a business may ask a feature of the AI, how much is left, one request taken and given back: the same for every
- * feature. Owns AiAllowanceUse.
+ * Whether a business may ask a feature of the AI that comes with its plan, how much is left, one request taken and given
+ * back. The counter itself is the same for every feature. Owns AiAllowanceUse.
  */
 @Injectable()
 export class AiAllowanceService {
@@ -39,7 +40,7 @@ export class AiAllowanceService {
   /** For screens and buttons. */
   async view(
     person: Person,
-    scope: AiScope,
+    scope: AiScope<PlanAiFeature>,
     now = new Date(),
   ): Promise<AiAllowance> {
     if (!this.settings.enabled) return OFF;
@@ -56,12 +57,27 @@ export class AiAllowanceService {
   }
 
   /** Requests counted in a period of the business. */
-  async used({ brandId, feature }: AiScope, period: string): Promise<number> {
-    const row = await this.db.aiAllowanceUse.findUnique({
+  async used(
+    { brandId, feature }: AiScope,
+    period: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<number> {
+    const row = await tx.aiAllowanceUse.findUnique({
       where: { brandId_feature_period: { brandId, feature, period } },
       select: { used: true },
     });
     return row?.used ?? 0;
+  }
+
+  async usedByPeriod(
+    { brandId, feature }: AiScope,
+    periods: string[],
+  ): Promise<Map<string, number>> {
+    const rows = await this.db.aiAllowanceUse.findMany({
+      where: { brandId, feature, period: { in: periods } },
+      select: { period: true, used: true },
+    });
+    return new Map(rows.map(({ period, used }) => [period, used]));
   }
 
   /**
@@ -70,7 +86,7 @@ export class AiAllowanceService {
    */
   async take(
     person: Person,
-    scope: AiScope,
+    scope: AiScope<PlanAiFeature>,
     { free }: { free: boolean },
     tx: Prisma.TransactionClient,
     now = new Date(),
@@ -85,6 +101,28 @@ export class AiAllowanceService {
       throw new AppException(ErrorCode.AI_PAUSED, HttpStatus.TOO_MANY_REQUESTS);
     if (free) return null;
     const { period, limit, renewsOn } = access;
+    const used = await this.takeOne(scope, period, limit, tx);
+    if (used === null)
+      throw new AppException(
+        ErrorCode.AI_ALLOWANCE_OVER,
+        HttpStatus.PAYMENT_REQUIRED,
+        { brandId, limit, renewsOn },
+      );
+    await this.notices.requestsUsed(
+      scope,
+      { used, limit, period, renewsOn },
+      tx,
+    );
+    return period;
+  }
+
+  /** One more of the period, however many ask at once; null: all of them are used. */
+  async takeOne(
+    { brandId, feature }: AiScope,
+    period: string,
+    limit: number,
+    tx: Prisma.TransactionClient,
+  ): Promise<number | null> {
     await tx.aiAllowanceUse.createMany({
       data: [{ brandId, feature, period }],
       skipDuplicates: true,
@@ -94,18 +132,23 @@ export class AiAllowanceService {
       data: { used: { increment: 1 } },
       select: { used: true },
     });
-    if (!use)
-      throw new AppException(
-        ErrorCode.AI_ALLOWANCE_OVER,
-        HttpStatus.PAYMENT_REQUIRED,
-        { brandId, limit, renewsOn },
-      );
-    await this.notices.requestsUsed(
-      scope,
-      { used: use.used, limit, period, renewsOn },
-      tx,
-    );
-    return period;
+    return use?.used ?? null;
+  }
+
+  /** Several at once, by an administrator; never below zero. */
+  async giveBack(
+    { brandId, feature }: AiScope,
+    period: string,
+    count: number,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    const where = { brandId, feature, period };
+    const { count: taken } = await tx.aiAllowanceUse.updateMany({
+      where: { ...where, used: { gte: count } },
+      data: { used: { decrement: count } },
+    });
+    if (!taken)
+      await tx.aiAllowanceUse.updateMany({ where, data: { used: 0 } });
   }
 
   /** The request gave nothing. The caller makes sure it is given back once. */

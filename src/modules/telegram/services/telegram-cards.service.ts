@@ -72,20 +72,20 @@ export class TelegramCardsService {
    * Jobs for the cards of the booking. A card not sent yet gets one too: it may be on its way with the old state right
    * now, and otherwise the extra job finds nothing to change.
    */
-  async refreshBooking(
+  refreshBooking(
     bookingId: string,
     tx: Prisma.TransactionClient,
   ): Promise<void> {
-    if (!this.settings.enabled) return;
-    const cards = await tx.telegramCard.findMany({
-      where: {
-        bookingId,
-        status: { not: TelegramCardStatus.CLOSED },
-        createdAt: { gte: retainedSince() },
-      },
-      select: { id: true, sendAt: true },
-    });
-    await this.queue.send(cards.map(jobOf), tx);
+    return this.refresh({ bookingId }, tx);
+  }
+
+  /** The same for cards about anything else, by `sourceId`. */
+  refreshSource(
+    kind: TelegramCardKind,
+    sourceId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    return this.refresh({ kind, sourceId }, tx);
   }
 
   /** Shows for a while what is being done; nothing to a person without Telegram. */
@@ -120,6 +120,17 @@ export class TelegramCardsService {
     return (await this.links.isLive(link)) ? card : null;
   }
 
+  /** The card a message of the bot shows; null: the message is not a card. */
+  findByMessage(
+    linkId: string,
+    messageId: number,
+  ): Promise<TelegramCard | null> {
+    return this.db.telegramCard.findFirst({
+      where: { linkId, messageId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   /** The bot showed a step of its own in the message: draw the card again whatever its hash. */
   async refreshOwn(cardId: string, userId: string): Promise<void> {
     const card = await this.findOwn(cardId, userId);
@@ -133,6 +144,23 @@ export class TelegramCardsService {
       where: { createdAt: { lt: retainedSince(now) } },
     });
     return count;
+  }
+
+  private async refresh(
+    about:
+      Pick<TelegramCard, 'bookingId'> | Pick<TelegramCard, 'kind' | 'sourceId'>,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    if (!this.settings.enabled) return;
+    const cards = await tx.telegramCard.findMany({
+      where: {
+        ...about,
+        status: { not: TelegramCardStatus.CLOSED },
+        createdAt: { gte: retainedSince() },
+      },
+      select: { id: true, sendAt: true },
+    });
+    await this.queue.send(cards.map(jobOf), tx);
   }
 }
 

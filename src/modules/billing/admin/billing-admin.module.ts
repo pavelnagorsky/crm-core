@@ -6,6 +6,7 @@ import { UserModule } from '../../user/user.module.js';
 import { BillingCoreModule } from '../billing-core.module.js';
 import { BillingMailModule } from '../mail/billing-mail.module.js';
 import { BillingUsageModule } from '../usage/billing-usage.module.js';
+import { AdminAiPacksController } from './controllers/admin-ai-packs.controller.js';
 import { AdminBillingPlansController } from './controllers/admin-billing-plans.controller.js';
 import { AdminBillingSettingsController } from './controllers/admin-billing-settings.controller.js';
 import { AdminSubscriptionPaymentsController } from './controllers/admin-subscription-payments.controller.js';
@@ -30,6 +31,7 @@ import { AdminSubscriptionsQueryService } from './services/admin-subscriptions-q
     LocationModule,
   ],
   controllers: [
+    AdminAiPacksController,
     AdminBillingPlansController,
     AdminBillingSettingsController,
     AdminSubscriptionsController,

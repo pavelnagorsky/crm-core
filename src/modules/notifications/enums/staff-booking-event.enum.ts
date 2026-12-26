@@ -4,6 +4,9 @@ export enum StaffBookingEvent {
   CREATED_ONLINE = 'CREATED_ONLINE',
   /** A client booked online, waiting for staff to confirm. */
   REQUESTED = 'REQUESTED',
+  /** The same two from the Telegram bot of the business. */
+  CREATED_IN_BOT = 'CREATED_IN_BOT',
+  REQUESTED_IN_BOT = 'REQUESTED_IN_BOT',
   RESCHEDULED_BY_CLIENT = 'RESCHEDULED_BY_CLIENT',
   /** A client move the salon confirms again. */
   RESCHEDULED_BY_CLIENT_PENDING = 'RESCHEDULED_BY_CLIENT_PENDING',

@@ -160,7 +160,8 @@ their own events); the delayed `client-notifications.booking-notice-due` makes
 `BookingNoticeSender` work out what to say as the difference between what the client knows and the
 booking now (`noticeFor` in `rules/booking-notice.rules.ts`), so the order of events does not matter.
 The write answers (`clientNotice` of manual create, PUT and cancel) show the notice the write is
-expected to leave (`ClientNotificationsFacade.expectedNotice`). Cabinet requests that change one
+expected to leave (`ClientNotificationsFacade.expectedNotice`) and its channel: the bot of the salon, SMS or
+neither (docs/client-notifications-api.md, «Telegram-бот салона»). Cabinet requests that change one
 booking carry `expectedVersion` (create, PUT, status, cancel, delete, payment, items); the bulk
 actions and the client link do not, they decide by the current state. Reminders follow
 `reminderDueAt` (`rules/booking-reminder.rules.ts`), recomputed whenever a booking

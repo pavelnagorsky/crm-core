@@ -93,7 +93,9 @@ export class SmsTestService {
   }
 
   /** 409 SMS_NOT_READY unless the connection is ACTIVE with a sender name. */
-  private async readyConnection(locationId: string): Promise<ReadySmsConnection> {
+  private async readyConnection(
+    locationId: string,
+  ): Promise<ReadySmsConnection> {
     const connection = await this.connections.active(locationId);
     if (
       !connection ||

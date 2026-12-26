@@ -27,7 +27,5 @@ export const TELEGRAM_CARD_WORKER_CONCURRENCY = 5;
 /** The shortest idle poll of pg-boss, as for domain events: a person waits for the card after a press. */
 export const TELEGRAM_CARD_WORKER_POLLING_SECONDS = 0.5;
 export const OUTBOX_TIMEOUT_MS = 15_000;
-/** Longest pause Telegram may ask for before the next attempt. */
-export const MAX_POSTPONE_SECONDS = 60 * 60;
 /** News to the previous chat about another Telegram is pointless later. */
 export const REPLACED_NOTICE_TTL_MS = 24 * 60 * 60_000;

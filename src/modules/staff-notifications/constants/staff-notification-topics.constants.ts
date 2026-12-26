@@ -18,4 +18,5 @@ export const STAFF_TELEGRAM_DEFAULT_TOPICS: readonly StaffNotificationTopic[] =
     StaffNotificationTopic.SMS_SERVICE,
     StaffNotificationTopic.SMS_BALANCE,
     StaffNotificationTopic.SUBSCRIPTION,
+    StaffNotificationTopic.CLIENT_WAITING,
   ];

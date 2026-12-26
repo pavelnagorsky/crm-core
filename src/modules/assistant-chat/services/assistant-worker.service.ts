@@ -25,9 +25,10 @@ import {
   ASSISTANT_WORKER_POLLING_SECONDS,
   STOP_CHECK_MS,
 } from '../constants/assistant-chat.constants.js';
-import { AssistantSpending } from '../interfaces/assistant-answer.interface.js';
+import { AiRunUsage } from '../../ai-model/interfaces/ai-run-usage.interface.js';
+import { nothingSpent } from '../../ai-model/rules/ask-model.js';
 import { AssistantOutcome } from '../interfaces/assistant-outcome.type.js';
-import { AiModel } from '../model/ai-model.js';
+import { AiModel } from '../../ai-model/ai-model.js';
 import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 import { AssistantDialogService } from './assistant-dialog.service.js';
 import { AssistantRequestsService } from './assistant-requests.service.js';
@@ -103,12 +104,7 @@ export class AssistantWorkerService
   private async answer(requestId: string): Promise<void> {
     const request = await this.requests.take(requestId);
     if (!request) return;
-    const spending: AssistantSpending = {
-      steps: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      cost: 0,
-    };
+    const spending = nothingSpent();
     const stop = this.listenToStop(request.id);
     const progress = this.telegram.showProgress(request);
     let outcome: AssistantOutcome;
@@ -144,7 +140,7 @@ export class AssistantWorkerService
 
   private async outcome(
     request: AssistantRequest,
-    spending: AssistantSpending,
+    spending: AiRunUsage,
     stop: AbortSignal,
     onProgress: (text: string) => void,
   ): Promise<AssistantOutcome> {

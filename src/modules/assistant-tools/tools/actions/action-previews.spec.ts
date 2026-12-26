@@ -7,6 +7,7 @@ import {
   ReviewStatus,
   StaffStatus,
 } from '@prisma/client';
+import { ClientNoticeChannel } from '../../../client-notifications/enums/client-notice-channel.enum.js';
 import { confirmationIsTold } from '../../../client-notifications/rules/booking-notice.rules.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -84,8 +85,11 @@ function setup(
               ? BookingClientNoticeType.RESCHEDULED
               : BookingClientNoticeType.CREATED,
             sendAt: new Date('2026-12-22T12:02:00Z'),
+            channel: ClientNoticeChannel.SMS,
+            email: false,
           },
     confirmationIsTold,
+    confirmationChannel: async () => ClientNoticeChannel.SMS,
   };
   const calendar = {
     ...written,

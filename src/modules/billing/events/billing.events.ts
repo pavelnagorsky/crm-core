@@ -1,9 +1,12 @@
-import { SubscriptionNoticeKind } from '@prisma/client';
+import {
+  SubscriptionNoticeKind,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
 
 /**
- * A subscription reminder became due: the trial or the paid period is ending, access got limited
- * or ended. Brand-wide (`brandId`, no location), actor SYSTEM. Published in the transaction that
+ * A subscription reminder became due: the trial or the paid period of the plan or of the AI is ending,
+ * access got limited or ended. Brand-wide (`brandId`, no location), actor SYSTEM. Published in the transaction that
  * records the notice; the owners' email and the bell are its subscribers.
  */
 export const SubscriptionNoticeDue = defineDomainEvent<{
@@ -16,12 +19,13 @@ export const SubscriptionNoticeDue = defineDomainEvent<{
 }>('billing.subscription-notice-due');
 
 /**
- * The owner asked to pay for the subscription. Actor is the owner. Published in the transaction
+ * The owner asked to pay for the plan or the AI. Actor is the owner. Published in the transaction
  * that creates the payment request.
  */
 export const SubscriptionPaymentRequested = defineDomainEvent<{
   subscriptionId: string;
   paymentId: string;
+  purpose: SubscriptionPaymentPurpose;
 }>('billing.payment-requested');
 
 /**
@@ -33,6 +37,7 @@ export const SubscriptionPaymentReceived = defineDomainEvent<{
   subscriptionId: string;
   paymentId: string;
   complimentary: boolean;
+  purpose: SubscriptionPaymentPurpose;
 }>('billing.payment-received');
 
 /**

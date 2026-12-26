@@ -10,6 +10,7 @@ import {
 } from '../constants/staff-notification-topics.constants.js';
 import { clientBookingCancelled } from '../definitions/client-booking-cancelled.definition.js';
 import { clientBookingRequested } from '../definitions/client-booking-requested.definition.js';
+import { clientWaiting } from '../definitions/client-waiting.definition.js';
 import { colleagueBookingChange } from '../definitions/colleague-booking-change.definition.js';
 import { invitationAccepted } from '../definitions/invitation-accepted.definition.js';
 import { lowStock } from '../definitions/low-stock.definition.js';
@@ -28,6 +29,7 @@ function access(
 ): StaffNotificationAccess {
   return {
     bookings: null,
+    manageBookings: false,
     manageSettings: false,
     inventory: false,
     loyalty: false,
@@ -42,6 +44,7 @@ function access(
 
 const owner = access({
   bookings: 'ALL',
+  manageBookings: true,
   manageSettings: true,
   inventory: true,
   loyalty: true,
@@ -138,6 +141,42 @@ describe('staffNotificationRecipients by the definitions', () => {
         telegram: new Set(),
       }).map((viewer) => viewer.userId),
     ).toEqual(['dmitry']);
+  });
+
+  it('a client of the bot waits: everyone who leads the bookings, never a master with own ones', () => {
+    const people = new Map(readers).set(
+      'maria',
+      access({ bookings: 'ALL', manageBookings: true }),
+    );
+    expect(recipients(clientWaiting, [], undefined, people)).toEqual([
+      'irina',
+      'maria',
+    ]);
+  });
+
+  it('a client who waits is not left without anyone: the owner hears of it with the topic off', () => {
+    const off = (userId: string) =>
+      settings(userId, { inApp: [], email: [], telegram: [] });
+    const saved = new Map([
+      ['irina', off('irina')],
+      ['maria', off('maria')],
+    ]);
+    const people = new Map(readers).set(
+      'maria',
+      access({ bookings: 'ALL', manageBookings: true }),
+    );
+    expect(recipients(clientWaiting, [], saved, people)).toEqual(['irina']);
+    saved.delete('maria');
+    expect(recipients(clientWaiting, [], saved, people)).toEqual(['maria']);
+    // Other topics stay off.
+    expect(
+      recipients(
+        smsServiceFailed,
+        [],
+        new Map([['irina', off('irina')]]),
+        new Map([['irina', owner]]),
+      ),
+    ).toEqual([]);
   });
 
   it('a failed SMS reaches the location followers but not the master', () => {

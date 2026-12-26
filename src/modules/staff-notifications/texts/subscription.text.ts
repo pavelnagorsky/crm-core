@@ -25,6 +25,18 @@ const NOTICES: Record<
     line: 'Продлите подписку заранее',
     until: true,
   },
+  [SubscriptionNoticeKind.AI_TRIAL_ENDING]: {
+    tone: 'wait',
+    title: 'Проба ИИ для клиентов заканчивается',
+    line: 'Выберите пакет, чтобы ИИ отвечал дальше',
+    until: true,
+  },
+  [SubscriptionNoticeKind.AI_PERIOD_ENDING]: {
+    tone: 'wait',
+    title: 'Оплата ИИ для клиентов заканчивается',
+    line: 'Продлите пакет заранее',
+    until: true,
+  },
   [SubscriptionNoticeKind.ACCESS_LIMITED]: {
     tone: 'bad',
     title: 'Доступ ограничен',

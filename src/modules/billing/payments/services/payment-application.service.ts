@@ -3,6 +3,7 @@ import {
   Prisma,
   SubscriptionPayment,
   SubscriptionPaymentProvider,
+  SubscriptionPaymentPurpose,
 } from '@prisma/client';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { BillingActors } from '../../constants/billing-actors.js';
@@ -18,7 +19,7 @@ import { PaymentRequestService } from './payment-request.service.js';
 type Tx = Prisma.TransactionClient;
 
 /**
- * Makes a payment PAID on the locked subscription: projects the period it buys, writes the row
+ * Makes a payment for the plan PAID on the locked subscription: projects the period it buys, writes the row
  * PAID with that period, closes another open payment, moves the subscription and publishes
  * `billing.payment-received`, all in the same transaction.
  */
@@ -51,6 +52,7 @@ export class PaymentApplicationService {
     if (payment.provider !== SubscriptionPaymentProvider.COMPLIMENTARY)
       await this.requests.cancelPending(
         subscription,
+        SubscriptionPaymentPurpose.PLAN,
         actor,
         'paid_otherwise',
         tx,
@@ -72,6 +74,7 @@ export class PaymentApplicationService {
         paymentId: payment.id,
         complimentary:
           payment.provider === SubscriptionPaymentProvider.COMPLIMENTARY,
+        purpose: SubscriptionPaymentPurpose.PLAN,
       },
     });
     return payment;

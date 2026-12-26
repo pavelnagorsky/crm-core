@@ -1,5 +1,6 @@
 import {
   BookingChannel,
+  BookingClientNotice,
   BookingStatus,
   Prisma,
   SmsMessageKind,
@@ -59,6 +60,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     startAt: START,
     endAt: new Date(START.getTime() + 3_600_000),
     createdAt: NOW,
+    clientId: 'c1',
     clientPhone: '+375291112233',
     clientEmail: 'anna@example.com',
     clientFirstName: 'Анна',
@@ -71,6 +73,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     sessionCancelled: false,
     serviceTitle: 'Стрижка',
     staffNames: ['Ольга'],
+    byAbonement: false,
     items: [
       {
         serviceTitle: 'Стрижка',
@@ -112,6 +115,7 @@ function setup({
   current = booking() as NoticeBooking | null,
   reviewsEnabled = true,
   reviewed = false,
+  known = null as Partial<BookingClientNotice> | null,
 } = {}) {
   const handled = new Set<string>();
   const db = {
@@ -135,7 +139,18 @@ function setup({
     queueStatus: vi.fn(),
     queueReviewRequest: vi.fn(),
   };
-  const sms = { queueEvent: vi.fn(), queueReviewRequest: vi.fn() };
+  const messenger = {
+    queueEvent: vi.fn(async (..._args: unknown[]) => ({
+      channel: null,
+      messageId: 'm1' as string | null,
+    })),
+    queueRestored: vi.fn(async (..._args: unknown[]) => ({
+      channel: null,
+      messageId: 'm2' as string | null,
+    })),
+  };
+  const sms = { queueReviewRequest: vi.fn() };
+  const bot = { deliver: vi.fn() };
   const locations = {
     reviewsEnabled: vi.fn().mockResolvedValue(reviewsEnabled),
   };
@@ -144,25 +159,31 @@ function setup({
       .fn()
       .mockResolvedValue(new Set(reviewed ? ['b1'] : [])),
   };
-  const notices = { advanceKnown: vi.fn() };
+  const notices = {
+    advanceKnown: vi.fn(),
+    find: vi.fn().mockResolvedValue(known),
+  };
   const subscriber = new BookingEventsSubscriber(
     bookings as unknown as SmsBookingReader,
     db as unknown as DatabaseService,
     inbox as unknown as DomainEventInbox,
     emails as unknown as BookingEmailService,
+    messenger as never,
     sms as unknown as BookingSmsService,
     locations as unknown as SmsLocationService,
     reviews as unknown as ReviewsFacade,
     notices as unknown as BookingNoticeService,
+    bot as never,
   );
-  return { subscriber, emails, sms, inbox, db, notices };
+  return { subscriber, emails, messenger, sms, bot, inbox, db, notices };
 }
 
 const nothingSent = (ctx: ReturnType<typeof setup>) => {
   expect(ctx.emails.queueCreated).not.toHaveBeenCalled();
   expect(ctx.emails.queueStatus).not.toHaveBeenCalled();
   expect(ctx.emails.queueReviewRequest).not.toHaveBeenCalled();
-  expect(ctx.sms.queueEvent).not.toHaveBeenCalled();
+  expect(ctx.messenger.queueEvent).not.toHaveBeenCalled();
+  expect(ctx.messenger.queueRestored).not.toHaveBeenCalled();
   expect(ctx.sms.queueReviewRequest).not.toHaveBeenCalled();
 };
 
@@ -195,10 +216,11 @@ describe('BookingEventsSubscriber', () => {
         tx,
         expect.objectContaining({ id: 'b1' }),
       );
-      expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+      expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
         tx,
         expect.objectContaining({ id: 'b1' }),
         SmsMessageKind.SELF_BOOKED,
+        { eventId: expect.any(String) },
       );
       // The text described the booking as it is: the client knows it so now.
       expect(ctx.notices.advanceKnown).toHaveBeenCalledWith(
@@ -208,7 +230,21 @@ describe('BookingEventsSubscriber', () => {
       );
     });
 
-    it('a request gets its email; the SMS step skips it by status', async () => {
+    it('the message goes after the commit', async () => {
+      const ctx = setup();
+      await ctx.subscriber.onCreated(created(BookingStatus.CONFIRMED));
+      expect(ctx.bot.deliver).toHaveBeenCalledExactlyOnceWith('m1');
+    });
+
+    it('booked in the bot: the email alone, and the client knows the booking', async () => {
+      const ctx = setup({ current: booking({ channel: BookingChannel.BOT }) });
+      await ctx.subscriber.onCreated(created(BookingStatus.CONFIRMED));
+      expect(ctx.emails.queueCreated).toHaveBeenCalledTimes(1);
+      expect(ctx.messenger.queueEvent).not.toHaveBeenCalled();
+      expect(ctx.notices.advanceKnown).toHaveBeenCalledTimes(1);
+    });
+
+    it('a request gets its email; the messenger tells it as a request', async () => {
       const ctx = setup({
         current: booking({ status: BookingStatus.PENDING }),
       });
@@ -246,12 +282,12 @@ describe('BookingEventsSubscriber', () => {
       await ctx.subscriber.onCreated(e);
       await ctx.subscriber.onCreated(e);
       expect(ctx.emails.queueCreated).toHaveBeenCalledTimes(1);
-      expect(ctx.sms.queueEvent).toHaveBeenCalledTimes(1);
+      expect(ctx.messenger.queueEvent).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('BookingRescheduled', () => {
-    const moved = (role = AuditActorRole.CLIENT) =>
+    const moved = (role = AuditActorRole.CLIENT, viaBot = false) =>
       event(
         'booking.rescheduled',
         {
@@ -260,6 +296,7 @@ describe('BookingEventsSubscriber', () => {
           after: AFTER,
           changed: [BookingChange.TIME],
           previousServicesTotal: '35.00',
+          ...(viaBot && { viaBot: true as const }),
         },
         role,
       );
@@ -276,11 +313,20 @@ describe('BookingEventsSubscriber', () => {
           previousServicesTotal: '35.00',
         },
       );
-      expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+      expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
         tx,
         expect.anything(),
         SmsMessageKind.SELF_RESCHEDULED,
+        { eventId: expect.any(String) },
       );
+    });
+
+    it('moved in the bot: the email alone', async () => {
+      const ctx = setup();
+      await ctx.subscriber.onRescheduled(moved(AuditActorRole.CLIENT, true));
+      expect(ctx.emails.queueStatus).toHaveBeenCalledTimes(1);
+      expect(ctx.messenger.queueEvent).not.toHaveBeenCalled();
+      expect(ctx.notices.advanceKnown).toHaveBeenCalledTimes(1);
     });
 
     it('nothing for a staff move, a cancelled booking or a booking back at the old time', async () => {
@@ -354,7 +400,7 @@ describe('BookingEventsSubscriber', () => {
         expect.objectContaining({ id: 'b1' }),
         'CANCELLED_BY_CLIENT',
       );
-      expect(ctx.sms.queueEvent).not.toHaveBeenCalled();
+      expect(ctx.messenger.queueEvent).not.toHaveBeenCalled();
     });
 
     it('nothing for a staff cancellation, one restored since or a past visit', async () => {
@@ -404,10 +450,11 @@ describe('BookingEventsSubscriber', () => {
         expect.anything(),
         'CONFIRMED',
       );
-      expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+      expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
         tx,
         expect.anything(),
         SmsMessageKind.REQUEST_CONFIRMED,
+        { eventId: expect.any(String) },
       );
     });
 
@@ -465,7 +512,41 @@ describe('BookingEventsSubscriber', () => {
           expect.objectContaining({ id: 'b1' }),
           'CONFIRMED',
         );
-        expect(ctx.sms.queueEvent).not.toHaveBeenCalled();
+        expect(ctx.messenger.queueEvent).not.toHaveBeenCalled();
+      }
+    });
+
+    it('restored after a cancellation the client has heard of: the bot tells it too', async () => {
+      const known = (status: BookingStatus) => ({
+        knownStatus: status,
+        knownStartAt: START,
+        knownTotal: new Prisma.Decimal(40),
+        knownStaffIds: ['s1'],
+      });
+      const told = setup({ known: known(BookingStatus.CANCELLED) });
+      const e = restored();
+      await told.subscriber.onRestored(e);
+      expect(told.messenger.queueRestored).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ id: 'b1' }),
+        { eventId: e.id },
+      );
+      expect(told.bot.deliver).toHaveBeenCalledExactlyOnceWith('m2');
+
+      const silent = [
+        // Undone before the client heard of it.
+        setup({ known: known(BookingStatus.CONFIRMED) }),
+        // Never heard of the booking at all.
+        setup(),
+        setup({
+          current: booking({ notifyClient: false }),
+          known: known(BookingStatus.CANCELLED),
+        }),
+      ];
+      for (const ctx of silent) {
+        await ctx.subscriber.onRestored(restored());
+        expect(ctx.emails.queueStatus).toHaveBeenCalledTimes(1);
+        expect(ctx.messenger.queueRestored).not.toHaveBeenCalled();
       }
     });
 

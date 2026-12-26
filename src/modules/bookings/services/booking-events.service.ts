@@ -127,6 +127,7 @@ export class BookingEventsService {
     actor: AuditActor,
     payrollNote: string | null = null,
     origin?: BookingEventOrigin,
+    viaBot = false,
   ): Promise<void> {
     const changed = bookingChanges(old, updated);
     if (changed.length === 0) return;
@@ -177,6 +178,7 @@ export class BookingEventsService {
           changed,
           previousServicesTotal: servicesTotal(old.items).toFixed(2),
           ...(origin && { origin }),
+          ...(viaBot && { viaBot }),
           ...noteOf(payrollNote),
         },
         audit,

@@ -1,13 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { AiFeature } from '@prisma/client';
 import { AiAccessCalculator } from '../compute/ai-access.calculator.js';
 import { AI_FEATURES } from '../constants/ai-features.js';
+import { PLAN_AI_FEATURES } from '../constants/plan-ai-features.js';
+import type { PlanAiFeature } from '../interfaces/plan-ai-feature.type.js';
 import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.interface.js';
 
-/** A feature of the AI in a subscription. */
+/** A feature of the AI that comes with the plan. The paid one has its own page: /admin/subscriptions/:brandId/ai. */
 export class AdminSubscriptionAiDto {
-  @ApiProperty({ enum: AiFeature, enumName: 'AiFeature' })
-  feature: AiFeature;
+  @ApiProperty({ enum: PLAN_AI_FEATURES, enumName: 'PlanAiFeature' })
+  feature: PlanAiFeature;
 
   @ApiProperty({
     description: 'False: the brand is blocked or its own limit is 0',
@@ -35,7 +36,7 @@ export class AdminSubscriptionAiDto {
     isBlocked: boolean,
     now = new Date(),
   ): AdminSubscriptionAiDto[] {
-    return Object.values(AiFeature).map((feature) => {
+    return Object.values(PLAN_AI_FEATURES).map((feature) => {
       const access = AiAccessCalculator.compute(
         feature,
         subscription,

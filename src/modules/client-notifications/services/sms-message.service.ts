@@ -198,7 +198,10 @@ export class SmsMessageService {
   }
 
   /** Mailing tests sent from these locations since then (docs/mailings-api.md, section 3.8). */
-  countMailingTests(locationIds: readonly string[], since: Date): Promise<number> {
+  countMailingTests(
+    locationIds: readonly string[],
+    since: Date,
+  ): Promise<number> {
     if (!locationIds.length) return Promise.resolve(0);
     return this.db.smsMessage.count({
       where: {
@@ -217,7 +220,8 @@ export class SmsMessageService {
         where: { id: { in: ids.slice(start, start + STATUS_CHUNK) } },
         select: { id: true, status: true, errorCode: true },
       });
-      for (const row of rows) result.set(row.id, { status: row.status, errorCode: row.errorCode });
+      for (const row of rows)
+        result.set(row.id, { status: row.status, errorCode: row.errorCode });
     }
     return result;
   }
@@ -232,9 +236,16 @@ export class SmsMessageService {
     const rows = await this.db.smsMessage.findMany({
       where: {
         locationId: { in: [...locationIds] },
-        kind: { in: [...SMS_MAILING_KINDS].filter((kind) => kind !== SmsMessageKind.MAILING_TEST) },
+        kind: {
+          in: [...SMS_MAILING_KINDS].filter(
+            (kind) => kind !== SmsMessageKind.MAILING_TEST,
+          ),
+        },
         status: { in: [...statuses] },
-        sendAt: { ...(range.from ? { gte: range.from } : {}), ...(range.to ? { lt: range.to } : {}) },
+        sendAt: {
+          ...(range.from ? { gte: range.from } : {}),
+          ...(range.to ? { lt: range.to } : {}),
+        },
       },
       select: { id: true },
     });

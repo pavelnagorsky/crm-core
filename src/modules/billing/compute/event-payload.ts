@@ -19,9 +19,12 @@ export class EventPayload {
       paymentId: payment.id,
       number: payment.number,
       provider: payment.provider,
+      purpose: payment.purpose,
       planId: payment.planId,
       planName: payment.planName,
       billingPeriod: payment.billingPeriod,
+      addonKind: payment.addonKind ?? undefined,
+      addonDialogs: payment.addonDialogs ?? undefined,
       amount: payment.amount,
       currency: payment.currency,
     };

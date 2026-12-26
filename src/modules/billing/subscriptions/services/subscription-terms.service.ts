@@ -1,10 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  AiFeature,
-  Prisma,
-  Subscription,
-  SubscriptionEventType,
-} from '@prisma/client';
+import { Prisma, Subscription, SubscriptionEventType } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { AccessDatesCalculator } from '../../compute/access-dates.calculator.js';
@@ -13,6 +8,7 @@ import { AI_FEATURES } from '../../constants/ai-features.js';
 import { GRACE_EXTENSION_RESET } from '../../constants/grace-extension-reset.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
+import { PlanAiFeature } from '../../interfaces/plan-ai-feature.type.js';
 import { SubscriptionService } from './subscription.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -114,7 +110,7 @@ export class SubscriptionTermsService {
   /** Own requests a month of the brand in a feature of the AI; null: as in the plan. */
   setAiLimit(
     brandId: string,
-    feature: AiFeature,
+    feature: PlanAiFeature,
     { monthlyLimit, reason }: { monthlyLimit: number | null; reason: string },
     actor: BillingActor,
   ): Promise<Subscription> {

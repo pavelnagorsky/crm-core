@@ -6,6 +6,7 @@ import {
   Prisma,
   SubscriptionPayment,
   SubscriptionPaymentProvider,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { vi } from 'vitest';
@@ -118,11 +119,15 @@ export function pendingPayment(
     number: 42,
     subscriptionId: 'sub-1',
     brandId: 'brand-1',
+    purpose: SubscriptionPaymentPurpose.PLAN,
     planId: START.id,
     planName: START.name,
     billingPeriod: BillingPeriod.MONTH,
     countryCode: 'BY',
     currency: 'BYN',
+    addonKind: null,
+    addonDialogs: null,
+    addonPeriodIds: [],
     amount: new Prisma.Decimal('29.00'),
     provider: SubscriptionPaymentProvider.OFFLINE,
     status: SubscriptionPaymentStatus.PENDING,

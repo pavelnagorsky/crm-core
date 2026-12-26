@@ -21,7 +21,6 @@ import {
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
-import { AiFeature } from '@prisma/client';
 import { ApiResponse } from '../../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../../shared/dto/base-response.dto.js';
 import { Auth } from '../../../auth/decorators/auth.decorator.js';
@@ -42,6 +41,8 @@ import { ExtendTrialsDto } from '../../dto/extend-trials.dto.js';
 import { RecordSubscriptionPaymentDto } from '../../dto/record-subscription-payment.dto.js';
 import { SetAiLimitDto } from '../../dto/set-ai-limit.dto.js';
 import { StartSubscriptionDto } from '../../dto/start-subscription.dto.js';
+import { PLAN_AI_FEATURES } from '../../constants/plan-ai-features.js';
+import type { PlanAiFeature } from '../../interfaces/plan-ai-feature.type.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
 import { AdminSubscriptionBillingService } from '../services/admin-subscription-billing.service.js';
 import { AdminSubscriptionLifecycleService } from '../services/admin-subscription-lifecycle.service.js';
@@ -217,12 +218,17 @@ export class AdminSubscriptionsController {
     summary: 'Set the own limit of the AI for a brand',
     description: 'The plan, its term and payments stay.',
   })
-  @ApiParam({ name: 'feature', enum: AiFeature, enumName: 'AiFeature' })
+  @ApiParam({
+    name: 'feature',
+    enum: PLAN_AI_FEATURES,
+    enumName: 'PlanAiFeature',
+  })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription not found' })
   async setAiLimit(
     @Param('brandId', ParseUUIDPipe) brandId: string,
-    @Param('feature', new ParseEnumPipe(AiFeature)) feature: AiFeature,
+    @Param('feature', new ParseEnumPipe(PLAN_AI_FEATURES))
+    feature: PlanAiFeature,
     @Body() dto: SetAiLimitDto,
     @TokenPayload() payload: TokenPayloadDto,
   ): Promise<BaseResponseDto<AdminSubscriptionDetailsResponseDto>> {
