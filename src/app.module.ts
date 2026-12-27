@@ -74,6 +74,7 @@ import { ClientBotDialogsModule } from './modules/client-bot-dialogs/client-bot-
 import { TelegramModule } from './modules/telegram/telegram.module.js';
 import { PlatformNotesModule } from './modules/platform-notes/platform-notes.module.js';
 import { PlatformRequestsModule } from './modules/platform-requests/platform-requests.module.js';
+import { PlatformSmsModule } from './modules/platform-sms/platform-sms.module.js';
 import { PlatformUsersModule } from './modules/platform-users/platform-users.module.js';
 import { PlatformAnalyticsModule } from './modules/platform-analytics/platform-analytics.module.js';
 import { PlatformActivityModule } from './modules/platform-activity/platform-activity.module.js';
@@ -165,6 +166,7 @@ import { PlatformOverviewModule } from './modules/platform-overview/platform-ove
     AssistantChatModule,
     PlatformNotesModule,
     PlatformRequestsModule,
+    PlatformSmsModule,
     PlatformUsersModule,
     PlatformActivityModule,
     PlatformAnalyticsModule,

@@ -32,7 +32,7 @@ export const SECRET_BYTES = 32;
 
 /** Consent screen and the admin page on the cabinet domain. */
 export const CONSENT_SCREEN_PATH = '/oauth/consent';
-export const ADMIN_AI_AGENTS_PATH = '/admin/ai-agents';
+export const ADMIN_AI_AGENTS_PATH = '/admin/ai?tab=connections';
 
 /** Client ID Metadata Document download limits. */
 export const CIMD_TIMEOUT_MS = 5_000;

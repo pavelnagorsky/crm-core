@@ -278,6 +278,8 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     template: '/admin/platform/users/{id}/sign-ins',
     reason: SECRETS,
   },
+  // Clients of businesses, though with a hidden phone.
+  { method: 'GET', template: '/admin/platform/sms', reason: SECRETS },
   { method: '*', template: '/health', prefix: true, reason: SERVICE },
   { method: '*', template: '/metrics', prefix: true, reason: SERVICE },
   { method: '*', template: '/webhooks', prefix: true, reason: SERVICE },

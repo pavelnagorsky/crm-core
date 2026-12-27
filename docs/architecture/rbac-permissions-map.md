@@ -836,6 +836,14 @@
 | `POST /admin/platform/requests/:id/client-messages` | `addClientMessage` | P: администратор платформы | - |
 | `DELETE /admin/platform/requests/:id` | `remove` | P: администратор платформы | - |
 
+## platform-sms
+
+[Исходник](../../src/modules/platform-sms/controllers/platform-sms.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /admin/platform/sms` | `search` | P: администратор платформы | Без текста и имени клиента, телефон скрыт частично. Закрыт для ИИ-агента. |
+
 ## platform-businesses
 
 [Исходник](../../src/modules/platform-businesses/controllers/platform-businesses.controller.ts)
