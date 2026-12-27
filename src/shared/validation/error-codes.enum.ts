@@ -61,6 +61,26 @@ export const ErrorCode = {
   },
 
   // platform admin
+  PLATFORM_REQUEST_NOT_FOUND: {
+    code: 'PLATFORM_REQUEST_NOT_FOUND',
+    message: 'Request not found',
+  },
+  PLATFORM_REQUEST_CONTACT_REQUIRED: {
+    code: 'PLATFORM_REQUEST_CONTACT_REQUIRED',
+    message: 'Phone or email is required',
+  },
+  PLATFORM_REQUEST_LINK_NOT_FOUND: {
+    code: 'PLATFORM_REQUEST_LINK_NOT_FOUND',
+    message: 'There is no such person or business',
+  },
+  PLATFORM_REQUEST_LED_BY_TELEGRAM: {
+    code: 'PLATFORM_REQUEST_LED_BY_TELEGRAM',
+    message: 'The talk goes in Telegram, its status follows the topic',
+  },
+  PLATFORM_REQUEST_HAS_NO_EMAIL: {
+    code: 'PLATFORM_REQUEST_HAS_NO_EMAIL',
+    message: 'The person left no email to answer to',
+  },
   ATTENTION_CANNOT_BE_SNOOZED: {
     code: 'ATTENTION_CANNOT_BE_SNOOZED',
     message: 'This is to be done or closed, not put off',
@@ -1066,10 +1086,6 @@ export const ErrorCode = {
     code: 'SUBSCRIPTION_CHANGED',
     message: 'The end of access has changed. Load the subscription again',
   },
-  SUPPORT_REQUEST_NOT_FOUND: {
-    code: 'SUPPORT_REQUEST_NOT_FOUND',
-    message: 'Support request not found',
-  },
   SUPPORT_EMAIL_REQUIRED: {
     code: 'SUPPORT_EMAIL_REQUIRED',
     message: 'Email is required when the account has no email',
@@ -1077,10 +1093,6 @@ export const ErrorCode = {
   SUPPORT_ATTACHMENTS_REQUIRE_AUTH: {
     code: 'SUPPORT_ATTACHMENTS_REQUIRE_AUTH',
     message: 'Sign in to attach files to a support request',
-  },
-  SUPPORT_REQUEST_UPDATE_EMPTY: {
-    code: 'SUPPORT_REQUEST_UPDATE_EMPTY',
-    message: 'Status or notes is required',
   },
   REVIEW_NOT_ALLOWED: {
     code: 'REVIEW_NOT_ALLOWED',

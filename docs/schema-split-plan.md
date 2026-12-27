@@ -67,7 +67,7 @@ Enum лежит рядом с моделью, которая его объявл
 | `audit.prisma` | `AuditLog`, `AuditEntity`, `AuditEvent`, `AuditActorRole`, `AuditActionType` |
 | `domain-events.prisma` | `DomainEvent`, `DomainEventInbox` |
 | `files.prisma` | `File`, `PrivateFile` |
-| `support.prisma` | `Feedback`, `FeedbackStatus`, `SupportRequest`, `SupportRequestAttachment`, `SupportRequestStatus` |
+| `support.prisma` | `PlatformRequest`, `PlatformRequestMessage`, `PlatformRequestEvent`, `PlatformRequestAttachment` и их enum |
 
 36 файлов, в среднем ~130 строк, самый большой `audit.prisma` (~200 строк, из них 140 - `AuditEvent`).
 

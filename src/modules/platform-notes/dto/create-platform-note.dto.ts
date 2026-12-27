@@ -13,7 +13,7 @@ export class CreatePlatformNoteDto {
   @ApiProperty({
     required: false,
     format: 'uuid',
-    description: 'Exactly one of brandId and userId',
+    description: 'Exactly one of brandId, userId and requestId',
   })
   @IsOptional()
   @IsUUID()
@@ -23,6 +23,11 @@ export class CreatePlatformNoteDto {
   @IsOptional()
   @IsUUID()
   userId?: string;
+
+  @ApiProperty({ required: false, format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
 
   @ApiProperty({ maxLength: 10000 })
   @Transform(({ value }: { value: unknown }) =>

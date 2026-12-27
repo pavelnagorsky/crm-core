@@ -47,11 +47,12 @@ export class PlatformNotesController {
   @Get()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Notes about a business or a person',
-    description: 'Pass either brandId or userId. The newest first.',
+    summary: 'Notes about a business, a person or a request',
+    description:
+      'Pass exactly one of brandId, userId and requestId. The newest first.',
   })
   @ApiOkResponse({ type: ApiResponse(PlatformNotesResponseDto) })
-  @ApiBadRequestResponse({ description: 'No subject or both' })
+  @ApiBadRequestResponse({ description: 'No subject or more than one' })
   async search(
     @Query() dto: PlatformNotesRequestDto,
   ): Promise<BaseResponseDto<PlatformNotesResponseDto>> {
@@ -67,10 +68,12 @@ export class PlatformNotesController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Write a note about a business or a person' })
+  @ApiOperation({
+    summary: 'Write a note about a business, a person or a request',
+  })
   @ApiCreatedResponse({ type: ApiResponse(PlatformNoteDto) })
-  @ApiBadRequestResponse({ description: 'No subject or both' })
-  @ApiNotFoundResponse({ description: 'The business or person is not found' })
+  @ApiBadRequestResponse({ description: 'No subject or more than one' })
+  @ApiNotFoundResponse({ description: 'The subject is not found' })
   async create(
     @TokenPayload() payload: TokenPayloadDto,
     @Body() dto: CreatePlatformNoteDto,

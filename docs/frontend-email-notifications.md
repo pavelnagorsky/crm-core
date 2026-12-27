@@ -120,9 +120,11 @@
 | `admin-subscription-payment-requested` | админ | Новая заявка на оплату |
 | `smtp-test` | админ | Проверка отправки |
 | `support-request-received` | автор обращения | Обращение в поддержку получено |
-| `support-request-forwarded` | ящик поддержки | Новое обращение, ссылка на `/admin/support/<id>/` |
-| `feedback-received` | автор заявки на демо (если оставил email) | Заявка получена |
-| `feedback-forwarded` | ящик продаж | Новая заявка на демо, ссылка на `/admin/feedback/<id>/` |
+| `support-request-forwarded` | ящик поддержки | Новое обращение, ссылка на `/admin/requests/<id>/` |
+| `feedback-received` | автор заявки на демо или переезд (если оставил email) | Заявка получена |
+| `feedback-forwarded` | ящик продаж | Новая заявка на демо или переезд, ссылка на `/admin/requests/<id>/` |
+| `request-reply` | автор вопроса | Ответ команды из админки |
+| `lead-reply` | автор заявки с сайта | Ответ команды из админки |
 
 Письма поддержки и заявок на демо идут с `audience = ACCOUNT`: адрес человек оставил сам, письма
 уходят и на stage.

@@ -11,6 +11,9 @@ export class PlatformNoteDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   userId: string | null;
 
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  requestId: string | null;
+
   @ApiProperty()
   text: string;
 
@@ -42,6 +45,7 @@ export class PlatformNoteDto {
       id: note.id,
       brandId: note.brandId,
       userId: note.userId,
+      requestId: note.requestId,
       text: note.text,
       followUpOn: note.followUpOn?.toISOString().slice(0, 10) ?? null,
       followedAt: note.followedAt,

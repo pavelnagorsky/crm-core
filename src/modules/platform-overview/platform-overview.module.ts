@@ -4,6 +4,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
 import { PlatformActivityModule } from '../platform-activity/platform-activity.module.js';
 import { PlatformBusinessesModule } from '../platform-businesses/platform-businesses.module.js';
 import { PlatformNotesModule } from '../platform-notes/platform-notes.module.js';
+import { PlatformRequestsModule } from '../platform-requests/platform-requests.module.js';
 import { PlatformUsersModule } from '../platform-users/platform-users.module.js';
 import { UserDirectoryModule } from '../user/directory/user-directory.module.js';
 import { PlatformOverviewController } from './controllers/platform-overview.controller.js';
@@ -20,6 +21,7 @@ import { PlatformOverviewService } from './services/platform-overview.service.js
     PlatformActivityModule,
     PlatformBusinessesModule,
     PlatformNotesModule,
+    PlatformRequestsModule,
     PlatformUsersModule,
     UserDirectoryModule,
   ],

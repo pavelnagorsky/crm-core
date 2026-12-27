@@ -13,70 +13,6 @@ datasource db {
   provider = "postgresql"
 }
 
-enum FeedbackStatus {
-  NEW
-  IN_PROGRESS
-  DONE
-  SPAM
-}
-
-model Feedback {
-  id        String         @id @default(uuid())
-  name      String         @db.VarChar(100)
-  company   String?        @db.VarChar(255)
-  phone     String?        @db.VarChar(30)
-  email     String?        @db.VarChar(254)
-  message   String?        @db.VarChar(5000)
-  status    FeedbackStatus @default(NEW)
-  notes     String?        @db.VarChar(10000)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
-
-  @@index([status, createdAt, id])
-  @@index([createdAt, id])
-}
-
-enum SupportRequestStatus {
-  NEW
-  IN_PROGRESS
-  WAITING_FOR_USER
-  RESOLVED
-  SPAM
-}
-
-// email is the reply address snapshot: the one submitted, or the account email
-// when an authenticated user left it empty. CHECK constraints live in the migration.
-model SupportRequest {
-  id         String               @id @default(uuid())
-  userId     String?
-  email      String               @db.VarChar(254)
-  message    String               @db.VarChar(5000)
-  status     SupportRequestStatus @default(NEW)
-  notes      String?              @db.VarChar(10000)
-  resolvedAt DateTime?
-  createdAt  DateTime             @default(now())
-  updatedAt  DateTime             @updatedAt
-
-  user        User?                      @relation(fields: [userId], references: [id], onDelete: SetNull)
-  attachments SupportRequestAttachment[]
-
-  @@index([status, createdAt, id])
-  @@index([createdAt, id])
-  @@index([userId])
-}
-
-model SupportRequestAttachment {
-  supportRequestId String
-  privateFileId    String
-  position         Int    @db.SmallInt
-
-  supportRequest SupportRequest @relation(fields: [supportRequestId], references: [id], onDelete: Cascade)
-  privateFile    PrivateFile    @relation(fields: [privateFileId], references: [id], onDelete: Cascade)
-
-  @@id([supportRequestId, privateFileId])
-  @@unique([privateFileId])
-}
-
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
 enum UserRole {
@@ -935,7 +871,7 @@ model User {
   clients                   Client[]
   staffProfiles             Staff[]
   files                     File[]
-  supportRequests           SupportRequest[]
+  platformRequests          PlatformRequest[]
   privateFiles              PrivateFile[]
   staffNotifications        StaffNotification[]
   staffNotificationSettings StaffNotificationSettings[]
@@ -1063,6 +999,7 @@ model Brand {
   platformFeatureDays           PlatformFeatureDaily[]
   platformProfile               PlatformBusinessProfile?
   platformNotes                 PlatformNote[]
+  platformRequests              PlatformRequest[]
   aiAddons                      AiAddon[]
   aiAddonPeriods                AiAddonPeriod[]
 
@@ -2758,8 +2695,8 @@ model PrivateFile {
   attachedAt    DateTime?
   createdAt     DateTime  @default(now())
 
-  user                     User?                     @relation(fields: [userId], references: [id], onDelete: SetNull)
-  supportRequestAttachment SupportRequestAttachment?
+  user                      User?                      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  platformRequestAttachment PlatformRequestAttachment?
 
   @@index([userId])
   @@index([attachedAt, createdAt])
@@ -5977,22 +5914,144 @@ enum PlatformLeaveReason {
 
 /// A note about a business, a person or a request: exactly one is set (CHECK PlatformNote_subject_ck).
 model PlatformNote {
-  id         String    @id @default(uuid())
+  id         String           @id @default(uuid())
   brandId    String?
   userId     String?
   requestId  String?
-  text       String    @db.VarChar(10000)
-  followUpOn DateTime? @db.Date
+  text       String           @db.VarChar(10000)
+  followUpOn DateTime?        @db.Date
   followedAt DateTime?
   authorId   String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  brand      Brand?    @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  user       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  brand      Brand?           @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  user       User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  request    PlatformRequest? @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
   @@index([brandId, createdAt])
   @@index([userId, createdAt])
   @@index([requestId, createdAt])
+}
+
+enum PlatformRequestChannel {
+  /// «Задать вопрос»: a guest or a signed-in person.
+  QUESTION
+  /// A form of the marketing site.
+  SITE_FORM
+  /// A talk with the support bot; its text stays in Telegram.
+  TELEGRAM
+}
+
+enum PlatformRequestStatus {
+  NEW
+  IN_PROGRESS
+  /// We wait for the client.
+  WAITING
+  RESOLVED
+  SPAM
+}
+
+/// Which form of the site.
+enum PlatformRequestKind {
+  DEMO
+  MOVING
+}
+
+enum PlatformRequestAuthor {
+  CLIENT
+  ADMIN
+}
+
+enum PlatformRequestEventKind {
+  CLIENT_WROTE
+  ANSWERED
+  CLOSED
+  REOPENED
+}
+
+/// One table for every channel people reach the platform through. CHECK constraints live in the migration.
+model PlatformRequest {
+  id               String                 @id @default(uuid())
+  channel          PlatformRequestChannel
+  status           PlatformRequestStatus  @default(NEW)
+  userId           String?
+  brandId          String?
+  name             String?                @db.VarChar(200)
+  company          String?                @db.VarChar(255)
+  /// Where the answer goes: what the person left, or the account email.
+  email            String?                @db.VarChar(254)
+  phone            String?                @db.VarChar(30)
+  message          String?                @db.VarChar(5000)
+  kind             PlatformRequestKind?
+  telegramUserId   BigInt?
+  /// The topic of a person is one forever; a new talk after closing gets the next `telegramCase`.
+  telegramTopicId  String?                @db.VarChar(64)
+  telegramCase     Int?
+  telegramTopicUrl String?                @db.VarChar(300)
+  /// Since when the client waits for us. Null: we wait for them, or the question is closed.
+  waitingSince     DateTime?
+  resolvedAt       DateTime?
+  /// People the administrator rejected as «Возможно, это».
+  dismissedUserIds String[]
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  user        User?                       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  brand       Brand?                      @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  messages    PlatformRequestMessage[]
+  events      PlatformRequestEvent[]
+  attachments PlatformRequestAttachment[]
+  notes       PlatformNote[]
+
+  @@unique([telegramTopicId, telegramCase])
+  @@index([status, createdAt, id])
+  @@index([createdAt, id])
+  @@index([userId])
+  @@index([brandId, createdAt])
+}
+
+/// What was said after the first message.
+model PlatformRequestMessage {
+  id             String                @id @default(uuid())
+  requestId      String
+  author         PlatformRequestAuthor
+  text           String                @db.VarChar(5000)
+  /// Id of the letter in the email log.
+  emailMessageId String?
+  authorId       String?
+  createdAt      DateTime              @default(now())
+  idempotencyKey String?               @db.VarChar(120)
+  /// The outcome of the letter: the email log lives 90 days, the conversation longer.
+  deliveredAt    DateTime?
+  failedAt       DateTime?
+  request        PlatformRequest       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, idempotencyKey])
+  @@index([requestId, createdAt])
+}
+
+/// The course of a talk in Telegram: who and when, without the text.
+model PlatformRequestEvent {
+  id        String                   @id @default(uuid())
+  requestId String
+  kind      PlatformRequestEventKind
+  at        DateTime
+  /// The topic and the number of the event in the bot: a repeated delivery adds nothing.
+  eventKey  String                   @unique @db.VarChar(120)
+  request   PlatformRequest          @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, at])
+}
+
+model PlatformRequestAttachment {
+  id            String          @id @default(uuid())
+  requestId     String
+  privateFileId String          @unique
+  position      Int             @db.SmallInt
+  request       PlatformRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  privateFile   PrivateFile     @relation(fields: [privateFileId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, position])
 }
 
 enum PlatformAttentionReason {

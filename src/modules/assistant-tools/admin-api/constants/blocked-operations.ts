@@ -8,6 +8,7 @@ const MONEY = 'деньги и удаление';
 const SERVICE = 'служебное';
 const GUEST = 'действия гостя на странице записи';
 const PEOPLE = 'чужие учётные записи';
+const LETTERS = 'письма клиентам';
 
 /**
  * Closed to the platform admin's AI agent whatever it is asked: it reads other people's texts (support requests,
@@ -258,6 +259,12 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     template: '/admin/platform/users',
     prefix: true,
     reason: PEOPLE,
+  },
+  // A letter to a client in the name of Klendo.
+  {
+    method: 'POST',
+    template: '/admin/platform/requests/{id}/replies',
+    reason: LETTERS,
   },
   // Devices and times of a person's sign-ins.
   {

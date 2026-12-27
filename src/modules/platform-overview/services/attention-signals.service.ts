@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PlatformAttentionReason } from '@prisma/client';
+import { PlatformAttentionReason, PlatformRequestStatus } from '@prisma/client';
 import { BillingDirectoryService } from '../../billing/directory/services/billing-directory.service.js';
 import { DEFAULT_ADMIN_TIMEZONE } from '../../notifications/constants/email-admin.constants.js';
 import { PlatformBusinessRow } from '../../platform-businesses/interfaces/platform-business-row.interface.js';
 import { PlatformBusinessRowsService } from '../../platform-businesses/services/platform-business-rows.service.js';
 import { PlatformNotesFacade } from '../../platform-notes/services/platform-notes.facade.js';
 import { PlatformUserSegment } from '../../platform-users/enums/platform-user-segment.enum.js';
+import { MAX_WAITING_REQUESTS } from '../../platform-requests/constants/platform-requests.constants.js';
+import { PlatformRequestsService } from '../../platform-requests/services/platform-requests.service.js';
 import { PlatformUsersService } from '../../platform-users/services/platform-users.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { UserDirectoryService } from '../../user/directory/services/user-directory.service.js';
@@ -35,6 +37,7 @@ export class AttentionSignalsService {
     private readonly notes: PlatformNotesFacade,
     private readonly people: PlatformUsersService,
     private readonly users: UserDirectoryService,
+    private readonly requests: PlatformRequestsService,
   ) {}
 
   async collect(
@@ -71,6 +74,13 @@ export class AttentionSignalsService {
         ],
         () => this.payments(rows, now),
       ),
+      attempt(
+        [
+          PlatformAttentionReason.REQUEST_NEW,
+          PlatformAttentionReason.REQUEST_WAITING,
+        ],
+        () => this.waitingRequests(rows, brandId),
+      ),
       attempt([PlatformAttentionReason.FOLLOW_UP], () =>
         this.followUps(rows, now, brandId),
       ),
@@ -104,6 +114,37 @@ export class AttentionSignalsService {
         now,
       ),
     );
+  }
+
+  /** A request joins the line of its business, else of its person, else it is a line of its own. */
+  private async waitingRequests(
+    rows: PlatformBusinessRow[],
+    brandId?: string,
+  ): Promise<AttentionSignal[]> {
+    const requests = await this.requests.waiting(MAX_WAITING_REQUESTS, brandId);
+    const rowById = new Map(rows.map((row) => [row.id, row]));
+    const contacts = await this.users.contacts(
+      requests.flatMap(({ userId }) => userId ?? []),
+    );
+    const userById = new Map(contacts.map((user) => [user.id, user]));
+    return requests.map((request) => {
+      const business = rowById.get(request.brandId ?? '') ?? null;
+      const user = business
+        ? null
+        : (userById.get(request.userId ?? '') ?? null);
+      return {
+        reason:
+          request.status === PlatformRequestStatus.NEW
+            ? PlatformAttentionReason.REQUEST_NEW
+            : PlatformAttentionReason.REQUEST_WAITING,
+        subjectId: business?.id ?? user?.id ?? request.id,
+        business,
+        user,
+        marker: request.id,
+        dueAt: request.waitingSince ?? request.createdAt,
+        request,
+      };
+    });
   }
 
   private async followUps(

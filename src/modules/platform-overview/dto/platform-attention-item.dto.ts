@@ -7,11 +7,13 @@ import { AttentionExtras } from '../interfaces/attention-extras.interface.js';
 import { AttentionLine } from '../interfaces/attention-line.interface.js';
 import { AttentionNoteDto } from './attention-note.dto.js';
 import { AttentionUserDto } from './attention-user.dto.js';
+import { WaitingRequestDto } from './waiting-request.dto.js';
 
 export class PlatformAttentionItemDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Id of the business or the person',
+    description:
+      'Id of the business, the person or the request when nobody is known',
   })
   subjectId: string;
 
@@ -51,6 +53,13 @@ export class PlatformAttentionItemDto {
     description: 'The payment request of the reason',
   })
   payment: PlatformOpenPaymentDto | null;
+
+  @ApiProperty({
+    type: () => WaitingRequestDto,
+    nullable: true,
+    description: 'The request that waits, for REQUEST_NEW and REQUEST_WAITING',
+  })
+  request: WaitingRequestDto | null;
 
   @ApiProperty({
     type: () => AttentionNoteDto,
@@ -98,6 +107,9 @@ export class PlatformAttentionItemDto {
       },
       payment: line.payment
         ? PlatformOpenPaymentDto.fromPayment(line.payment)
+        : null,
+      request: line.request
+        ? WaitingRequestDto.fromRequest(line.request)
         : null,
       note: line.note ? AttentionNoteDto.fromNote(line.note) : null,
       lastNote: lastNote ? AttentionNoteDto.fromNote(lastNote) : null,

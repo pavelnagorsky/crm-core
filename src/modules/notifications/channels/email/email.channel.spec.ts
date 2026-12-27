@@ -9,6 +9,8 @@ import { ReviewRequestNotification } from '../../messages/review-request.notific
 import { ResetPasswordNotification } from '../../messages/reset-password.notification.js';
 import { FeedbackForwardedNotification } from '../../messages/feedback-forwarded.notification.js';
 import { FeedbackReceivedNotification } from '../../messages/feedback-received.notification.js';
+import { LeadReplyNotification } from '../../messages/lead-reply.notification.js';
+import { RequestReplyNotification } from '../../messages/request-reply.notification.js';
 import { SupportRequestForwardedNotification } from '../../messages/support-request-forwarded.notification.js';
 import { SupportRequestReceivedNotification } from '../../messages/support-request-received.notification.js';
 import { SupportRequestEmailData } from '../../interfaces/support-request-email-data.interface.js';
@@ -267,16 +269,17 @@ describe('Email senders', () => {
     userName: 'Anna Ivanova',
     message: 'Не работает <b>запись</b>',
     attachmentCount: 2,
-    adminLink: 'https://klendo.by/admin/support/request-id/',
+    adminLink: 'https://klendo.by/admin/requests/request-id/',
   };
   const feedback: FeedbackEmailData = {
-    feedbackId: 'feedback-id',
+    requestId: 'request-id',
+    variant: 'DEMO',
     name: 'Pavel',
     company: 'Studio',
     phone: '+375291234567',
     email: 'lead@example.com',
     message: 'Хочу демо',
-    adminLink: 'https://klendo.by/admin/feedback/feedback-id/',
+    adminLink: 'https://klendo.by/admin/requests/request-id/',
   };
   /** Sends as the queue worker does: the data goes through the log as JSON. */
   const send = async (notification: AbstractNotification & HasEmailChannel) => {
@@ -407,7 +410,7 @@ describe('Email senders', () => {
       'Ответьте на это письмо, чтобы дополнить обращение.',
     );
     expect(mail.html).not.toContain('отвечать на него не нужно');
-    expect(mail.html).not.toContain('admin/support');
+    expect(mail.html).not.toContain('admin/requests');
   });
 
   it('forwards a support request to support with Reply-To the author, kept through the log', async () => {
@@ -424,7 +427,7 @@ describe('Email senders', () => {
     expect(mail.html).toContain('Anna Ivanova');
     expect(mail.html).toContain('2 файла');
     expect(mail.html).toContain(
-      'href="https://klendo.by/admin/support/request-id/"',
+      'href="https://klendo.by/admin/requests/request-id/"',
     );
     expect(mail.html).toContain('Не работает &lt;b&gt;запись&lt;/b&gt;');
     expect(mail.html).toContain(
@@ -464,7 +467,7 @@ describe('Email senders', () => {
     expect(mail.html).toContain(
       'Письмо отправил отдел продаж Klendo. Ответ на него получит менеджер.',
     );
-    expect(mail.html).not.toContain('admin/feedback');
+    expect(mail.html).not.toContain('admin/requests');
   });
 
   it('keeps the standard footer on account emails despite Reply-To support', async () => {
@@ -485,7 +488,7 @@ describe('Email senders', () => {
     expect(mail.replyTo).toBe('lead@example.com');
     expect(mail.html).toContain('href="tel:+375291234567"');
     expect(mail.html).toContain(
-      'href="https://klendo.by/admin/feedback/feedback-id/"',
+      'href="https://klendo.by/admin/requests/request-id/"',
     );
   });
 
@@ -500,5 +503,55 @@ describe('Email senders', () => {
     expect(mail.html).toContain(
       'Клиент оставил только телефон - позвоните ему.',
     );
+  });
+
+  it('names a move in both letters of its form', async () => {
+    const moving: FeedbackEmailData = {
+      ...feedback,
+      variant: 'MOVING',
+      message: null,
+    };
+    const received = await send(
+      new FeedbackReceivedNotification('lead@example.com', moving),
+    );
+    expect(received.subject).toBe('Получили вашу заявку на переезд');
+    expect(received.html).not.toContain('демо');
+    const forwarded = await send(
+      new FeedbackForwardedNotification('sales@klendo.example', moving),
+    );
+    expect(forwarded.subject).toBe('Заявка на переезд: Pavel');
+    expect(forwarded.html).not.toContain('демо');
+  });
+
+  it('answers a question from support, with the text as it was written', async () => {
+    const mail = await send(
+      new RequestReplyNotification('author@example.com', {
+        text: 'Здравствуйте!\nОткройте <Настройки>',
+        message: 'Где часы работы?',
+      }),
+    );
+    expect(mail.to).toBe('author@example.com');
+    expect(mail.from.address).toBe('support@klendo.example');
+    expect(mail).not.toHaveProperty('replyTo');
+    expect(mail.subject).toBe('Ответ на ваше обращение');
+    expect(mail.html).toContain('Здравствуйте!\nОткройте &lt;Настройки&gt;');
+    expect(mail.html).toContain('white-space: pre-wrap');
+    expect(mail.html).toContain('Где часы работы?');
+    expect(mail.html).toContain(
+      'Ответьте на это письмо, чтобы дополнить обращение.',
+    );
+  });
+
+  it('answers a form of the site from sales; a form without a message quotes nothing', async () => {
+    const mail = await send(
+      new LeadReplyNotification('lead@example.com', {
+        text: 'Покажем в среду',
+        message: null,
+      }),
+    );
+    expect(mail.from.address).toBe('sales@klendo.example');
+    expect(mail.subject).toBe('Ответ на вашу заявку');
+    expect(mail.html).toContain('Покажем в среду');
+    expect(mail.html).not.toContain('Вы писали');
   });
 });

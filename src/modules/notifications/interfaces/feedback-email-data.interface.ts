@@ -1,6 +1,10 @@
-/** A demo request from the contacts page as its emails show it. */
+import { PlatformRequestKind } from '@prisma/client';
+
+/** A form of the marketing site as its emails show it. */
 export interface FeedbackEmailData {
-  feedbackId: string;
+  requestId: string;
+  /** Texts of the letters: a demo or a move. */
+  variant: PlatformRequestKind;
   name: string;
   company: string | null;
   phone: string | null;

@@ -27,8 +27,6 @@ import { FilesModule } from './modules/files/files.module.js';
 import { BillingAdminModule } from './modules/billing/admin/billing-admin.module.js';
 import { BillingOwnerModule } from './modules/billing/owner/billing-owner.module.js';
 import { BillingJobsModule } from './modules/billing/jobs/billing-jobs.module.js';
-import { FeedbackModule } from './modules/feedback/feedback.module.js';
-import { SupportModule } from './modules/support/support.module.js';
 import { GroupSessionsModule } from './modules/group-sessions/group-sessions.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
@@ -75,9 +73,11 @@ import { ClientBotConversationsModule } from './modules/client-bot-conversations
 import { ClientBotDialogsModule } from './modules/client-bot-dialogs/client-bot-dialogs.module.js';
 import { TelegramModule } from './modules/telegram/telegram.module.js';
 import { PlatformNotesModule } from './modules/platform-notes/platform-notes.module.js';
+import { PlatformRequestsModule } from './modules/platform-requests/platform-requests.module.js';
 import { PlatformUsersModule } from './modules/platform-users/platform-users.module.js';
 import { PlatformActivityModule } from './modules/platform-activity/platform-activity.module.js';
 import { PlatformBusinessesModule } from './modules/platform-businesses/platform-businesses.module.js';
+import { PlatformHealthModule } from './modules/platform-health/platform-health.module.js';
 import { PlatformOverviewModule } from './modules/platform-overview/platform-overview.module.js';
 
 @Module({
@@ -130,11 +130,9 @@ import { PlatformOverviewModule } from './modules/platform-overview/platform-ove
     AuditModule,
     HealthModule,
     FilesModule,
-    FeedbackModule,
     BillingOwnerModule,
     BillingAdminModule,
     BillingJobsModule,
-    SupportModule,
     ReviewImportModule,
     DashboardModule,
     PayrollModule,
@@ -165,9 +163,11 @@ import { PlatformOverviewModule } from './modules/platform-overview/platform-ove
     ClientAiModule,
     AssistantChatModule,
     PlatformNotesModule,
+    PlatformRequestsModule,
     PlatformUsersModule,
     PlatformActivityModule,
     PlatformBusinessesModule,
+    PlatformHealthModule,
     PlatformOverviewModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],

@@ -66,7 +66,7 @@
 | `MailingSettings`, `MailingScenario`, `MailingCampaign`, `MailingSend`, `MailingLink`, `MailingPass` | Сервисы `MailingsModule` | HTTP | Рассылки: настройки, сценарии, разовые рассылки, журнал, ссылки и отметки ежедневного прохода. |
 | `BookingWidgetInitialization`, `BookingPageStats`, `BookingWidgetStats` | `BookingWidgetsService`, `BookingChannelStatsService` | Booking channel services | Начальные настройки виджета и счётчики просмотров. |
 | `AccessState`, `AccessAudit`, `BrandPermissionOverride`, `LocationPermissionOverride` | `AccessService`, `AccessAdministrationService` | `AccessManagementFacade` | Состояние доступа бренда и переопределения политик ролей. |
-| `Feedback`, `SupportRequest`, `SupportRequestAttachment` | `FeedbackService`, `SupportService` | HTTP | Обратная связь и обращения в поддержку. |
+| `PlatformRequest`, `PlatformRequestMessage`, `PlatformRequestEvent`, `PlatformRequestAttachment` | `RequestIntakeService`, `RequestRepliesService`, `PlatformRequestsService`, `TelegramRequestsService` | `PlatformRequestsService` | Обращения к команде Klendo: сайт, поддержка, Telegram. |
 
 
 | Представление | Владелец | Публичный API | Назначение |

@@ -6,7 +6,7 @@ import { HasEmailChannel } from '../interfaces/has-email-channel.interface.js';
 import { EMAIL_REPLY_TO_KEY } from '../rules/email-sender.rules.js';
 import { AbstractNotification } from './abstract.notification.js';
 
-/** A new demo request in the sales mailbox; Reply answers the author when they left an email. */
+/** A new form of the site in the sales mailbox; Reply answers the author when they left an email. */
 export class FeedbackForwardedNotification
   extends AbstractNotification
   implements HasEmailChannel

@@ -21,9 +21,6 @@ export const OPEN_OPERATIONS: ReadonlySet<string> = new Set([
   'POST /admin/billing/subscriptions/{brandId}/start',
   'POST /admin/billing/subscriptions/{brandId}/suspend',
 
-  'DELETE /admin/feedback/{id}',
-  'PATCH /admin/feedback/{id}',
-
   'DELETE /admin/platform/attention/snooze',
   'PUT /admin/platform/attention/snooze',
 
@@ -35,14 +32,15 @@ export const OPEN_OPERATIONS: ReadonlySet<string> = new Set([
   'POST /admin/platform/notes',
   'POST /admin/platform/notes/{id}/done',
 
+  'DELETE /admin/platform/requests/{id}',
+  'PATCH /admin/platform/requests/{id}',
+  'POST /admin/platform/requests/{id}/client-messages',
+
   'POST /admin/notifications/emails/cancel',
   'POST /admin/notifications/emails/retry',
   'POST /admin/notifications/emails/test',
   'POST /admin/notifications/emails/{id}/cancel',
   'POST /admin/notifications/emails/{id}/retry',
-
-  'DELETE /admin/support-requests/{id}',
-  'PATCH /admin/support-requests/{id}',
 
   'POST /brands',
   'PUT /brands/{brandId}',
