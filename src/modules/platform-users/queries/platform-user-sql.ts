@@ -57,6 +57,12 @@ function onlyInBrands(brandIds: string[]): Prisma.Sql {
   ))`;
 }
 
+/** The whole filter. */
+export const whereSql = (filter: PlatformUserFilter): Prisma.Sql =>
+  filter.segment
+    ? Prisma.sql`${filterSql(filter)} AND ${SEGMENT_SQL} = ${filter.segment}`
+    : filterSql(filter);
+
 /** Everything of the filter but the segment, which the tabs count apart. */
 export function filterSql(filter: PlatformUserFilter): Prisma.Sql {
   const conditions: Prisma.Sql[] = [Prisma.sql`TRUE`];

@@ -10,6 +10,7 @@ import { PlatformUserRow } from '../interfaces/platform-user-row.interface.js';
 import { PlatformUserSummary } from '../interfaces/platform-user-summary.interface.js';
 import {
   filterSql,
+  whereSql,
   INVITED_SQL,
   SEGMENT_SQL,
   SIGN_UP_METHOD_SQL,
@@ -41,9 +42,7 @@ export class PlatformUserQueries {
     orderBy: PlatformUserOrderBy = PlatformUserOrderBy.CREATED_AT,
     orderDirection: OrderDirection = OrderDirection.DESC,
   ): Promise<{ rows: PlatformUserRow[]; totalItems: number }> {
-    const where = filter.segment
-      ? Prisma.sql`${filterSql(filter)} AND ${SEGMENT_SQL} = ${filter.segment}`
-      : filterSql(filter);
+    const where = whereSql(filter);
     const direction =
       orderDirection === OrderDirection.ASC
         ? Prisma.sql`ASC`
@@ -68,13 +67,13 @@ export class PlatformUserQueries {
 
   async count(filter: PlatformUserFilter): Promise<number> {
     const [{ count }] = await this.db.$queryRaw<{ count: number }[]>`
-      SELECT count(*)::int AS "count" FROM "User" u WHERE ${filterSql(filter)}`;
+      SELECT count(*)::int AS "count" FROM "User" u WHERE ${whereSql(filter)}`;
     return count;
   }
 
   async firstCreatedAt(filter: PlatformUserFilter): Promise<Date | null> {
     const [{ first }] = await this.db.$queryRaw<{ first: Date | null }[]>`
-      SELECT min(u."createdAt") AS "first" FROM "User" u WHERE ${filterSql(filter)}`;
+      SELECT min(u."createdAt") AS "first" FROM "User" u WHERE ${whereSql(filter)}`;
     return first;
   }
 
@@ -82,7 +81,7 @@ export class PlatformUserQueries {
   async among(filter: PlatformUserFilter, ids: string[]): Promise<string[]> {
     const rows = await this.db.$queryRaw<{ id: string }[]>`
       SELECT u."id" FROM "User" u
-      WHERE u."id" = ANY(${ids}::text[]) AND ${filterSql(filter)}`;
+      WHERE u."id" = ANY(${ids}::text[]) AND ${whereSql(filter)}`;
     return rows.map(({ id }) => id);
   }
 
@@ -100,7 +99,7 @@ export class PlatformUserQueries {
   ): Promise<KeyCount[]> {
     return this.db.$queryRaw<KeyCount[]>`
       SELECT ${key} AS "key", count(*)::int AS "count"
-      FROM "User" u WHERE ${filterSql(filter)} GROUP BY 1`;
+      FROM "User" u WHERE ${whereSql(filter)} GROUP BY 1`;
   }
 
   /** The tiles count everyone except administrators, the tab numbers follow the filters of the list. */

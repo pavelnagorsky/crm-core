@@ -5,6 +5,7 @@ import { BusinessRole, Prisma, UserRole } from '@prisma/client';
 import pg from 'pg';
 import request from 'supertest';
 import { DatabaseService } from '../src/database/database.service.js';
+import { BillingDirectoryService } from '../src/modules/billing/directory/services/billing-directory.service.js';
 import { AuthService } from '../src/modules/auth/services/auth.service.js';
 import { NotificationsService } from '../src/modules/notifications/services/notifications.service.js';
 import type { PlatformAnalyticsClientsDto } from '../src/modules/platform-analytics/dto/platform-analytics-clients.dto.js';
@@ -45,6 +46,7 @@ describe('platform analytics', () => {
   let db: DatabaseService;
   let token: string;
   let outsider: string;
+  let leftPayment: Awaited<ReturnType<typeof business>>['payment'];
   let before: Tabs;
   let after: Tabs;
   let queriesBefore: Record<string, number>;
@@ -68,7 +70,7 @@ describe('platform analytics', () => {
       `drill?metric=${metric}${bucket === undefined ? '' : `&bucket=${encodeURIComponent(bucket)}`}${more}`,
     );
 
-  /** Queries of one count of every tab. */
+  /** Queries of one count of every tab: the least of three, since background jobs of the app ask the database too. */
   async function countQueries(): Promise<Record<string, number>> {
     const services = {
       growth: app.get(AnalyticsGrowthService),
@@ -80,9 +82,13 @@ describe('platform analytics', () => {
     const query = vi.spyOn(pg.Client.prototype, 'query');
     const counts: Record<string, number> = {};
     for (const [tab, service] of Object.entries(services)) {
-      query.mockClear();
-      await service.snapshot(AnalyticsPeriod.DAYS_90);
-      counts[tab] = query.mock.calls.length;
+      const attempts: number[] = [];
+      while (attempts.length < 3) {
+        query.mockClear();
+        await service.snapshot(AnalyticsPeriod.DAYS_90);
+        attempts.push(query.mock.calls.length);
+      }
+      counts[tab] = Math.min(...attempts);
     }
     query.mockRestore();
     return counts;
@@ -265,13 +271,13 @@ describe('platform analytics', () => {
     await person('admin', 1, { role: UserRole.ADMIN });
     token = await auth.issueShortAccessToken(users.admin, 600);
     before = await tabs();
-    await countQueries();
     queriesBefore = await countQueries();
 
     await person('old', 60);
     await person('owner', 3, { signUpSource: 'INSTAGRAM' });
     await person('alone', 2, { signUpSource: 'INSTAGRAM' });
     await person('invited', 1, { signUpSource: 'INSTAGRAM' });
+    await person('master', 2);
     await person('tester', 1);
     outsider = await auth.issueShortAccessToken(users.owner, 600);
 
@@ -285,12 +291,21 @@ describe('platform analytics', () => {
       confirmedAt: null,
     });
     const left = await business('left', 'old', 59, -20, true);
+    leftPayment = left.payment;
     await business('trial', 'old', 50, -15);
     const test = await business('test', 'tester', 1, 20, true);
     await test.payment(500, 'BYN');
 
     await db.platformBusinessProfile.create({
       data: { brandId: brands.test, isTest: true },
+    });
+    // Registered by himself, then got a place in a business.
+    await db.locationMembership.create({
+      data: {
+        locationId: paying.locationId,
+        userId: users.master,
+        role: 'STAFF',
+      },
     });
     await db.accessInvitation.create({
       data: {
@@ -370,7 +385,7 @@ describe('platform analytics', () => {
 
   it('counts the growth without test businesses and their people', () => {
     const [a, b] = [before.growth, after.growth];
-    expect(b.registrations.current - a.registrations.current).toBe(3);
+    expect(b.registrations.current - a.registrations.current).toBe(4);
     expect(b.invited - a.invited).toBe(1);
     expect(b.newBusinesses.current - a.newBusinesses.current).toBe(1);
     expect(b.working.current - a.working.current).toBe(1);
@@ -533,6 +548,7 @@ describe('platform analytics', () => {
     const alone = (await drill('JOURNEY_NO_BUSINESS')).people!.items;
     expect(alone.map(({ id }) => id)).toContain(users.alone);
     expect(alone.map(({ id }) => id)).not.toContain(users.owner);
+    expect(alone.map(({ id }) => id)).not.toContain(users.master);
     const invited = (await drill('REGISTRATION_SOURCE', 'INVITED')).people!;
     expect(invited.items.map(({ id }) => id)).toContain(users.invited);
   });
@@ -570,6 +586,23 @@ describe('platform analytics', () => {
     expect(used(after) - used(before)).toBe(1);
     expect(after.usage.working - before.usage.working).toBe(1);
     expect(after.usage.features.length).toBe(before.usage.features.length);
+  });
+
+  it('counts the monthly payments since the last one for a year', async () => {
+    const pay = (
+      days: number,
+      over: Partial<Prisma.SubscriptionPaymentUncheckedCreateInput> = {},
+    ) => leftPayment(50, 'BYN', { paidAt: ago(days), ...over });
+    await pay(40);
+    await pay(30, { billingPeriod: 'YEAR' });
+    await pay(20);
+    await pay(10);
+    await pay(5, { provider: 'COMPLIMENTARY', amount: 0 });
+    await pay(4, { status: 'PENDING', paidAt: null });
+    const counts = await app
+      .get(BillingDirectoryService)
+      .monthlyPaymentCounts([brands.left, brands.trial]);
+    expect([...counts]).toEqual([[brands.left, 2]]);
   });
 
   it('asks the database as many times whatever the number of businesses', async () => {

@@ -11,6 +11,7 @@ import { PlatformActivityFacade } from '../../platform-activity/platform-activit
 import { StaffDirectoryService } from '../../staff/directory/services/staff-directory.service.js';
 import { UserDirectoryService } from '../../user/directory/services/user-directory.service.js';
 import { PlatformBusinessRow } from '../interfaces/platform-business-row.interface.js';
+import { cityName } from '../rules/city-name.js';
 import { pickContact } from '../rules/pick-contact.js';
 import { primaryAction } from '../rules/primary-action.js';
 import { subscriptionMark } from '../rules/subscription-mark.js';
@@ -77,7 +78,7 @@ export class PlatformBusinessRowsService {
         stage,
         profile,
         businessType: primary?.businessType ?? null,
-        city: primary?.city?.trim() || null,
+        city: cityName(primary?.city),
         locations: own,
         staff: staff.get(brand.id) ?? { people: 0, devices: 0 },
         owner,

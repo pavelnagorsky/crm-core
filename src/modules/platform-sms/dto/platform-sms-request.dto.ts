@@ -14,7 +14,10 @@ export class PlatformSmsRequestDto
   extends PickType(PaginationRequestDto, ['page', 'pageSize'] as const)
   implements PlatformSmsFilter
 {
-  @ApiProperty({ format: 'date-time', description: 'By the creation time' })
+  @ApiProperty({
+    format: 'date-time',
+    description: 'By the time of sending; not sent yet - of creation',
+  })
   @IsDateString()
   from: string;
 

@@ -1,13 +1,9 @@
 import { BillingPeriod } from '@prisma/client';
 import { BusinessIncome } from '../../billing/interfaces/business-income.interface.js';
-import { Money } from '../../billing/interfaces/money.interface.js';
 import { PlanIncome } from '../../billing/interfaces/plan-income.interface.js';
-import { sumByCurrency } from '../../billing/rules/platform-money.rules.js';
+import { totalIncome } from '../../billing/rules/platform-money.rules.js';
 import { AI_PLAN } from '../constants/analytics.constants.js';
 import { AnalyticsPlan } from '../interfaces/analytics-plan.interface.js';
-
-export const totalIncome = (items: readonly BusinessIncome[]): Money[] =>
-  sumByCurrency(items.flatMap(({ monthly }) => monthly ?? []));
 
 /** What brings the money: the plans someone pays for and the AI, the biggest income in the first currency first. */
 export function incomePlans(

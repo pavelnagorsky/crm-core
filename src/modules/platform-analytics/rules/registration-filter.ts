@@ -1,4 +1,5 @@
 import { PlatformUserFilter } from '../../platform-users/interfaces/platform-user-filter.interface.js';
+import { PlatformUserSegment } from '../../platform-users/enums/platform-user-segment.enum.js';
 import { INVITED } from '../constants/analytics.constants.js';
 import { AnalyticsMetric } from '../enums/analytics-metric.enum.js';
 import { AnalyticsDays } from '../interfaces/analytics-days.interface.js';
@@ -23,6 +24,17 @@ export function registrationFilter(
   };
 }
 
+/** Came by themselves and neither own a business nor work in one; `ownerIds` had one and deleted it. */
+export const withoutBusinessFilter = (
+  everyone: PlatformUserFilter,
+  ownerIds: string[],
+): PlatformUserFilter => ({
+  ...everyone,
+  invited: false,
+  segment: PlatformUserSegment.NONE,
+  exceptIds: ownerIds,
+});
+
 /** The people behind a number of the growth tab. */
 export function peopleFilter(
   metric: AnalyticsMetric,
@@ -38,7 +50,7 @@ export function peopleFilter(
     case AnalyticsMetric.REGISTRATION_METHOD:
       return { ...everyone, signUpMethodKey: bucket };
     case AnalyticsMetric.JOURNEY_NO_BUSINESS:
-      return { ...everyone, invited: false, exceptIds: ownerIds };
+      return withoutBusinessFilter(everyone, ownerIds);
     default:
       return everyone;
   }

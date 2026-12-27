@@ -20,7 +20,11 @@ import {
 } from '../rules/business-lists.js';
 import { lostBusinesses } from '../rules/lost-businesses.js';
 import { newcomerJourney, onTheWaySince } from '../rules/newcomer-journey.js';
-import { invitedOf, registrationFilter } from '../rules/registration-filter.js';
+import {
+  invitedOf,
+  registrationFilter,
+  withoutBusinessFilter,
+} from '../rules/registration-filter.js';
 import { slices } from '../rules/slices.js';
 import { weekStarts, workingWeeks } from '../rules/working-weeks.js';
 import { AnalyticsScopeService } from './analytics-scope.service.js';
@@ -103,37 +107,39 @@ export class AnalyticsGrowthService {
     testBrandIds,
   }: AnalyticsScope) {
     const everyone = registrationFilter(range, testBrandIds, now);
-    const byThemselves = { ...everyone, invited: false };
     const youngFrom = onTheWaySince(now);
     const ownerOf = new Set(businesses.flatMap(({ owner }) => owner?.id ?? []));
-    const [sources, methods, previous, young, ownerIds] = await Promise.all([
+    const [sources, methods, previous, ownerIds] = await Promise.all([
       this.registrations.countByOrigin(everyone),
       this.registrations.countByMethod(everyone),
       range.previous &&
         this.registrations.count(
           registrationFilter(range.previous, testBrandIds, now),
         ),
+      this.registrations.among({ ...everyone, invited: false }, [...ownerOf]),
+    ]);
+    const alone = withoutBusinessFilter(everyone, ownerIds);
+    const [withoutBusiness, young] = await Promise.all([
+      this.registrations.count(alone),
       this.registrations.count({
-        ...byThemselves,
+        ...alone,
         createdFrom: (youngFrom > range.from
           ? youngFrom
           : range.from
         ).toISOString(),
       }),
-      this.registrations.among(byThemselves, [...ownerOf]),
     ]);
     const total = sources.reduce((sum, { count }) => sum + count, 0);
-    const invited = invitedOf(sources);
     const newcomers = new Set(ownerIds);
     return {
       registrations: { current: total, previous },
-      invited,
+      invited: invitedOf(sources),
       ownerIds,
       sources: slices(sources),
       methods: slices(methods),
       journey: newcomerJourney(
         businesses.filter(({ owner }) => owner && newcomers.has(owner.id)),
-        { registered: total - invited, young },
+        { withoutBusiness, young },
         now,
       ),
     };

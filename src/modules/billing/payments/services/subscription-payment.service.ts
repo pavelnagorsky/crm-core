@@ -26,7 +26,7 @@ import {
 } from '../../rules/payment-filter.rules.js';
 import { RECEIVED_PAYMENT_WHERE } from '../../rules/platform-money.rules.js';
 import {
-  MONEY_SQL,
+  moneySql,
   receivedMonthSql,
   receivedSql,
 } from '../../rules/received-payments.sql.js';
@@ -195,11 +195,11 @@ export class SubscriptionPaymentService {
     const rows = await this.db.$queryRaw<{ brandId: string; count: number }[]>`
       SELECT p."brandId", count(*)::int AS "count"
       FROM "SubscriptionPayment" p
-      WHERE p."brandId" = ANY(${brandIds}::text[]) AND ${MONEY_SQL}
+      WHERE p."brandId" = ANY(${brandIds}::text[]) AND ${moneySql()}
         AND p."purpose" = 'PLAN' AND p."billingPeriod" = 'MONTH'
         AND NOT EXISTS (
           SELECT 1 FROM "SubscriptionPayment" y
-          WHERE y."brandId" = p."brandId" AND y."status" = 'PAID' AND y."provider" <> 'COMPLIMENTARY'
+          WHERE y."brandId" = p."brandId" AND ${moneySql(Prisma.sql`y`)}
             AND y."purpose" = 'PLAN' AND y."billingPeriod" = 'YEAR' AND y."paidAt" >= p."paidAt"
         )
       GROUP BY 1`;

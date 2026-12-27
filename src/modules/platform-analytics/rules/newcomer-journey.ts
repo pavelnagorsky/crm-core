@@ -19,11 +19,12 @@ export const onTheWaySince = (now: Date) =>
 
 /**
  * The people who registered by themselves. `businesses` are the ones they own, deleted ones too: a step counts when it was
- * ever reached. `registered` and `young` (since `onTheWaySince`) count everyone, with a business and without.
+ * ever reached. `withoutBusiness` and `young` of them (since `onTheWaySince`) count people who neither own a business nor
+ * work in one: staff are not newcomers.
  */
 export function newcomerJourney(
   businesses: readonly PlatformBusinessRow[],
-  { registered, young }: { registered: number; young: number },
+  { withoutBusiness, young }: { withoutBusiness: number; young: number },
   now: Date,
 ): AnalyticsJourney {
   const byOwner = new Map<string, PlatformBusinessRow[]>();
@@ -47,17 +48,18 @@ export function newcomerJourney(
   const since = onTheWaySince(now);
   return {
     reached: {
-      [Step.REGISTERED]: registered,
+      [Step.REGISTERED]: withoutBusiness + people.length,
       [Step.CREATED_BUSINESS]: people.length,
       [Step.SET_UP]: reached(isSetUp).length,
       [Step.WORKED]: reached(hasWorked).length,
       [Step.PAID]: reached(hasPaid).length,
     },
     onTheWay:
-      young -
-      reached(hasPaid).filter(([{ owner }]) => owner!.createdAt >= since)
-        .length,
-    withoutBusiness: registered - people.length,
+      young +
+      people.filter(
+        (own) => own[0].owner!.createdAt >= since && !own.some(hasPaid),
+      ).length,
+    withoutBusiness,
     notSetUp: idsOf(stuck(() => true, isSetUp)),
     notWorked: idsOf(stuck(isSetUp, hasWorked)),
     notPaid: idsOf(notPaid),

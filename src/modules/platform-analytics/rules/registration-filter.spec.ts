@@ -39,7 +39,7 @@ describe('peopleFilter', () => {
     [
       AnalyticsMetric.JOURNEY_NO_BUSINESS,
       undefined,
-      { invited: false, exceptIds: ['owner'] },
+      { invited: false, segment: 'NONE', exceptIds: ['owner'] },
     ],
   ])('%s', (metric, bucket, more) => {
     expect(peopleFilter(metric, bucket, range, people, NOW)).toEqual({

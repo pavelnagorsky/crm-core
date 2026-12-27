@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BillingDirectoryService } from '../../billing/directory/services/billing-directory.service.js';
 import { PlatformActivityFacade } from '../../platform-activity/platform-activity.facade.js';
-import { LEAD_WINDOW_DAYS } from '../constants/analytics.constants.js';
 import { AnalyticsPeriod } from '../enums/analytics-period.enum.js';
 import { AnalyticsTab } from '../enums/analytics-tab.enum.js';
 import { AnalyticsSnapshot } from '../interfaces/analytics-snapshot.interface.js';
@@ -29,10 +27,7 @@ export class AnalyticsLeadsService {
         now,
       );
       const [used, monthlyPayments] = await Promise.all([
-        this.activity.brandIdsByFeature(
-          TimeUtils.addDaysStr(range.lastDay, 1 - LEAD_WINDOW_DAYS),
-          range.lastDay,
-        ),
+        this.activity.brandIdsByFeature(range.firstDay, range.lastDay),
         this.billing.monthlyPaymentCounts(idsOf(living)),
       ]);
       const lists = leadLists(living, used, monthlyPayments);

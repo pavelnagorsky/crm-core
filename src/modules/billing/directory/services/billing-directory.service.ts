@@ -34,7 +34,7 @@ import {
   isOnGiftedDays,
   isPaying,
   monthlyIncome,
-  sumByCurrency,
+  totalIncome,
 } from '../../rules/platform-money.rules.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionMoneyService } from '../../subscriptions/services/subscription-money.service.js';
@@ -134,12 +134,10 @@ export class BillingDirectoryService {
       this.payments.receivedTotals(from, to, exceptBrandIds),
       this.income(exceptBrandIds, now),
     ]);
-    const total = (items: BusinessIncome[]) =>
-      sumByCurrency(items.flatMap(({ monthly }) => monthly ?? []));
     return {
       received,
-      planIncome: total(plans),
-      aiIncome: total(ai),
+      planIncome: totalIncome(plans),
+      aiIncome: totalIncome(ai),
       payingCount: plans.length,
     };
   }

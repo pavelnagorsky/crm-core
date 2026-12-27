@@ -21,8 +21,6 @@ export const LOST_SHOWN = 10;
 /** A service of one business is its own name, not a popular service. */
 export const SERVICE_MIN_BUSINESSES = 2;
 
-/** The lists «Где дожать» look at this many last days, whatever the period of the page. */
-export const LEAD_WINDOW_DAYS = 30;
 export const TEAM_WITHOUT_SMS_FROM = 3;
 /** «Платит помесячно больше 6 месяцев»: from the seventh payment. */
 export const MONTHLY_PAYMENTS_MORE_THAN = 6;

@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { BillingDirectoryService } from '../../billing/directory/services/billing-directory.service.js';
 import { ReceivedScope } from '../../billing/interfaces/received-scope.interface.js';
-import { sumByCurrency } from '../../billing/rules/platform-money.rules.js';
+import {
+  sumByCurrency,
+  totalIncome,
+} from '../../billing/rules/platform-money.rules.js';
 import { DEFAULT_ADMIN_TIMEZONE } from '../../notifications/constants/email-admin.constants.js';
 import { AI_PLAN, EXPECTED_DAYS } from '../constants/analytics.constants.js';
 import { AnalyticsMetric as Metric } from '../enums/analytics-metric.enum.js';
@@ -18,7 +21,8 @@ import {
   listKey,
   livedAt,
 } from '../rules/business-lists.js';
-import { incomePlans, totalIncome } from '../rules/income-plans.js';
+import { expectedRenewals } from '../rules/expected-renewals.js';
+import { incomePlans } from '../rules/income-plans.js';
 import { lostBusinesses } from '../rules/lost-businesses.js';
 import { AnalyticsScopeService } from './analytics-scope.service.js';
 import { AnalyticsSnapshotsService } from './analytics-snapshots.service.js';
@@ -74,10 +78,7 @@ export class AnalyticsMoneyService {
         this.billing.expiring(EXPECTED_DAYS, now),
         previous && this.billing.payingBrandIds(range.from),
       ]);
-    const livingIds = new Set(idsOf(living));
-    const expected = expiring.filter(
-      (item) => item.expected && livingIds.has(item.brandId),
-    );
+    const expected = expectedRenewals(expiring, living);
     const ranked = byActivity(living);
     /** The businesses in the usual order of the lists. */
     const listOf = (items: readonly { brandId: string }[]) => {

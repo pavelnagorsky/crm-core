@@ -11,6 +11,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AiPackOfferResolver } from '../compute/ai-pack-offer.resolver.js';
 import { AiPackWithPrices } from '../interfaces/ai-pack-with-prices.interface.js';
+import { BusinessIncome } from '../interfaces/business-income.interface.js';
 import { MoneyStep } from '../interfaces/money-step.type.js';
 import { Money } from '../interfaces/money.interface.js';
 import { PaidAiTerms } from '../interfaces/paid-ai-terms.interface.js';
@@ -155,6 +156,10 @@ export function sumByCurrency(items: readonly Money[]): Money[] {
     amount: MoneyUtils.quantize(amount),
   }));
 }
+
+/** The regular income of these businesses together. */
+export const totalIncome = (items: readonly BusinessIncome[]): Money[] =>
+  sumByCurrency(items.flatMap(({ monthly }) => monthly ?? []));
 
 /** The paid rest is converted to days of the new plan; the gifted days after it are not a part of it. */
 function afterPlanChange(

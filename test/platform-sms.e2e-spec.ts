@@ -55,6 +55,7 @@ describe('platform sms', () => {
     phone: string,
     status: SmsMessageStatus,
     errorCode: string | null = null,
+    over: { sentAt?: Date } = {},
   ) =>
     db.smsMessage.create({
       data: {
@@ -69,6 +70,7 @@ describe('platform sms', () => {
         errorCode,
         sendAt: day(hour),
         createdAt: day(hour),
+        ...over,
       },
     });
 
@@ -108,6 +110,13 @@ describe('platform sms', () => {
     await salonSms(9, `+37529${digits}`, SmsMessageStatus.DELIVERED);
     await salonSms(10, `+37533${digits}`, SmsMessageStatus.FAILED, 'BAD_PHONE');
     await salonSms(12, '+375447770011', SmsMessageStatus.QUEUED);
+    // Waited for the morning: belongs to the day it left on.
+    await salonSms(-3, '+375447770012', SmsMessageStatus.SENT, null, {
+      sentAt: day(6),
+    });
+    await salonSms(20, '+375447770013', SmsMessageStatus.SENT, null, {
+      sentAt: day(30),
+    });
     const verification = await db.phoneVerification.create({
       data: { phone: `+37529${digits}`, locationId },
     });
@@ -139,9 +148,11 @@ describe('platform sms', () => {
       null,
       'REMINDER',
       'REMINDER',
+      'REMINDER',
     ]);
-    expect(totalItems).toBe(4);
-    expect(counts).toEqual({ all: 4, sent: 2, failed: 1 });
+    expect(totalItems).toBe(5);
+    expect(counts).toEqual({ all: 5, sent: 3, failed: 1 });
+    expect(items[4].sentAt).toBe(day(6).toISOString());
     expect(items[1]).toMatchObject({
       status: 'SENT',
       business: { id: brandId, name: `Локон ${mark}` },
@@ -163,7 +174,7 @@ describe('platform sms', () => {
     expect(failed.items).toHaveLength(1);
     expect(failed.items[0]).toMatchObject({ errorCode: 'BAD_PHONE' });
     expect(failed.totalItems).toBe(1);
-    expect(failed.counts.all).toBe(4);
+    expect(failed.counts.all).toBe(5);
   });
 
   it('is closed for everyone else', async () => {

@@ -21,7 +21,7 @@ describe('newcomerJourney', () => {
         businessRow('paid', { ...worked, ...paid, stage: 'QUIET' }),
         businessRow('gone', { ...launched, deletedAt: ago(1) }),
       ],
-      { registered: 10, young: 8 },
+      { withoutBusiness: 4, young: 2 },
       NOW,
     );
     expect(journey).toEqual({
@@ -50,7 +50,7 @@ describe('newcomerJourney', () => {
         businessRow('gone', { ...worked, owner, deletedAt: ago(1) }),
         businessRow('live', { ...worked, owner, createdAt: ago(2) }),
       ],
-      { registered: 1, young: 1 },
+      { withoutBusiness: 0, young: 0 },
       NOW,
     );
     expect(journey.reached.CREATED_BUSINESS).toBe(1);
@@ -63,7 +63,7 @@ describe('newcomerJourney', () => {
     expect(
       newcomerJourney(
         [businessRow('old', { ...worked, ...paid, owner })],
-        { registered: 3, young: 2 },
+        { withoutBusiness: 2, young: 2 },
         NOW,
       ).onTheWay,
     ).toBe(2);
