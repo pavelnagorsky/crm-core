@@ -34,23 +34,38 @@ export function siteCheck(metrics: HealthMetrics, now: Date): HealthCheck {
   });
 }
 
-/** Without requests for a day the row follows «Сайт и кабинет». */
+/** Without requests for a day the row follows «Сайт и кабинет»; requests with no successful one are a problem. */
 export function bookingCheck(
   metrics: HealthMetrics,
   lastBookingAt: Date | null | undefined,
   site: HealthCheck,
   now: Date,
 ): HealthCheck {
-  const value = metrics[HealthMetric.BOOKING_REQUESTS];
-  const requests = Math.round(value ?? 0);
-  const facts = {
+  const total = metrics[HealthMetric.BOOKING_REQUESTS];
+  const successes = metrics[HealthMetric.BOOKING_SUCCESSES];
+  // The key is missing: Prometheus did not answer. `null`: it has no requests to count.
+  const answered = total !== undefined && successes !== undefined;
+  const requests = Math.round(total ?? 0);
+  const values = {
     lastBookingAt: lastBookingAt?.toISOString(),
-    requests24h: rounded(value === null ? 0 : value),
+    requests24h: answered ? requests : undefined,
   };
-  // The key is missing: Prometheus did not answer.
-  if (value === undefined) return confirmed(false, null, facts);
-  if (requests > 0) return confirmed(true, now, facts);
-  return confirmed(site.status === HealthStatus.OK, site.confirmedAt, facts);
+  if (!answered) return confirmed(false, null, values);
+  if (Math.round(successes ?? 0) > 0) return confirmed(true, now, values);
+  if (requests > 0) {
+    return {
+      status: HealthStatus.WARNING,
+      confirmedAt: null,
+      facts: facts(values),
+      problems: [
+        problem(HealthProblemCode.BOOKING_FAILING, null, {
+          requests24h: requests,
+        }),
+      ],
+    };
+  }
+  const siteOk = site.status === HealthStatus.OK;
+  return confirmed(siteOk, siteOk ? site.confirmedAt : null, values);
 }
 
 export function jobsCheck(metrics: HealthMetrics, now: Date): HealthCheck {
@@ -121,18 +136,24 @@ export function smsCheck(
   { codes, salonSms }: HealthSources,
   now: Date,
 ): HealthCheck {
-  if (!codes || !salonSms) return confirmed(false, null, {});
-  const lastSentAt = latest(codes.lastSentAt, salonSms.lastSentAt);
+  const lastSentAt = latest(
+    codes?.lastSentAt ?? null,
+    salonSms?.lastSentAt ?? null,
+  );
+  // With one source silent the other still tells its problem, but confirms nothing.
+  const complete = !!codes && !!salonSms;
   const problems: HealthProblem[] = [];
-  let status = fresh(lastSentAt, LAST_SUCCESS_MS, now)
-    ? HealthStatus.OK
-    : HealthStatus.NO_DATA;
-  const codesFailing =
+  let status =
+    complete && fresh(lastSentAt, LAST_SUCCESS_MS, now)
+      ? HealthStatus.OK
+      : HealthStatus.NO_DATA;
+  if (
+    codes &&
     codes.latest.length >= SMS_CODES_FAILED_IN_ROW &&
     codes.latest
       .slice(0, SMS_CODES_FAILED_IN_ROW)
-      .every((sms) => sms === PhoneCodeSmsStatus.FAILED);
-  if (codesFailing) {
+      .every((sms) => sms === PhoneCodeSmsStatus.FAILED)
+  ) {
     status = HealthStatus.DOWN;
     problems.push(
       problem(HealthProblemCode.SMS_CODES_FAILING, null, {
@@ -140,7 +161,7 @@ export function smsCheck(
       }),
     );
   }
-  if (salonSms.failingSalons >= SMS_FAILING_SALONS) {
+  if (salonSms && salonSms.failingSalons >= SMS_FAILING_SALONS) {
     status = worstStatus(status, HealthStatus.WARNING);
     problems.push(
       problem(HealthProblemCode.SMS_SALONS_FAILING, null, {
@@ -153,9 +174,9 @@ export function smsCheck(
     confirmedAt: lastSentAt,
     facts: facts({
       lastSentAt: lastSentAt?.toISOString(),
-      sent24h: codes.sent + salonSms.sent,
-      failed24h: codes.failed + salonSms.failed,
-      salonsFailing: salonSms.failingSalons,
+      sent24h: complete ? codes.sent + salonSms.sent : undefined,
+      failed24h: complete ? codes.failed + salonSms.failed : undefined,
+      salonsFailing: salonSms?.failingSalons,
     }),
     problems,
   };
@@ -165,13 +186,15 @@ export function aiCheck(
   { aiEnabled, aiSpending, assistant }: HealthSources,
   now: Date,
 ): HealthCheck {
-  if (!aiSpending || !assistant) return confirmed(false, null, {});
   const problems: HealthProblem[] = [];
   let status =
-    aiEnabled && fresh(assistant.lastAnswerAt, LAST_SUCCESS_MS, now)
+    aiEnabled &&
+    aiSpending &&
+    fresh(assistant?.lastAnswerAt ?? null, LAST_SUCCESS_MS, now)
       ? HealthStatus.OK
       : HealthStatus.NO_DATA;
-  for (const { feature, cost, limit, unpaidShare, paidShare } of aiSpending) {
+  for (const { feature, cost, limit, unpaidShare, paidShare } of aiSpending ??
+    []) {
     // A zero limit is the AI switched off by an administrator.
     if (!limit || cost < limit * unpaidShare) continue;
     const stopped = cost >= limit * paidShare;
@@ -189,8 +212,8 @@ export function aiCheck(
       ),
     );
   }
-  const { answered, failed } = assistant;
-  const share = failed / (answered + failed);
+  const { answered, failed = 0 } = assistant ?? {};
+  const share = failed / ((answered ?? 0) + failed);
   if (failed >= AI_FAILED_MIN && share >= AI_FAILED_WARNING_SHARE) {
     status = worstStatus(
       status,
@@ -204,19 +227,19 @@ export function aiCheck(
     );
   }
   const spent = (feature: AiFeature) =>
-    aiSpending.find((day) => day.feature === feature);
+    aiSpending?.find((day) => day.feature === feature);
   const team = spent(AiFeature.TEAM_ASSISTANT);
   const client = spent(AiFeature.CLIENT_BOOKING);
   return {
     status,
-    confirmedAt: assistant.lastAnswerAt,
+    confirmedAt: assistant?.lastAnswerAt ?? null,
     facts: facts({
       spentUsd: team && money(team.cost),
       limitUsd: team && money(team.limit),
       clientSpentUsd: client && money(client.cost),
       clientLimitUsd: client && money(client.limit),
-      answered24h: answered,
-      failed24h: failed,
+      answered24h: aiSpending && answered,
+      failed24h: aiSpending && assistant?.failed,
     }),
     problems,
   };

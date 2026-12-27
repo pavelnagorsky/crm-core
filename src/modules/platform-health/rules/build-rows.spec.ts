@@ -118,11 +118,67 @@ describe('rows of the system state', () => {
     const metrics = {
       ...healthyMetrics(),
       [HealthMetric.BOOKING_REQUESTS]: null,
+      [HealthMetric.BOOKING_SUCCESSES]: null,
     };
     expect(rowsOf(quietRules(), metrics).BOOKING.status).toBe(HealthStatus.OK);
     const unanswered = healthyMetrics();
     delete unanswered[HealthMetric.BOOKING_REQUESTS];
     expect(rowsOf(quietRules(), unanswered).BOOKING.status).toBe(
+      HealthStatus.NO_DATA,
+    );
+  });
+
+  it('tells booking requests none of which succeed', () => {
+    for (const successes of [null, 0]) {
+      const { BOOKING } = rowsOf(quietRules(), {
+        ...healthyMetrics(),
+        [HealthMetric.BOOKING_SUCCESSES]: successes,
+      });
+      expect(BOOKING.status).toBe(HealthStatus.WARNING);
+      expect(BOOKING.confirmedAt).toBeNull();
+      expect(BOOKING.problems).toEqual([
+        {
+          code: HealthProblemCode.BOOKING_FAILING,
+          since: null,
+          params: { requests24h: 12 },
+        },
+      ]);
+    }
+  });
+
+  it('shows the problem of one SMS source while the other is silent', () => {
+    const sources = healthySources();
+    sources.codes!.latest = Array(3).fill(PhoneCodeSmsStatus.FAILED);
+    sources.salonSms = undefined;
+    const codes = rowsOf(quietRules(), healthyMetrics(), sources).SMS;
+    expect(codes.status).toBe(HealthStatus.DOWN);
+    expect(codes.facts).not.toHaveProperty('sent24h');
+
+    const other = healthySources();
+    other.codes = undefined;
+    other.salonSms!.failingSalons = 3;
+    expect(rowsOf(quietRules(), healthyMetrics(), other).SMS.status).toBe(
+      HealthStatus.WARNING,
+    );
+  });
+
+  it('shows the problem of one AI source while the other is silent', () => {
+    const spending = healthySources();
+    spending.aiSpending![0].cost = 10;
+    spending.assistant = undefined;
+    expect(rowsOf(quietRules(), healthyMetrics(), spending).AI.status).toBe(
+      HealthStatus.DOWN,
+    );
+
+    const answers = healthySources();
+    answers.aiSpending = undefined;
+    answers.assistant = { answered: 1, failed: 9, lastAnswerAt: NOW };
+    expect(rowsOf(quietRules(), healthyMetrics(), answers).AI.status).toBe(
+      HealthStatus.DOWN,
+    );
+
+    answers.assistant.failed = 0;
+    expect(rowsOf(quietRules(), healthyMetrics(), answers).AI.status).toBe(
       HealthStatus.NO_DATA,
     );
   });

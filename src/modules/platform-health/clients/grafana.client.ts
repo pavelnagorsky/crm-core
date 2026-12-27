@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { IMonitoringConfig } from '../../../config/interfaces/monitoring-config.interface.js';
 import {
   ANNOTATIONS_LIMIT,
-  GRAFANA_TIMEOUT_MS,
+  HEALTH_TIMEOUT_MS,
 } from '../constants/health.constants.js';
 import { GrafanaAnnotation } from '../interfaces/grafana-annotation.interface.js';
 import { GrafanaQueryResponse } from '../interfaces/grafana-query-response.interface.js';
@@ -93,7 +93,7 @@ export class GrafanaClient {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(GRAFANA_TIMEOUT_MS),
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
     });
   }
 

@@ -43,6 +43,7 @@ export const healthyMetrics = (): HealthMetrics => ({
   [HealthMetric.SCRAPED_AT]: seconds(ago(15_000)),
   [HealthMetric.RESPONSE_SECONDS]: 0.0421,
   [HealthMetric.BOOKING_REQUESTS]: 12.3,
+  [HealthMetric.BOOKING_SUCCESSES]: 11.8,
   [HealthMetric.CRON_SUCCESS_AT]: seconds(ago(60_000)),
   [HealthMetric.JOBS_WAITING]: 2,
   [HealthMetric.JOBS_STUCK]: 0,

@@ -9,10 +9,10 @@ import { BookingDirectoryService } from '../../bookings/directory/services/booki
 import { SmsUsageService } from '../../client-notifications/services/sms-usage.service.js';
 import { EmailLogService } from '../../notifications/services/email-log.service.js';
 import { PhoneCodeDirectoryService } from '../../phone-verification/directory/services/phone-code-directory.service.js';
-import { DAY_MS, GRAFANA_TIMEOUT_MS } from '../constants/health.constants.js';
+import { DAY_MS, HEALTH_TIMEOUT_MS } from '../constants/health.constants.js';
 import { HealthSources } from '../interfaces/health-sources.interface.js';
 
-/** What the services of Klendo know about themselves. A failed source is `undefined`, never a failed page. */
+/** What the services of Klendo know about themselves. A failed or hanging source is `undefined`, never a failed page. */
 @Injectable()
 export class HealthSourcesService {
   private readonly logger = new Logger(HealthSourcesService.name);
@@ -42,7 +42,10 @@ export class HealthSourcesService {
       aiSpending,
       assistant,
     ] = await Promise.all([
-      this.safe('database', () => this.selectOne()),
+      this.safe('database', async () => {
+        await this.db.$queryRaw`SELECT 1`;
+        return true;
+      }),
       this.safe('redis', () => this.redis.ping()),
       this.safe('bookings', () => this.bookings.lastOnlineBookingAt()),
       this.safe('email', () =>
@@ -66,31 +69,21 @@ export class HealthSourcesService {
     };
   }
 
-  private async selectOne(): Promise<boolean> {
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error('timeout')),
-        GRAFANA_TIMEOUT_MS,
-      );
-    });
-    try {
-      await Promise.race([this.db.$queryRaw`SELECT 1`, timeout]);
-      return true;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   private async safe<T>(
     source: string,
     read: () => Promise<T>,
   ): Promise<T | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout')), HEALTH_TIMEOUT_MS);
+    });
     try {
-      return await read();
+      return await Promise.race([read(), timeout]);
     } catch (error) {
       this.logger.warn(`Health source failed: ${source}: ${String(error)}`);
       return undefined;
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

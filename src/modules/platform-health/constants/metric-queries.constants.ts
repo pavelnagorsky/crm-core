@@ -21,8 +21,13 @@ export const PROMETHEUS_QUERIES: readonly GrafanaQuery[] = [
     HealthMetric.RESPONSE_SECONDS,
     'histogram_quantile(0.5, sum by (le) (rate(http_server_request_duration_seconds_bucket{job="app", service="api"}[5m])))',
   ),
+  // Refused ones (4xx) are left out: a robot with a dead link is not a failure of the booking.
   prometheus(
     HealthMetric.BOOKING_REQUESTS,
+    `sum(increase(http_server_request_duration_seconds_count{job="app", status_class!="4xx", route=~"${BOOKING_ROUTES}"}[24h]))`,
+  ),
+  prometheus(
+    HealthMetric.BOOKING_SUCCESSES,
     `sum(increase(http_server_request_duration_seconds_count{job="app", status_class="2xx", route=~"${BOOKING_ROUTES}"}[24h]))`,
   ),
   prometheus(

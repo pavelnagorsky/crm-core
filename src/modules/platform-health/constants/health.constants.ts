@@ -1,4 +1,5 @@
-export const GRAFANA_TIMEOUT_MS = 3000;
+/** How long the page waits for Grafana or for one of its own sources. */
+export const HEALTH_TIMEOUT_MS = 3000;
 export const ANNOTATIONS_LIMIT = 5000;
 
 /** A rule is stale after two missed runs of its group and this much more. */

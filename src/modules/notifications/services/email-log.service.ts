@@ -19,6 +19,7 @@ import { EmailTemplate } from '../enums/email-template.enum.js';
 import { EmailAttemptFailure } from '../interfaces/email-attempt-failure.interface.js';
 import { EmailDeliveryResult } from '../interfaces/email-delivery-result.interface.js';
 import { EmailFilter } from '../interfaces/email-filter.interface.js';
+import { EmailHealth } from '../interfaces/email-health.interface.js';
 import { EmailHealthSnapshot } from '../interfaces/email-health-snapshot.interface.js';
 import { NewEmailMessage } from '../interfaces/new-email-message.interface.js';
 import {
@@ -351,31 +352,49 @@ export class EmailLogService {
     return this.db.emailMessage.count({ where: { status } });
   }
 
+  /** The health of SMTP by the latest attempts since `since`. */
+  async smtpHealth(
+    since: Date,
+    queueReady: boolean,
+    now: Date,
+  ): Promise<EmailHealth> {
+    // SMTP evidence only: a broken template or a deleted business says nothing about the server.
+    const outcomes = await this.db.emailMessageEvent.findMany({
+      where: {
+        OR: [
+          { type: EmailEventType.SENT },
+          {
+            type: {
+              in: [EmailEventType.ATTEMPT_FAILED, EmailEventType.FAILED],
+            },
+            smtpError: true,
+          },
+        ],
+        occurredAt: { gte: since },
+      },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: HEALTH_SAMPLE,
+      select: { type: true, occurredAt: true, error: true },
+    });
+    return emailHealth(
+      outcomes.map((event) => ({
+        sent: event.type === EmailEventType.SENT,
+        occurredAt: event.occurredAt,
+        error: event.error,
+      })),
+      queueReady,
+      now,
+    );
+  }
+
   /** The state of sending for the health page: SMTP health, counts since `since` and the last send. */
   async healthSnapshot(
     since: Date,
     queueReady: boolean,
     now: Date,
   ): Promise<EmailHealthSnapshot> {
-    const [outcomes, counts, last] = await Promise.all([
-      // SMTP evidence only, as in the overview of the emails.
-      this.db.emailMessageEvent.findMany({
-        where: {
-          OR: [
-            { type: EmailEventType.SENT },
-            {
-              type: {
-                in: [EmailEventType.ATTEMPT_FAILED, EmailEventType.FAILED],
-              },
-              smtpError: true,
-            },
-          ],
-          occurredAt: { gte: since },
-        },
-        orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-        take: HEALTH_SAMPLE,
-        select: { type: true, occurredAt: true, error: true },
-      }),
+    const [health, counts, last] = await Promise.all([
+      this.smtpHealth(since, queueReady, now),
       this.db.emailMessage.groupBy({
         by: ['status'],
         where: { queuedAt: { gte: since } },
@@ -390,15 +409,7 @@ export class EmailLogService {
     const count = (status: EmailStatus) =>
       counts.find((row) => row.status === status)?._count._all ?? 0;
     return {
-      health: emailHealth(
-        outcomes.map((event) => ({
-          sent: event.type === EmailEventType.SENT,
-          occurredAt: event.occurredAt,
-          error: event.error,
-        })),
-        queueReady,
-        now,
-      ),
+      health,
       sent: count(EmailStatus.SENT),
       failed: count(EmailStatus.FAILED),
       lastSentAt: last?.sentAt ?? null,
