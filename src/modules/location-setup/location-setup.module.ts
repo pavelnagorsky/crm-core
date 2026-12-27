@@ -10,6 +10,7 @@ import { ServiceCatalogModule } from '../services/catalog/service-catalog.module
 import { SmsConnectionModule } from '../sms-connection/sms-connection.module.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { LocationSetupController } from './controllers/location-setup.controller.js';
+import { LocationSetupFacade } from './location-setup.facade.js';
 import { LocationSetupService } from './services/location-setup.service.js';
 
 /** The launch screen of a location: docs/onboarding-plan.md in crm-frontend. */
@@ -27,6 +28,7 @@ import { LocationSetupService } from './services/location-setup.service.js';
     StaffModule,
   ],
   controllers: [LocationSetupController],
-  providers: [LocationSetupService],
+  providers: [LocationSetupService, LocationSetupFacade],
+  exports: [LocationSetupFacade],
 })
 export class LocationSetupModule {}

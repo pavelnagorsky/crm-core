@@ -36,12 +36,13 @@ import { MailingServiceIntervalsService } from './services/mailing-service-inter
 import { MailingSettingsService } from './services/mailing-settings.service.js';
 import { MailingStatsService } from './services/mailing-stats.service.js';
 import { MailingTestService } from './services/mailing-test.service.js';
+import { MailingUsageService } from './services/mailing-usage.service.js';
 
 /**
  * «Рассылки и удержание» (docs/mailings-plan.md, docs/mailings-api.md): three automatic scenarios,
  * one-off mailings, the log and the report. Messages go through the SMS queue of client
- * notifications; other modules' data is read through their services. Nothing imports this
- * module: the booking page reads `MailingAvailabilityModule`.
+ * notifications; other modules' data is read through their services. Only the admin panel reads this
+ * module's usage; the booking page reads `MailingAvailabilityModule`.
  */
 @Module({
   imports: [
@@ -86,7 +87,8 @@ import { MailingTestService } from './services/mailing-test.service.js';
     MailingSettingsService,
     MailingStatsService,
     MailingTestService,
+    MailingUsageService,
   ],
-  exports: [MailingAudienceService],
+  exports: [MailingAudienceService, MailingUsageService],
 })
 export class MailingsModule {}

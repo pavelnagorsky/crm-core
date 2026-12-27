@@ -30,6 +30,7 @@ import { LoyaltyLedgerFacade } from './loyalty-ledger.facade.js';
 import { LoyaltyPublicService } from './services/loyalty-public.service.js';
 import { LoyaltySellerHistoryService } from './services/loyalty-seller-history.service.js';
 import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
+import { LoyaltyUsageService } from './services/loyalty-usage.service.js';
 
 /**
  * Loyalty: gift certificates, abonements and bonus accounts, their templates and the balance journal
@@ -37,7 +38,12 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
  * program and purchases live in loyalty-bonuses.
  */
 @Module({
-  imports: [BrandModule, BrandCountersModule, LocationModule, BonusProgramModule],
+  imports: [
+    BrandModule,
+    BrandCountersModule,
+    LocationModule,
+    BonusProgramModule,
+  ],
   controllers: [
     CertificateTemplatesController,
     LocationCertificateTemplatesController,
@@ -68,6 +74,7 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
     LoyaltySellerHistoryService,
     BonusLedgerService,
     BonusLedgerFacade,
+    LoyaltyUsageService,
   ],
   exports: [
     LoyaltyAudienceFacade,
@@ -78,6 +85,7 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
     AbonementPublicReadsService,
     LoyaltySellerHistoryService,
     BonusLedgerFacade,
+    LoyaltyUsageService,
   ],
 })
 export class LoyaltyModule {}

@@ -49,6 +49,7 @@ import { ClientBotWords } from './services/client-bot-words.service.js';
 import { ClientBots } from './services/client-bots.service.js';
 import { ManagedTokensClient } from './services/managed-tokens.client.js';
 import { ClientBotBrandSubscriber } from './subscribers/client-bot-brand.subscriber.js';
+import { ClientBotUsageService } from './services/client-bot-usage.service.js';
 
 /**
  * Bots of salons for their clients (docs/client-bot-api.md): bots and their tokens, people, phones, links, messages.
@@ -103,6 +104,7 @@ import { ClientBotBrandSubscriber } from './subscribers/client-bot-brand.subscri
     ClientBotWords,
     ManagedTokensClient,
     ReadyScreenBuilder,
+    ClientBotUsageService,
   ],
   exports: [
     ClientBotChats,
@@ -119,6 +121,7 @@ import { ClientBotBrandSubscriber } from './subscribers/client-bot-brand.subscri
     ClientBots,
     ClientBotSettingsService,
     ClientBotWords,
+    ClientBotUsageService,
   ],
 })
 export class ClientBotModule implements NestModule {

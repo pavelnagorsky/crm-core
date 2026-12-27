@@ -49,6 +49,7 @@ import { DefaultRemindersSubscriber } from './subscribers/default-reminders.subs
 import { GroupSeriesNoticeSender } from './subscribers/group-series-notice-sender.subscriber.js';
 import { SeriesMessageBuilder } from './telegram/builders/series-message.builder.js';
 import { VisitMessageBuilder } from './telegram/builders/visit-message.builder.js';
+import { SmsUsageService } from './services/sms-usage.service.js';
 
 /**
  * Client SMS and booking emails: settings, texts, night, reminders (a row and a delayed event per booking), queue, log and delivery
@@ -111,7 +112,8 @@ import { VisitMessageBuilder } from './telegram/builders/visit-message.builder.j
     SmsTestService,
     SmsStatusCron,
     VisitMessageBuilder,
+    SmsUsageService,
   ],
-  exports: [ClientNotificationsFacade],
+  exports: [ClientNotificationsFacade, SmsUsageService],
 })
 export class ClientNotificationsModule {}

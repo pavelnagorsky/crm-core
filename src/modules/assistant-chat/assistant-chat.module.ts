@@ -26,6 +26,7 @@ import { AssistantUsageService } from './services/assistant-usage.service.js';
 import { AssistantWorkerService } from './services/assistant-worker.service.js';
 import { AssistantCardBuilder } from './telegram/assistant-card.builder.js';
 import { AssistantTelegramService } from './telegram/assistant-telegram.service.js';
+import { AssistantRequestUsageService } from './services/assistant-request-usage.service.js';
 
 /**
  * The AI of Klendo that answers people of the team in Telegram: questions, the model behind an abstraction, tools with
@@ -64,6 +65,8 @@ import { AssistantTelegramService } from './telegram/assistant-telegram.service.
     AssistantCardBuilder,
     AssistantTelegramService,
     AssistantChatCron,
+    AssistantRequestUsageService,
   ],
+  exports: [AssistantRequestUsageService],
 })
 export class AssistantChatModule {}

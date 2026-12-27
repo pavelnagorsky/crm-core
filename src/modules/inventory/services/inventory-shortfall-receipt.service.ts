@@ -11,13 +11,11 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { documentInclude } from '../constants/inventory-document.include.js';
+import { FOUND_ON_SALE_REASON } from '../constants/inventory-shortfall.constants.js';
 import { InventoryShortfallReceiptLine } from '../interfaces/inventory-shortfall-receipt-line.interface.js';
 import { InventoryDocumentMovementService } from './inventory-document-movement.service.js';
 import { InventoryPostedDocumentPublisher } from './inventory-posted-document-publisher.service.js';
 import { InventoryPurchaseCostService } from './inventory-purchase-cost.service.js';
-
-/** Reason of the adjustment, shown in the stock journal. */
-const FOUND_ON_SALE_REASON = 'Найден при продаже';
 
 /**
  * "Receive and sell": the quantity a sale lacks is received by a posted ADJUSTMENT in the

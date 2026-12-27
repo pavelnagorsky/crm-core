@@ -22,6 +22,7 @@ import { TelegramLinksService } from './services/telegram-links.service.js';
 import { TelegramOutboxClient } from './services/telegram-outbox.client.js';
 import { TelegramSessionService } from './services/telegram-session.service.js';
 import { TelegramSettings } from './services/telegram-settings.service.js';
+import { TelegramCardUsageService } from './services/telegram-card-usage.service.js';
 
 /**
  * The Telegram bot of the team (docs/telegram-bot-api.md): links of people, sign-in of the bot, cards and their
@@ -56,6 +57,7 @@ import { TelegramSettings } from './services/telegram-settings.service.js';
     TelegramCardQueueService,
     TelegramCardsService,
     TelegramCleanupCron,
+    TelegramCardUsageService,
   ],
   exports: [
     TelegramCardsService,
@@ -64,6 +66,7 @@ import { TelegramSettings } from './services/telegram-settings.service.js';
     TelegramSettings,
     TelegramLinksService,
     TelegramConnectService,
+    TelegramCardUsageService,
   ],
 })
 export class TelegramModule {}

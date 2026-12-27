@@ -723,6 +723,7 @@ groups:
                   or label_replace(vector(10800), "cron", "PrivateFileCleanupService.purgeUnattached", "", "")
                   or label_replace(vector(10800), "cron", "CertificateExpiryService.run", "", "")
                   or label_replace(vector(10800), "cron", "SubscriptionPaymentsCron.expireDue", "", "")
+                  or label_replace(vector(10800), "cron", "PlatformActivityCron.refreshRecent", "", "")
                   )
               instant: true
               range: false
