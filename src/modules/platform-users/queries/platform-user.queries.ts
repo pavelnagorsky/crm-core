@@ -59,22 +59,22 @@ export class PlatformUserQueries {
     return row ?? null;
   }
 
-  /** The tiles count everyone, the tab numbers follow the filters of the list. */
+  /** The tiles count everyone except administrators, the tab numbers follow the filters of the list. */
   async summary(
     filter: PlatformUserFilter,
     now = new Date(),
   ): Promise<PlatformUserSummary> {
     const [summary] = await this.db.$queryRaw<PlatformUserSummary[]>`
       WITH people AS (
-        SELECT u."createdAt", u."lastSeenAt", ${SEGMENT_SQL} AS "segment",
+        SELECT u."createdAt", u."lastSeenAt", u."role" <> 'ADMIN' AS "counted", ${SEGMENT_SQL} AS "segment",
           (${filterSql(filter)}) AS "matched"
         FROM "User" u
       )
       SELECT
-        count(*)::int AS "total",
-        count(*) FILTER (WHERE "createdAt" >= ${new Date(now.getTime() - 30 * DAY_MS)})::int AS "new30Days",
-        count(*) FILTER (WHERE "lastSeenAt" >= ${new Date(now.getTime() - 7 * DAY_MS)})::int AS "seen7Days",
-        count(*) FILTER (WHERE "segment" = 'NONE')::int AS "withoutBusiness",
+        count(*) FILTER (WHERE "counted")::int AS "total",
+        count(*) FILTER (WHERE "counted" AND "createdAt" >= ${new Date(now.getTime() - 30 * DAY_MS)})::int AS "new30Days",
+        count(*) FILTER (WHERE "counted" AND "lastSeenAt" >= ${new Date(now.getTime() - 7 * DAY_MS)})::int AS "seen7Days",
+        count(*) FILTER (WHERE "counted" AND "segment" = 'NONE')::int AS "withoutBusiness",
         count(*) FILTER (WHERE "matched")::int AS "all",
         count(*) FILTER (WHERE "matched" AND "segment" = 'OWNER')::int AS "owners",
         count(*) FILTER (WHERE "matched" AND "segment" = 'STAFF')::int AS "staff",

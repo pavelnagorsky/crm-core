@@ -1062,6 +1062,10 @@ export const ErrorCode = {
     code: 'TOO_MANY_REQUESTS',
     message: 'Too many requests. Try again later',
   },
+  SUBSCRIPTION_CHANGED: {
+    code: 'SUBSCRIPTION_CHANGED',
+    message: 'The end of access has changed. Load the subscription again',
+  },
   SUPPORT_REQUEST_NOT_FOUND: {
     code: 'SUPPORT_REQUEST_NOT_FOUND',
     message: 'Support request not found',

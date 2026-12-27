@@ -114,7 +114,7 @@ export function memoryBillingDb(
           addonDialogs: null,
           addonPeriodIds: [],
           ...data,
-          id: `pay-${lastNumber}`,
+          id: data.id ?? `pay-${lastNumber}`,
           number: lastNumber,
           createdAt: clock.now,
           updatedAt: clock.now,

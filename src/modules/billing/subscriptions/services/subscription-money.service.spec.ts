@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   AiAddonPaymentKind,
   BillingPeriod,
@@ -33,6 +34,7 @@ describe('SubscriptionMoneyService', () => {
           {
             plan: withoutPrices(START),
             billingPeriod,
+            operationId: randomUUID(),
             amount: new Prisma.Decimal('29'),
             currency: 'BYN',
             paidAt: m.clock.now,
@@ -47,7 +49,12 @@ describe('SubscriptionMoneyService', () => {
       gift: (days: number) =>
         m.prolongs.prolong(
           'brand-1',
-          { days, reason: 'сбой', actor: admin },
+          {
+            days,
+            reason: 'сбой',
+            knownAccessEndsAt: m.current().accessEndsAt,
+            actor: admin,
+          },
           m.clock.now,
         ),
       toPro: () =>
@@ -95,6 +102,7 @@ describe('SubscriptionMoneyService', () => {
         kind: AiAddonPaymentKind.PERIOD,
         dialogs: 150,
         billingPeriod: BillingPeriod.MONTH,
+        operationId: randomUUID(),
         amount: new Prisma.Decimal('29'),
         currency: 'BYN',
         paidAt: m.clock.now,

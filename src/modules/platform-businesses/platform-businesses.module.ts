@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccessModule } from '../access/access.module.js';
 import { AccessDirectoryModule } from '../access/directory/access-directory.module.js';
 import { BillingDirectoryModule } from '../billing/directory/billing-directory.module.js';
 import { BrandDirectoryModule } from '../brand/directory/brand-directory.module.js';
@@ -16,6 +17,7 @@ import { NotRenewingResetSubscriber } from './subscribers/not-renewing-reset.sub
 /** Businesses in the admin panel (crm-frontend docs/admin-panel-tech-plan.md, 4.4). Owns `PlatformBusinessProfile`. */
 @Module({
   imports: [
+    AccessModule,
     AccessDirectoryModule,
     BillingDirectoryModule,
     BrandDirectoryModule,

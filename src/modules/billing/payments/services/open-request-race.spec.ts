@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   AiAddonPaymentKind,
   BillingPeriod,
@@ -47,11 +48,12 @@ function setup() {
   return {
     ...m,
     sideBySide,
-    record: (replacePending: boolean) =>
+    record: (replacePending: boolean, operationId = randomUUID() as string) =>
       m.manual.recordPayment(
         'brand-1',
         {
           ...money,
+          operationId,
           plan: withoutPrices(START),
           billingPeriod: BillingPeriod.MONTH,
           replacePending,
@@ -84,6 +86,14 @@ describe('An open request and a payment recorded by hand', () => {
     expect(m.paid()).toHaveLength(0);
   });
 
+  it('the same payment sent twice is one payment', async () => {
+    const m = setup();
+    const id = randomUUID();
+    const first = await m.record(false, id);
+    expect(await m.record(false, id)).toMatchObject({ id: first.id });
+    expect(m.paid()).toHaveLength(1);
+  });
+
   it('replacePending closes the request', async () => {
     const m = setup();
     const { id } = await m.request();
@@ -102,6 +112,7 @@ describe('An open request and a payment recorded by hand', () => {
       'brand-1',
       {
         ...money,
+        operationId: randomUUID(),
         kind: AiAddonPaymentKind.PERIOD,
         dialogs: 150,
         billingPeriod: BillingPeriod.MONTH,

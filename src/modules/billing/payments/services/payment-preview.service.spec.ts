@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   AiAddonPaymentKind,
   BillingPeriod,
@@ -64,7 +65,7 @@ describe('PaymentPreviewService', () => {
 
       const payment = await m.manual.recordPayment(
         'brand-1',
-        { ...money, ...input },
+        { ...money, ...input, operationId: randomUUID() },
         NOW,
       );
       expect(preview.accessUntil).toEqual(m.current().accessEndsAt);
@@ -100,7 +101,7 @@ describe('PaymentPreviewService', () => {
       const preview = await m.previews.ofRecorded('brand-1', input, NOW);
       const payment = await m.manual.recordAiPayment(
         'brand-1',
-        { ...money, ...input },
+        { ...money, ...input, operationId: randomUUID() },
         NOW,
       );
       expect(preview.accessUntil).toEqual(payment.periodEnd);

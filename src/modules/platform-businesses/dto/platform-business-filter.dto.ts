@@ -3,7 +3,6 @@ import { BusinessType } from '@prisma/client';
 import {
   IsArray,
   IsBoolean,
-  IsDateString,
   IsEnum,
   IsOptional,
   IsString,
@@ -77,18 +76,4 @@ export class PlatformBusinessFilterDto {
   @ParseBoolean()
   @IsBoolean()
   includeDeleted?: boolean;
-
-  @ApiProperty({ required: false, format: 'date-time' })
-  @IsOptional()
-  @IsDateString()
-  createdFrom?: string;
-
-  @ApiProperty({
-    required: false,
-    format: 'date-time',
-    description: 'Included',
-  })
-  @IsOptional()
-  @IsDateString()
-  createdTo?: string;
 }

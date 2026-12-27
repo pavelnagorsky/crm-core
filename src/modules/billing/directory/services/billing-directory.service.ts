@@ -27,6 +27,7 @@ import {
 } from '../../rules/platform-money.rules.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionMoneyService } from '../../subscriptions/services/subscription-money.service.js';
+import { SubscriptionNoticeService } from '../../subscriptions/services/subscription-notice.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { SubscriptionAssessmentService } from '../../usage/services/subscription-assessment.service.js';
 
@@ -45,6 +46,7 @@ export class BillingDirectoryService {
     private readonly plans: BillingPlanService,
     private readonly addons: AiAddonService,
     private readonly packs: AiPackService,
+    private readonly notices: SubscriptionNoticeService,
   ) {}
 
   /** By brand id; a business without a subscription has no entry. Deleted businesses are included when asked for. */
@@ -168,13 +170,11 @@ export class BillingDirectoryService {
   /** Businesses whose access ends within the next `days`, the soonest first. */
   async expiring(
     days: number,
-    exceptBrandIds: string[] = [],
     now = new Date(),
   ): Promise<ExpiringSubscription[]> {
     const [subscriptions, settings, plans] = await Promise.all([
       this.subscriptions.findMany({
         brand: ACTIVE_BRAND_WHERE,
-        brandId: { notIn: exceptBrandIds },
         accessEndsAt: {
           gt: now,
           lte: TimeUtils.addDaysInTz(now, days, DEFAULT_ADMIN_TIMEZONE),
@@ -183,7 +183,7 @@ export class BillingDirectoryService {
       this.settings.get(),
       this.plans.findAllCached(),
     ]);
-    const paying = new Set(await this.payingAmong(subscriptions, now));
+    const paidUntil = await this.paid.paidUntil(subscriptions);
     subscriptions.sort(
       (a, b) => a.accessEndsAt.getTime() - b.accessEndsAt.getTime(),
     );
@@ -194,9 +194,9 @@ export class BillingDirectoryService {
         settings,
         now,
       );
-      const price = paying.has(subscription)
-        ? priceOf(subscription, plans, settings, now)
-        : null;
+      const moneyPaidUntil = paidUntil.get(subscription.brandId) ?? null;
+      const paying = isPaying(moneyPaidUntil, now);
+      const price = paying ? priceOf(subscription, plans, settings, now) : null;
       return {
         brandId: subscription.brandId,
         state: view.state,
@@ -205,10 +205,16 @@ export class BillingDirectoryService {
         accessEndsAt: subscription.accessEndsAt,
         lastAccessDate: view.lastAccessDate!,
         daysLeft: view.daysLeft,
-        isPaying: paying.has(subscription),
+        isPaying: paying,
+        hasPaid: moneyPaidUntil !== null,
         expected: price && { currency: price.currency, amount: price.amount },
       };
     });
+  }
+
+  /** By brand id: when the owner was last reminded about the present end of access. */
+  endNoticesSentAt(brandIds: string[]): Promise<Map<string, Date>> {
+    return this.notices.lastAboutPresentEnd(brandIds);
   }
 
   /** «Платят» at a moment, today or before: the businesses that existed then. */

@@ -100,6 +100,7 @@ export class AdminSubscriptionBillingService {
       {
         plan,
         billingPeriod: dto.billingPeriod,
+        operationId: dto.operationId,
         amount: new Prisma.Decimal(dto.amount),
         currency: dto.currency,
         paidAt: new Date(dto.paidAt),
@@ -117,7 +118,7 @@ export class AdminSubscriptionBillingService {
   /** «Продлить доступ»: the trial or free days. A dry run only counts the new end. */
   prolong(
     brandId: string,
-    { days, until, reason, dryRun }: ProlongSubscriptionDto,
+    { days, until, reason, dryRun, knownAccessEndsAt }: ProlongSubscriptionDto,
     actorId: string,
   ): Promise<ProlongResult> {
     const length = { days, until };
@@ -126,6 +127,7 @@ export class AdminSubscriptionBillingService {
       : this.prolongs.prolong(brandId, {
           ...length,
           reason,
+          knownAccessEndsAt: new Date(knownAccessEndsAt),
           actor: BillingActors.admin(actorId),
         });
   }

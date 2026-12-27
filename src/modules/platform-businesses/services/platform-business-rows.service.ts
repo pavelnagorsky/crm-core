@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PlatformBusinessStage } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { AccessDirectoryService } from '../../access/directory/services/access-directory.service.js';
+import { AccessService } from '../../access/services/access.service.js';
 import { BillingDirectoryService } from '../../billing/directory/services/billing-directory.service.js';
 import { BrandDirectoryService } from '../../brand/directory/services/brand-directory.service.js';
 import { DirectoryLocation } from '../../location/directory/interfaces/directory-location.interface.js';
@@ -26,7 +26,7 @@ export class PlatformBusinessRowsService {
     private readonly brands: BrandDirectoryService,
     private readonly locations: LocationDirectoryService,
     private readonly staff: StaffDirectoryService,
-    private readonly access: AccessDirectoryService,
+    private readonly access: AccessService,
     private readonly users: UserDirectoryService,
     private readonly billing: BillingDirectoryService,
     private readonly activity: PlatformActivityFacade,
@@ -47,7 +47,7 @@ export class PlatformBusinessRowsService {
         }),
         this.locations.byBrands(ids),
         this.staff.countsByBrands(ids),
-        this.access.ownersOf(ids),
+        this.access.findOwnerIdsByBrands(ids),
         this.billing.stateByBrands(ids, now),
       ]);
     const contacts = await this.users.contacts(

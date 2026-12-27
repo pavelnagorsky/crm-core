@@ -184,6 +184,21 @@ describe.skipIf(!url)('Platform activity on PostgreSQL', () => {
     };
   };
 
+  it('a day with a clock change is 25 hours long', async () => {
+    const { brandId, locationId } = await business('Europe/Warsaw');
+    // The clock goes back on 2026-10-25: midnight is at 22:00 UTC before it and at 23:00 UTC after it.
+    for (const time of ['24T21:59', '24T22:00', '25T22:59', '25T23:00'])
+      await booking(locationId, new Date(`2026-10-${time}:00Z`));
+    await refresh.backfill(new Date(), [brandId]);
+    expect(
+      (await activity(brandId)).map(({ day, bookings }) => [day, bookings]),
+    ).toEqual([
+      ['2026-10-24', 1],
+      ['2026-10-25', 2],
+      ['2026-10-26', 1],
+    ]);
+  });
+
   it('counts a day in the zone of the location, and the days sum up to the bookings', async () => {
     const minsk = await business('Europe/Minsk');
     const almaty = await business('Asia/Almaty');
@@ -244,8 +259,8 @@ describe.skipIf(!url)('Platform activity on PostgreSQL', () => {
       data: { locationId, launchedAt: new Date(now.getTime() - 20 * DAY_MS) },
     });
 
-    await refresh.recent(now, [brandId]);
-    await refresh.recentFeatures(now, [brandId]);
+    await refresh.hourly(now, [brandId]);
+    await refresh.nightly(now, [brandId]);
     const first = await snapshot(brandId);
     expect(first.state).toMatchObject({
       stage: 'WORKING',
@@ -262,8 +277,8 @@ describe.skipIf(!url)('Platform activity on PostgreSQL', () => {
       },
     ]);
 
-    await refresh.recent(new Date(), [brandId]);
-    await refresh.recentFeatures(new Date(), [brandId]);
+    await refresh.hourly(new Date(), [brandId]);
+    await refresh.nightly(new Date(), [brandId]);
     expect(await snapshot(brandId)).toEqual(first);
 
     await db.order.update({
@@ -272,8 +287,8 @@ describe.skipIf(!url)('Platform activity on PostgreSQL', () => {
     });
     await db.booking.deleteMany({ where: { locationId } });
     const later = new Date();
-    await refresh.recent(later, [brandId]);
-    await refresh.recentFeatures(later, [brandId]);
+    await refresh.hourly(later, [brandId]);
+    await refresh.nightly(later, [brandId]);
     expect(await activity(brandId)).toEqual([]);
     expect(await features(brandId)).toEqual([]);
     // It has worked, so it is quiet now; the cron keeps `everWorked`, the recompute derives it anew.
@@ -559,12 +574,12 @@ describe.skipIf(!url)('Platform activity on PostgreSQL', () => {
       where: { id: system[1].id },
       data: { ...passed, status: 'CANCELLED' },
     });
-    await refresh.recent(new Date(), [brandId]);
+    await refresh.hourly(new Date(), [brandId]);
     expect(
       (await activity(brandId)).find((day) => day.day === classDay),
     ).toEqual({ day: classDay, bookings: 1, online: 0, sales: 0 });
     expect(await total()).toBe(enrolled + 1);
-    await refresh.recentFeatures(new Date(), [brandId]);
+    await refresh.nightly(new Date(), [brandId]);
     expect(
       (await features(brandId)).filter(
         (row) => row.feature === 'GROUP_CLASSES',

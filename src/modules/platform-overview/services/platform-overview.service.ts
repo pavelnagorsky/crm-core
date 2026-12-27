@@ -11,6 +11,7 @@ import { PlatformExpiring } from '../interfaces/platform-expiring.interface.js';
 import { PlatformSearchResult } from '../interfaces/platform-search-result.interface.js';
 import { AttentionService } from './attention.service.js';
 
+const EXPIRING_DAYS = 30;
 const SEARCH_BUSINESSES = 5;
 const SEARCH_USERS = 5;
 const SEARCH_PAYMENTS = 3;
@@ -27,10 +28,10 @@ export class PlatformOverviewService {
   ) {}
 
   /** Without the businesses «Требует внимания» already shows and the ones that do not renew. */
-  async expiring(days: number, now = new Date()): Promise<PlatformExpiring> {
+  async expiring(now = new Date()): Promise<PlatformExpiring> {
     const [{ today, watch }, subscriptions] = await Promise.all([
       this.attention.report(undefined, now),
-      this.billing.expiring(days, [], now),
+      this.billing.expiring(EXPIRING_DAYS, now),
     ]);
     const shown = new Set(
       [...today, ...watch].map(({ subjectId }) => subjectId),

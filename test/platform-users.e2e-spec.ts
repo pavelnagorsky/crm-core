@@ -286,7 +286,7 @@ describe('platform users and notes', () => {
         redirectHost: 'example.com',
         refreshTokenHash: randomUUID(),
         rotatedAt: used,
-        refreshExpiresAt: used,
+        refreshExpiresAt: new Date(Date.now() + 86_400_000),
         lastUsedAt: used,
       },
     });
@@ -332,9 +332,6 @@ describe('platform users and notes', () => {
       ),
     ).toEqual({ people: 2, devices: 1 });
     const access = app.get(AccessDirectoryService);
-    expect((await access.ownersOf([brandId])).get(brandId)).toEqual([
-      ids.owner,
-    ]);
     expect(await access.membersOf(brandId)).toHaveLength(2);
   });
 

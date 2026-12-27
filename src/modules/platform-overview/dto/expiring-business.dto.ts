@@ -12,4 +12,7 @@ export class ExpiringBusinessDto {
     description: 'The next payment of a paying business',
   })
   expected: PlatformMoneyDto | null;
+
+  @ApiProperty({ description: 'Paid for the plan at least once' })
+  hasPaid: boolean;
 }

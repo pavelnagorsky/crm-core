@@ -10,6 +10,4 @@ export interface PlatformBusinessFilter {
   noPhone?: boolean;
   includeTest?: boolean;
   includeDeleted?: boolean;
-  createdFrom?: string;
-  createdTo?: string;
 }

@@ -8,11 +8,11 @@ export class PlatformActivityCron {
 
   @ExclusiveCron('0 10 * * * *')
   async refreshRecent(): Promise<void> {
-    await this.refresh.recent(new Date());
+    await this.refresh.hourly(new Date());
   }
 
   @ExclusiveCron('0 10 4 * * *')
   async refreshFeatures(): Promise<void> {
-    await this.refresh.recentFeatures(new Date());
+    await this.refresh.nightly(new Date());
   }
 }

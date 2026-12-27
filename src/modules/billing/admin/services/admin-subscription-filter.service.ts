@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, SubscriptionPaymentStatus } from '@prisma/client';
 import { AccessService } from '../../../access/services/access.service.js';
 import { BrandDirectoryService } from '../../../brand/directory/services/brand-directory.service.js';
+import { LocationDirectoryService } from '../../../location/directory/services/location-directory.service.js';
 import { UserDirectoryService } from '../../../user/directory/services/user-directory.service.js';
 import { AdminSubscriptionsRequestDto } from '../../dto/admin-subscriptions-request.dto.js';
 
@@ -12,6 +13,7 @@ export class AdminSubscriptionFilter {
     private readonly brands: BrandDirectoryService,
     private readonly users: UserDirectoryService,
     private readonly accessService: AccessService,
+    private readonly locations: LocationDirectoryService,
   ) {}
 
   /** Null when the text search matches no brand. */
@@ -48,13 +50,14 @@ export class AdminSubscriptionFilter {
     return { AND: and };
   }
 
-  /** By name, legal name or taxpayer number of the business, by name, email or phone of its owner. */
+  /** By name, legal name or taxpayer number of the business, by name, email or phone of its owner, by phone of a location. */
   async searchBrandIds(search: string): Promise<string[]> {
-    const [byBrand, userIds] = await Promise.all([
+    const [byBrand, userIds, byLocation] = await Promise.all([
       this.brands.search(search),
       this.users.findIdsByContact(search),
+      this.locations.findBrandIdsByPhone(search),
     ]);
     const byOwner = await this.accessService.findBrandIdsOwnedBy(userIds);
-    return [...new Set([...byBrand, ...byOwner])];
+    return [...new Set([...byBrand, ...byOwner, ...byLocation])];
   }
 }

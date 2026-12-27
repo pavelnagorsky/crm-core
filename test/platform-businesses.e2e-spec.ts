@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { BusinessRole, UserRole } from '@prisma/client';
+import pg from 'pg';
 import request from 'supertest';
 import { DatabaseService } from '../src/database/database.service.js';
 import { AuthService } from '../src/modules/auth/services/auth.service.js';
 import { NotificationsService } from '../src/modules/notifications/services/notifications.service.js';
 import { PlatformBusinessProfilesService } from '../src/modules/platform-businesses/services/platform-business-profiles.service.js';
+import { PlatformBusinessRowsService } from '../src/modules/platform-businesses/services/platform-business-rows.service.js';
 import { NotRenewingResetSubscriber } from '../src/modules/platform-businesses/subscribers/not-renewing-reset.subscriber.js';
 import { GlobalExceptionFilter } from '../src/shared/filters/exception.filter.js';
 import { ResponseInterceptor } from '../src/shared/interceptors/response.interceptor.js';
@@ -238,6 +240,21 @@ describe('platform businesses and overview', () => {
     await call('get', `businesses/${randomUUID()}`).expect(404);
   });
 
+  it('the number of queries does not grow with the number of businesses', async () => {
+    const rows = app.get(PlatformBusinessRowsService, { strict: false });
+    const query = vi.spyOn(pg.Client.prototype, 'query');
+    const count = async (ids: string[]) => {
+      query.mockClear();
+      await rows.load(ids);
+      return query.mock.calls.length;
+    };
+    await count(Object.values(brands));
+    const one = await count([brands.new]);
+    expect(one).toBeGreaterThan(0);
+    expect(await count(Object.values(brands))).toBe(one);
+    query.mockRestore();
+  });
+
   it('says what each business needs', async () => {
     expect(await lineOf(brands.new)).toMatchObject({ reason: 'NOT_LAUNCHED' });
     expect(await lineOf(brands.ending)).toMatchObject({
@@ -250,10 +267,11 @@ describe('platform businesses and overview', () => {
   });
 
   it('puts a reason off, but not past the end of access', async () => {
-    const subject = { subjectId: brands.ending, reason: 'ACCESS_ENDING' };
     const { accessEndsAt } = await db.subscription.findUniqueOrThrow({
       where: { brandId: brands.ending },
     });
+    const line = { subjectId: brands.ending, reason: 'ACCESS_ENDING' };
+    const subject = { ...line, marker: accessEndsAt.toISOString() };
     const { body } = await call('put', 'attention/snooze')
       .send({ ...subject, until: ago(-60).toISOString() })
       .expect(200);
@@ -264,12 +282,13 @@ describe('platform businesses and overview', () => {
       where: { brandId: brands.ending },
       data: { accessEndsAt: ago(-4) },
     });
-    expect(await lineOf(brands.ending)).toMatchObject(subject);
+    expect(await lineOf(brands.ending)).toMatchObject(line);
 
     await call('put', 'attention/snooze')
       .send({
         subjectId: brands.asking,
         reason: 'PAYMENT_REQUESTED',
+        marker: 'any',
         until: ago(-1).toISOString(),
       })
       .expect(409);

@@ -3508,6 +3508,7 @@ model SmsMessage {
   @@index([locationId, createdAt])
   @@index([status, sendAt])
   @@index([bookingId, createdAt])
+  @@index([sentAt])
   @@index([createdAt, id])
 }
 
@@ -6021,5 +6022,5 @@ model PlatformSnooze {
   until     DateTime
   createdAt DateTime                @default(now())
 
-  @@id([subjectId, reason])
+  @@id([subjectId, reason, marker])
 }

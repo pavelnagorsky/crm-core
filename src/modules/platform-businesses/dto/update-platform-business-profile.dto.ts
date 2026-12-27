@@ -1,5 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 import { IsOptionalPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import { TrimString } from '../../../shared/transforms/trim-string.transform.js';
 
@@ -10,7 +16,7 @@ export class UpdatePlatformBusinessProfileDto {
     required: false,
     description: 'A test business is left out of every number',
   })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   isTest?: boolean;
 

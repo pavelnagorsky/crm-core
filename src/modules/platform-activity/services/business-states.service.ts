@@ -27,6 +27,10 @@ export class BusinessStatesService {
     private readonly setup: LocationSetupFacade,
   ) {}
 
+  async exist(): Promise<boolean> {
+    return (await this.db.platformBusinessState.findFirst()) !== null;
+  }
+
   /**
    * `recompute` derives `everWorked` and `stageSince` from the whole history and forgets what was stored:
    * it follows a change of the thresholds. Without it a stage that changes starts now.

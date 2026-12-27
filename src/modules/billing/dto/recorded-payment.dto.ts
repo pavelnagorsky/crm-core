@@ -6,6 +6,7 @@ import {
   IsEnum,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   MaxLength,
 } from 'class-validator';
@@ -15,6 +16,13 @@ import { TrimString } from '../../../shared/transforms/trim-string.transform.js'
 
 /** Money received outside the request flow: when, how and how much. */
 export class RecordedPaymentDto {
+  @ApiProperty({
+    format: 'uuid',
+    description: 'New for each payment; a repeat with the same id adds nothing',
+  })
+  @IsUUID()
+  operationId: string;
+
   @ApiProperty({ enum: BillingPeriod, enumName: 'BillingPeriod' })
   @IsEnum(BillingPeriod)
   billingPeriod: BillingPeriod;

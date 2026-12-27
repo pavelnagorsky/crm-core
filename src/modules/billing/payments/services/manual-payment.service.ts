@@ -51,6 +51,8 @@ export class ManualPaymentService {
     const purpose = SubscriptionPaymentPurpose.PLAN;
     const seen = await this.payments.findPendingByBrand(brandId, purpose);
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      const recorded = await this.recorded(brandId, input, tx);
+      if (recorded) return recorded;
       assertPlanAgreed(input.plan, subscription);
       await this.assertNoPending(
         brandId,
@@ -105,6 +107,8 @@ export class ManualPaymentService {
     const purpose = SubscriptionPaymentPurpose.AI_CLIENT_BOOKING;
     const seen = await this.payments.findPendingByBrand(brandId, purpose);
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      const recorded = await this.recorded(brandId, input, tx);
+      if (recorded) return recorded;
       await this.assertNoPending(
         brandId,
         purpose,
@@ -146,6 +150,17 @@ export class ManualPaymentService {
     });
   }
 
+  /** The same payment sent again: the first answer was lost on the way. */
+  private recorded(
+    brandId: string,
+    { operationId }: RecordedPayment,
+    tx: Tx,
+  ): Promise<SubscriptionPayment | null> {
+    return tx.subscriptionPayment.findUnique({
+      where: { id: operationId, brandId },
+    });
+  }
+
   /**
    * An open request for the same is a question to the administrator: confirm it or, with `replacePending`, close it by
    * this payment. `seen` was read before the lock: when the request was paid meanwhile, the same money would come twice.
@@ -184,10 +199,19 @@ function paidAmount(
 
 /** The columns of an OFFLINE payment that is PAID from the start. */
 function recordedByHand(
-  { currency, method, reference, adminNote, paidAt, actor }: RecordedPayment,
+  {
+    operationId,
+    currency,
+    method,
+    reference,
+    adminNote,
+    paidAt,
+    actor,
+  }: RecordedPayment,
   now: Date,
 ) {
   return {
+    id: operationId,
     currency: currency.toUpperCase(),
     provider: SubscriptionPaymentProvider.OFFLINE,
     status: SubscriptionPaymentStatus.PAID,

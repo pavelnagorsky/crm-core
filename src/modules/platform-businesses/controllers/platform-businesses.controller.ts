@@ -29,7 +29,6 @@ import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { PlatformAdminGuard } from '../../auth/guards/platform-admin.guard.js';
 import { NotRenewingDto } from '../dto/not-renewing.dto.js';
-import { PlatformActivityRequestDto } from '../dto/platform-activity-request.dto.js';
 import { PlatformActivityWeekDto } from '../dto/platform-activity-week.dto.js';
 import { PlatformBusinessCardDto } from '../dto/platform-business-card.dto.js';
 import { PlatformBusinessCountsDto } from '../dto/platform-business-counts.dto.js';
@@ -107,15 +106,14 @@ export class PlatformBusinessesController {
 
   @Get(':brandId/activity')
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Bookings and sales by week, empty weeks included' })
+  @ApiOperation({
+    summary: 'Bookings and sales of the last 26 weeks, empty weeks included',
+  })
   @ApiOkResponse({ type: ApiResponseArray(PlatformActivityWeekDto) })
   async activity(
     @Param('brandId', ParseUUIDPipe) brandId: string,
-    @Query() dto: PlatformActivityRequestDto,
   ): Promise<BaseResponseDto<PlatformActivityWeekDto[]>> {
-    return BaseResponseDto.success(
-      await this.businesses.activity(brandId, dto.weeks),
-    );
+    return BaseResponseDto.success(await this.businesses.activity(brandId));
   }
 
   @Get(':brandId/members')

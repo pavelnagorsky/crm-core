@@ -21,6 +21,9 @@ export class PlatformAttentionItemDto {
   })
   reason: PlatformAttentionReason;
 
+  @ApiProperty({ description: 'Goes back when the reason is put off' })
+  marker: string;
+
   @ApiProperty({
     enum: PlatformAttentionReason,
     enumName: 'PlatformAttentionReason',
@@ -67,7 +70,7 @@ export class PlatformAttentionItemDto {
     type: String,
     format: 'date-time',
     nullable: true,
-    description: 'When the last email about the end of access went out',
+    description: 'When the last reminder about this end of access went out',
   })
   noticeSentAt: Date | null;
 
@@ -82,6 +85,7 @@ export class PlatformAttentionItemDto {
     return Object.assign(new PlatformAttentionItemDto(), {
       subjectId: line.subjectId,
       reason: line.reason,
+      marker: line.marker,
       also: line.also,
       dueAt: line.dueAt,
       business: line.business && PlatformBusinessDto.fromRow(line.business),
