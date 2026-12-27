@@ -7,6 +7,7 @@ import { hasGlobalPermission } from '../../access/utils/has-global-permission.js
 import { AccessService } from '../../access/services/access.service.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { BrandService } from '../../brand/services/brand.service.js';
+import { LINK_USED_STEP_MS } from '../constants/link-used.constants.js';
 import { TelegramContact } from '../interfaces/telegram-contact.interface.js';
 import { isLinkLive } from '../rules/is-link-live.js';
 import { contactColumns } from '../utils/contact-columns.js';
@@ -68,6 +69,16 @@ export class TelegramLinksService {
       data: next,
     });
     return { ...link, ...next };
+  }
+
+  /** The person wrote to the bot or pressed a button; written at most once an hour. */
+  async markUsed(link: TelegramLink, now = new Date()): Promise<void> {
+    const stale = new Date(now.getTime() - LINK_USED_STEP_MS);
+    if (link.lastUsedAt && link.lastUsedAt > stale) return;
+    await this.db.telegramLink.updateMany({
+      where: { id: link.id },
+      data: { lastUsedAt: now },
+    });
   }
 
   /** Works at once: the bot asks for the link on every update, the cards go with it. */

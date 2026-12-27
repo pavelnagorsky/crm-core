@@ -918,6 +918,14 @@ model User {
   emailVerifiedAt           DateTime?
   emailConfirmationSentAt   DateTime?
   isMarketingEmailsEnabled  Boolean                     @default(true)
+  /// How the account was created; null for accounts older than the field.
+  signUpMethod              SignUpMethod?
+  /// Where the person came from before the registration; null when the site could not remember it.
+  signUpSource              TrafficSource?
+  signUpSourceDetail        String?                     @db.VarChar(255)
+  signUpCampaign            String?                     @db.VarChar(255)
+  /// Last visit to the cabinet: a sign-in or a token refresh.
+  lastSeenAt                DateTime?
   createdAt                 DateTime                    @default(now())
   updatedAt                 DateTime                    @updatedAt
   refreshTokens             RefreshToken[]
@@ -940,6 +948,39 @@ model User {
   clientBots                ClientBot[]
   clientBotCreations        ClientBotCreation[]
   clientBotConversations    ClientBotConversation[]
+  signIns                   UserSignIn[]
+
+  @@index([createdAt, id])
+  @@index([lastSeenAt])
+}
+
+enum SignUpMethod {
+  EMAIL
+  GOOGLE
+  YANDEX
+  VK
+}
+
+enum SignInMethod {
+  PASSWORD
+  EMAIL_CONFIRMATION
+  GOOGLE
+  YANDEX
+  VK
+}
+
+/// A sign-in to the cabinet, kept for 90 days. The IP is not stored.
+model UserSignIn {
+  id        String       @id @default(uuid())
+  userId    String
+  method    SignInMethod
+  userAgent String?      @db.VarChar(512)
+  createdAt DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 model RefreshToken {
@@ -5176,6 +5217,8 @@ model TelegramLink {
   /// The business of the schedule, free time and AI answers; null: not chosen or lost.
   currentBrandId String?
   connectedAt    DateTime @default(now())
+  /// Last message or button press in the bot, precise to an hour.
+  lastUsedAt     DateTime?
 
   user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   currentBrand Brand?                 @relation(fields: [currentBrandId], references: [id], onDelete: SetNull)

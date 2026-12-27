@@ -116,7 +116,8 @@ Compose читает только `.env` в каталоге проекта. К�
 
 | Переменная | Назначение |
 | --- | --- |
-| `ALERT_EMAIL` | адрес писем-алертов Grafana (несколько - через `;`); пустая - письма не уходят. SMTP тот же, что у приложения |
+| `ALERT_EMAIL` | адрес писем-алертов Grafana (несколько - через `;`); пустая - писем нет. SMTP тот же, что у приложения |
+| `ALERT_TELEGRAM_BOT_TOKEN`, `ALERT_TELEGRAM_CHAT_ID` | бот и чат для тех же алертов ([метрики](metrics.md)); пустые - в Telegram не уходят |
 | `DOMAIN` | уже есть; его хост (`stage.klendo.by`) открывает тему каждого письма-алерта |
 | `COMPOSE_PROFILES` | профили через запятую: `backup` (бэкапы), `host-metrics` (`node-exporter`, `cadvisor`; алерты диска и памяти). Пример: `backup,host-metrics` |
 

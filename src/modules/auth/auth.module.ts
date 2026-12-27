@@ -13,6 +13,7 @@ import { UserFromTokenPipe } from './pipes/user-from-token.pipe.js';
 import { AuthCleanupService } from './services/auth-cleanup.service.js';
 import { AuthService } from './services/auth.service.js';
 import { PasswordResetService } from './services/password-reset.service.js';
+import { UserSignInsService } from './services/user-sign-ins.service.js';
 import { GoogleOAuthStrategy } from './strategies/google.strategy.js';
 import { JwtAccessStrategy } from './strategies/jwt-access.strategy.js';
 import { JwtEmailStrategy } from './strategies/jwt-email.strategy.js';
@@ -36,6 +37,7 @@ import { YandexOAuthStrategy } from './strategies/yandex.strategy.js';
     PermissionGuard,
     AuthService,
     AuthCleanupService,
+    UserSignInsService,
     JwtAccessStrategy,
     JwtRefreshStrategy,
     JwtEmailStrategy,

@@ -11,14 +11,19 @@ import { UnauthorizedResponseDto } from '../../../shared/dto/unauthorized-respon
 import { Auth } from '../../auth/decorators/auth.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
+import { TrafficTouchDto } from '../../booking-traffic/dto/traffic-touch.dto.js';
 import { UpdateUserDto } from '../dto/update-user.dto.js';
 import { UserResponseDto } from '../dto/user-response.dto.js';
+import { SignUpSourceService } from '../services/sign-up-source.service.js';
 import { UserService } from '../services/user.service.js';
 
 @ApiTags('Users')
 @Controller('users')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(
+    private readonly userService: UserService,
+    private readonly signUpSource: SignUpSourceService,
+  ) {}
 
   @ApiOperation({ summary: 'Get the profile of the current user' })
   @ApiOkResponse({ type: ApiResponse(UserResponseDto) })
@@ -43,5 +48,22 @@ export class UserController {
   ): Promise<BaseResponseDto<UserResponseDto>> {
     const user = await this.userService.update(payload.sub, dto);
     return BaseResponseDto.success(UserResponseDto.fromEntity(user, payload));
+  }
+
+  @ApiOperation({
+    summary: 'Save where the new user came from',
+    description:
+      'The first visit to the site, sent raw once after the registration. An empty body is a direct visit. Kept only for an account younger than 7 days without a source; otherwise nothing changes.',
+  })
+  @ApiOkResponse({ type: BaseResponseDto })
+  @ApiUnauthorizedResponse({ type: UnauthorizedResponseDto })
+  @Auth()
+  @Put('me/sign-up-touch')
+  async saveSignUpTouch(
+    @TokenPayload() payload: TokenPayloadDto,
+    @Body() dto: TrafficTouchDto,
+  ): Promise<BaseResponseDto> {
+    await this.signUpSource.save(payload.sub, dto);
+    return BaseResponseDto.success();
   }
 }

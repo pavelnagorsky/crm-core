@@ -53,6 +53,24 @@ const user = (brandId: string) => ({
 const REVOKED_LATER = Date.parse('2026-12-21T00:00:00Z');
 
 describe('TelegramLinksService', () => {
+  it.each([
+    [null, 1],
+    ['2026-12-24T10:59:00Z', 1],
+    ['2026-12-24T11:30:00Z', 0],
+  ])(
+    'writes the last use at most once an hour: %s',
+    async (lastUsedAt, writes) => {
+      const link = linkRow({
+        lastUsedAt: lastUsedAt ? new Date(lastUsedAt) : null,
+      });
+      const { service, telegramLink } = setup([link]);
+
+      await service.markUsed(link, new Date('2026-12-24T12:00:00Z'));
+
+      expect(telegramLink.updateMany).toHaveBeenCalledTimes(writes);
+    },
+  );
+
   it('gives a live link and hides one from before a password reset', async () => {
     const link = linkRow();
     await expect(setup([link]).service.findByUser('user-1')).resolves.toBe(

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
-import { Prisma, User } from '@prisma/client';
+import { Prisma, SignInMethod, SignUpMethod, User } from '@prisma/client';
 import { compare, hash } from 'bcrypt';
 import { isEmail } from 'class-validator';
 import { createHash, randomUUID } from 'crypto';
@@ -27,6 +27,7 @@ import { ConfirmEmailNotification } from '../../notifications/messages/confirm-e
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { PASSWORD_HASH_ROUNDS } from '../constants/auth.constants.js';
+import { OAUTH_METHODS } from '../constants/oauth-methods.constants.js';
 import { LoginDto } from '../dto/login.dto.js';
 import { OAuthResponseDto } from '../dto/oauth-response.dto.js';
 import { RegisterDto } from '../dto/register.dto.js';
@@ -39,6 +40,7 @@ import { OAuthProviderEnum } from '../enums/oauth-provider.enum.js';
 import { ITokens } from '../interfaces/tokens.interface.js';
 import { loginErrorCode } from '../utils/login-error-code.js';
 import { PasswordResetService } from './password-reset.service.js';
+import { UserSignInsService } from './user-sign-ins.service.js';
 
 const MAX_TOKENS_PER_USER = 10;
 
@@ -54,6 +56,7 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly access: AccessService,
     private readonly passwordReset: PasswordResetService,
+    private readonly signIns: UserSignInsService,
   ) {}
 
   async register(dto: RegisterDto): Promise<void> {
@@ -88,6 +91,7 @@ export class AuthService {
       lastName: dto.lastName,
       phone: dto.phone ?? null,
       emailConfirmationSentAt: new Date(),
+      signUpMethod: SignUpMethod.EMAIL,
     });
 
     await this.sendConfirmationEmail(user);
@@ -162,8 +166,10 @@ export class AuthService {
       );
     }
 
+    const tokens = await this.issueTokens(user, userAgent);
+    await this.signIns.record(user.id, SignInMethod.PASSWORD, userAgent);
     this.logger.log(`login success: userId=${user.id}`);
-    return this.issueTokens(user, userAgent);
+    return tokens;
   }
 
   async logout(userId: string, refreshToken: string): Promise<void> {
@@ -194,6 +200,7 @@ export class AuthService {
 
     const user = await this.userService.findById(userId);
     const tokens = await this.issueTokens(user, userAgent);
+    await this.userService.markSeen(userId);
     this.logger.log(`refresh success: userId=${userId}`);
     return tokens;
   }
@@ -204,7 +211,14 @@ export class AuthService {
   ): Promise<ITokens> {
     const tokens = await this.db.$transaction(async (tx) => {
       const user = await this.userService.confirmEmail(userId, tx);
-      return this.issueTokens(user, userAgent, tx);
+      const issued = await this.issueTokens(user, userAgent, tx);
+      await this.signIns.record(
+        userId,
+        SignInMethod.EMAIL_CONFIRMATION,
+        userAgent,
+        tx,
+      );
+      return issued;
     });
     this.logger.log(`confirm email success: userId=${userId}`);
     return tokens;
@@ -247,6 +261,11 @@ export class AuthService {
       );
     }
     const tokens = await this.issueTokens(user, userAgent);
+    await this.signIns.record(
+      user.id,
+      OAUTH_METHODS[dto.providerType],
+      userAgent,
+    );
     return { ...tokens, isNewUser: found.isNewUser };
   }
 
@@ -260,6 +279,7 @@ export class AuthService {
       const user = await this.userService.create({
         email,
         emailVerifiedAt: new Date(),
+        signUpMethod: OAUTH_METHODS[provider],
       });
       this.logger.log(
         `oauth register: userId=${user.id} email=${user.email} provider=${provider}`,

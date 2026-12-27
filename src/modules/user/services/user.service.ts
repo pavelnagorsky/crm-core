@@ -69,6 +69,15 @@ export class UserService {
     return tx.user.update({ where: { id }, data });
   }
 
+  /** The person opened the cabinet: signed in or the session was refreshed. */
+  async markSeen(
+    id: string,
+    now = new Date(),
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<void> {
+    await tx.user.updateMany({ where: { id }, data: { lastSeenAt: now } });
+  }
+
   async confirmEmail(
     id: string,
     tx: Prisma.TransactionClient = this.db,

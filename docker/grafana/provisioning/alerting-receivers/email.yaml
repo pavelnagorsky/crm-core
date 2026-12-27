@@ -1,0 +1,8 @@
+      - uid: klendo-email
+        type: email
+        disableResolveMessage: false
+        settings:
+          addresses: $ALERT_EMAIL
+          singleEmail: true
+          subject: '[$ALERT_HOST] {{ template "klendo.subject" . }}'
+          message: '[$ALERT_HOST] {{ template "klendo.message" . }}'

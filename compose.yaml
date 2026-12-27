@@ -185,9 +185,9 @@ services:
     # .env is the single source of the admin password: Grafana itself reads GF_SECURITY_ADMIN_PASSWORD only
     # when it creates its database, so the password is reset to it on every start. Without it only grafana fails.
     # Alerts (docs/metrics.md): the provisioning directory is mounted read-only, so the entrypoint works on a copy.
-    # ALERT_HOST (the site host from DOMAIN, "local" without it) opens every alert subject. Empty ALERT_EMAIL:
-    # Grafana does not start with an email contact point without an address, so the point gets a placeholder,
-    # the notification policy mutes everything and SMTP is off; the rules are still evaluated and visible.
+    # ALERT_HOST (the site host from DOMAIN, "local" without it) opens every alert. Alerts go to ALERT_EMAIL and to the
+    # Telegram chat, each only when it is set. With neither, Grafana does not start without a receiver, so the point
+    # gets a placeholder address and the policy mutes everything; the rules are still evaluated and visible.
     entrypoint:
       - sh
       - -c
@@ -198,9 +198,15 @@ services:
         case "$$host" in ''|localhost|127.0.0.1) host=local ;; esac
         export ALERT_HOST="$$host"
         rm -rf /tmp/provisioning && cp -r /etc/grafana/provisioning /tmp/provisioning
-        if [ -z "$$ALERT_EMAIL" ]; then
-          echo 'ALERT_EMAIL is not set: alerts are evaluated, no emails are sent'
+        points=/tmp/provisioning/alerting/contact-points.yaml; receivers=/tmp/provisioning/alerting-receivers
+        telegram=''; [ -n "$$ALERT_TELEGRAM_BOT_TOKEN" ] && [ -n "$$ALERT_TELEGRAM_CHAT_ID" ] && telegram=1
+        if [ -n "$$telegram" ]; then cat "$$receivers/telegram.yaml" >> "$$points"; fi
+        if [ -n "$$ALERT_EMAIL" ]; then
+          cat "$$receivers/email.yaml" >> "$$points"
+        elif [ -z "$$telegram" ]; then
+          echo 'ALERT_EMAIL and ALERT_TELEGRAM_* are not set: alerts are evaluated, nothing is sent'
           export ALERT_EMAIL=alerts-off@example.invalid GF_SMTP_ENABLED=false
+          cat "$$receivers/email.yaml" >> "$$points"
           cp /tmp/provisioning/alerting-muted/policies.yaml /tmp/provisioning/alerting/policies.yaml
         fi
         export GF_PATHS_PROVISIONING=/tmp/provisioning
@@ -214,6 +220,8 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
       DOMAIN: ${DOMAIN:-}
       ALERT_EMAIL: ${ALERT_EMAIL:-}
+      ALERT_TELEGRAM_BOT_TOKEN: ${ALERT_TELEGRAM_BOT_TOKEN:-}
+      ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-}
       # Alert emails go through the SMTP of the app (same defaults as src/config/configuration.ts).
       # Port 465 is implicit TLS: Grafana (like the app) switches to it by the port number.
       GF_SMTP_ENABLED: 'true'
