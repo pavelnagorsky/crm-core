@@ -75,6 +75,7 @@ import { TelegramModule } from './modules/telegram/telegram.module.js';
 import { PlatformNotesModule } from './modules/platform-notes/platform-notes.module.js';
 import { PlatformRequestsModule } from './modules/platform-requests/platform-requests.module.js';
 import { PlatformUsersModule } from './modules/platform-users/platform-users.module.js';
+import { PlatformAnalyticsModule } from './modules/platform-analytics/platform-analytics.module.js';
 import { PlatformActivityModule } from './modules/platform-activity/platform-activity.module.js';
 import { PlatformBusinessesModule } from './modules/platform-businesses/platform-businesses.module.js';
 import { PlatformHealthModule } from './modules/platform-health/platform-health.module.js';
@@ -166,6 +167,7 @@ import { PlatformOverviewModule } from './modules/platform-overview/platform-ove
     PlatformRequestsModule,
     PlatformUsersModule,
     PlatformActivityModule,
+    PlatformAnalyticsModule,
     PlatformBusinessesModule,
     PlatformHealthModule,
     PlatformOverviewModule,

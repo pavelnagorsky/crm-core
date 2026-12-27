@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { AiFeature, BillingSettings } from '@prisma/client';
+import {
+  AiFeature,
+  BillingPeriod,
+  BillingSettings,
+  SubscriptionPayment,
+} from '@prisma/client';
 import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
+import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { DEFAULT_ADMIN_TIMEZONE } from '../../../notifications/constants/email-admin.constants.js';
 import { AiAddonService } from '../../addons/services/ai-addon.service.js';
@@ -10,10 +16,15 @@ import { PricingCountryResolver } from '../../compute/pricing-country.resolver.j
 import { SubscriptionStateCalculator } from '../../compute/subscription-state.calculator.js';
 import { BillingPlanWithPrices } from '../../interfaces/billing-plan-with-prices.interface.js';
 import { BrandSubscriptionState } from '../../interfaces/brand-subscription-state.interface.js';
+import { BusinessIncome } from '../../interfaces/business-income.interface.js';
 import { ExpiringSubscription } from '../../interfaces/expiring-subscription.interface.js';
 import { FoundPayment } from '../../interfaces/found-payment.interface.js';
 import { OpenPayment } from '../../interfaces/open-payment.interface.js';
+import { PageWindow } from '../../interfaces/page-window.interface.js';
+import { PlanIncome } from '../../interfaces/plan-income.interface.js';
 import { PlatformMoney } from '../../interfaces/platform-money.interface.js';
+import { ReceivedMonthTotal } from '../../interfaces/received-month-total.interface.js';
+import { ReceivedScope } from '../../interfaces/received-scope.interface.js';
 import { SubscriptionPrice } from '../../interfaces/subscription-price.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
@@ -119,38 +130,79 @@ export class BillingDirectoryService {
     exceptBrandIds: string[] = [],
     now = new Date(),
   ): Promise<PlatformMoney> {
-    const active = {
-      brand: ACTIVE_BRAND_WHERE,
-      brandId: { notIn: exceptBrandIds },
+    const [received, { plans, ai }] = await Promise.all([
+      this.payments.receivedTotals(from, to, exceptBrandIds),
+      this.income(exceptBrandIds, now),
+    ]);
+    const total = (items: BusinessIncome[]) =>
+      sumByCurrency(items.flatMap(({ monthly }) => monthly ?? []));
+    return {
+      received,
+      planIncome: total(plans),
+      aiIncome: total(ai),
+      payingCount: plans.length,
     };
-    const [received, subscriptions, settings, plans, packs] = await Promise.all(
-      [
-        this.payments.receivedTotals(from, to, exceptBrandIds),
-        this.subscriptions.findMany(active),
-        this.settings.get(),
-        this.plans.findAllCached(),
-        this.packs.findAll(),
-      ],
-    );
+  }
+
+  /** The regular income today business by business: everyone who pays for a plan and everyone who pays for the AI. */
+  async income(
+    exceptBrandIds: string[] = [],
+    now = new Date(),
+  ): Promise<{ plans: PlanIncome[]; ai: BusinessIncome[] }> {
+    const [subscriptions, settings, plans, packs] = await Promise.all([
+      this.subscriptions.findMany({
+        brand: ACTIVE_BRAND_WHERE,
+        brandId: { notIn: exceptBrandIds },
+      }),
+      this.settings.get(),
+      this.plans.findAllCached(),
+      this.packs.findAll(),
+    ]);
     const [paying, paidAi] = await Promise.all([
       this.payingAmong(subscriptions, now),
       this.addons.findPaid(subscriptions, AiFeature.CLIENT_BOOKING, now),
     ]);
     return {
-      received,
-      planIncome: sumByCurrency(
-        paying.flatMap((subscription) => {
-          const price = priceOf(subscription, plans, settings, now);
-          return price
-            ? [monthlyIncome(price, subscription.billingPeriod!)]
-            : [];
-        }),
-      ),
-      aiIncome: sumByCurrency(
-        paidAi.map((terms) => aiMonthlyIncome(terms, packs)),
-      ),
-      payingCount: paying.length,
+      plans: paying.flatMap((subscription) => {
+        const { brandId, plan, billingPeriod } = subscription;
+        // Paid with money means a plan and its period.
+        if (!plan || !billingPeriod) return [];
+        const price = priceOf(subscription, plans, settings, now);
+        return [
+          {
+            brandId,
+            planId: plan.id,
+            planName: plan.name,
+            billingPeriod,
+            monthly: price && monthlyIncome(price, billingPeriod),
+          },
+        ];
+      }),
+      ai: paidAi.map((terms) => ({
+        brandId: terms.month.brandId,
+        billingPeriod: terms.month.payment.billingPeriod ?? BillingPeriod.MONTH,
+        monthly: aiMonthlyIncome(terms, packs),
+      })),
     };
+  }
+
+  /** «Получено» by calendar month, by currency and purpose. */
+  receivedByMonth(scope: ReceivedScope): Promise<ReceivedMonthTotal[]> {
+    return this.payments.receivedByMonth(scope);
+  }
+
+  /** The payments behind `receivedByMonth`. */
+  receivedPage(
+    scope: ReceivedScope,
+    month: string | undefined,
+    window: Required<PageWindow>,
+  ): Promise<PaginatedResult<SubscriptionPayment>> {
+    return this.payments.receivedPage(scope, month, window);
+  }
+
+  /** By brand id: how many times it paid for a month of the plan since it last paid for a year. */
+  monthlyPaymentCounts(brandIds: string[]): Promise<Map<string, number>> {
+    return this.payments.monthlyPaymentCounts(brandIds);
   }
 
   /** Requests that wait for the money, and expired ones with no newer request and no payment after them. */

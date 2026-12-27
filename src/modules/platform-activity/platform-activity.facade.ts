@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   PlatformActivityDaily,
   PlatformBusinessState,
+  PlatformFeature,
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
@@ -33,13 +34,63 @@ export class PlatformActivityFacade {
 
   /** Businesses that were «Работает» on the day `yyyy-MM-dd`. */
   async workingBrandIds(day: string): Promise<string[]> {
-    const rows = await this.db.$queryRaw<{ brandId: string }[]>(Prisma.sql`
-      SELECT "brandId" FROM "PlatformActivityDaily"
-      WHERE "day" BETWEEN ${TimeUtils.addDaysStr(day, 1 - WORKING_WINDOW_DAYS)}::date AND ${day}::date
-      GROUP BY 1
-      HAVING count(*) FILTER (WHERE "bookings" + "sales" > 0) >= ${WORKING_MIN_ACTIVE_DAYS}
-        AND sum("bookings" + "sales") >= ${WORKING_MIN_ACTIONS}`);
-    return rows.map((row) => row.brandId);
+    return (await this.workingBrandIdsByDay([day])).get(day)!;
+  }
+
+  /** The same for several days in one query; every day has an entry. */
+  async workingBrandIdsByDay(
+    days: readonly string[],
+  ): Promise<Map<string, string[]>> {
+    const rows = await this.db.$queryRaw<
+      { day: string; brandId: string }[]
+    >(Prisma.sql`
+      SELECT to_char(d."day", 'YYYY-MM-DD') AS "day", a."brandId"
+      FROM (SELECT DISTINCT unnest(${[...days]}::date[]) AS "day") d
+      JOIN "PlatformActivityDaily" a
+        ON a."day" BETWEEN d."day" - ${WORKING_WINDOW_DAYS - 1}::int AND d."day"
+      GROUP BY d."day", a."brandId"
+      HAVING count(*) FILTER (WHERE a."bookings" + a."sales" > 0) >= ${WORKING_MIN_ACTIVE_DAYS}
+        AND sum(a."bookings" + a."sales") >= ${WORKING_MIN_ACTIONS}`);
+    const byDay = new Map<string, string[]>(days.map((day) => [day, []]));
+    for (const { day, brandId } of rows) byDay.get(day)!.push(brandId);
+    return byDay;
+  }
+
+  /** New bookings by brand id over the days `from`..`to`, both included; a business without any is absent. */
+  async bookingsByBrand(
+    from: string,
+    to: string,
+  ): Promise<Map<string, number>> {
+    const rows = await this.db.platformActivityDaily.groupBy({
+      by: ['brandId'],
+      where: {
+        day: { gte: TimeUtils.dateOnly(from), lte: TimeUtils.dateOnly(to) },
+        bookings: { gt: 0 },
+      },
+      _sum: { bookings: true },
+    });
+    return new Map(rows.map((row) => [row.brandId, row._sum.bookings ?? 0]));
+  }
+
+  /** Who used each feature on the days `from`..`to`, both included; a feature nobody used is absent. */
+  async brandIdsByFeature(
+    from: string,
+    to: string,
+  ): Promise<Map<PlatformFeature, string[]>> {
+    const rows = await this.db.platformFeatureDaily.groupBy({
+      by: ['feature', 'brandId'],
+      where: {
+        day: { gte: TimeUtils.dateOnly(from), lte: TimeUtils.dateOnly(to) },
+        uses: { gt: 0 },
+      },
+    });
+    const byFeature = new Map<PlatformFeature, string[]>();
+    for (const { feature, brandId } of rows) {
+      const known = byFeature.get(feature);
+      if (known) known.push(brandId);
+      else byFeature.set(feature, [brandId]);
+    }
+    return byFeature;
   }
 
   /** The days with activity from `from` (`yyyy-MM-dd`) on, oldest first. */

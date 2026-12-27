@@ -17,12 +17,19 @@ import { PageWindow } from '../../interfaces/page-window.interface.js';
 import { PaymentFilter } from '../../interfaces/payment-filter.interface.js';
 import { PaymentSort } from '../../interfaces/payment-sort.interface.js';
 import { PaymentWithPlan } from '../../interfaces/payment-with-plan.interface.js';
+import { ReceivedMonthTotal } from '../../interfaces/received-month-total.interface.js';
+import { ReceivedScope } from '../../interfaces/received-scope.interface.js';
 import { ReceivedTotal } from '../../interfaces/received-total.interface.js';
 import {
   paymentOrder,
   paymentWhere,
 } from '../../rules/payment-filter.rules.js';
 import { RECEIVED_PAYMENT_WHERE } from '../../rules/platform-money.rules.js';
+import {
+  MONEY_SQL,
+  receivedMonthSql,
+  receivedSql,
+} from '../../rules/received-payments.sql.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -143,6 +150,60 @@ export class SubscriptionPaymentService {
       amount: MoneyUtils.quantize(_sum.amount ?? 0),
       count: _count._all,
     }));
+  }
+
+  /** The money of `receivedTotals` by calendar month of the zone; a month without payments is absent. */
+  async receivedByMonth(scope: ReceivedScope): Promise<ReceivedMonthTotal[]> {
+    return this.db.$queryRaw<ReceivedMonthTotal[]>`
+      SELECT ${receivedMonthSql(scope)} AS "month", p."currency", p."purpose",
+             sum(p."amount") AS "amount", count(*)::int AS "count"
+      FROM "SubscriptionPayment" p
+      WHERE ${receivedSql(scope)}
+      GROUP BY 1, 2, 3
+      ORDER BY 1, 2, 3`;
+  }
+
+  /** The payments `receivedByMonth` counted, of one month (`yyyy-MM`) or of all, the newest first. */
+  async receivedPage(
+    scope: ReceivedScope,
+    month: string | undefined,
+    { skip, take }: Required<PageWindow>,
+  ): Promise<PaginatedResult<SubscriptionPayment>> {
+    const where = month
+      ? Prisma.sql`${receivedSql(scope)} AND ${receivedMonthSql(scope)} = ${month}`
+      : receivedSql(scope);
+    const [ids, [{ count }]] = await Promise.all([
+      this.db.$queryRaw<{ id: string }[]>`
+        SELECT p."id" FROM "SubscriptionPayment" p WHERE ${where}
+        ORDER BY p."paidAt" DESC, p."id" DESC LIMIT ${take} OFFSET ${skip}`,
+      this.db.$queryRaw<{ count: number }[]>`
+        SELECT count(*)::int AS "count" FROM "SubscriptionPayment" p WHERE ${where}`,
+    ]);
+    const items = await this.db.subscriptionPayment.findMany({
+      where: { id: { in: ids.map(({ id }) => id) } },
+      orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
+    });
+    return { items, totalItems: count };
+  }
+
+  /**
+   * How many times a business has paid for a month of its plan since it last paid for a year; one that never did is
+   * absent.
+   */
+  async monthlyPaymentCounts(brandIds: string[]): Promise<Map<string, number>> {
+    if (!brandIds.length) return new Map();
+    const rows = await this.db.$queryRaw<{ brandId: string; count: number }[]>`
+      SELECT p."brandId", count(*)::int AS "count"
+      FROM "SubscriptionPayment" p
+      WHERE p."brandId" = ANY(${brandIds}::text[]) AND ${MONEY_SQL}
+        AND p."purpose" = 'PLAN' AND p."billingPeriod" = 'MONTH'
+        AND NOT EXISTS (
+          SELECT 1 FROM "SubscriptionPayment" y
+          WHERE y."brandId" = p."brandId" AND y."status" = 'PAID' AND y."provider" <> 'COMPLIMENTARY'
+            AND y."purpose" = 'PLAN' AND y."billingPeriod" = 'YEAR' AND y."paidAt" >= p."paidAt"
+        )
+      GROUP BY 1`;
+    return new Map(rows.map(({ brandId, count }) => [brandId, count]));
   }
 
   async pendingTotals(): Promise<OpenPaymentsTotal[]> {

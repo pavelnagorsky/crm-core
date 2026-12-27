@@ -877,6 +877,20 @@
 | `DELETE /admin/platform/notes/:id` | `remove` | P: администратор платформы | - |
 | `POST /admin/platform/notes/:id/done` | `done` | P: администратор платформы | - |
 
+## platform-analytics
+
+[Исходник](../../src/modules/platform-analytics/controllers/platform-analytics.controller.ts). Контракт: [platform-analytics](../platform-analytics.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /admin/platform/analytics/growth` | `growth` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/money` | `money` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/clients` | `clients` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/services` | `services` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/usage` | `usage` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/leads` | `leads` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/drill` | `drill` | P: администратор платформы | - |
+
 ## platform-overview
 
 [Исходник](../../src/modules/platform-overview/controllers/platform-overview.controller.ts)

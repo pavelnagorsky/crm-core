@@ -19,4 +19,5 @@ export enum CacheNamespace {
   AI_CONNECTION = 'oauth-server.ai-connection',
   CIMD_DOCUMENT = 'oauth-server.cimd-document',
   PLATFORM_HEALTH = 'platform-health',
+  PLATFORM_ANALYTICS = 'platform-analytics',
 }

@@ -12,6 +12,7 @@ import { ClientVisitReadService } from './services/client-visit-read.service.js'
 import { ResourceAggregatesService } from './services/resource-aggregates.service.js';
 import { StaffBookingHistoryService } from './services/staff-booking-history.service.js';
 import { BookingActivityService } from './services/booking-activity.service.js';
+import { ServicePopularityService } from './services/service-popularity.service.js';
 
 @Module({
   imports: [LocationModule],
@@ -28,6 +29,7 @@ import { BookingActivityService } from './services/booking-activity.service.js';
     ResourceAggregatesService,
     StaffBookingHistoryService,
     BookingActivityService,
+    ServicePopularityService,
   ],
   exports: [
     BookingReportAggregatesService,
@@ -42,6 +44,7 @@ import { BookingActivityService } from './services/booking-activity.service.js';
     ResourceAggregatesService,
     StaffBookingHistoryService,
     BookingActivityService,
+    ServicePopularityService,
   ],
 })
 export class BookingsAggregatesModule {}

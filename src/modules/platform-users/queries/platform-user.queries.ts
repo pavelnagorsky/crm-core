@@ -4,10 +4,17 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { paginationSql } from '../../../shared/database/pagination/pagination-sql.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { PlatformUserOrderBy } from '../enums/platform-user-order-by.enum.js';
+import { KeyCount } from '../interfaces/key-count.interface.js';
 import { PlatformUserFilter } from '../interfaces/platform-user-filter.interface.js';
 import { PlatformUserRow } from '../interfaces/platform-user-row.interface.js';
 import { PlatformUserSummary } from '../interfaces/platform-user-summary.interface.js';
-import { filterSql, INVITED_SQL, SEGMENT_SQL } from './platform-user-sql.js';
+import {
+  filterSql,
+  INVITED_SQL,
+  SEGMENT_SQL,
+  SIGN_UP_METHOD_SQL,
+  SIGN_UP_ORIGIN_SQL,
+} from './platform-user-sql.js';
 
 const DAY_MS = 86_400_000;
 
@@ -57,6 +64,43 @@ export class PlatformUserQueries {
     const [row] = await this.db.$queryRaw<PlatformUserRow[]>`
       SELECT ${COLUMNS} FROM "User" u WHERE u."id" = ${id}`;
     return row ?? null;
+  }
+
+  async count(filter: PlatformUserFilter): Promise<number> {
+    const [{ count }] = await this.db.$queryRaw<{ count: number }[]>`
+      SELECT count(*)::int AS "count" FROM "User" u WHERE ${filterSql(filter)}`;
+    return count;
+  }
+
+  async firstCreatedAt(filter: PlatformUserFilter): Promise<Date | null> {
+    const [{ first }] = await this.db.$queryRaw<{ first: Date | null }[]>`
+      SELECT min(u."createdAt") AS "first" FROM "User" u WHERE ${filterSql(filter)}`;
+    return first;
+  }
+
+  /** Which of these people pass the filter. */
+  async among(filter: PlatformUserFilter, ids: string[]): Promise<string[]> {
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT u."id" FROM "User" u
+      WHERE u."id" = ANY(${ids}::text[]) AND ${filterSql(filter)}`;
+    return rows.map(({ id }) => id);
+  }
+
+  countByOrigin(filter: PlatformUserFilter): Promise<KeyCount[]> {
+    return this.countBy(SIGN_UP_ORIGIN_SQL, filter);
+  }
+
+  countByMethod(filter: PlatformUserFilter): Promise<KeyCount[]> {
+    return this.countBy(SIGN_UP_METHOD_SQL, filter);
+  }
+
+  private countBy(
+    key: Prisma.Sql,
+    filter: PlatformUserFilter,
+  ): Promise<KeyCount[]> {
+    return this.db.$queryRaw<KeyCount[]>`
+      SELECT ${key} AS "key", count(*)::int AS "count"
+      FROM "User" u WHERE ${filterSql(filter)} GROUP BY 1`;
   }
 
   /** The tiles count everyone except administrators, the tab numbers follow the filters of the list. */
