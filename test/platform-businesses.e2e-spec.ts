@@ -226,7 +226,10 @@ describe('platform businesses and overview', () => {
       subscription: { pendingPayments: [{ amount: '69.00' }] },
     });
     expect(await data(`businesses/${brands.trialing}/members`)).toMatchObject([
-      { roles: [{ role: 'OWNER', locationName: null }] },
+      {
+        roles: [{ role: 'OWNER', locationName: null }],
+        joinedAt: expect.any(String),
+      },
     ]);
     const weeks = await data<{ bookings: number }[]>(
       `businesses/${brands.trialing}/activity?weeks=2`,

@@ -7,6 +7,13 @@ export class PlatformBusinessMemberDto extends PlatformBusinessOwnerDto {
   @ApiProperty({ type: () => PlatformBusinessMemberRoleDto, isArray: true })
   roles: PlatformBusinessMemberRoleDto[];
 
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    description: 'When the first of the roles was given',
+  })
+  joinedAt: Date;
+
   static fromMember({
     user,
     roles,
@@ -18,6 +25,9 @@ export class PlatformBusinessMemberDto extends PlatformBusinessOwnerDto {
       phone: user.phone,
       lastSeenAt: user.lastSeenAt,
       roles: roles.map(({ role, locationName }) => ({ role, locationName })),
+      joinedAt: new Date(
+        Math.min(...roles.map(({ createdAt }) => createdAt.getTime())),
+      ),
     });
   }
 }

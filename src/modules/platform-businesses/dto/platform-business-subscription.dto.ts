@@ -31,6 +31,19 @@ export class PlatformBusinessSubscriptionDto {
   @ApiProperty({ type: Number, nullable: true })
   daysLeft: number | null;
 
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    description: 'The first moment without access after the grace days',
+  })
+  graceEndsAt: Date;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  suspendedAt: Date | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  suspendReason: string | null;
+
   @ApiProperty({ description: 'Paid with money, during the trial too' })
   isPaying: boolean;
 
@@ -59,6 +72,9 @@ export class PlatformBusinessSubscriptionDto {
       accessEndsAt: state.accessEndsAt,
       lastAccessDate: state.lastAccessDate,
       daysLeft: state.daysLeft,
+      graceEndsAt: state.graceEndsAt,
+      suspendedAt: state.suspendedAt,
+      suspendReason: state.suspendReason,
       isPaying: state.isPaying,
       customPlanRequestedAt: state.customPlanRequestedAt,
       pendingPayments: state.pendingPayments.map((payment) =>
