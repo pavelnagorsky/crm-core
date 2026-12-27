@@ -77,7 +77,7 @@ export class PlatformBusinessRowsService {
         stage,
         profile,
         businessType: primary?.businessType ?? null,
-        city: primary?.city ?? null,
+        city: primary?.city?.trim() || null,
         locations: own,
         staff: staff.get(brand.id) ?? { people: 0, devices: 0 },
         owner,

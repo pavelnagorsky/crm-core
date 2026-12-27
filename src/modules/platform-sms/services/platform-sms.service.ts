@@ -37,7 +37,7 @@ export class PlatformSmsService {
     const [rows, [counts]] = await Promise.all([
       this.db.$queryRaw<PlatformSmsRow[]>`
         SELECT * FROM ${journal} ${tab}
-        ORDER BY j."createdAt" DESC, j."id" DESC
+        ORDER BY COALESCE(j."sentAt", j."createdAt") DESC, j."id" DESC
         ${paginationSql({ page, pageSize })}`,
       this.db.$queryRaw<PlatformSmsCounts[]>`
         SELECT count(*)::int AS "all",
