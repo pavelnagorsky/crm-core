@@ -62,38 +62,42 @@ Docker хранит для каждого контейнера до трёх ф�
 
 ## Доступ к Grafana на сервере
 
-Grafana слушает только `127.0.0.1:3200` и наружу не открывается. Два способа:
+Порт Grafana слушает только `127.0.0.1:3200`. Два способа открыть её:
+
+**Поддомен** (`stage-grafana.klendo.by`, `grafana.klendo.by`): хостовый nginx с TLS проксирует на
+`127.0.0.1:3200`. Пример конфига - [`docker/grafana/host-nginx.example.conf`](../docker/grafana/host-nginx.example.conf):
+`Host`, `X-Forwarded-Proto`, websocket для `/api/live`, лимит запросов на `/login`, `X-Robots-Tag: noindex`.
+Вход один - логин и пароль самой Grafana. Анонимный доступ и регистрация выключены.
+
+1. До открытия адреса проверить, что `GRAFANA_ADMIN_PASSWORD` - длинный случайный пароль.
+2. Завести DNS-запись и сертификат, подключить конфиг nginx.
+3. В `.env` сервера: `GRAFANA_PUBLIC_URL=https://stage-grafana.klendo.by`, затем `docker compose up -d grafana api`.
+   Compose передаёт адрес в `GF_SERVER_ROOT_URL` и включает `GF_SECURITY_COOKIE_SECURE`; api показывает по нему кнопку
+   «Открыть Grafana» на странице «Состояние системы».
 
 **SSH-туннель** (ничего не настраивать на сервере):
 
 ```bash
 ssh -L 3200:127.0.0.1:3200 user@vps
-# затем http://127.0.0.1:3200 на своей машине
+# затем http://localhost:3200 на своей машине
 ```
 
-**Поддомен на хостовом nginx** с TLS и `auth_basic` (второй замок поверх входа в Grafana):
+## Страница «Состояние системы»
 
-```nginx
-server {
-  listen 443 ssl;
-  server_name logs.example.com;
-  # ssl_certificate / ssl_certificate_key — как у основного сайта
+Api читает из Grafana тревоги, их историю, метрики и логи (`GET /admin/platform/health`). Нужен токен сервисной
+учётной записи с ролью Viewer:
 
-  auth_basic "logs";
-  auth_basic_user_file /etc/nginx/.htpasswd-logs;   # htpasswd -c ... user
-
-  location / {
-    proxy_pass http://127.0.0.1:3200;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";   # live-режим Grafana (websocket)
-  }
-}
+```bash
+bash scripts/grafana-mcp-token.sh   # токен в stdout; пароль берёт из .env
 ```
 
-На сервере `GRAFANA_ADMIN_PASSWORD` — длинный случайный пароль.
+Записать его в `GRAFANA_API_TOKEN` в `.env` и `docker compose up -d api`. Адрес внутри compose уже задан
+(`GRAFANA_INTERNAL_URL=http://grafana:3000`). Без токена строки, которые зависят от Grafana, показывают «Нет данных».
+Токен живёт в томе `grafana-data`: после его удаления выпустить новый. Отозвать: Administration → Service accounts →
+`ai-agent`.
+
+Какое правило тревоги относится к какой строке - `src/modules/platform-health/constants/alert-rows.constants.ts`.
+Новое правило в `rules.yaml` добавить и туда, иначе упадёт тест.
 
 ## Логи через ИИ-агента (Grafana MCP)
 
@@ -172,6 +176,8 @@ claude mcp add grafana -s local \
 - `LOG_LEVEL=info` — также `trace`, `debug`, `warn`, `error`, `fatal`, `silent`.
 - `LOG_DIRECTORY=logs` — локальная директория; пустое значение отключает файлы.
 - `GRAFANA_ADMIN_PASSWORD` — пароль администратора Grafana (только compose).
+- `GRAFANA_PUBLIC_URL` — адрес Grafana снаружи; пустой - только SSH-туннель.
+- `GRAFANA_API_TOKEN` — токен Viewer для страницы «Состояние системы».
 
 HTTP-логгер не записывает заголовки, тела запросов и query-параметры. Ошибка выводится с
 сообщением и stack trace, без дополнительных полей HTTP-клиента. В сообщениях сервисов

@@ -114,6 +114,16 @@ export default () => {
     smsConnections: {
       credentialsKey: process.env['SMS_CREDENTIALS_KEY'],
     },
+    // The «Состояние системы» page of the admin panel. All optional.
+    monitoring: {
+      grafanaUrl: process.env['GRAFANA_INTERNAL_URL']?.trim() || undefined,
+      grafanaToken: process.env['GRAFANA_API_TOKEN']?.trim() || undefined,
+      grafanaPublicUrl: process.env['GRAFANA_PUBLIC_URL']?.trim() || undefined,
+      // compose.yaml puts a mark here when an alert email or a Telegram chat is set.
+      alertsConfigured: !['', 'false'].includes(
+        process.env['ALERTS_CONFIGURED']?.trim() ?? '',
+      ),
+    },
     app: {
       locale: process.env['APP_LOCALE'] ?? 'ru',
       role: appRole(),

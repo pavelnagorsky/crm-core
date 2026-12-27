@@ -10,6 +10,7 @@ import { DomainEventPublisher } from '../../domain-events/services/domain-event-
 import { AI_CEILINGS } from '../constants/ai-ceilings.js';
 import { SPENDING_TIMEZONE } from '../constants/ai-spending.constants.js';
 import { AiPaused } from '../events/ai-allowance.events.js';
+import { AiDaySpending } from '../interfaces/ai-day-spending.interface.js';
 import { AiScope } from '../interfaces/ai-scope.interface.js';
 import { AiSpent } from '../interfaces/ai-spending.interface.js';
 
@@ -76,6 +77,24 @@ export class AiSpendingService {
       _sum: { cost: true },
     });
     return _sum.cost ?? new Prisma.Decimal(0);
+  }
+
+  /** Today's cost and ceiling of every feature, for the health page. */
+  async today(now = new Date()): Promise<AiDaySpending[]> {
+    const settings = await this.settings.get();
+    return Promise.all(
+      Object.values(AiFeature).map(async (feature) => {
+        const { limitField, unpaidShare, paidShare } = AI_CEILINGS[feature];
+        const cost = await this.costOf(feature, spendingDay(now), this.db);
+        return {
+          feature,
+          cost: cost.toNumber(),
+          limit: settings[limitField],
+          unpaidShare,
+          paidShare,
+        };
+      }),
+    );
   }
 
   private async costOf(

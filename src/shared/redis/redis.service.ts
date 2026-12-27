@@ -135,6 +135,17 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     return result === 'OK';
   }
 
+  /** Whether Redis answers now; null when the app runs without it. */
+  async ping(): Promise<boolean | null> {
+    if (!this.client) return null;
+    try {
+      await this.command((client) => client.ping());
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async onApplicationShutdown(): Promise<void> {
     const client = this.client;
     if (!client) return;
