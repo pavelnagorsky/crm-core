@@ -46,6 +46,7 @@ function payment(
     createdByRole: BillingActorRole.OWNER,
     confirmedById: null,
     adminNote: null,
+    detailsSentAt: null,
     createdAt: NOW,
     updatedAt: NOW,
     ...overrides,

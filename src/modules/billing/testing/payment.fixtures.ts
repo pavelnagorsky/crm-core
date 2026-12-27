@@ -146,6 +146,7 @@ export function pendingPayment(
     createdByRole: BillingActorRole.OWNER,
     confirmedById: null,
     adminNote: null,
+    detailsSentAt: null,
     createdAt: new Date('2026-11-20T09:00:00Z'),
     updatedAt: new Date('2026-11-20T09:00:00Z'),
     ...overrides,

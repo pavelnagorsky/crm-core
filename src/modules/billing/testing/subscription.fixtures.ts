@@ -144,6 +144,7 @@ export function payment(
     createdByRole: BillingActorRole.OWNER,
     confirmedById: null,
     adminNote: null,
+    detailsSentAt: null,
     createdAt: minsk('2026-11-20'),
     updatedAt: minsk('2026-11-20'),
     ...overrides,

@@ -49,6 +49,7 @@ const PAYMENT: SubscriptionPayment = {
   createdByRole: BillingActorRole.OWNER,
   confirmedById: 'admin-1',
   adminNote: 'checked the bank statement',
+  detailsSentAt: null,
   createdAt: NOW,
   updatedAt: NOW,
 };

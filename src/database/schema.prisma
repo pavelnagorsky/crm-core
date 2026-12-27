@@ -949,6 +949,7 @@ model User {
   clientBotCreations        ClientBotCreation[]
   clientBotConversations    ClientBotConversation[]
   signIns                   UserSignIn[]
+  platformNotes             PlatformNote[]
 
   @@index([createdAt, id])
   @@index([lastSeenAt])
@@ -1057,6 +1058,11 @@ model Brand {
   clientBotCreations            ClientBotCreation[]
   clientBotLinks                ClientBotLink[]
   clientBotGuestUses            ClientBotGuestUse[]
+  platformState                 PlatformBusinessState?
+  platformActivityDays          PlatformActivityDaily[]
+  platformFeatureDays           PlatformFeatureDaily[]
+  platformProfile               PlatformBusinessProfile?
+  platformNotes                 PlatformNote[]
   aiAddons                      AiAddon[]
   aiAddonPeriods                AiAddonPeriod[]
 
@@ -1534,6 +1540,7 @@ model Order {
   loyaltyAccounts   LoyaltyAccount[]
   loyaltyEntries    LoyaltyEntry[]
 
+  // Raw SQL: Order_direct_createdAt_idx (createdAt) WHERE bookingId IS NULL.
   @@unique([locationId, idempotencyKey])
   @@unique([locationId, number])
   @@index([locationId, occurredAt])
@@ -2993,6 +3000,7 @@ model Booking {
   @@index([bookingPageId])
   @@index([bookingWidgetId])
   @@index([clientBotId])
+  @@index([createdAt])
 }
 
 /// One step of the status path of a visit (P1): created, confirmed, completed, cancelled and so on.
@@ -3500,6 +3508,7 @@ model SmsMessage {
   @@index([locationId, createdAt])
   @@index([status, sendAt])
   @@index([bookingId, createdAt])
+  @@index([createdAt, id])
 }
 
 model BookingItem {
@@ -4162,6 +4171,10 @@ enum SubscriptionEventType {
   AI_LIMIT_CHANGED
   AI_TRIAL_STARTED
   AI_TERMS_CHANGED
+  /// The administrator sent the bank details for a pending payment.
+  PAYMENT_DETAILS_SENT
+  /// The request for the custom plan was closed without it; the reason is in the payload.
+  CUSTOM_PLAN_CLOSED
 }
 
 enum SubscriptionNoticeKind {
@@ -4368,6 +4381,8 @@ model SubscriptionPayment {
   createdByRole BillingActorRole
   confirmedById String?
   adminNote     String?          @db.VarChar(2000)
+  /// When the administrator sent the bank details to the owner.
+  detailsSentAt DateTime?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
@@ -5207,16 +5222,16 @@ enum TelegramCardStatus {
 /// A person's Telegram: one per person and one person per Telegram. Deleted on disconnect. A link older than
 /// User.sessionsRevokedAt counts as absent everywhere.
 model TelegramLink {
-  id             String   @id @default(uuid())
-  userId         String   @unique
-  telegramUserId BigInt   @unique
+  id             String    @id @default(uuid())
+  userId         String    @unique
+  telegramUserId BigInt    @unique
   chatId         BigInt
   /// Without «@».
-  username       String?  @db.VarChar(64)
-  name           String   @db.VarChar(130)
+  username       String?   @db.VarChar(64)
+  name           String    @db.VarChar(130)
   /// The business of the schedule, free time and AI answers; null: not chosen or lost.
   currentBrandId String?
-  connectedAt    DateTime @default(now())
+  connectedAt    DateTime  @default(now())
   /// Last message or button press in the bot, precise to an hour.
   lastUsedAt     DateTime?
 
@@ -5869,4 +5884,142 @@ model AiPackPrice {
   pack AiPack @relation(fields: [dialogs], references: [dialogs], onDelete: Cascade)
 
   @@id([dialogs, countryCode, billingPeriod])
+}
+
+enum PlatformBusinessStage {
+  NOT_LAUNCHED
+  STARTING
+  WORKING
+  QUIET
+}
+
+enum PlatformFeature {
+  ONLINE_BOOKING
+  SMS
+  BONUSES
+  CERTIFICATES
+  MAILINGS
+  SALES
+  INVENTORY
+  PAYROLL
+  GROUP_CLASSES
+  RENTAL
+  CLIENT_BOT
+  STAFF_BOT
+  AI_AGENT
+}
+
+/// The state of a business for the admin panel, computed by platform-activity.
+model PlatformBusinessState {
+  brandId         String                @id
+  stage           PlatformBusinessStage
+  stageSince      DateTime
+  launchedAt      DateTime?
+  firstActivityAt DateTime?
+  lastActivityAt  DateTime?
+  everWorked      Boolean               @default(false)
+  bookings30      Int                   @default(0)
+  sales30         Int                   @default(0)
+  computedAt      DateTime
+  brand           Brand                 @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([stage])
+}
+
+/// New bookings and direct sales of a day in the location time zone.
+model PlatformActivityDaily {
+  brandId  String
+  day      DateTime @db.Date
+  bookings Int
+  online   Int
+  sales    Int
+  brand    Brand    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, day])
+  @@index([day])
+}
+
+/// Which parts of the product a business used on a day.
+model PlatformFeatureDaily {
+  brandId String
+  day     DateTime        @db.Date
+  feature PlatformFeature
+  uses    Int
+  brand   Brand           @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, day, feature])
+  @@index([day, feature])
+}
+
+/// What only the administrator knows about a business.
+model PlatformBusinessProfile {
+  brandId        String               @id
+  isTest         Boolean              @default(false)
+  heardFrom      String?              @db.VarChar(200)
+  contactName    String?              @db.VarChar(200)
+  contactPhone   String?              @db.VarChar(30)
+  notRenewingAt  DateTime?
+  notRenewReason PlatformLeaveReason?
+  notRenewNote   String?              @db.VarChar(500)
+  updatedAt      DateTime             @updatedAt
+  brand          Brand                @relation(fields: [brandId], references: [id], onDelete: Cascade)
+}
+
+enum PlatformLeaveReason {
+  EXPENSIVE
+  MISSING_FEATURE
+  CLOSED
+  COMPETITOR
+  NO_ANSWER
+  OTHER
+}
+
+/// A note about a business, a person or a request: exactly one is set (CHECK PlatformNote_subject_ck).
+model PlatformNote {
+  id         String    @id @default(uuid())
+  brandId    String?
+  userId     String?
+  requestId  String?
+  text       String    @db.VarChar(10000)
+  followUpOn DateTime? @db.Date
+  followedAt DateTime?
+  authorId   String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  brand      Brand?    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  user       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([brandId, createdAt])
+  @@index([userId, createdAt])
+  @@index([requestId, createdAt])
+}
+
+enum PlatformAttentionReason {
+  PAYMENT_REQUESTED
+  PAYMENT_WAITING
+  PAYMENT_OVERDUE
+  NETWORK_REQUESTED
+  REQUEST_NEW
+  REQUEST_WAITING
+  FOLLOW_UP
+  ACCESS_ENDING
+  ACCESS_ENDED
+  NO_BUSINESS
+  NOT_LAUNCHED
+  NO_BOOKINGS
+  QUIET
+  NEEDS_NETWORK
+  OVER_LIMIT
+}
+
+/// A postponed attention reason. subjectId is a business or a user.
+model PlatformSnooze {
+  subjectId String
+  reason    PlatformAttentionReason
+  /// Marks the case itself: a new end of access is a new case.
+  marker    String                  @db.VarChar(64)
+  until     DateTime
+  createdAt DateTime                @default(now())
+
+  @@id([subjectId, reason])
 }
