@@ -63,7 +63,10 @@ export class AdminSubscriptionsRequestDto extends PaginationRequestDto<AdminSubs
   @IsDateString()
   accessEndsAfter?: string;
 
-  @ApiPropertyOptional({ type: Boolean })
+  @ApiPropertyOptional({
+    type: Boolean,
+    description: 'An open request to pay for the plan or for the AI',
+  })
   @IsOptional()
   @ParseBoolean()
   @IsBoolean()
@@ -99,7 +102,8 @@ export class AdminSubscriptionsRequestDto extends PaginationRequestDto<AdminSubs
 
   @ApiPropertyOptional({
     maxLength: 100,
-    description: 'Brand name or owner email, partial match',
+    description:
+      'Name, legal name or taxpayer number of the business, name, email or phone of its owner; partial match',
   })
   @TrimString()
   @IsOptional()
@@ -110,6 +114,8 @@ export class AdminSubscriptionsRequestDto extends PaginationRequestDto<AdminSubs
   @ApiPropertyOptional({
     enum: AdminSubscriptionOrderBy,
     enumName: 'AdminSubscriptionOrderBy',
+    description:
+      'Without it: whose access ends next first, then the ended ones from the latest; orderDirection is not used',
   })
   @IsOptional()
   @IsEnum(AdminSubscriptionOrderBy)

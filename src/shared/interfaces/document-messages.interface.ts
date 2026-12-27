@@ -1,4 +1,38 @@
+import {
+  BillingPeriod,
+  SubscriptionPaymentMethod,
+  SubscriptionPaymentStatus,
+} from '@prisma/client';
+
 export interface DocumentMessages {
+  platformPayments: {
+    sheet: string;
+    columns: {
+      number: string;
+      createdAt: string;
+      business: string;
+      legalName: string;
+      taxId: string;
+      purpose: string;
+      billingPeriod: string;
+      amount: string;
+      currency: string;
+      status: string;
+      method: string;
+      paidAt: string;
+      periodStart: string;
+      periodEnd: string;
+      detailsSentAt: string;
+      reference: string;
+      adminNote: string;
+    };
+    plan: string;
+    ai: string;
+    aiUpgrade: string;
+    billingPeriods: Record<BillingPeriod, string>;
+    statuses: Record<SubscriptionPaymentStatus, string>;
+    methods: Record<SubscriptionPaymentMethod, string>;
+  };
   common: {
     business: string;
     location: string;

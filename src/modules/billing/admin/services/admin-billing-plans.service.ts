@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BillingPlanPrice } from '@prisma/client';
+import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { CreateBillingPlanDto } from '../../dto/create-billing-plan.dto.js';
@@ -9,7 +10,9 @@ import { BillingCountrySummary } from '../../interfaces/billing-country-summary.
 import { BillingPlanUpdateResult } from '../../interfaces/billing-plan-update-result.interface.js';
 import { BillingPlanWithPrices } from '../../interfaces/billing-plan-with-prices.interface.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
+import { isPaying } from '../../rules/platform-money.rules.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
+import { SubscriptionMoneyService } from '../../subscriptions/services/subscription-money.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
 
@@ -21,23 +24,19 @@ export class AdminBillingPlansService {
     private readonly subscriptions: SubscriptionService,
     private readonly settings: BillingSettingsService,
     private readonly usage: BillingUsageService,
+    private readonly paid: SubscriptionMoneyService,
   ) {}
 
   async findAll(now = new Date()): Promise<AdminBillingPlan[]> {
-    const [plans, counts] = await Promise.all([
-      this.plans.findAll(),
-      this.subscriptions.countByPlan(),
-    ]);
-    return plans.map((plan) =>
-      this.adminPlan(plan, counts.get(plan.id) ?? 0, now),
-    );
+    const plans = await this.plans.findAll();
+    return this.withCounts(plans, now);
   }
 
   async create(
     dto: CreateBillingPlanDto,
     actorId: string,
   ): Promise<AdminBillingPlan> {
-    return this.adminPlan(await this.plans.create(dto, actorId), 0, new Date());
+    return this.withCount(await this.plans.create(dto, actorId));
   }
 
   /** The answer tells how many subscriptions the new limits put over the limit. */
@@ -59,7 +58,7 @@ export class AdminBillingPlansService {
       ),
     ).length;
     return {
-      ...this.adminPlan(plan, subscriptions.length, new Date()),
+      ...(await this.withCount(plan)),
       overLimitSubscriptions,
     };
   }
@@ -97,7 +96,7 @@ export class AdminBillingPlansService {
 
   private adminPlan(
     plan: BillingPlanWithPrices,
-    subscriptions: number,
+    counts: Pick<AdminBillingPlan, 'subscriptions' | 'payingCount'>,
     now: Date,
   ): AdminBillingPlan {
     const countries = [
@@ -105,7 +104,7 @@ export class AdminBillingPlansService {
     ].sort();
     return {
       plan,
-      subscriptions,
+      ...counts,
       currentPrices: countries.flatMap((countryCode) => {
         const prices = PricingCountryResolver.periodPrices(
           plan,
@@ -123,7 +122,41 @@ export class AdminBillingPlansService {
   private async withCount(
     plan: BillingPlanWithPrices,
   ): Promise<AdminBillingPlan> {
-    const counts = await this.subscriptions.countByPlan();
-    return this.adminPlan(plan, counts.get(plan.id) ?? 0, new Date());
+    const [result] = await this.withCounts([plan], new Date());
+    return result;
+  }
+
+  private async withCounts(
+    plans: BillingPlanWithPrices[],
+    now: Date,
+  ): Promise<AdminBillingPlan[]> {
+    const [subscriptions, paying] = await Promise.all([
+      this.subscriptions.countByPlan(),
+      this.payingByPlan(now),
+    ]);
+    return plans.map((plan) =>
+      this.adminPlan(
+        plan,
+        {
+          subscriptions: subscriptions.get(plan.id) ?? 0,
+          payingCount: paying.get(plan.id) ?? 0,
+        },
+        now,
+      ),
+    );
+  }
+
+  private async payingByPlan(now: Date): Promise<Map<string, number>> {
+    const subscriptions = await this.subscriptions.findMany({
+      brand: ACTIVE_BRAND_WHERE,
+      planId: { not: null },
+      paidUntil: { gt: now },
+    });
+    const paidUntil = await this.paid.paidUntil(subscriptions);
+    const counts = new Map<string, number>();
+    for (const { brandId, planId } of subscriptions)
+      if (isPaying(paidUntil.get(brandId) ?? null, now))
+        counts.set(planId!, (counts.get(planId!) ?? 0) + 1);
+    return counts;
   }
 }

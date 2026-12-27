@@ -41,6 +41,16 @@ export const SubscriptionPaymentReceived = defineDomainEvent<{
 }>('billing.payment-received');
 
 /**
+ * The platform admin made the trial longer, for one business or for many at once. Actor is the admin.
+ * Published in the transaction that moves the end.
+ */
+export const SubscriptionTrialExtended = defineDomainEvent<{
+  subscriptionId: string;
+  /** The new end; ISO. */
+  trialEndsAt: string;
+}>('billing.trial-extended');
+
+/**
  * The owner asked for the «Сеть» plan (a new request, not a repeat of an open one). Actor is the
  * owner. Published in the transaction that opens the request; the platform admin address gets it.
  */

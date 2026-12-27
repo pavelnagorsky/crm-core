@@ -1,5 +1,6 @@
 import { BillingPeriod, Subscription } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { ComplimentaryLength } from '../interfaces/complimentary-length.type.js';
 import { BillingPeriodResult } from '../interfaces/billing-period-result.interface.js';
 
 type PeriodSubscription = Pick<
@@ -81,7 +82,7 @@ export class BillingPeriodCalculator {
     subscription: PeriodSubscription,
     graceEndsAt: Date,
     now: Date,
-    length: { days: number } | { until: Date },
+    length: ComplimentaryLength,
   ): BillingPeriodResult {
     const periodStart = BillingPeriodCalculator.periodStart(
       subscription,
@@ -96,6 +97,25 @@ export class BillingPeriodCalculator {
       periodStart,
       periodEnd,
       anchorDay: TimeUtils.toZonedParts(periodEnd, subscription.timezone).day,
+    };
+  }
+
+  /** A trial made longer; an ended one goes on from today. */
+  static extendedTrial(
+    { trialEndsAt, timezone }: Pick<Subscription, 'trialEndsAt' | 'timezone'>,
+    now: Date,
+    length: ComplimentaryLength,
+  ): Pick<BillingPeriodResult, 'periodStart' | 'periodEnd'> {
+    const periodStart =
+      trialEndsAt > now
+        ? trialEndsAt
+        : BillingPeriodCalculator.dayStart(now, timezone);
+    return {
+      periodStart,
+      periodEnd:
+        'days' in length
+          ? TimeUtils.addDaysInTz(periodStart, length.days, timezone)
+          : length.until,
     };
   }
 }

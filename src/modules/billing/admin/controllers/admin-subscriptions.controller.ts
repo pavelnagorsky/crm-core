@@ -32,12 +32,17 @@ import { AdminSubscriptionItemDto } from '../../dto/admin-subscription-item.dto.
 import { AdminSubscriptionsRequestDto } from '../../dto/admin-subscriptions-request.dto.js';
 import { AdminSubscriptionsResponseDto } from '../../dto/admin-subscriptions-response.dto.js';
 import { AssignSubscriptionPlanDto } from '../../dto/assign-subscription-plan.dto.js';
+import { BrandWithoutSubscriptionDto } from '../../dto/brand-without-subscription.dto.js';
+import { BrandsWithoutSubscriptionRequestDto } from '../../dto/brands-without-subscription-request.dto.js';
+import { BrandsWithoutSubscriptionResponseDto } from '../../dto/brands-without-subscription-response.dto.js';
 import { BillingReasonDto } from '../../dto/billing-reason.dto.js';
 import { ChangeSubscriptionCountryDto } from '../../dto/change-subscription-country.dto.js';
-import { ExtendSubscriptionDto } from '../../dto/extend-subscription.dto.js';
-import { ExtendTrialDto } from '../../dto/extend-trial.dto.js';
 import { ExtendTrialsResponseDto } from '../../dto/extend-trials-response.dto.js';
 import { ExtendTrialsDto } from '../../dto/extend-trials.dto.js';
+import { PaymentPreviewDto } from '../../dto/payment-preview.dto.js';
+import { PreviewRecordedPaymentDto } from '../../dto/preview-recorded-payment.dto.js';
+import { ProlongSubscriptionResponseDto } from '../../dto/prolong-subscription-response.dto.js';
+import { ProlongSubscriptionDto } from '../../dto/prolong-subscription.dto.js';
 import { RecordSubscriptionPaymentDto } from '../../dto/record-subscription-payment.dto.js';
 import { SetAiLimitDto } from '../../dto/set-ai-limit.dto.js';
 import { StartSubscriptionDto } from '../../dto/start-subscription.dto.js';
@@ -47,6 +52,8 @@ import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-de
 import { AdminSubscriptionBillingService } from '../services/admin-subscription-billing.service.js';
 import { AdminSubscriptionLifecycleService } from '../services/admin-subscription-lifecycle.service.js';
 import { AdminSubscriptionsQueryService } from '../services/admin-subscriptions-query.service.js';
+
+import { BrandsWithoutSubscriptionService } from '../services/brands-without-subscription.service.js';
 
 @ApiTags('Billing administration')
 @Controller('admin/billing/subscriptions')
@@ -60,6 +67,7 @@ export class AdminSubscriptionsController {
     private readonly query: AdminSubscriptionsQueryService,
     private readonly lifecycle: AdminSubscriptionLifecycleService,
     private readonly billing: AdminSubscriptionBillingService,
+    private readonly without: BrandsWithoutSubscriptionService,
   ) {}
 
   @Get()
@@ -67,7 +75,7 @@ export class AdminSubscriptionsController {
   @ApiOperation({
     summary: 'Search subscriptions',
     description:
-      'By state, plan, country, dates, open request, limits, brand name or owner email.',
+      'By state, plan, country, dates, open request, limits, business or owner. By default whose access ends next is first.',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionsResponseDto) })
   async search(
@@ -101,6 +109,28 @@ export class AdminSubscriptionsController {
     );
   }
 
+  // Before `:brandId`, which takes only a UUID.
+  @Get('without')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'List businesses without a subscription',
+    description: 'The newest first, deleted ones left out.',
+  })
+  @ApiOkResponse({ type: ApiResponse(BrandsWithoutSubscriptionResponseDto) })
+  async searchWithout(
+    @Query() dto: BrandsWithoutSubscriptionRequestDto,
+  ): Promise<BaseResponseDto<BrandsWithoutSubscriptionResponseDto>> {
+    const { items, totalItems } = await this.without.search(dto);
+    return BaseResponseDto.success(
+      new BrandsWithoutSubscriptionResponseDto(
+        items.map(BrandWithoutSubscriptionDto.fromEntity),
+        dto.page,
+        dto.pageSize,
+        totalItems,
+      ),
+    );
+  }
+
   @Get(':brandId')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
@@ -131,39 +161,51 @@ export class AdminSubscriptionsController {
     return this.details(this.lifecycle.start(brandId, dto, payload.sub));
   }
 
-  @Post(':brandId/extend-trial')
+  @Post(':brandId/prolong')
   @ApiOperation({
-    summary: 'Extend a trial',
-    description: 'By days.',
+    summary: 'Prolong the access without a payment',
+    description:
+      'By days or until a date. The trial gets longer while nothing was paid or given, afterwards free days follow the paid period (a COMPLIMENTARY payment). dryRun only counts the new end.',
   })
-  @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
-  @ApiNotFoundResponse({ description: 'Subscription not found' })
-  async extendTrial(
+  @ApiOkResponse({ type: ApiResponse(ProlongSubscriptionResponseDto) })
+  @ApiNotFoundResponse({ description: 'Subscription not found (dryRun)' })
+  @ApiBadRequestResponse({
+    description:
+      'Exactly one of days and until is required, and until must be after the current end',
+  })
+  @ApiConflictResponse({ description: 'SUBSCRIPTION_NOT_STARTED' })
+  async prolong(
     @Param('brandId', ParseUUIDPipe) brandId: string,
-    @Body() dto: ExtendTrialDto,
+    @Body() dto: ProlongSubscriptionDto,
     @TokenPayload() payload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<AdminSubscriptionDetailsResponseDto>> {
-    return this.details(this.lifecycle.extendTrial(brandId, dto, payload.sub));
+  ): Promise<BaseResponseDto<ProlongSubscriptionResponseDto>> {
+    return BaseResponseDto.success(
+      ProlongSubscriptionResponseDto.of(
+        await this.billing.prolong(brandId, dto, payload.sub),
+        dto.dryRun ?? false,
+      ),
+    );
   }
 
-  @Post(':brandId/extend')
+  @Post(':brandId/payments/preview')
   @ApiOperation({
-    summary: 'Extend access without a payment',
+    summary: 'Get the access end a recorded payment would give',
     description:
-      'By days or until a date. Recorded as a COMPLIMENTARY payment.',
+      'For the plan or the AI. Nothing is written; refuses what the payment itself would refuse.',
   })
-  @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
-  @ApiNotFoundResponse({ description: 'Subscription not found' })
-  @ApiBadRequestResponse({
-    description: 'Exactly one of days and until is required',
+  @ApiOkResponse({ type: ApiResponse(PaymentPreviewDto) })
+  @ApiNotFoundResponse({ description: 'Subscription or plan not found' })
+  @ApiBadRequestResponse({ description: 'SUBSCRIPTION_PAYMENT_DATE_INVALID' })
+  @ApiConflictResponse({
+    description: 'BILLING_PLAN_NOT_AVAILABLE, AI_UPGRADE_OUTDATED',
   })
-  @ApiConflictResponse({ description: 'SUBSCRIPTION_PLAN_REQUIRED' })
-  async extend(
+  async previewPayment(
     @Param('brandId', ParseUUIDPipe) brandId: string,
-    @Body() dto: ExtendSubscriptionDto,
-    @TokenPayload() payload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<AdminSubscriptionDetailsResponseDto>> {
-    return this.details(this.billing.extend(brandId, dto, payload.sub));
+    @Body() dto: PreviewRecordedPaymentDto,
+  ): Promise<BaseResponseDto<PaymentPreviewDto>> {
+    return BaseResponseDto.success(
+      PaymentPreviewDto.of(await this.billing.previewPayment(brandId, dto)),
+    );
   }
 
   @Post(':brandId/payments')
@@ -174,6 +216,10 @@ export class AdminSubscriptionsController {
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription or plan not found' })
   @ApiBadRequestResponse({ description: 'SUBSCRIPTION_PAYMENT_DATE_INVALID' })
+  @ApiConflictResponse({
+    description:
+      'BILLING_PLAN_NOT_AVAILABLE; SUBSCRIPTION_PAYMENT_PENDING with the open request in the payload: confirm it or repeat with replacePending',
+  })
   async recordPayment(
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Body() dto: RecordSubscriptionPaymentDto,
@@ -197,6 +243,24 @@ export class AdminSubscriptionsController {
     @TokenPayload() payload: TokenPayloadDto,
   ): Promise<BaseResponseDto<AdminSubscriptionDetailsResponseDto>> {
     return this.details(this.billing.assignPlan(brandId, dto, payload.sub));
+  }
+
+  @Post(':brandId/custom-plan/close')
+  @ApiOperation({
+    summary: 'Close the request for the network plan',
+    description:
+      'Without a plan, with the reason in the history. Changes nothing when no request is open.',
+  })
+  @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
+  @ApiConflictResponse({ description: 'SUBSCRIPTION_NOT_STARTED' })
+  async closeCustomPlan(
+    @Param('brandId', ParseUUIDPipe) brandId: string,
+    @Body() dto: BillingReasonDto,
+    @TokenPayload() payload: TokenPayloadDto,
+  ): Promise<BaseResponseDto<AdminSubscriptionDetailsResponseDto>> {
+    return this.details(
+      this.lifecycle.closeCustomPlan(brandId, dto.reason, payload.sub),
+    );
   }
 
   @Put(':brandId/country')

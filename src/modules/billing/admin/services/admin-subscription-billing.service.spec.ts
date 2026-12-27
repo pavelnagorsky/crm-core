@@ -48,6 +48,8 @@ function setup() {
     subscriptionPlans as never,
     requests as never,
     {} as never,
+    {} as never,
+    {} as never,
     plans as never,
     query as never,
   );

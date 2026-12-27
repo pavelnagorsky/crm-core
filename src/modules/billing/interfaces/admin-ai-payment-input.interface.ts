@@ -17,5 +17,7 @@ export interface AdminAiPaymentInput {
   method: SubscriptionPaymentMethod;
   reference: string | null;
   adminNote: string | null;
+  /** Closes the open request for the same; without it such a request stops the payment. */
+  replacePending: boolean;
   actor: BillingActor;
 }

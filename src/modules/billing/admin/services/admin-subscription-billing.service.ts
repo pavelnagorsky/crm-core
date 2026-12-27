@@ -9,12 +9,17 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { AssignSubscriptionPlanDto } from '../../dto/assign-subscription-plan.dto.js';
-import { ExtendSubscriptionDto } from '../../dto/extend-subscription.dto.js';
+import { PreviewRecordedPaymentDto } from '../../dto/preview-recorded-payment.dto.js';
+import { ProlongSubscriptionDto } from '../../dto/prolong-subscription.dto.js';
 import { RecordSubscriptionPaymentDto } from '../../dto/record-subscription-payment.dto.js';
 import { AssignPlanInput } from '../../interfaces/assign-plan-input.interface.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
+import { PaymentPreview } from '../../interfaces/payment-preview.interface.js';
+import { ProlongResult } from '../../interfaces/prolong-result.interface.js';
 import { ManualPaymentService } from '../../payments/services/manual-payment.service.js';
+import { PaymentPreviewService } from '../../payments/services/payment-preview.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
+import { SubscriptionProlongService } from '../../payments/services/subscription-prolong.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { SubscriptionPlanService } from '../../subscriptions/services/subscription-plan.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -28,6 +33,8 @@ export class AdminSubscriptionBillingService {
     private readonly subscriptionPlans: SubscriptionPlanService,
     private readonly requests: PaymentRequestService,
     private readonly manual: ManualPaymentService,
+    private readonly prolongs: SubscriptionProlongService,
+    private readonly previews: PaymentPreviewService,
     private readonly plans: BillingPlanService,
     private readonly query: AdminSubscriptionsQueryService,
   ) {}
@@ -99,6 +106,7 @@ export class AdminSubscriptionBillingService {
         method: dto.method,
         reference: dto.reference ?? null,
         adminNote: dto.adminNote ?? null,
+        replacePending: dto.replacePending ?? false,
         actor: BillingActors.admin(actorId),
       },
       now,
@@ -106,19 +114,39 @@ export class AdminSubscriptionBillingService {
     return this.query.findSubscription(brandId, now);
   }
 
-  /** «Продлить без оплаты». */
-  async extend(
+  /** «Продлить доступ»: the trial or free days. A dry run only counts the new end. */
+  prolong(
     brandId: string,
-    dto: ExtendSubscriptionDto,
+    { days, until, reason, dryRun }: ProlongSubscriptionDto,
     actorId: string,
-  ): Promise<AdminSubscriptionDetails> {
-    await this.manual.extendComplimentary(brandId, {
-      days: dto.days,
-      until: dto.until,
-      reason: dto.reason,
-      actor: BillingActors.admin(actorId),
-    });
-    return this.query.findSubscription(brandId);
+  ): Promise<ProlongResult> {
+    const length = { days, until };
+    return dryRun
+      ? this.prolongs.preview(brandId, length)
+      : this.prolongs.prolong(brandId, {
+          ...length,
+          reason,
+          actor: BillingActors.admin(actorId),
+        });
+  }
+
+  /** The new end before «Записать оплату». */
+  async previewPayment(
+    brandId: string,
+    dto: PreviewRecordedPaymentDto,
+  ): Promise<PaymentPreview> {
+    const { billingPeriod } = dto;
+    const paidAt = new Date(dto.paidAt);
+    return this.previews.ofRecorded(
+      brandId,
+      dto.purpose === SubscriptionPaymentPurpose.PLAN
+        ? {
+            plan: await this.plans.findByCode(dto.planCode!),
+            billingPeriod,
+            paidAt,
+          }
+        : { kind: dto.kind!, dialogs: dto.dialogs!, billingPeriod, paidAt },
+    );
   }
 }
 

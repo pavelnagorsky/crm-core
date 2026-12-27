@@ -58,28 +58,30 @@ export class AdminSubscriptionPaymentsRequestDto extends PaginationRequestDto<Su
 
   @ApiPropertyOptional({
     format: 'date-time',
-    description: 'Created at or after, inclusive',
+    description:
+      'By the date of the payment when it is paid, by the date of the request otherwise. Inclusive',
   })
   @IsOptional()
   @IsDateString()
-  createdFrom?: string;
+  from?: string;
 
   @ApiPropertyOptional({
     format: 'date-time',
-    description: 'Created before, exclusive',
+    description: 'As `from`, exclusive',
   })
   @IsOptional()
   @IsDateString()
-  createdTo?: string;
+  to?: string;
 
   @ApiPropertyOptional({
-    maxLength: 50,
-    description: 'Payment number: "KL-000123", "KL123" or "123"',
+    maxLength: 100,
+    description:
+      'Payment number ("KL-000123", "KL123" or "123"), name, legal name or taxpayer number of the business',
   })
   @TrimString()
   @IsOptional()
   @IsString()
-  @MaxLength(50)
+  @MaxLength(100)
   search?: string;
 
   @ApiPropertyOptional({

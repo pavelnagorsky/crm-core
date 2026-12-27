@@ -1,6 +1,9 @@
+import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
+import { AdminSubscriptionOrderBy } from '../../enums/admin-subscription-order-by.enum.js';
 import { AdminSubscriptionsRequestDto } from '../../dto/admin-subscriptions-request.dto.js';
 import { SubscriptionState } from '../../enums/subscription-state.enum.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
+import { SubscriptionAssessmentService } from '../../usage/services/subscription-assessment.service.js';
 import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service.js';
 import {
   NOW,
@@ -34,11 +37,12 @@ function setup(
   rows: SubscriptionWithPlan[] = [],
   usage: Record<string, { staff: number; locations: number }> = {},
 ) {
-  const subscriptions = {
-    search: vi.fn().mockResolvedValue({ items: rows, totalItems: rows.length }),
-  };
+  const search = vi
+    .fn()
+    .mockResolvedValue({ items: rows, totalItems: rows.length });
+  const subscriptions = { search, searchByUrgency: vi.fn(search) };
   const payments = {
-    findBrandIdsWithPending: vi.fn().mockResolvedValue(new Set<string>()),
+    findPending: vi.fn().mockResolvedValue([]),
   };
   const plans = { findAllCached: vi.fn().mockResolvedValue([SOLO]) };
   const settings = { get: vi.fn().mockResolvedValue(SETTINGS) };
@@ -56,30 +60,32 @@ function setup(
     ),
   };
   const brands = {
-    findIdsByName: vi.fn().mockResolvedValue([]),
-    findNames: vi.fn(
-      async (ids: string[]) => new Map(ids.map((id) => [id, `Brand ${id}`])),
+    search: vi.fn().mockResolvedValue([]),
+    findMany: vi.fn(async (ids: string[]) =>
+      ids.map((id) => ({ id, name: `Brand ${id}`, deletedAt: null })),
     ),
-    findActiveIds: vi.fn(async (ids: string[]) => new Set(ids)),
   };
   const accessService = {
     findBrandIdsOwnedBy: vi.fn().mockResolvedValue([]),
     findOwnerIdsByBrands: vi.fn().mockResolvedValue(new Map()),
   };
   const users = {
-    findIdsByEmail: vi.fn().mockResolvedValue([]),
-    findAccessParticipants: vi.fn().mockResolvedValue([]),
+    findIdsByContact: vi.fn().mockResolvedValue([]),
+    contacts: vi.fn().mockResolvedValue([]),
   };
   const filter = new AdminSubscriptionFilter(
     brands as never,
     users as never,
     accessService as never,
   );
-  const assessor = new AdminSubscriptionAssessor(
+  const assessment = new SubscriptionAssessmentService(
     access,
+    billingUsage as never,
+  );
+  const assessor = new AdminSubscriptionAssessor(
     payments as never,
     settings as never,
-    billingUsage as never,
+    assessment,
     brands as never,
     accessService as never,
     users as never,
@@ -92,6 +98,7 @@ function setup(
     settings as never,
     filter,
     assessor,
+    assessment,
   );
   return { service, subscriptions, brands, users, accessService };
 }
@@ -107,21 +114,15 @@ describe('AdminSubscriptionsQueryService', () => {
       );
 
       expect(result).toEqual({ items: [], totalItems: 0 });
-      expect(ctx.brands.findIdsByName).toHaveBeenCalledWith(
-        'nobody',
-        expect.any(Number),
-      );
-      expect(ctx.users.findIdsByEmail).toHaveBeenCalledWith(
-        'nobody',
-        expect.any(Number),
-      );
-      expect(ctx.subscriptions.search).not.toHaveBeenCalled();
+      expect(ctx.brands.search).toHaveBeenCalledWith('nobody');
+      expect(ctx.users.findIdsByContact).toHaveBeenCalledWith('nobody');
+      expect(ctx.subscriptions.searchByUrgency).not.toHaveBeenCalled();
     });
 
-    it('searches by brand name and owner email together', async () => {
+    it('searches by the business and by its owner together', async () => {
       const ctx = setup([subscription('brand-1')]);
-      ctx.brands.findIdsByName.mockResolvedValue(['brand-1']);
-      ctx.users.findIdsByEmail.mockResolvedValue(['user-9']);
+      ctx.brands.search.mockResolvedValue(['brand-1']);
+      ctx.users.findIdsByContact.mockResolvedValue(['user-9']);
       ctx.accessService.findBrandIdsOwnedBy.mockResolvedValue([
         'brand-2',
         'brand-1',
@@ -132,7 +133,7 @@ describe('AdminSubscriptionsQueryService', () => {
       expect(ctx.accessService.findBrandIdsOwnedBy).toHaveBeenCalledWith([
         'user-9',
       ]);
-      expect(ctx.subscriptions.search.mock.calls[0][0]).toEqual({
+      expect(ctx.subscriptions.searchByUrgency.mock.calls[0][0]).toEqual({
         AND: [{ brandId: { in: ['brand-1', 'brand-2'] } }],
       });
     });
@@ -147,22 +148,45 @@ describe('AdminSubscriptionsQueryService', () => {
 
         await ctx.service.search(request({ customPlanRequested }), NOW);
 
-        expect(ctx.subscriptions.search.mock.calls[0][0]).toEqual({
+        expect(ctx.subscriptions.searchByUrgency.mock.calls[0][0]).toEqual({
           AND: [where],
         });
-        expect(ctx.subscriptions.search.mock.calls[0][3]).toEqual({
+        expect(ctx.subscriptions.searchByUrgency.mock.calls[0][2]).toEqual({
           skip: 0,
           take: 25,
         });
       },
     );
 
+    it('keeps the order that was asked for', async () => {
+      const ctx = setup([subscription('brand-1')]);
+      await ctx.service.search(
+        request({
+          orderBy: AdminSubscriptionOrderBy.CREATED_AT,
+          orderDirection: OrderDirection.ASC,
+        }),
+        NOW,
+      );
+      expect(ctx.subscriptions.search.mock.calls[0].slice(1, 3)).toEqual([
+        { createdAt: 'asc' },
+        'asc',
+      ]);
+    });
+
+    it('«Есть заявка» finds the requests for the plan and for the AI', async () => {
+      const ctx = setup([subscription('brand-1')]);
+      await ctx.service.search(request({ hasPendingPayment: true }), NOW);
+      expect(ctx.subscriptions.searchByUrgency.mock.calls[0][0]).toEqual({
+        AND: [{ payments: { some: { status: 'PENDING' } } }],
+      });
+    });
+
     it('pages in SQL when no computed filter is set', async () => {
       const ctx = setup([subscription('brand-1')]);
 
       await ctx.service.search(request({ page: 3, pageSize: 10 }), NOW);
 
-      expect(ctx.subscriptions.search.mock.calls[0][3]).toEqual({
+      expect(ctx.subscriptions.searchByUrgency.mock.calls[0][2]).toEqual({
         skip: 20,
         take: 10,
       });
@@ -182,7 +206,7 @@ describe('AdminSubscriptionsQueryService', () => {
         NOW,
       );
 
-      expect(ctx.subscriptions.search.mock.calls[0][3]).toEqual({});
+      expect(ctx.subscriptions.searchByUrgency.mock.calls[0][2]).toEqual({});
       expect(result.totalItems).toBe(3);
       expect(result.items.map((i) => i.subscription.brandId)).toEqual(['e']);
       expect(result.items[0].view.state).toBe(SubscriptionState.EXPIRED);

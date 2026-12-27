@@ -43,18 +43,18 @@ export class BillingLinkService {
   }
 
   adminSettings(): string {
-    return new URL('/admin/billing/settings', this.domain).toString();
+    return new URL('/admin/settings', this.domain).toString();
   }
 
   adminSubscription(brandId: string): string {
     return new URL(
-      `/admin/billing/subscriptions/${brandId}`,
+      `/admin/businesses/${brandId}?tab=subscription`,
       this.domain,
     ).toString();
   }
 
   adminPayment(payment: Pick<SubscriptionPayment, 'number'>): string {
-    const url = new URL('/admin/billing/payments', this.domain);
+    const url = new URL('/admin/payments', this.domain);
     url.searchParams.set('search', PaymentReference.format(payment.number));
     return url.toString();
   }

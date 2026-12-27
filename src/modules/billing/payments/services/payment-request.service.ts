@@ -138,7 +138,38 @@ export class PaymentRequestService {
     return canceled;
   }
 
-  /** Owner (brandId set) or admin cancels a PENDING request. */
+  /** «Реквизиты отправлены»: the platform waits for the money from now on. A repeat keeps the first date. */
+  async markDetailsSent(
+    id: string,
+    actor: BillingActor,
+    now = new Date(),
+  ): Promise<SubscriptionPayment> {
+    const { brandId } = await this.payments.findById(id);
+    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      const payment = await this.payments.findById(id, tx);
+      if (payment.status !== SubscriptionPaymentStatus.PENDING)
+        throw new AppException(
+          ErrorCode.SUBSCRIPTION_PAYMENT_NOT_OPEN,
+          HttpStatus.CONFLICT,
+          { status: payment.status },
+        );
+      if (payment.detailsSentAt) return payment;
+      const sent = await tx.subscriptionPayment.update({
+        where: { id },
+        data: { detailsSentAt: now },
+      });
+      await this.events.record(
+        subscription,
+        SubscriptionEventType.PAYMENT_DETAILS_SENT,
+        actor,
+        EventPayload.payment(sent),
+        tx,
+      );
+      return sent;
+    });
+  }
+
+  /** The owner (brandId set) cancels an open request; the admin closes an expired one too: «Закрыть без оплаты». */
   async cancel(
     id: string,
     actor: BillingActor,
@@ -147,15 +178,23 @@ export class PaymentRequestService {
     const payment = options.brandId
       ? await this.payments.findForBrand(options.brandId, id)
       : await this.payments.findById(id);
+    const byOwner = actor.role === BillingActorRole.OWNER;
     return this.subscriptions.withLock(payment.brandId, async (_, tx) => {
       const { count } = await tx.subscriptionPayment.updateMany({
-        where: { id, status: SubscriptionPaymentStatus.PENDING },
+        where: {
+          id,
+          status: {
+            in: byOwner
+              ? [SubscriptionPaymentStatus.PENDING]
+              : [
+                  SubscriptionPaymentStatus.PENDING,
+                  SubscriptionPaymentStatus.EXPIRED,
+                ],
+          },
+        },
         data: {
           status: SubscriptionPaymentStatus.CANCELED,
-          failureReason:
-            actor.role === BillingActorRole.OWNER
-              ? 'canceled_by_owner'
-              : 'canceled_by_admin',
+          failureReason: byOwner ? 'canceled_by_owner' : 'canceled_by_admin',
           adminNote: options.adminNote ?? undefined,
         },
       });

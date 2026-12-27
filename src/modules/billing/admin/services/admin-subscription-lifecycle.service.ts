@@ -4,12 +4,12 @@ import { LocationService } from '../../../location/services/location.service.js'
 import { BillingOrigin } from '../../compute/billing-origin.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { ChangeSubscriptionCountryDto } from '../../dto/change-subscription-country.dto.js';
-import { ExtendTrialDto } from '../../dto/extend-trial.dto.js';
 import { ExtendTrialsDto } from '../../dto/extend-trials.dto.js';
 import { SetAiLimitDto } from '../../dto/set-ai-limit.dto.js';
 import { StartSubscriptionDto } from '../../dto/start-subscription.dto.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
+import { SubscriptionCustomPlanService } from '../../subscriptions/services/subscription-custom-plan.service.js';
 import { SubscriptionStartService } from '../../subscriptions/services/subscription-start.service.js';
 import { SubscriptionTermsService } from '../../subscriptions/services/subscription-terms.service.js';
 import { PlanAiFeature } from '../../interfaces/plan-ai-feature.type.js';
@@ -21,6 +21,7 @@ export class AdminSubscriptionLifecycleService {
   constructor(
     private readonly starts: SubscriptionStartService,
     private readonly terms: SubscriptionTermsService,
+    private readonly customPlans: SubscriptionCustomPlanService,
     private readonly settings: BillingSettingsService,
     private readonly brands: BrandService,
     private readonly locations: LocationService,
@@ -60,17 +61,13 @@ export class AdminSubscriptionLifecycleService {
     );
   }
 
-  async extendTrial(
+  /** «Закрыть заявку» on «Сеть». */
+  async closeCustomPlan(
     brandId: string,
-    dto: ExtendTrialDto,
+    reason: string,
     actorId: string,
   ): Promise<AdminSubscriptionDetails> {
-    await this.terms.extendTrial(
-      brandId,
-      dto.days,
-      dto.reason,
-      BillingActors.admin(actorId),
-    );
+    await this.customPlans.close(brandId, reason, BillingActors.admin(actorId));
     return this.query.findSubscription(brandId);
   }
 

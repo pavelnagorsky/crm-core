@@ -7,6 +7,7 @@ import { AdminSubscriptionItem } from '../interfaces/admin-subscription-item.int
 import { BillingLimitsDto } from './billing-limits.dto.js';
 import { BillingPlanSummaryDto } from './billing-plan-summary.dto.js';
 import { BillingUsageDto } from './billing-usage.dto.js';
+import { SubscriptionOwnerDto } from './subscription-owner.dto.js';
 
 export class AdminSubscriptionItemDto {
   @ApiProperty({ format: 'uuid' })
@@ -23,8 +24,12 @@ export class AdminSubscriptionItemDto {
   })
   brandDeleted: boolean;
 
-  @ApiProperty({ type: [String] })
-  ownerEmails: string[];
+  @ApiProperty({
+    type: () => SubscriptionOwnerDto,
+    isArray: true,
+    description: 'The earliest first',
+  })
+  owners: SubscriptionOwnerDto[];
 
   @ApiProperty({ enum: SubscriptionState, enumName: 'SubscriptionState' })
   state: SubscriptionState;
@@ -102,7 +107,9 @@ export class AdminSubscriptionItemDto {
   @ApiProperty()
   needsCustomPlan: boolean;
 
-  @ApiProperty()
+  @ApiProperty({
+    description: 'An open request to pay for the plan or for the AI',
+  })
   hasPendingPayment: boolean;
 
   @ApiProperty({
@@ -110,7 +117,7 @@ export class AdminSubscriptionItemDto {
     format: 'date-time',
     nullable: true,
     description:
-      'Open owner request for the network plan; closed by assigning a CUSTOM plan',
+      'Open owner request for the network plan; closed by assigning a CUSTOM plan or with a reason',
   })
   customPlanRequestedAt: Date | null;
 
@@ -131,7 +138,7 @@ export class AdminSubscriptionItemDto {
       brandId: s.brandId,
       brandName: item.brandName,
       brandDeleted: item.brandDeleted,
-      ownerEmails: item.ownerEmails,
+      owners: item.owners.map(SubscriptionOwnerDto.fromContact),
       state: view.state,
       isBlocked: view.isBlocked,
       plan: s.plan ? BillingPlanSummaryDto.fromEntity(s.plan) : null,

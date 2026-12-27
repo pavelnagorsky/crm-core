@@ -66,7 +66,7 @@ export class AdminClientAiController {
   @ApiBadRequestResponse({ description: 'SUBSCRIPTION_PAYMENT_DATE_INVALID' })
   @ApiConflictResponse({
     description:
-      'AI_UPGRADE_OUTDATED: no paid month has fewer dialogues than the pack',
+      'AI_UPGRADE_OUTDATED: no paid month has fewer dialogues than the pack; SUBSCRIPTION_PAYMENT_PENDING with the open request in the payload: confirm it or repeat with replacePending',
   })
   async recordPayment(
     @Param('brandId', ParseUUIDPipe) brandId: string,

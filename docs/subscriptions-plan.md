@@ -241,6 +241,7 @@ enum SubscriptionEventType {
   TRIAL_EXTENDED
   GRACE_EXTENDED       // льготный период продлён открытым запросом
   PAYMENT_CREATED
+  PAYMENT_DETAILS_SENT // админ отметил: реквизиты отправлены
   PAYMENT_CANCELED
   PAYMENT_EXPIRED
   PAYMENT_FAILED
@@ -249,6 +250,7 @@ enum SubscriptionEventType {
   PLAN_CHANGED
   PERIOD_EXTENDED      // продление без оплаты
   CUSTOM_TERMS_CHANGED
+  CUSTOM_PLAN_CLOSED   // заявка на «Сеть» закрыта без тарифа, с причиной
   AI_LIMIT_CHANGED     // свой лимит запросов к ИИ
   COUNTRY_CHANGED
   SUSPENDED
@@ -485,7 +487,7 @@ await this.billing.startSubscription(brand.id, userId, { countryCode: location.c
 - Гонку двух созданий первого бренда снимает частичный индекс: при конфликте подписка создаётся без триала.
 - Один триал на человека, иначе удаление и пересоздание бренда дают бесконечный бесплатный доступ.
 - Форма создания бренда предупреждает «Пробный месяц уже использован в «{brand}»» по `GET /users/me/trial-eligibility`.
-- Продлить триал может только админ (`TRIAL_EXTENDED`). Без оплаты вместе с `trialEndsAt` сдвигается `accessEndsAt`.
+- Продлить триал может только админ (`TRIAL_EXTENDED`, доменное событие `billing.trial-extended`). Без оплаты вместе с `trialEndsAt` сдвигается `accessEndsAt`. Законченный триал продолжается с сегодняшнего дня.
 - **Старт админом:** `POST /admin/billing/subscriptions/:brandId/start { trialEndsOn }` создаёт подписку бренду, у которого её нет (например, созданному сидом).
 
 ### 4.2 Оплата
@@ -526,7 +528,7 @@ await this.billing.startSubscription(brand.id, userId, { countryCode: location.c
 4. Письма: владельцам `subscription-payment-requested`, на почту поддержки (`SUPPORT_EMAIL`) - `admin-subscription-payment-requested`.
 5. Ответ `{ payment, nextAction }`.
 
-Владелец может отменить свою заявку. Крон переводит просроченные `PENDING` в `EXPIRED`. Просроченную заявку по старой цене может подтвердить только админ.
+Владелец может отменить свою заявку. Админ закрывает и просроченную («Закрыть без оплаты»). «Реквизиты отправлены» пишет `detailsSentAt`, повтор оставляет первую дату. Крон переводит просроченные `PENDING` в `EXPIRED`. Просроченную заявку по старой цене может подтвердить только админ.
 
 #### Подтверждение админом
 
@@ -540,8 +542,10 @@ await this.billing.startSubscription(brand.id, userId, { countryCode: location.c
 
 #### Действия админа без заявки
 
+- **Открытая заявка за то же** (тариф или ИИ) останавливает «Записать оплату»: `SUBSCRIPTION_PAYMENT_PENDING` с заявкой в ответе. Админ подтверждает её или повторяет с `replacePending: true`, и заявка отменяется. Проверка идёт под блокировкой подписки: заявку, оплаченную за это время, вторая запись не задвоит.
+- **Новая дата до записи** - `payments/preview`: тот же расчёт, что у настоящей оплаты, без записи.
 - **«Записать оплату»** — `OFFLINE`, `createdByRole = ADMIN`: тариф, период, сумма, валюта, `paidAt`. Создаётся и сразу применяется. «Сеть» - только если она уже назначена: условия согласуют раньше оплаты.
-- **«Продлить без оплаты»** — `COMPLIMENTARY`, `amount = 0`, `method = NONE`, событие `PERIOD_EXTENDED`.
+- **«Продлить доступ»** (`prolong`) - пока ничего не оплачено и не подарено, продлевает триал, иначе `COMPLIMENTARY`, `amount = 0`, `method = NONE`, событие `PERIOD_EXTENDED`.
 
 #### Применение оплаты
 
@@ -674,6 +678,8 @@ null — без ограничения. Для филиалов так же.
   не меняет и писем не шлёт. Разрешена в любом состоянии с подпиской, в том числе на «Сети» (нужно больше мест);
   FREE - `SUBSCRIPTION_NOT_STARTED`. Ответ - `BrandSubscriptionResponseDto` с `customPlanRequestedAt`.
 - `PUT /admin/billing/subscriptions/:brandId/plan` с CUSTOM-тарифом закрывает заявку в той же транзакции.
+- `POST /admin/billing/subscriptions/:brandId/custom-plan/close { reason }` закрывает её без тарифа: событие
+  `CUSTOM_PLAN_CLOSED` с датой, комментарием заявки и причиной.
 - Админка: `customPlanRequestedAt` в строке и карточке, `customPlanRequestComment` в карточке, фильтр
   `customPlanRequested=true`.
 - Письма на почту поддержки (`admin-custom-plan-requested`): заявка владельца и вариант `NEEDED`, когда
@@ -883,7 +889,7 @@ type PaymentNextAction =
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| GET | `/admin/billing/plans` | Все тарифы с текущими и будущими ценами и числом подписок |
+| GET | `/admin/billing/plans` | Все тарифы с текущими и будущими ценами, числом подписок (`subscriptions`) и платящих (`payingCount`, 8.5) |
 | POST | `/admin/billing/plans` | `{ code, name, position, isPublic, pricingMode, staffLimit, locationLimit }` |
 | PATCH | `/admin/billing/plans/:id` | `name`, `position`, `isPublic`, `staffLimit`, `locationLimit`. В ответе — сколько подписок окажутся в превышении |
 | POST | `/admin/billing/plans/:id/archive` | Нельзя для последнего публичного стандартного |
@@ -901,33 +907,47 @@ type PaymentNextAction =
 | --- | --- | --- |
 | GET | `/admin/billing/settings` | Настройки |
 | PUT | `/admin/billing/settings` | `defaultCountryCode`, `trialDays`, `graceDays`, `reminderDaysBefore`, `paymentRequestTtlDays`, `pendingRequestGraceDays`, `enforcementEnabled`, `aiDailySpendingLimit` и `aiClientDailySpendingLimit` (долларов в день на ИИ для команды и на ИИ для клиентов, без поля не меняются). |
+| GET | `/admin/billing/settings/enforcement-preview` | `{ accessClosed, overLimit }`: у кого закроется доступ и кто останется, но сверх лимита, если включить блокировку |
+
+**Пакеты ИИ**
+
+| Метод | Путь | Описание |
+| --- | --- | --- |
+| GET | `/admin/ai-packs` | Пакеты с ценами и `activeCount` - у скольких бизнесов идёт месяц такого размера |
+| PUT | `/admin/ai-packs` | Весь список сразу. Удалить пакет с оплаченным месяцем или открытой заявкой нельзя (`AI_PACK_IN_USE`), снять с продажи можно |
 
 **Подписки**
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| GET | `/admin/billing/subscriptions` | Фильтры `state[]`, `planCode[]`, `countryCode[]`, `accessEndsBefore`, `accessEndsAfter`, `hasPendingPayment`, `overLimit`, `needsCustomPlan`, `customPlanRequested`, `search` (бренд, email владельца). Сортировка `accessEndsAt`, `createdAt` |
+| GET | `/admin/billing/subscriptions` | Фильтры `state[]`, `planCode[]`, `countryCode[]`, `accessEndsBefore`, `accessEndsAfter`, `hasPendingPayment`, `overLimit`, `needsCustomPlan`, `customPlanRequested`, `search` (название, юрлицо, УНП; имя, почта и телефон владельца). `hasPendingPayment` находит заявки и на тариф, и на ИИ. Сортировка `accessEndsAt`, `createdAt`; по умолчанию сначала те, у кого доступ кончается раньше, затем закончившиеся, свежие первыми |
+| GET | `/admin/billing/subscriptions/without` | Бизнесы без подписки: `search`, страницы, новые первыми |
 | GET | `/admin/billing/subscriptions/:brandId` | Подписка, использование, платежи, события |
 | POST | `…/:brandId/start` | `{ trialEndsOn }` — бренду без подписки (4.1) |
 | POST | `/admin/billing/subscriptions/extend-trials` | `{ until, reason, dryRun? }`: подпискам без оплат (`paidUntil = null`) в `TRIAL`, `PAST_DUE`, `EXPIRED` — `trialEndsAt = max(trialEndsAt, until)`. `TRIAL_EXTENDED` с `bulk = true`. `dryRun` возвращает число брендов |
-| POST | `…/:brandId/extend-trial` | `{ days, reason }` |
+| POST | `…/:brandId/prolong` | `{ days \| until, reason, dryRun? }` → `{ dryRun, isTrial, accessEndsAt, lastAccessDate }`. Пока ничего не оплачено и не подарено, продлевается триал, иначе - подаренные дни (`COMPLIMENTARY`). `dryRun` только считает дату |
 | PUT | `…/:brandId/ai/:feature` | `{ monthlyLimit, reason }`: свой лимит запросов к ИИ в месяц, `null` - как в тарифе, 0 - ИИ выключен. Тариф и платежи не меняются |
-| POST | `…/:brandId/extend` | `{ days \| until, reason }` → `COMPLIMENTARY` |
-| POST | `…/:brandId/payments` | Записать оплату `{ planCode, billingPeriod, amount, currency, paidAt, method, reference?, adminNote? }` |
+| POST | `…/:brandId/payments` | Записать оплату `{ planCode, billingPeriod, amount, currency, paidAt, method, reference?, adminNote?, replacePending? }` |
+| POST | `…/:brandId/payments/preview` | `{ purpose, planCode?, kind?, dialogs?, billingPeriod, paidAt }` → `{ accessUntil, lastAccessDate, periodStart, periodEnd }` |
+| POST | `…/:brandId/custom-plan/close` | `{ reason }`: закрыть заявку на «Сеть» без тарифа |
 | PUT | `…/:brandId/plan` | `{ planCode, billingPeriod?, customStaffLimit?, customLocationLimit?, customCurrency?, customMonthlyPrice?, customYearlyPrice?, convertRemaining, reason }` |
 | PUT | `…/:brandId/country` | `{ countryCode, reason }` |
 | POST | `…/:brandId/suspend` | `{ reason }` |
 | POST | `…/:brandId/resume` | — |
 
-Поиск по бренду и email: `AdminSubscriptionFilter` получает `brandId` у `BrandService` и `AccessService` / `UserService` (до 500), затем фильтрует подписки.
+Поиск: `AdminSubscriptionFilter` получает `brandId` у `BrandDirectoryService.search` и по владельцам у `UserDirectoryService.findIdsByContact` и `AccessService`, затем фильтрует подписки.
 
 **Платежи**
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| GET | `/admin/billing/payments` | `status[]`, `provider[]`, `brandId`, даты, поиск по `KL-…`. По умолчанию — «Ожидают оплаты» |
+| GET | `/admin/billing/payments` | `status[]`, `provider[]`, `purpose`, `brandId`, `from`, `to` (оплаченные - по дате оплаты, остальные - по дате создания), поиск по `KL-…`, названию, юрлицу и УНП. По умолчанию — «Ожидают оплаты» |
+| GET | `/admin/billing/payments/summary` | `{ from, to }` → получено за период и за прошлый такой же, открытые заявки; по валютам |
+| GET | `/admin/billing/payments/export` | Те же фильтры, файл xlsx |
+| POST | `/admin/billing/payments/:id/details-sent` | «Реквизиты отправлены»: `detailsSentAt` |
+| POST | `/admin/billing/payments/:id/preview` | `{ paidAt }` → новая дата до «Оплачено» |
 | POST | `/admin/billing/payments/:id/confirm` | `{ paidAt, method, reference?, adminNote? }`, только `OFFLINE` (4.2) |
-| POST | `/admin/billing/payments/:id/cancel` | `{ adminNote? }` |
+| POST | `/admin/billing/payments/:id/cancel` | `{ adminNote? }`, для `PENDING` и `EXPIRED` |
 
 ### 8.4 Коды ошибок
 
@@ -948,12 +968,31 @@ type PaymentNextAction =
 | `BILLING_PROVIDER_NOT_AVAILABLE` | 400 | Провайдер без реализации или конфига | `{ provider }` |
 | `SUBSCRIPTION_NOT_STARTED` | 409 | Заявка в `FREE` | — |
 | `SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE` | 409 | Уже `PAID` или не `OFFLINE` | `{ status, provider }` |
-| `SUBSCRIPTION_PAYMENT_NOT_CANCELABLE` | 409 | Не `PENDING` | `{ status }` |
+| `SUBSCRIPTION_PAYMENT_NOT_CANCELABLE` | 409 | Не `PENDING`; для админа - и не `EXPIRED` | `{ status }` |
+| `SUBSCRIPTION_PAYMENT_NOT_OPEN` | 409 | «Реквизиты отправлены» не у `PENDING` | `{ status }` |
+| `SUBSCRIPTION_PAYMENT_PENDING` | 409 | «Записать оплату» при открытой заявке за то же | `{ paymentId, displayNumber, status, amount, currency }` |
+| `AI_PACK_IN_USE` | 409 | Удаление занятого пакета ИИ | `{ dialogs: number[] }` |
 | `SUBSCRIPTION_PAYMENT_DATE_INVALID` | 400 | `paidAt` в будущем или раньше заявки | — |
 | `SUBSCRIPTION_NO_PAID_PERIOD` | 409 | Смена тарифа без оплаченного остатка | — |
 | `SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT` | 409 | Владелец меняет `CUSTOM` | — |
 | `SUBSCRIPTION_ALREADY_EXISTS` | 409 | Пилот для бренда с подпиской | — |
 | `ONLINE_BOOKING_UNAVAILABLE` | 403 | Онлайн-запись заблокированного бренда | — |
+
+### 8.5 Деньги платформы
+
+Определения - чистые функции `rules/platform-money.rules.ts`. Другие модули админки получают их через
+`BillingDirectoryService` (`BillingDirectoryModule`): `stateByBrands`, `money`, `openPayments`, `expiring`,
+`payingBrandIds`, `findPaymentsByNumber`. Число запросов не зависит от числа бизнесов.
+
+| Что | Как считается |
+| --- | --- |
+| Оплачено деньгами до (`moneyPaidUntil`) | Из событий подписки: конец последней оплаты тарифа, `PLAN_CHANGED` после неё пересчитывает остаток. Подаренные дни (`PERIOD_EXTENDED`) и оплата ИИ не считаются |
+| Платит | `moneyPaidUntil` впереди, и на пробном периоде тоже |
+| На подаренных днях | `moneyPaidUntil` прошёл или его нет, а `paidUntil` впереди |
+| Получено | `PAID`, не `COMPLIMENTARY`, по `paidAt`, отдельно по валютам |
+| Регулярный доход | Цена подписки сегодня, год делится на 12; ИИ - по цене пакета, у своего годового пакета - платёж / 12 |
+| Не продлил | Платил, доступ закончился, и прошло 14 дней после `paidUntil` или стоит «Не продлевает» |
+| Не купил | Не платил, доступ закончился больше 14 дней назад |
 
 ## 9. Напоминания и письма
 
@@ -1009,6 +1048,7 @@ type PaymentNextAction =
 | `billing.subscription-notice-due` | `SubscriptionNoticeService.record` (крон) | 4 напоминания владельцам |
 | `billing.payment-requested` | `PaymentRequestService.create` | инструкция владельцам, заявка на адрес админа |
 | `billing.payment-received` | `PaymentApplicationService.apply` | «Оплата получена» владельцам; при `complimentary` писем нет |
+| `billing.trial-extended` | `SubscriptionTermsService` (`prolong` на триале, `extend-trials`) | нет; админка снимает «Не продлевает» |
 | `billing.custom-plan-requested` | `SubscriptionCustomPlanService.request` | заявка на «Сеть» на адрес админа |
 
 ### 9.3 Получатели
@@ -1052,11 +1092,13 @@ src/modules/billing/
     subscription-plan.service.ts     // смена и назначение тарифа
     subscription-terms.service.ts    // триал, страна, приостановка
     subscription-access.service.ts   // состояние и лимиты из кэша
+    subscription-money.service.ts    // оплачено деньгами до
   payments/
     payment-provider.registry.ts
     offline/ complimentary/          // провайдеры
-    services/                        // чтение, заявки, подтверждение, применение (внутр.), ручные оплаты
-  compute/                     // чистые калькуляторы, без БД и DI
+    services/                        // чтение, заявки, подтверждение, применение (внутр.), ручные оплаты, продление, расчёт даты
+  compute/ rules/              // чистые калькуляторы и правила, без БД и DI
+  directory/billing-directory.module.ts  // подписки и деньги для админки платформы (8.5)
   cache/                       // billing-plans, billing-settings, subscription-state
   usage/billing-usage.module.ts      // использование через StaffService и LocationService
   mail/billing-mail.module.ts        // письма о платежах и окончании доступа, ссылки

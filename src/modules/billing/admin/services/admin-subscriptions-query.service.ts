@@ -5,15 +5,16 @@ import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { SubscriptionStateCalculator } from '../../compute/subscription-state.calculator.js';
 import { AdminSubscriptionsRequestDto } from '../../dto/admin-subscriptions-request.dto.js';
-import { AdminSubscriptionOrderBy } from '../../enums/admin-subscription-order-by.enum.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
 import { AdminSubscriptionItem } from '../../interfaces/admin-subscription-item.interface.js';
+import { PageWindow } from '../../interfaces/page-window.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { SubscriptionAssessmentService } from '../../usage/services/subscription-assessment.service.js';
 import { AdminSubscriptionAssessor } from './admin-subscription-assessor.service.js';
 import { AdminSubscriptionFilter } from './admin-subscription-filter.service.js';
 
@@ -31,6 +32,7 @@ export class AdminSubscriptionsQueryService {
     private readonly settings: BillingSettingsService,
     private readonly filter: AdminSubscriptionFilter,
     private readonly assessor: AdminSubscriptionAssessor,
+    private readonly assessment: SubscriptionAssessmentService,
   ) {}
 
   async search(
@@ -39,34 +41,38 @@ export class AdminSubscriptionsQueryService {
   ): Promise<PaginatedResult<AdminSubscriptionItem>> {
     const where = await this.filter.where(dto);
     if (!where) return { items: [], totalItems: 0 };
-    const direction = dto.orderDirection ?? OrderDirection.DESC;
-    const orderBy: Prisma.SubscriptionOrderByWithRelationInput = {
-      [dto.orderBy ?? AdminSubscriptionOrderBy.ACCESS_ENDS_AT]: direction,
-    };
-    const paging = { skip: (dto.page - 1) * dto.pageSize, take: dto.pageSize };
-
+    const window = { skip: (dto.page - 1) * dto.pageSize, take: dto.pageSize };
     if (!this.hasComputedFilters(dto)) {
-      const { items, totalItems } = await this.subscriptions.search(
-        where,
-        orderBy,
-        direction,
-        paging,
-      );
+      const { items, totalItems } = await this.read(where, dto, now, window);
       return { items: await this.assessor.items(items, now), totalItems };
     }
     // State and limits are computed from dates and usage, so they are filtered in memory.
-    const { items } = await this.subscriptions.search(
-      where,
-      orderBy,
-      direction,
-      {},
-    );
+    const { items } = await this.read(where, dto, now, {});
     const matched = await this.applyComputedFilters(items, dto, now);
-    const page = matched.slice(paging.skip, paging.skip + paging.take);
+    const page = matched.slice(window.skip, window.skip + window.take);
     return {
       items: await this.assessor.items(page, now),
       totalItems: matched.length,
     };
+  }
+
+  private read(
+    where: Prisma.SubscriptionWhereInput,
+    {
+      orderBy,
+      orderDirection: direction = OrderDirection.DESC,
+    }: AdminSubscriptionsRequestDto,
+    now: Date,
+    window: PageWindow,
+  ): Promise<PaginatedResult<SubscriptionWithPlan>> {
+    return orderBy
+      ? this.subscriptions.search(
+          where,
+          { [orderBy]: direction },
+          direction,
+          window,
+        )
+      : this.subscriptions.searchByUrgency(where, now, window);
   }
 
   async findSubscription(
@@ -120,7 +126,7 @@ export class AdminSubscriptionsQueryService {
       : items;
     if (dto.overLimit === undefined && dto.needsCustomPlan === undefined)
       return matched;
-    const assessed = await this.assessor.assess(matched, settings, now);
+    const assessed = await this.assessment.assess(matched, settings, now);
     return matched.filter((s) => {
       const a = assessed.get(s.brandId)!;
       return (

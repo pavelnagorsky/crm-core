@@ -1,23 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import {
-  Prisma,
-  SubscriptionPaymentPurpose,
-  SubscriptionPaymentStatus,
-} from '@prisma/client';
+import { Prisma, SubscriptionPaymentStatus } from '@prisma/client';
 import { AccessService } from '../../../access/services/access.service.js';
-import { BrandService } from '../../../brand/services/brand.service.js';
-import { UserService } from '../../../user/services/user.service.js';
+import { BrandDirectoryService } from '../../../brand/directory/services/brand-directory.service.js';
+import { UserDirectoryService } from '../../../user/directory/services/user-directory.service.js';
 import { AdminSubscriptionsRequestDto } from '../../dto/admin-subscriptions-request.dto.js';
-
-/** Max brand ids taken from a name or owner email search (plan section 8.3). */
-const SEARCH_LIMIT = 500;
 
 /** Turns the admin list filters into the SQL part of the subscription search. */
 @Injectable()
 export class AdminSubscriptionFilter {
   constructor(
-    private readonly brands: BrandService,
-    private readonly users: UserService,
+    private readonly brands: BrandDirectoryService,
+    private readonly users: UserDirectoryService,
     private readonly accessService: AccessService,
   ) {}
 
@@ -38,10 +31,7 @@ export class AdminSubscriptionFilter {
         },
       });
     if (dto.hasPendingPayment !== undefined) {
-      const pending = {
-        purpose: SubscriptionPaymentPurpose.PLAN,
-        status: SubscriptionPaymentStatus.PENDING,
-      };
+      const pending = { status: SubscriptionPaymentStatus.PENDING };
       and.push({
         payments: dto.hasPendingPayment ? { some: pending } : { none: pending },
       });
@@ -58,13 +48,13 @@ export class AdminSubscriptionFilter {
     return { AND: and };
   }
 
-  /** Brands found by name or by an owner email. */
-  private async searchBrandIds(search: string): Promise<string[]> {
-    const [byName, userIds] = await Promise.all([
-      this.brands.findIdsByName(search, SEARCH_LIMIT),
-      this.users.findIdsByEmail(search, SEARCH_LIMIT),
+  /** By name, legal name or taxpayer number of the business, by name, email or phone of its owner. */
+  async searchBrandIds(search: string): Promise<string[]> {
+    const [byBrand, userIds] = await Promise.all([
+      this.brands.search(search),
+      this.users.findIdsByContact(search),
     ]);
     const byOwner = await this.accessService.findBrandIdsOwnedBy(userIds);
-    return [...new Set([...byName, ...byOwner])];
+    return [...new Set([...byBrand, ...byOwner])];
   }
 }

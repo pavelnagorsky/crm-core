@@ -1,35 +1,31 @@
-import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import {
-  AiAddonPaymentKind,
-  AiFeature,
-  BillingPeriod,
-  BillingPlanPricingMode,
   Prisma,
   SubscriptionPayment,
-  SubscriptionPaymentMethod,
   SubscriptionPaymentProvider,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
-import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
-import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { AiAddonService } from '../../addons/services/ai-addon.service.js';
-import { AiPackQuoteCalculator } from '../../compute/ai-pack-quote.calculator.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
-import { PAYMENT_DATE_FUTURE_TOLERANCE_MS } from '../../constants/payment-date-tolerance.js';
 import { AdminAiPaymentInput } from '../../interfaces/admin-ai-payment-input.interface.js';
 import { AdminPaymentInput } from '../../interfaces/admin-payment-input.interface.js';
-import { ComplimentaryExtensionInput } from '../../interfaces/complimentary-extension-input.interface.js';
 import { PaymentToApply } from '../../interfaces/payment-to-apply.interface.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
+import {
+  assertPaidByNow,
+  assertPlanAgreed,
+  paymentPending,
+} from '../../rules/payment-acceptance.rules.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { AiPaymentApplicationService } from './ai-payment-application.service.js';
 import { PaymentApplicationService } from './payment-application.service.js';
+import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
-/** Payments an admin creates already PAID: an offline payment or a free extension. */
+type Tx = Prisma.TransactionClient;
+
+/** Payments an admin creates already PAID: money that came past the requests. */
 @Injectable()
 export class ManualPaymentService {
   constructor(
@@ -37,8 +33,8 @@ export class ManualPaymentService {
     private readonly application: PaymentApplicationService,
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
-    private readonly addons: AiAddonService,
     private readonly aiApplication: AiPaymentApplicationService,
+    private readonly payments: SubscriptionPaymentService,
   ) {}
 
   /** «Записать оплату»: an OFFLINE payment created PAID and applied at once. */
@@ -52,16 +48,17 @@ export class ManualPaymentService {
       this.settings.get(),
       this.plans.findAllCached(),
     ]);
+    const purpose = SubscriptionPaymentPurpose.PLAN;
+    const seen = await this.payments.findPendingByBrand(brandId, purpose);
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      // The price and the limits of «Сеть» are agreed first, by assigning the plan.
-      if (
-        input.plan.pricingMode === BillingPlanPricingMode.CUSTOM &&
-        input.plan.id !== subscription.planId
-      )
-        throw new AppException(
-          ErrorCode.BILLING_PLAN_NOT_AVAILABLE,
-          HttpStatus.CONFLICT,
-        );
+      assertPlanAgreed(input.plan, subscription);
+      await this.assertNoPending(
+        brandId,
+        purpose,
+        seen,
+        input.replacePending,
+        tx,
+      );
       const persist: PaymentToApply['persist'] = (period) =>
         tx.subscriptionPayment.create({
           data: {
@@ -105,42 +102,37 @@ export class ManualPaymentService {
     now = new Date(),
   ): Promise<SubscriptionPayment> {
     const amount = paidAmount(input, now);
-    const { kind, dialogs } = input;
-    const isUpgrade = kind === AiAddonPaymentKind.UPGRADE;
-    const billingPeriod = isUpgrade ? null : input.billingPeriod;
+    const purpose = SubscriptionPaymentPurpose.AI_CLIENT_BOOKING;
+    const seen = await this.payments.findPendingByBrand(brandId, purpose);
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      const terms = await this.addons.termsOf(
+      await this.assertNoPending(
+        brandId,
+        purpose,
+        seen,
+        input.replacePending,
+        tx,
+      );
+      const terms = await this.aiApplication.termsByHand(
         subscription,
-        AiFeature.CLIENT_BOOKING,
+        input,
         tx,
         now,
       );
-      const monthIds = isUpgrade
-        ? AiPackQuoteCalculator.upgradable(terms, dialogs, now).map(
-            ({ id }) => id,
-          )
-        : [];
       return this.aiApplication.apply(
         subscription,
         {
-          terms: {
-            kind,
-            dialogs,
-            billingPeriod,
-            monthIds,
-            paidAt: input.paidAt,
-          },
+          terms,
           persist: (period) =>
             tx.subscriptionPayment.create({
               data: {
                 ...period,
                 subscriptionId: subscription.id,
                 brandId,
-                purpose: SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
-                billingPeriod,
-                addonKind: kind,
-                addonDialogs: dialogs,
-                addonPeriodIds: monthIds,
+                purpose,
+                billingPeriod: terms.billingPeriod,
+                addonKind: terms.kind,
+                addonDialogs: terms.dialogs,
+                addonPeriodIds: terms.monthIds,
                 countryCode: subscription.countryCode,
                 amount,
                 ...recordedByHand(input, now),
@@ -154,75 +146,26 @@ export class ManualPaymentService {
     });
   }
 
-  /** «Продлить без оплаты»: COMPLIMENTARY, amount 0, event PERIOD_EXTENDED. */
-  async extendComplimentary(
+  /**
+   * An open request for the same is a question to the administrator: confirm it or, with `replacePending`, close it by
+   * this payment. `seen` was read before the lock: when the request was paid meanwhile, the same money would come twice.
+   */
+  private async assertNoPending(
     brandId: string,
-    input: ComplimentaryExtensionInput,
-    now = new Date(),
-  ): Promise<SubscriptionPayment> {
-    if ((input.days === undefined) === (input.until === undefined))
-      throw new BadRequestException('Pass exactly one of days and until');
-    const [settings, plans] = await Promise.all([
-      this.settings.get(),
-      this.plans.findAllCached(),
-    ]);
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      if (!subscription.plan)
-        throw new AppException(
-          ErrorCode.SUBSCRIPTION_PLAN_REQUIRED,
-          HttpStatus.CONFLICT,
-        );
-      const pricingCountry = PricingCountryResolver.pricingCountry(
-        plans,
-        subscription.countryCode,
-        settings.defaultCountryCode,
-        now,
-      );
-      const plan = subscription.plan;
-      const billingPeriod = subscription.billingPeriod ?? BillingPeriod.MONTH;
-      const persist: PaymentToApply['persist'] = (period) =>
-        tx.subscriptionPayment.create({
-          data: {
-            ...period,
-            subscriptionId: subscription.id,
-            brandId,
-            planId: plan.id,
-            planName: plan.name,
-            billingPeriod,
-            countryCode: pricingCountry,
-            currency:
-              subscription.customCurrency ??
-              PricingCountryResolver.currency(plans, pricingCountry),
-            amount: MoneyUtils.decimal(0),
-            provider: SubscriptionPaymentProvider.COMPLIMENTARY,
-            status: SubscriptionPaymentStatus.PAID,
-            method: SubscriptionPaymentMethod.NONE,
-            adminNote: input.reason,
-            paidAt: now,
-            confirmedAt: now,
-            confirmedById: input.actor.id,
-            createdById: input.actor.id,
-            createdByRole: input.actor.role,
-          },
-        });
-      const length =
-        input.days !== undefined
-          ? { days: input.days }
-          : {
-              until: TimeUtils.zonedDateStart(
-                input.until!,
-                subscription.timezone,
-              ),
-            };
-      return this.application.apply(
-        subscription,
-        { terms: { planId: plan.id, billingPeriod, paidAt: now }, persist },
-        input.actor,
-        tx,
-        now,
-        length,
-      );
-    });
+    purpose: SubscriptionPaymentPurpose,
+    seen: SubscriptionPayment | null,
+    replacePending: boolean,
+    tx: Tx,
+  ): Promise<void> {
+    const open = await this.payments.findPendingByBrand(brandId, purpose, tx);
+    if (open) {
+      if (replacePending && open.id === seen?.id) return;
+      throw paymentPending(open);
+    }
+    if (!seen) return;
+    const current = await this.payments.findById(seen.id, tx);
+    if (current.status === SubscriptionPaymentStatus.PAID)
+      throw paymentPending(current);
   }
 }
 
@@ -235,11 +178,7 @@ function paidAmount(
   const amount = MoneyUtils.quantize(value);
   if (amount.lte(0))
     throw new BadRequestException('amount must be greater than 0');
-  if (paidAt.getTime() > now.getTime() + PAYMENT_DATE_FUTURE_TOLERANCE_MS)
-    throw new AppException(
-      ErrorCode.SUBSCRIPTION_PAYMENT_DATE_INVALID,
-      HttpStatus.BAD_REQUEST,
-    );
+  assertPaidByNow(paidAt, now);
   return amount;
 }
 

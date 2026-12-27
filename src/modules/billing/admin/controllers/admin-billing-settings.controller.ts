@@ -12,8 +12,10 @@ import { TokenPayload } from '../../../auth/decorators/token-payload.decorator.j
 import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
 import { PlatformAdminGuard } from '../../../auth/guards/platform-admin.guard.js';
 import { BillingSettingsResponseDto } from '../../dto/billing-settings-response.dto.js';
+import { EnforcementPreviewDto } from '../../dto/enforcement-preview.dto.js';
 import { UpdateBillingSettingsDto } from '../../dto/update-billing-settings.dto.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
+import { EnforcementPreviewService } from '../services/enforcement-preview.service.js';
 
 @ApiTags('Billing administration')
 @Controller('admin/billing/settings')
@@ -23,7 +25,10 @@ import { BillingSettingsService } from '../../settings/services/billing-settings
   description: 'Only platform administrators can manage billing',
 })
 export class AdminBillingSettingsController {
-  constructor(private readonly settings: BillingSettingsService) {}
+  constructor(
+    private readonly settings: BillingSettingsService,
+    private readonly enforcement: EnforcementPreviewService,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
@@ -35,6 +40,19 @@ export class AdminBillingSettingsController {
     const settings = await this.settings.get();
     return BaseResponseDto.success(
       BillingSettingsResponseDto.fromEntity(settings),
+    );
+  }
+
+  @Get('enforcement-preview')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Count the businesses that switching the blocking on affects',
+    description: 'As if it were on now, whatever the setting is.',
+  })
+  @ApiOkResponse({ type: ApiResponse(EnforcementPreviewDto) })
+  async enforcementPreview(): Promise<BaseResponseDto<EnforcementPreviewDto>> {
+    return BaseResponseDto.success(
+      EnforcementPreviewDto.of(await this.enforcement.count()),
     );
   }
 

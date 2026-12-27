@@ -14,6 +14,7 @@ import { SubscriptionEventsRequestDto } from '../../dto/subscription-events-requ
 import { SubscriptionEventOrderBy } from '../../enums/subscription-event-order-by.enum.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { SubscriptionEventEntry } from '../../interfaces/subscription-event-entry.interface.js';
+import { MONEY_EVENT_TYPES } from '../../rules/platform-money.rules.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -68,6 +69,19 @@ export class SubscriptionEventService {
       this.db.subscriptionEvent.count({ where }),
     ]);
     return { items, totalItems };
+  }
+
+  /** The events that `moneyPaidUntil` is counted from, in the order of time. */
+  findMoneyEvents(subscriptionIds: string[], at?: Date) {
+    return this.db.subscriptionEvent.findMany({
+      where: {
+        subscriptionId: { in: subscriptionIds },
+        type: { in: MONEY_EVENT_TYPES },
+        createdAt: { lte: at },
+      },
+      select: { brandId: true, type: true, payload: true, createdAt: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
   }
 
   findRecent(

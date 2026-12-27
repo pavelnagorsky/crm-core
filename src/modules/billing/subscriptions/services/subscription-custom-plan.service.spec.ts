@@ -93,9 +93,9 @@ describe('SubscriptionCustomPlanService', () => {
       }),
     );
 
-    await expect(
-      service.request('brand-1', null, owner, now),
-    ).resolves.toBe(true);
+    await expect(service.request('brand-1', null, owner, now)).resolves.toBe(
+      true,
+    );
     expect(recordedEvents(tx)[0].payload).toEqual({});
   });
 
@@ -108,5 +108,34 @@ describe('SubscriptionCustomPlanService', () => {
       errorCode: ErrorCode.SUBSCRIPTION_NOT_STARTED.code,
     });
     expect(events.published).toEqual([]);
+  });
+
+  it('the platform closes the request with a reason; what was asked stays in the history', async () => {
+    const admin = BillingActors.admin('admin-1');
+    given(
+      subscription({
+        customPlanRequestedAt: now,
+        customPlanRequestComment: '12 мастеров',
+      }),
+    );
+    expect(await service.close('brand-1', 'передумали', admin)).toBe(true);
+    expect(tx.subscription.update.mock.calls[0][0].data).toEqual({
+      customPlanRequestedAt: null,
+      customPlanRequestComment: null,
+    });
+    expect(recordedEvents(tx)).toEqual([
+      expect.objectContaining({
+        type: SubscriptionEventType.CUSTOM_PLAN_CLOSED,
+        payload: {
+          requestedAt: now.toISOString(),
+          comment: '12 мастеров',
+          reason: 'передумали',
+        },
+      }),
+    ]);
+
+    given(subscription());
+    expect(await service.close('brand-1', 'передумали', admin)).toBe(false);
+    expect(tx.subscription.update).toHaveBeenCalledTimes(1);
   });
 });

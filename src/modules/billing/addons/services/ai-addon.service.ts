@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, SubscriptionEventType } from '@prisma/client';
+import { Prisma, Subscription, SubscriptionEventType } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { isUniqueViolationOf } from '../../../../shared/database/errors/unique-violation.js';
 import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
@@ -16,6 +16,7 @@ import { AiAddonTerms } from '../../interfaces/ai-addon-terms.interface.js';
 import { AiDialogsGift } from '../../interfaces/ai-dialogs-gift.interface.js';
 import { AiOwnTerms } from '../../interfaces/ai-own-terms.interface.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
+import { PaidAiTerms } from '../../interfaces/paid-ai-terms.interface.js';
 import { PaidAiFeature } from '../../interfaces/paid-ai-feature.type.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
@@ -276,6 +277,72 @@ export class AiAddonService {
         tx,
       );
     });
+  }
+
+  /**
+   * What the regular income from the AI is counted by, for the businesses with an unfinished month paid with money. Two
+   * queries for all of them.
+   */
+  async findPaid(
+    subscriptions: readonly Pick<Subscription, 'brandId' | 'countryCode'>[],
+    feature: PaidAiFeature,
+    now = new Date(),
+  ): Promise<PaidAiTerms[]> {
+    const brandIds = subscriptions.map(({ brandId }) => brandId);
+    const [months, addons] = await Promise.all([
+      this.db.aiAddonPeriod.findMany({
+        where: {
+          brandId: { in: brandIds },
+          feature,
+          endsAt: { gt: now },
+          paymentId: { not: null },
+        },
+        select: {
+          brandId: true,
+          dialogs: true,
+          payment: {
+            select: { billingPeriod: true, currency: true, amount: true },
+          },
+        },
+        orderBy: { startsAt: 'desc' },
+      }),
+      this.db.aiAddon.findMany({
+        where: { brandId: { in: brandIds }, feature },
+        select: { brandId: true, customDialogs: true, customPrice: true },
+      }),
+    ]);
+    // From the last to the first: the first one stays.
+    const monthOf = new Map(months.map((month) => [month.brandId, month]));
+    const addonOf = new Map(addons.map((addon) => [addon.brandId, addon]));
+    return subscriptions.flatMap((subscription) => {
+      const month = monthOf.get(subscription.brandId);
+      return month?.payment
+        ? [
+            {
+              subscription,
+              addon: addonOf.get(subscription.brandId) ?? null,
+              month: { ...month, payment: month.payment },
+            },
+          ]
+        : [];
+    });
+  }
+
+  /** How many businesses have an unfinished month of each size, the months given for free too. */
+  async countByPack(
+    feature: PaidAiFeature,
+    now = new Date(),
+    tx: Tx = this.db,
+  ): Promise<Map<number, number>> {
+    const rows = await tx.aiAddonPeriod.findMany({
+      where: { feature, endsAt: { gt: now }, brand: ACTIVE_BRAND_WHERE },
+      select: { dialogs: true, brandId: true },
+      distinct: ['dialogs', 'brandId'],
+    });
+    const counts = new Map<number, number>();
+    for (const { dialogs } of rows)
+      counts.set(dialogs, (counts.get(dialogs) ?? 0) + 1);
+    return counts;
   }
 
   /** Businesses whose trial or a paid month ends inside the window, with their terms. */

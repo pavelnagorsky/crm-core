@@ -1,7 +1,7 @@
 import { BillingPeriod, Prisma } from '@prisma/client';
 import { countryDefault } from '../../../shared/geo/country-defaults.js';
-import { AiAddonTerms } from '../interfaces/ai-addon-terms.interface.js';
 import { AiPackOffer } from '../interfaces/ai-pack-offer.interface.js';
+import { AiPackTerms } from '../interfaces/ai-pack-terms.interface.js';
 import { AiPackWithPrices } from '../interfaces/ai-pack-with-prices.interface.js';
 
 /** Packs of dialogues and their prices for a business. A country without prices has none: it writes to us. */
@@ -11,7 +11,7 @@ export class AiPackOfferResolver {
   /** On sale today, from the smallest; the pack agreed for the business is among them. */
   static offers(
     packs: readonly AiPackWithPrices[],
-    terms: AiAddonTerms,
+    terms: AiPackTerms,
   ): AiPackOffer[] {
     const own = AiPackOfferResolver.own(packs, terms);
     return [
@@ -25,7 +25,7 @@ export class AiPackOfferResolver {
   /** What a pack costs, on sale or not; null: nobody sells it. */
   static find(
     packs: readonly AiPackWithPrices[],
-    terms: AiAddonTerms,
+    terms: AiPackTerms,
     dialogs: number,
   ): AiPackOffer | null {
     const own = AiPackOfferResolver.own(packs, terms);
@@ -37,7 +37,7 @@ export class AiPackOfferResolver {
   /** An own pack is sold by the month: the price of a year is agreed by hand. */
   private static own(
     packs: readonly AiPackWithPrices[],
-    { addon, subscription: { countryCode } }: AiAddonTerms,
+    { addon, subscription: { countryCode } }: AiPackTerms,
   ): AiPackOffer | null {
     if (!addon?.customDialogs || !addon.customPrice) return null;
     const listed = packs
@@ -55,7 +55,7 @@ export class AiPackOfferResolver {
 
   private static listed(
     { dialogs, prices }: AiPackWithPrices,
-    { subscription: { countryCode } }: AiAddonTerms,
+    { subscription: { countryCode } }: AiPackTerms,
   ): AiPackOffer {
     const here = prices.filter((price) => price.countryCode === countryCode);
     const amount = (period: BillingPeriod): Prisma.Decimal | null =>

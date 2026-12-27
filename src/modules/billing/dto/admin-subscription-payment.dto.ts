@@ -21,6 +21,14 @@ export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   confirmedAt: Date | null;
 
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description: 'When the payment details were sent to the client',
+  })
+  detailsSentAt: Date | null;
+
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   createdById: string | null;
 
@@ -47,6 +55,7 @@ export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
         externalId: payment.externalId,
         adminNote: payment.adminNote,
         confirmedAt: payment.confirmedAt,
+        detailsSentAt: payment.detailsSentAt,
         createdById: payment.createdById,
         confirmedById: payment.confirmedById,
         providerData: payment.providerData ?? null,

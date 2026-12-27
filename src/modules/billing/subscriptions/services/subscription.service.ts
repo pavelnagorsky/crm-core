@@ -99,11 +99,25 @@ export class SubscriptionService {
     return row?.brandId ?? null;
   }
 
-  findManyByPlan(planId: string): Promise<SubscriptionWithPlan[]> {
+  /** Every business that has a subscription. */
+  async findBrandIds(): Promise<Set<string>> {
+    const rows = await this.db.subscription.findMany({
+      select: { brandId: true },
+    });
+    return new Set(rows.map(({ brandId }) => brandId));
+  }
+
+  findMany(
+    where: Prisma.SubscriptionWhereInput,
+  ): Promise<SubscriptionWithPlan[]> {
     return this.db.subscription.findMany({
-      where: { planId },
+      where,
       include: SUBSCRIPTION_WITH_PLAN_INCLUDE,
     });
+  }
+
+  findManyByPlan(planId: string): Promise<SubscriptionWithPlan[]> {
+    return this.findMany({ planId });
   }
 
   async countByPlan(): Promise<Map<string, number>> {
@@ -144,5 +158,50 @@ export class SubscriptionService {
       this.db.subscription.count({ where }),
     ]);
     return { items, totalItems };
+  }
+
+  /**
+   * Whose access ends next is first, then the ended ones from the latest. Two sorts in one list: Prisma has no order for
+   * it, so the page is put together from both parts.
+   */
+  async searchByUrgency(
+    where: Prisma.SubscriptionWhereInput,
+    now: Date,
+    { skip = 0, take }: PageWindow,
+  ): Promise<PaginatedResult<SubscriptionWithPlan>> {
+    const ahead = { AND: [where, { accessEndsAt: { gt: now } }] };
+    const ended = { AND: [where, { accessEndsAt: { lte: now } }] };
+    const [aheadItems, aheadCount, endedCount] = await this.db.$transaction([
+      this.db.subscription.findMany({
+        where: ahead,
+        include: SUBSCRIPTION_WITH_PLAN_INCLUDE,
+        orderBy: stableOrderBy(
+          { accessEndsAt: OrderDirection.ASC },
+          OrderDirection.ASC,
+        ),
+        skip,
+        take,
+      }),
+      this.db.subscription.count({ where: ahead }),
+      this.db.subscription.count({ where: ended }),
+    ]);
+    const left = take === undefined ? undefined : take - aheadItems.length;
+    const endedItems =
+      left === 0
+        ? []
+        : await this.db.subscription.findMany({
+            where: ended,
+            include: SUBSCRIPTION_WITH_PLAN_INCLUDE,
+            orderBy: stableOrderBy(
+              { accessEndsAt: OrderDirection.DESC },
+              OrderDirection.DESC,
+            ),
+            skip: Math.max(0, skip - aheadCount),
+            take: left,
+          });
+    return {
+      items: [...aheadItems, ...endedItems],
+      totalItems: aheadCount + endedCount,
+    };
   }
 }

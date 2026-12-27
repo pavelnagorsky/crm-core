@@ -82,6 +82,7 @@ export class AdminClientAiService {
         method: dto.method,
         reference: dto.reference ?? null,
         adminNote: dto.adminNote ?? null,
+        replacePending: dto.replacePending ?? false,
         actor: BillingActors.admin(actorId),
       },
       now,

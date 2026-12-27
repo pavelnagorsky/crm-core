@@ -12,8 +12,6 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
   APPLIED_PERIOD,
-  minsk,
-  paidSubscription,
   PaymentMocks,
   paymentMocks,
   pendingPayment,
@@ -37,7 +35,7 @@ describe('ManualPaymentService', () => {
       m.settings as never,
       m.plans as never,
       {} as never,
-      {} as never,
+      m.payments,
     );
   });
 
@@ -51,6 +49,7 @@ describe('ManualPaymentService', () => {
       method: SubscriptionPaymentMethod.BANK_TRANSFER,
       reference: 'pp-17',
       adminNote: null,
+      replacePending: true,
       actor: admin,
       ...overrides,
     });
@@ -89,9 +88,9 @@ describe('ManualPaymentService', () => {
     });
 
     it.each([START_PLAN, PRO_PLAN])('closes the open request', async (plan) => {
-      m.tx.subscriptionPayment.findFirst.mockResolvedValue(
-        pendingPayment({ id: 'pay-old' }),
-      );
+      const open = pendingPayment({ id: 'pay-old' });
+      m.db.subscriptionPayment.findFirst.mockResolvedValue(open);
+      m.tx.subscriptionPayment.findFirst.mockResolvedValue(open);
       await service.recordPayment('brand-1', input({ plan }), now);
       expect(m.tx.subscriptionPayment.update).toHaveBeenCalledWith({
         where: { id: 'pay-old' },
@@ -134,87 +133,6 @@ describe('ManualPaymentService', () => {
         errorCode: ErrorCode.SUBSCRIPTION_PAYMENT_DATE_INVALID.code,
       });
       expect(m.tx.subscriptionPayment.create).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('extendComplimentary', () => {
-    it('needs exactly one of days and until', async () => {
-      await expect(
-        service.extendComplimentary(
-          'brand-1',
-          { reason: 'x', actor: admin },
-          now,
-        ),
-      ).rejects.toBeInstanceOf(BadRequestException);
-      await expect(
-        service.extendComplimentary(
-          'brand-1',
-          { days: 3, until: '2027-01-01', reason: 'x', actor: admin },
-          now,
-        ),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it('needs a plan', async () => {
-      m.subscriptions.lockOrThrow.mockResolvedValue(
-        paidSubscription({ planId: null, plan: null }),
-      );
-      await expect(
-        service.extendComplimentary(
-          'brand-1',
-          { days: 3, reason: 'x', actor: admin },
-          now,
-        ),
-      ).rejects.toMatchObject({
-        errorCode: ErrorCode.SUBSCRIPTION_PLAN_REQUIRED.code,
-      });
-    });
-
-    it('creates a zero COMPLIMENTARY payment and extends by days', async () => {
-      m.tx.subscriptionPayment.findFirst.mockResolvedValue(pendingPayment());
-      await service.extendComplimentary(
-        'brand-1',
-        { days: 10, reason: 'outage', actor: admin },
-        now,
-      );
-
-      const { data } = m.tx.subscriptionPayment.create.mock.calls[0][0];
-      expect(data).toMatchObject({
-        provider: SubscriptionPaymentProvider.COMPLIMENTARY,
-        status: SubscriptionPaymentStatus.PAID,
-        method: SubscriptionPaymentMethod.NONE,
-        planId: 'start',
-        currency: 'BYN',
-        adminNote: 'outage',
-        paidAt: now,
-        periodStart: APPLIED_PERIOD.periodStart,
-        periodEnd: APPLIED_PERIOD.periodEnd,
-      });
-      expect(m.periods.project.mock.calls[0][4]).toEqual({ days: 10 });
-      expect(data.amount.toFixed(2)).toBe('0.00');
-      // A gift leaves the open request: it is still to be paid.
-      expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
-      expect(m.periods.applyPayment.mock.calls[0][5]).toEqual({ days: 10 });
-      expect(m.publisher.publish.mock.calls[0][2]).toMatchObject({
-        data: { complimentary: true },
-      });
-    });
-
-    it('extends to a local date and uses the custom currency', async () => {
-      m.subscriptions.lockOrThrow.mockResolvedValue(
-        paidSubscription({ customCurrency: 'USD' }),
-      );
-      await service.extendComplimentary(
-        'brand-1',
-        { until: '2027-02-01', reason: 'deal', actor: admin },
-        now,
-      );
-      expect(
-        m.tx.subscriptionPayment.create.mock.calls[0][0].data.currency,
-      ).toBe('USD');
-      expect(m.periods.applyPayment.mock.calls[0][5]).toEqual({
-        until: minsk('2027-02-01'),
-      });
     });
   });
 });

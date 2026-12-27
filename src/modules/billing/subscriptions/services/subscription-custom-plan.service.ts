@@ -10,7 +10,7 @@ import { SubscriptionService } from './subscription.service.js';
 
 /**
  * Owner request for the «Сеть» plan: the platform picks the terms and sends an invoice. One open
- * request per subscription; the admin closes it by assigning a CUSTOM plan.
+ * request per subscription; the admin closes it by assigning a CUSTOM plan or with a reason.
  */
 @Injectable()
 export class SubscriptionCustomPlanService {
@@ -49,6 +49,33 @@ export class SubscriptionCustomPlanService {
         subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
         data: { subscriptionId: subscription.id, comment },
       });
+      return true;
+    });
+  }
+
+  /** The platform closes the request without a plan. False when none is open. */
+  close(
+    brandId: string,
+    reason: string,
+    actor: BillingActor,
+  ): Promise<boolean> {
+    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      if (!subscription.customPlanRequestedAt) return false;
+      await tx.subscription.update({
+        where: { id: subscription.id },
+        data: { customPlanRequestedAt: null, customPlanRequestComment: null },
+      });
+      await this.events.record(
+        subscription,
+        SubscriptionEventType.CUSTOM_PLAN_CLOSED,
+        actor,
+        {
+          requestedAt: subscription.customPlanRequestedAt,
+          comment: subscription.customPlanRequestComment ?? undefined,
+          reason,
+        },
+        tx,
+      );
       return true;
     });
   }

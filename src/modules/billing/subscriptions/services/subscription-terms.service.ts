@@ -1,12 +1,18 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma, Subscription, SubscriptionEventType } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { AccessDatesCalculator } from '../../compute/access-dates.calculator.js';
 import { BillingPeriodCalculator } from '../../compute/billing-period.calculator.js';
 import { AI_FEATURES } from '../../constants/ai-features.js';
+import { BillingActors } from '../../constants/billing-actors.js';
 import { GRACE_EXTENSION_RESET } from '../../constants/grace-extension-reset.js';
+import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
+import { SubscriptionTrialExtended } from '../../events/billing.events.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
+import { ComplimentaryLength } from '../../interfaces/complimentary-length.type.js';
+import { ProlongInput } from '../../interfaces/prolong-input.interface.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
 import { PlanAiFeature } from '../../interfaces/plan-ai-feature.type.js';
 import { SubscriptionService } from './subscription.service.js';
@@ -20,30 +26,40 @@ export class SubscriptionTermsService {
     private readonly db: DatabaseService,
     private readonly subscriptions: SubscriptionService,
     private readonly events: SubscriptionEventService,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
-  /** +days to the trial; an ended trial is extended from today. */
+  /** The caller has locked the row. An ended trial goes on from today. */
   extendTrial(
-    brandId: string,
-    days: number,
-    reason: string,
-    actor: BillingActor,
+    subscription: Subscription,
+    length: ComplimentaryLength,
+    { days, until, reason, actor }: ProlongInput,
+    tx: Tx,
     now = new Date(),
   ): Promise<Subscription> {
-    return this.subscriptions.withLock(brandId, (subscription, tx) => {
-      const tz = subscription.timezone;
-      const base =
-        subscription.trialEndsAt > now
-          ? subscription.trialEndsAt
-          : BillingPeriodCalculator.dayStart(now, tz);
-      return this.writeTrialEnd(
-        subscription,
-        TimeUtils.addDaysInTz(base, days, tz),
-        actor,
-        tx,
-        { days, reason },
-      );
-    });
+    return this.writeTrialEnd(
+      subscription,
+      this.extendedTrialEnd(subscription, length, now),
+      actor,
+      tx,
+      { days, until, reason },
+    );
+  }
+
+  /** When a trial made longer would end. */
+  extendedTrialEnd(
+    subscription: Subscription,
+    length: ComplimentaryLength,
+    now = new Date(),
+  ): Date {
+    const { periodStart, periodEnd } = BillingPeriodCalculator.extendedTrial(
+      subscription,
+      now,
+      length,
+    );
+    if (periodEnd <= periodStart)
+      throw new BadRequestException('The period must end after it starts');
+    return periodEnd;
   }
 
   /**
@@ -208,6 +224,15 @@ export class SubscriptionTermsService {
       { ...payload, trialEndsAtBefore: subscription.trialEndsAt, trialEndsAt },
       tx,
     );
+    await this.publisher.publish(tx, SubscriptionTrialExtended, {
+      brandId: subscription.brandId,
+      actor: BillingActors.audit(actor),
+      subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
+      data: {
+        subscriptionId: subscription.id,
+        trialEndsAt: trialEndsAt.toISOString(),
+      },
+    });
     return updated;
   }
 }

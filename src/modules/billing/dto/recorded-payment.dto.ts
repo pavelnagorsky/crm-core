@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BillingPeriod, SubscriptionPaymentMethod } from '@prisma/client';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsOptional,
@@ -57,4 +58,12 @@ export class RecordedPaymentDto {
   @IsString()
   @MaxLength(2000)
   adminNote?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Cancels the open request for the same. Without it such a request answers SUBSCRIPTION_PAYMENT_PENDING',
+  })
+  @IsOptional()
+  @IsBoolean()
+  replacePending?: boolean;
 }
