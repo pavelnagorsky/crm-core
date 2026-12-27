@@ -2,6 +2,7 @@
 export enum EmailTemplate {
   CONFIRM_EMAIL = 'confirm-email',
   RESET_PASSWORD = 'reset-password',
+  PASSWORD_HELP = 'password-help',
   ACCESS_INVITATION = 'access-invitation',
   BOOKING_CONFIRMED = 'booking-confirmed',
   BOOKING_PENDING = 'booking-pending',

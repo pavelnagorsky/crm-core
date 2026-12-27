@@ -51,6 +51,20 @@ export const ErrorCode = {
 
   // user
   USER_NOT_FOUND: { code: 'USER_NOT_FOUND', message: 'User not found' },
+  USER_HAS_NO_EMAIL: {
+    code: 'USER_HAS_NO_EMAIL',
+    message: 'The user has no email',
+  },
+  CANNOT_END_OWN_SESSIONS: {
+    code: 'CANNOT_END_OWN_SESSIONS',
+    message: 'You cannot end your own sessions here',
+  },
+
+  // platform admin
+  ATTENTION_CANNOT_BE_SNOOZED: {
+    code: 'ATTENTION_CANNOT_BE_SNOOZED',
+    message: 'This is to be done or closed, not put off',
+  },
 
   // brand / locations
   BUSINESS_HAS_OPEN_BOOKINGS: {
@@ -1162,7 +1176,15 @@ export const ErrorCode = {
   },
   SUBSCRIPTION_PAYMENT_NOT_CANCELABLE: {
     code: 'SUBSCRIPTION_PAYMENT_NOT_CANCELABLE',
-    message: 'Only a pending payment can be canceled',
+    message: 'This payment request is already closed',
+  },
+  SUBSCRIPTION_PAYMENT_NOT_OPEN: {
+    code: 'SUBSCRIPTION_PAYMENT_NOT_OPEN',
+    message: 'This payment request is not waiting for the money any more',
+  },
+  SUBSCRIPTION_PAYMENT_PENDING: {
+    code: 'SUBSCRIPTION_PAYMENT_PENDING',
+    message: 'The business has a request to pay for the same',
   },
   SUBSCRIPTION_PAYMENT_DATE_INVALID: {
     code: 'SUBSCRIPTION_PAYMENT_DATE_INVALID',
@@ -1679,6 +1701,10 @@ export const ErrorCode = {
   AI_PACK_NOT_AVAILABLE: {
     code: 'AI_PACK_NOT_AVAILABLE',
     message: 'This pack of dialogues has no price for the business',
+  },
+  AI_PACK_IN_USE: {
+    code: 'AI_PACK_IN_USE',
+    message: 'Businesses use this pack of dialogues, it can only go off sale',
   },
   AI_QUOTE_CHANGED: {
     code: 'AI_QUOTE_CHANGED',

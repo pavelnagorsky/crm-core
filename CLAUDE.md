@@ -92,6 +92,12 @@ modules reach it through that module's exported facade or service:
 **Never query another domain's tables directly.** If bookings needs shift or calendar event data, it calls
 `CalendarFacade` or `StaffService`, never touches those tables itself.
 
+**One exception, reading only:** the lists of the admin panel join tables of several domains in one SQL (`User` with
+memberships and invitations), otherwise they cannot be filtered, sorted and paged. Such queries live only in
+`platform-users/queries` and `platform-activity/queries` and write nothing (crm-frontend
+`docs/admin-panel-tech-plan.md`, 4.1). Everything else reads through the directory services (`<module>/directory/`):
+small modules with no other imports, one query per call over an array of ids.
+
 **`CalendarCalculator` is a private computation helper for `CalendarModule` only.** No other module imports or
 injects it. Slot/availability logic is exposed through `CalendarFacade` as the public API.
 

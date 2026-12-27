@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, SignInMethod } from '@prisma/client';
+import { Prisma, SignInMethod, UserSignIn } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import {
@@ -29,6 +29,29 @@ export class UserSignInsService {
       },
     });
     await this.users.markSeen(userId, new Date(), tx);
+  }
+
+  /** Sign-ins of the person within the retention time, the newest first. */
+  async history(
+    userId: string,
+    page: number,
+    pageSize: number,
+    now = new Date(),
+  ): Promise<{ items: UserSignIn[]; totalItems: number }> {
+    const where = {
+      userId,
+      createdAt: { gte: new Date(now.getTime() - SIGN_IN_RETENTION_MS) },
+    };
+    const [items, totalItems] = await Promise.all([
+      this.db.userSignIn.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.db.userSignIn.count({ where }),
+    ]);
+    return { items, totalItems };
   }
 
   async purgeExpired(now = new Date()): Promise<number> {

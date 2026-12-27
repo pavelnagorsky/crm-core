@@ -148,8 +148,20 @@ describe('EmailRenderer', () => {
         analyticsUrl: null,
         revenues: [{ ...week.revenues[0], change: null }],
         locations: [
-          { name: 'Центр', url: 'https://k.by/c', revenue: '10,00 BYN', visits: 1, load: 64 },
-          { name: 'Север', url: 'https://k.by/n', revenue: '0,00 BYN', visits: 0, load: null },
+          {
+            name: 'Центр',
+            url: 'https://k.by/c',
+            revenue: '10,00 BYN',
+            visits: 1,
+            load: 64,
+          },
+          {
+            name: 'Север',
+            url: 'https://k.by/n',
+            revenue: '0,00 BYN',
+            visits: 0,
+            load: null,
+          },
         ],
       });
       const body = text(email.html);
@@ -751,7 +763,7 @@ describe('EmailRenderer', () => {
       const email = renderer.render(EmailTemplate.AI_PAUSED, {
         feature: 'TEAM_ASSISTANT',
         limit: 10,
-        actionLink: 'https://klendo.by/admin/billing/settings',
+        actionLink: 'https://klendo.by/admin/settings',
       });
       expect(email.subject).toContain('ИИ на паузе до полуночи');
       expect(email.html).toContain('ИИ в боте для команды');
@@ -764,7 +776,7 @@ describe('EmailRenderer', () => {
         feature: 'CLIENT_BOOKING',
         variant: 'TRIALS_PAUSED',
         limit: 20,
-        actionLink: 'https://klendo.by/admin/billing/settings',
+        actionLink: 'https://klendo.by/admin/settings',
       });
       expect(email.subject).toContain('половина дневного лимита');
       expect(email.html).toContain('ИИ для клиентов');
@@ -841,8 +853,7 @@ describe('EmailRenderer', () => {
         {
           ...billing,
           recipientFirstName: null,
-          actionLink:
-            'https://klendo.by/admin/billing/payments?search=KL-000123',
+          actionLink: 'https://klendo.by/admin/payments?search=KL-000123',
           paymentNumber: 'KL-000123',
           ownerEmail: 'owner@example.test',
           comment: 'Позвоните после 18:00',
@@ -857,7 +868,7 @@ describe('EmailRenderer', () => {
     const customPlan = {
       ...billing,
       recipientFirstName: null,
-      actionLink: 'https://klendo.by/admin/billing/subscriptions/b1',
+      actionLink: 'https://klendo.by/admin/businesses/b1?tab=subscription',
       ownerName: 'Анна Петрова',
       ownerEmail: 'anna@example.test',
       ownerPhone: '+375291234567',

@@ -14,6 +14,7 @@ import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import { EmailSearchRequestDto } from '../dto/email-search-request.dto.js';
 import { EmailMessageOrderBy } from '../enums/email-message-order-by.enum.js';
+import { EmailTemplate } from '../enums/email-template.enum.js';
 import { EmailAttemptFailure } from '../interfaces/email-attempt-failure.interface.js';
 import { EmailDeliveryResult } from '../interfaces/email-delivery-result.interface.js';
 import { EmailFilter } from '../interfaces/email-filter.interface.js';
@@ -321,6 +322,24 @@ export class EmailLogService {
       _count: { _all: true },
     });
     return new Map(rows.map((row) => [row.status, row._count._all]));
+  }
+
+  /** When the last of these emails went out to each business. */
+  async lastSentByBrand(
+    brandIds: string[],
+    templates: EmailTemplate[],
+  ): Promise<Map<string, Date>> {
+    if (!brandIds.length) return new Map();
+    const rows = await this.db.emailMessage.groupBy({
+      by: ['brandId'],
+      where: {
+        brandId: { in: brandIds },
+        template: { in: templates },
+        sentAt: { not: null },
+      },
+      _max: { sentAt: true },
+    });
+    return new Map(rows.map((row) => [row.brandId!, row._max.sentAt!]));
   }
 
   findMany(ids: string[]): Promise<EmailMessage[]> {

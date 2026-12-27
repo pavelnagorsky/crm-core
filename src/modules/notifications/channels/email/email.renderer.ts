@@ -22,6 +22,7 @@ const BRAND_BUTTON_COLOR = '#1C252E';
 const PLATFORM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.CONFIRM_EMAIL,
   EmailTemplate.RESET_PASSWORD,
+  EmailTemplate.PASSWORD_HELP,
   EmailTemplate.SUBSCRIPTION_TRIAL_ENDING,
   EmailTemplate.SUBSCRIPTION_PERIOD_ENDING,
   EmailTemplate.SUBSCRIPTION_ACCESS_ENDED,

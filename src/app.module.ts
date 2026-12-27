@@ -74,6 +74,11 @@ import { ClientBotBookingModule } from './modules/client-bot-booking/client-bot-
 import { ClientBotConversationsModule } from './modules/client-bot-conversations/client-bot-conversations.module.js';
 import { ClientBotDialogsModule } from './modules/client-bot-dialogs/client-bot-dialogs.module.js';
 import { TelegramModule } from './modules/telegram/telegram.module.js';
+import { PlatformNotesModule } from './modules/platform-notes/platform-notes.module.js';
+import { PlatformUsersModule } from './modules/platform-users/platform-users.module.js';
+import { PlatformActivityModule } from './modules/platform-activity/platform-activity.module.js';
+import { PlatformBusinessesModule } from './modules/platform-businesses/platform-businesses.module.js';
+import { PlatformOverviewModule } from './modules/platform-overview/platform-overview.module.js';
 
 @Module({
   imports: [
@@ -159,6 +164,11 @@ import { TelegramModule } from './modules/telegram/telegram.module.js';
     AiSpendingReportModule,
     ClientAiModule,
     AssistantChatModule,
+    PlatformNotesModule,
+    PlatformUsersModule,
+    PlatformActivityModule,
+    PlatformBusinessesModule,
+    PlatformOverviewModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

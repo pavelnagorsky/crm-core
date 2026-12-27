@@ -7,6 +7,7 @@ const SECRETS = 'секреты';
 const MONEY = 'деньги и удаление';
 const SERVICE = 'служебное';
 const GUEST = 'действия гостя на странице записи';
+const PEOPLE = 'чужие учётные записи';
 
 /**
  * Closed to the platform admin's AI agent whatever it is asked: it reads other people's texts (support requests,
@@ -176,6 +177,21 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     template: '/admin/billing/payments/{id}/cancel',
     reason: MONEY,
   },
+  {
+    method: 'POST',
+    template: '/admin/billing/payments/{id}/details-sent',
+    reason: MONEY,
+  },
+  {
+    method: 'GET',
+    template: '/admin/billing/payments/export',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/subscriptions/{brandId}/custom-plan/close',
+    reason: MONEY,
+  },
   // The payment details owners pay to and the admin's payment email.
   { method: 'PUT', template: '/admin/billing/settings', reason: MONEY },
   // Private talks of clients: only their salon reads them and answers.
@@ -230,6 +246,25 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
   },
   { method: 'PUT', template: '/admin/ai-packs', reason: MONEY },
   { method: 'DELETE', template: '/brands/{brandId}', reason: MONEY },
+  // «Тестовый» takes a business out of the money of the platform.
+  {
+    method: 'PATCH',
+    template: '/admin/platform/businesses/{brandId}/profile',
+    reason: MONEY,
+  },
+  // Ending sessions and letters to people.
+  {
+    method: 'POST',
+    template: '/admin/platform/users',
+    prefix: true,
+    reason: PEOPLE,
+  },
+  // Devices and times of a person's sign-ins.
+  {
+    method: 'GET',
+    template: '/admin/platform/users/{id}/sign-ins',
+    reason: SECRETS,
+  },
   { method: '*', template: '/health', prefix: true, reason: SERVICE },
   { method: '*', template: '/metrics', prefix: true, reason: SERVICE },
   { method: '*', template: '/webhooks', prefix: true, reason: SERVICE },

@@ -47,16 +47,6 @@ export class UserService {
     });
   }
 
-  /** Ids of users whose email contains the text, for admin searches. */
-  async findIdsByEmail(search: string, take = 500): Promise<string[]> {
-    const rows = await this.db.user.findMany({
-      where: { email: { contains: search, mode: 'insensitive' } },
-      select: { id: true },
-      take,
-    });
-    return rows.map((row) => row.id);
-  }
-
   create(data: Prisma.UserCreateInput): Promise<User> {
     return this.db.user.create({ data });
   }

@@ -10,18 +10,30 @@ export const OPEN_OPERATIONS: ReadonlySet<string> = new Set([
   'POST /admin/billing/plans/{id}/prices',
   'DELETE /admin/billing/plans/{id}/prices/{priceId}',
   'POST /admin/billing/plans/{id}/restore',
+  'POST /admin/billing/payments/{id}/preview',
   'POST /admin/billing/subscriptions/extend-trials',
   'PUT /admin/billing/subscriptions/{brandId}/ai/{feature}',
   'PUT /admin/billing/subscriptions/{brandId}/country',
-  'POST /admin/billing/subscriptions/{brandId}/extend',
-  'POST /admin/billing/subscriptions/{brandId}/extend-trial',
+  'POST /admin/billing/subscriptions/{brandId}/payments/preview',
   'PUT /admin/billing/subscriptions/{brandId}/plan',
+  'POST /admin/billing/subscriptions/{brandId}/prolong',
   'POST /admin/billing/subscriptions/{brandId}/resume',
   'POST /admin/billing/subscriptions/{brandId}/start',
   'POST /admin/billing/subscriptions/{brandId}/suspend',
 
   'DELETE /admin/feedback/{id}',
   'PATCH /admin/feedback/{id}',
+
+  'DELETE /admin/platform/attention/snooze',
+  'PUT /admin/platform/attention/snooze',
+
+  'DELETE /admin/platform/businesses/{brandId}/not-renewing',
+  'PUT /admin/platform/businesses/{brandId}/not-renewing',
+
+  'DELETE /admin/platform/notes/{id}',
+  'PATCH /admin/platform/notes/{id}',
+  'POST /admin/platform/notes',
+  'POST /admin/platform/notes/{id}/done',
 
   'POST /admin/notifications/emails/cancel',
   'POST /admin/notifications/emails/retry',
