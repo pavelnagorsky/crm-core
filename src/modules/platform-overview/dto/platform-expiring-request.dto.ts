@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
 
-export class ExpiringRequestDto {
+export class PlatformExpiringRequestDto {
   @ApiProperty({ type: Number, default: 30, required: false })
   @IsOptional()
   @Type(() => Number)

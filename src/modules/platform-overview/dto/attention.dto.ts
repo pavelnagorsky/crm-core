@@ -1,18 +1,18 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { PlatformAttentionReason } from '@prisma/client';
 import { AttentionReport } from '../interfaces/attention-report.interface.js';
-import { AttentionItemDto } from './attention-item.dto.js';
+import { PlatformAttentionItemDto } from './platform-attention-item.dto.js';
 
 export class AttentionDto {
-  @ApiProperty({ type: () => AttentionItemDto, isArray: true })
-  today: AttentionItemDto[];
+  @ApiProperty({ type: () => PlatformAttentionItemDto, isArray: true })
+  today: PlatformAttentionItemDto[];
 
   @ApiProperty({
-    type: () => AttentionItemDto,
+    type: () => PlatformAttentionItemDto,
     isArray: true,
     description: '«Присмотреться»',
   })
-  watch: AttentionItemDto[];
+  watch: PlatformAttentionItemDto[];
 
   @ApiProperty({ description: 'How many reasons are put off' })
   snoozed: number;
@@ -28,10 +28,10 @@ export class AttentionDto {
   static fromReport(report: AttentionReport): AttentionDto {
     return Object.assign(new AttentionDto(), {
       today: report.today.map((line) =>
-        AttentionItemDto.fromLine(line, report),
+        PlatformAttentionItemDto.fromLine(line, report),
       ),
       watch: report.watch.map((line) =>
-        AttentionItemDto.fromLine(line, report),
+        PlatformAttentionItemDto.fromLine(line, report),
       ),
       snoozed: report.snoozed.length,
       failed: report.failed,

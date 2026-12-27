@@ -28,7 +28,7 @@ import { PlatformAdminGuard } from '../../auth/guards/platform-admin.guard.js';
 import { AttentionRequestDto } from '../dto/attention-request.dto.js';
 import { AttentionSubjectDto } from '../dto/attention-subject.dto.js';
 import { AttentionDto } from '../dto/attention.dto.js';
-import { ExpiringRequestDto } from '../dto/expiring-request.dto.js';
+import { PlatformExpiringRequestDto } from '../dto/platform-expiring-request.dto.js';
 import { ExpiringDto } from '../dto/expiring.dto.js';
 import { PlatformBadgesDto } from '../dto/platform-badges.dto.js';
 import { PlatformKpisDto } from '../dto/platform-kpis.dto.js';
@@ -122,7 +122,7 @@ export class PlatformOverviewController {
   })
   @ApiOkResponse({ type: ApiResponse(ExpiringDto) })
   async expiring(
-    @Query() dto: ExpiringRequestDto,
+    @Query() dto: PlatformExpiringRequestDto,
   ): Promise<BaseResponseDto<ExpiringDto>> {
     return BaseResponseDto.success(
       ExpiringDto.fromExpiring(await this.overview.expiring(dto.days)),

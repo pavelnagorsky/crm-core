@@ -8,7 +8,7 @@ import { AttentionLine } from '../interfaces/attention-line.interface.js';
 import { AttentionNoteDto } from './attention-note.dto.js';
 import { AttentionUserDto } from './attention-user.dto.js';
 
-export class AttentionItemDto {
+export class PlatformAttentionItemDto {
   @ApiProperty({
     format: 'uuid',
     description: 'Id of the business or the person',
@@ -77,9 +77,9 @@ export class AttentionItemDto {
   static fromLine(
     line: AttentionLine,
     { lastNotes, noticesSentAt }: AttentionExtras,
-  ): AttentionItemDto {
+  ): PlatformAttentionItemDto {
     const lastNote = lastNotes.get(line.subjectId);
-    return Object.assign(new AttentionItemDto(), {
+    return Object.assign(new PlatformAttentionItemDto(), {
       subjectId: line.subjectId,
       reason: line.reason,
       also: line.also,
