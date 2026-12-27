@@ -9,12 +9,12 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BillingDirectoryService } from '../../billing/directory/services/billing-directory.service.js';
-import { PlatformNotesFacade } from '../../platform-notes/services/platform-notes.facade.js';
 import { URGENT_REASONS } from '../constants/attention.constants.js';
 import { AttentionReport } from '../interfaces/attention-report.interface.js';
 import { AttentionSignal } from '../interfaces/attention-signal.interface.js';
 import { buildAttention } from '../rules/build-attention.js';
 import { AttentionSignalsService } from './attention-signals.service.js';
+import { LastContactsService } from './last-contacts.service.js';
 
 type AttentionKey = Pick<AttentionSignal, 'subjectId' | 'reason' | 'marker'>;
 
@@ -28,7 +28,7 @@ export class AttentionService {
   constructor(
     private readonly db: DatabaseService,
     private readonly signals: AttentionSignalsService,
-    private readonly notes: PlatformNotesFacade,
+    private readonly contacts: LastContactsService,
     private readonly billing: BillingDirectoryService,
   ) {}
 
@@ -40,16 +40,14 @@ export class AttentionService {
     const board = buildAttention(signals, snoozes, now);
     const shown = [...board.today, ...board.watch];
     const brandIds = shown.flatMap(({ business }) => business?.id ?? []);
-    const userIds = shown.flatMap(({ user }) => user?.id ?? []);
-    const [brandNotes, userNotes, noticesSentAt] = await Promise.all([
-      this.notes.lastByBrands(brandIds),
-      this.notes.lastByUsers(userIds),
+    const [lastContacts, noticesSentAt] = await Promise.all([
+      this.contacts.ofLines(shown),
       this.billing.endNoticesSentAt(brandIds),
     ]);
     return {
       ...board,
       failed,
-      lastNotes: new Map([...brandNotes, ...userNotes]),
+      lastContacts,
       noticesSentAt,
     };
   }

@@ -7,6 +7,7 @@ import { AttentionExtras } from '../interfaces/attention-extras.interface.js';
 import { AttentionLine } from '../interfaces/attention-line.interface.js';
 import { AttentionNoteDto } from './attention-note.dto.js';
 import { AttentionUserDto } from './attention-user.dto.js';
+import { LastContactDto } from './last-contact.dto.js';
 import { WaitingRequestDto } from './waiting-request.dto.js';
 
 export class PlatformAttentionItemDto {
@@ -57,7 +58,8 @@ export class PlatformAttentionItemDto {
   @ApiProperty({
     type: () => WaitingRequestDto,
     nullable: true,
-    description: 'The request that waits, for REQUEST_NEW and REQUEST_WAITING',
+    description:
+      'The request that waits, or the one the promise of FOLLOW_UP is about',
   })
   request: WaitingRequestDto | null;
 
@@ -69,11 +71,12 @@ export class PlatformAttentionItemDto {
   note: AttentionNoteDto | null;
 
   @ApiProperty({
-    type: () => AttentionNoteDto,
+    type: () => LastContactDto,
     nullable: true,
-    description: 'The last contact',
+    description:
+      'The last note or answer, in the requests of the subject as well',
   })
-  lastNote: AttentionNoteDto | null;
+  lastContact: LastContactDto | null;
 
   @ApiProperty({
     type: String,
@@ -88,9 +91,8 @@ export class PlatformAttentionItemDto {
 
   static fromLine(
     line: AttentionLine,
-    { lastNotes, noticesSentAt }: AttentionExtras,
+    { lastContacts, noticesSentAt }: AttentionExtras,
   ): PlatformAttentionItemDto {
-    const lastNote = lastNotes.get(line.subjectId);
     return Object.assign(new PlatformAttentionItemDto(), {
       subjectId: line.subjectId,
       reason: line.reason,
@@ -112,7 +114,7 @@ export class PlatformAttentionItemDto {
         ? WaitingRequestDto.fromRequest(line.request)
         : null,
       note: line.note ? AttentionNoteDto.fromNote(line.note) : null,
-      lastNote: lastNote ? AttentionNoteDto.fromNote(lastNote) : null,
+      lastContact: lastContacts.get(line.subjectId) ?? null,
       noticeSentAt: noticesSentAt.get(line.subjectId) ?? null,
       canSnooze: !URGENT_REASONS.has(line.reason),
     });

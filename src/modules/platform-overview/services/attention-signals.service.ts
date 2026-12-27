@@ -47,9 +47,14 @@ export class AttentionSignalsService {
     signals: AttentionSignal[];
     failed: PlatformAttentionReason[];
   }> {
-    const rows = (
-      await this.businesses.load(brandId ? [brandId] : undefined, now)
-    ).filter((row) => !row.deletedAt && !row.profile?.isTest);
+    const all = await this.businesses.load(
+      brandId ? [brandId] : undefined,
+      now,
+    );
+    const rows = all.filter((row) => !row.deletedAt && !row.profile?.isTest);
+    const testIds = new Set(
+      all.filter((row) => row.profile?.isTest).map(({ id }) => id),
+    );
     const failed: PlatformAttentionReason[] = [];
     const attempt = async (
       reasons: PlatformAttentionReason[],
@@ -79,10 +84,10 @@ export class AttentionSignalsService {
           PlatformAttentionReason.REQUEST_NEW,
           PlatformAttentionReason.REQUEST_WAITING,
         ],
-        () => this.waitingRequests(rows, brandId),
+        () => this.waitingRequests(rows, testIds, brandId),
       ),
       attempt([PlatformAttentionReason.FOLLOW_UP], () =>
-        this.followUps(rows, now, brandId),
+        this.followUps(rows, testIds, now, brandId),
       ),
       brandId
         ? []
@@ -119,9 +124,12 @@ export class AttentionSignalsService {
   /** A request joins the line of its business, else of its person, else it is a line of its own. */
   private async waitingRequests(
     rows: PlatformBusinessRow[],
+    testIds: ReadonlySet<string>,
     brandId?: string,
   ): Promise<AttentionSignal[]> {
-    const requests = await this.requests.waiting(MAX_WAITING_REQUESTS, brandId);
+    const requests = (
+      await this.requests.waiting(MAX_WAITING_REQUESTS, brandId)
+    ).filter((request) => !testIds.has(request.brandId ?? ''));
     const rowById = new Map(rows.map((row) => [row.id, row]));
     const contacts = await this.users.contacts(
       requests.flatMap(({ userId }) => userId ?? []),
@@ -147,8 +155,10 @@ export class AttentionSignalsService {
     });
   }
 
+  /** A promise about a request joins the line of its business or person, like the request itself. */
   private async followUps(
     rows: PlatformBusinessRow[],
+    testIds: ReadonlySet<string>,
     now: Date,
     brandId?: string,
   ): Promise<AttentionSignal[]> {
@@ -157,14 +167,30 @@ export class AttentionSignalsService {
     );
     const notes = await this.notes.openFollowUps(today);
     const rowById = new Map(rows.map((row) => [row.id, row]));
+    const requests = await this.requests.findMany(
+      notes.flatMap(({ requestId }) => requestId ?? []),
+    );
+    const requestById = new Map(requests.map((row) => [row.id, row]));
+    const promises = notes.map((note) => {
+      const request = requestById.get(note.requestId ?? '');
+      return {
+        note,
+        request,
+        brandId: note.brandId ?? request?.brandId ?? '',
+        userId: note.userId ?? request?.userId ?? '',
+      };
+    });
     const contacts = brandId
       ? []
-      : await this.users.contacts(notes.flatMap(({ userId }) => userId ?? []));
+      : await this.users.contacts(
+          promises.flatMap(({ userId }) => userId || []),
+        );
     const userById = new Map(contacts.map((user) => [user.id, user]));
-    return notes.flatMap((note) => {
-      const business = rowById.get(note.brandId ?? '') ?? null;
-      const user = userById.get(note.userId ?? '') ?? null;
-      const subjectId = business?.id ?? user?.id;
+    return promises.flatMap(({ note, request, ...about }) => {
+      const business = rowById.get(about.brandId) ?? null;
+      if (!business && (brandId || testIds.has(about.brandId))) return [];
+      const user = business ? null : (userById.get(about.userId) ?? null);
+      const subjectId = business?.id ?? user?.id ?? request?.id;
       return subjectId
         ? [
             {
@@ -175,6 +201,7 @@ export class AttentionSignalsService {
               marker: note.id,
               dueAt: note.followUpOn!,
               note,
+              request,
             },
           ]
         : [];

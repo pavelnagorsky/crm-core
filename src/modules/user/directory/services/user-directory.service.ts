@@ -4,6 +4,7 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { normalizeSearchText } from '../../../../shared/utils/search-text.js';
 import { userContactCondition } from '../queries/user-contact-condition.js';
 import { UserContactMatch } from '../interfaces/user-contact-match.interface.js';
+import { UserContactQuery } from '../interfaces/user-contact-query.interface.js';
 import { UserContact } from '../interfaces/user-contact.interface.js';
 
 const CONTACT_SELECT = {
@@ -35,14 +36,10 @@ export class UserDirectoryService {
   async findByContact({
     email,
     phone,
-  }: {
-    email: string | null;
-    phone: string | null;
-  }): Promise<UserContactMatch[]> {
+  }: UserContactQuery): Promise<UserContactMatch[]> {
     const same: Prisma.UserWhereInput[] = [
-      ...(email
-        ? [{ email: { equals: email, mode: Prisma.QueryMode.insensitive } }]
-        : []),
+      // Stored in lower case. A case-insensitive match would be ILIKE, where a typed `%` means everyone.
+      ...(email ? [{ email: email.trim().toLowerCase() }] : []),
       ...(phone ? [{ phone }] : []),
     ];
     if (!same.length) return [];

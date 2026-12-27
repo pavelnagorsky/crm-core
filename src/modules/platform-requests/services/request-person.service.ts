@@ -2,11 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { PlatformRequest } from '@prisma/client';
 import { AccessDirectoryService } from '../../access/directory/services/access-directory.service.js';
 import { BrandDirectoryService } from '../../brand/directory/services/brand-directory.service.js';
+import { UserContactQuery } from '../../user/directory/interfaces/user-contact-query.interface.js';
 import { UserDirectoryService } from '../../user/directory/services/user-directory.service.js';
 import { ContactMatch } from '../enums/contact-match.enum.js';
 import { PossibleUser } from '../interfaces/possible-user.interface.js';
 import { RequestAuthor } from '../interfaces/request-author.interface.js';
-import { RequestContacts } from '../interfaces/request-contacts.interface.js';
 
 /** Finds whose request it is. Only a contact its owner confirmed links a request by itself. */
 @Injectable()
@@ -21,15 +21,21 @@ export class RequestPersonService {
     return { userId, brandId: await this.onlyBusinessOf(userId) };
   }
 
-  /** The email comes first: a phone number is often shared or passed on. */
-  async byConfirmedContact(contacts: RequestContacts): Promise<RequestAuthor> {
+  /**
+   * The email comes first: a phone number is often shared or passed on. A known phone next to another email links
+   * nobody: the answer goes to that email, and anyone may type a phone of a salon.
+   */
+  async byConfirmedContact(contacts: UserContactQuery): Promise<RequestAuthor> {
     const found = await this.users.findByContact(contacts);
     const owner =
       found.find(
         (user) => user.emailVerifiedAt && sameEmail(user.email, contacts.email),
       ) ??
       found.find(
-        (user) => user.phoneVerifiedAt && samePhone(user.phone, contacts.phone),
+        (user) =>
+          user.phoneVerifiedAt &&
+          samePhone(user.phone, contacts.phone) &&
+          (!contacts.email || sameEmail(user.email, contacts.email)),
       );
     return owner ? this.byUser(owner.id) : { userId: null, brandId: null };
   }
@@ -47,7 +53,7 @@ export class RequestPersonService {
     );
     const byEmail = found.find(({ email }) => sameEmail(email, request.email));
     if (byEmail) return { user: byEmail, matchedBy: ContactMatch.EMAIL };
-    const [byPhone] = found;
+    const byPhone = found.find(({ phone }) => samePhone(phone, request.phone));
     return byPhone ? { user: byPhone, matchedBy: ContactMatch.PHONE } : null;
   }
 
@@ -62,7 +68,7 @@ export class RequestPersonService {
 }
 
 function sameEmail(a: string | null, b: string | null): boolean {
-  return a !== null && a.toLowerCase() === b;
+  return a !== null && a === b?.trim().toLowerCase();
 }
 
 function samePhone(a: string | null, b: string | null): boolean {

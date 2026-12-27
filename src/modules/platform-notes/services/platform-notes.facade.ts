@@ -39,6 +39,17 @@ export class PlatformNotesFacade {
     return notes.map(({ requestId }) => requestId!);
   }
 
+  /** The newest note of each request that has one. */
+  async lastByRequests(ids: string[]): Promise<Map<string, PlatformNote>> {
+    if (!ids.length) return new Map();
+    const notes = await this.db.platformNote.findMany({
+      where: { requestId: { in: ids } },
+      distinct: ['requestId'],
+      orderBy: [{ requestId: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return new Map(notes.map((note) => [note.requestId!, note]));
+  }
+
   /** The newest note of each person that has one. */
   async lastByUsers(ids: string[]): Promise<Map<string, PlatformNote>> {
     if (!ids.length) return new Map();

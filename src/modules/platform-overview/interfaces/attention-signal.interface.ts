@@ -20,5 +20,6 @@ export interface AttentionSignal {
   dueAt: Date;
   payment?: OpenPayment;
   note?: PlatformNote;
+  /** The one that waits, or the one the promise is about. */
   request?: PlatformRequest;
 }

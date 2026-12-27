@@ -266,6 +266,12 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     template: '/admin/platform/requests/{id}/replies',
     reason: LETTERS,
   },
+  // Words of a client that nobody has said: the texts of requests come from strangers.
+  {
+    method: 'POST',
+    template: '/admin/platform/requests/{id}/client-messages',
+    reason: LETTERS,
+  },
   // Devices and times of a person's sign-ins.
   {
     method: 'GET',

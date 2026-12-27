@@ -9,6 +9,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LeadReplyNotification } from '../../notifications/messages/lead-reply.notification.js';
@@ -45,32 +46,34 @@ export class RequestRepliesService {
     idempotencyKey: string,
     now = new Date(),
   ): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      const request = await lockRequest(tx, requestId);
-      const sent = await tx.platformRequestMessage.findUnique({
-        where: { requestId_idempotencyKey: { requestId, idempotencyKey } },
-      });
-      if (sent) return;
-      const letter = await this.notifications.enqueue(
-        this.letter(request, text),
-        tx,
-      );
-      await tx.platformRequestMessage.create({
-        data: {
-          requestId,
-          author: PlatformRequestAuthor.ADMIN,
-          authorId,
-          text,
-          idempotencyKey,
-          emailMessageId: letter.id,
-          createdAt: now,
-        },
-      });
-      await tx.platformRequest.update({
-        where: { id: requestId },
-        data: stateAfterReply(),
-      });
-    });
+    await withTransactionRetry('platform-request.reply', () =>
+      this.db.$transaction(async (tx) => {
+        const request = await lockRequest(tx, requestId);
+        const sent = await tx.platformRequestMessage.findUnique({
+          where: { requestId_idempotencyKey: { requestId, idempotencyKey } },
+        });
+        if (sent) return;
+        const letter = await this.notifications.enqueue(
+          this.letter(request, text),
+          tx,
+        );
+        await tx.platformRequestMessage.create({
+          data: {
+            requestId,
+            author: PlatformRequestAuthor.ADMIN,
+            authorId,
+            text,
+            idempotencyKey,
+            emailMessageId: letter.id,
+            createdAt: now,
+          },
+        });
+        await tx.platformRequest.update({
+          where: { id: requestId },
+          data: stateAfterReply(),
+        });
+      }),
+    );
   }
 
   /** What the client answered by mail or by phone, written down by hand. */
@@ -80,23 +83,25 @@ export class RequestRepliesService {
     text: string,
     now = new Date(),
   ): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      const request = await lockRequest(tx, requestId);
-      this.assertNotTelegram(request);
-      await tx.platformRequestMessage.create({
-        data: {
-          requestId,
-          author: PlatformRequestAuthor.CLIENT,
-          authorId,
-          text,
-          createdAt: now,
-        },
-      });
-      await tx.platformRequest.update({
-        where: { id: requestId },
-        data: stateAfterClient(request, now),
-      });
-    });
+    await withTransactionRetry('platform-request.client-message', () =>
+      this.db.$transaction(async (tx) => {
+        const request = await lockRequest(tx, requestId);
+        this.assertNotTelegram(request);
+        await tx.platformRequestMessage.create({
+          data: {
+            requestId,
+            author: PlatformRequestAuthor.CLIENT,
+            authorId,
+            text,
+            createdAt: now,
+          },
+        });
+        await tx.platformRequest.update({
+          where: { id: requestId },
+          data: stateAfterClient(request, now),
+        });
+      }),
+    );
   }
 
   /** The messages with what became of their letters; a final outcome is kept: the email log is cleaned up. */

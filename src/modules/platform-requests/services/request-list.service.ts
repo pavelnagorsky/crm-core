@@ -98,7 +98,10 @@ export class RequestListService {
       channel: filter.channel?.length ? { in: filter.channel } : undefined,
       createdAt:
         filter.from || filter.to
-          ? { gte: filter.from, lte: filter.to }
+          ? {
+              gte: filter.from ? new Date(filter.from) : undefined,
+              lte: filter.to ? new Date(filter.to) : undefined,
+            }
           : undefined,
       brandId: filter.brandId,
       userId: filter.userId,

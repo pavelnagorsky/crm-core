@@ -275,6 +275,29 @@ describe('platform requests', () => {
       'feedback-forwarded',
     ]);
 
+    // The phone of the owner next to a stranger's email: the answer would go to the stranger.
+    const foreign = (
+      await guest('/public/feedback', {
+        name: `Кто-то ${mark}`,
+        phone: ownerPhone,
+        email: `${mark}-other@example.com`,
+      }).expect(201)
+    ).body.responseValue.id;
+    expect(await card(foreign)).toMatchObject({
+      user: null,
+      business: null,
+      possibleUser: { id: ids.owner, matchedBy: 'PHONE' },
+    });
+    await call('delete', `${base}/${foreign}`).expect(204);
+    const mask = (
+      await guest('/public/feedback', {
+        name: `Маска ${mark}`,
+        email: '%@example.com',
+      }).expect(201)
+    ).body.responseValue.id;
+    expect((await card(mask)).possibleUser).toBeNull();
+    await call('delete', `${base}/${mask}`).expect(204);
+
     const guessed = await question({
       message: `Вопрос ${mark}`,
       email: `${mark}-stranger@example.com`,
@@ -297,9 +320,14 @@ describe('platform requests', () => {
     });
     expect(linked.previous.map(({ id }: Row) => id)).toEqual([known]);
     await call('patch', `${base}/${guessed}`)
-      .send({ brandId: null, userId: null })
+      .send({ userId: null, dismissUserId: ids.owner })
       .expect(204);
-    expect(await card(guessed)).toMatchObject({ user: null, business: null });
+    // The business goes with its person, and the person is not offered again.
+    expect(await card(guessed)).toMatchObject({
+      user: null,
+      business: null,
+      possibleUser: null,
+    });
     await call('patch', `${base}/${guessed}`)
       .send({ brandId: randomUUID() })
       .expect(404);
@@ -371,16 +399,19 @@ describe('platform requests', () => {
   });
 
   it('leads a Telegram talk by its events, repeated and out of order', async () => {
-    await event('ANSWERED', 2).expect(204);
+    // A talk begins with the client: this one is of a talk nobody knows.
+    await event('CLOSED', 9, 7).expect(204);
     await event('CLIENT_WROTE', 1).expect(204);
-    await event('CLIENT_WROTE', 1).expect(204);
+    await event('CLIENT_WROTE', 3).expect(204);
+    await event('ANSWERED', 4).expect(204);
+    await event('CLIENT_WROTE', 3).expect(204);
     const [talk] = (await list('&channel=TELEGRAM')).items;
     expect(talk).toMatchObject({ status: 'WAITING', message: null });
     expect(
       (await card(talk.id)).events.map(({ kind }: { kind: string }) => kind),
-    ).toEqual(['CLIENT_WROTE', 'ANSWERED']);
-    await event('CLOSED', 3).expect(204);
-    await event('CLIENT_WROTE', 4, 2).expect(204);
+    ).toEqual(['CLIENT_WROTE', 'CLIENT_WROTE', 'ANSWERED']);
+    await event('CLOSED', 5).expect(204);
+    await event('CLIENT_WROTE', 6, 2).expect(204);
     const talks = (await list('&channel=TELEGRAM&orderDirection=asc')).items;
     expect(talks.map(({ status }) => status)).toEqual(['RESOLVED', 'NEW']);
 
@@ -463,10 +494,21 @@ describe('platform requests', () => {
       .expect(204);
     expect(await badges()).toBe(before - 1);
     expect(await line()).toMatchObject({ reason: 'REQUEST_WAITING' });
+    await reply(id, 'Уже смотрим', `${mark}-urgent`).expect(204);
+    expect(await line()).toBeUndefined();
+    // A promise about the request brings it back, with the answer as the last contact.
+    await call('post', '/admin/platform/notes')
+      .send({ requestId: id, text: 'Перезвонить', followUpOn: '2026-01-01' })
+      .expect(201);
+    expect(await line()).toMatchObject({
+      subjectId: id,
+      reason: 'FOLLOW_UP',
+      note: { text: 'Перезвонить' },
+      lastContact: { kind: 'NOTE' },
+    });
     await call('patch', `${base}/${id}`)
       .send({ status: 'RESOLVED' })
       .expect(204);
-    expect(await line()).toBeUndefined();
     expect((await card(id)).resolvedAt).not.toBeNull();
   });
 });

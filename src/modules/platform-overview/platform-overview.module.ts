@@ -10,6 +10,7 @@ import { UserDirectoryModule } from '../user/directory/user-directory.module.js'
 import { PlatformOverviewController } from './controllers/platform-overview.controller.js';
 import { AttentionSignalsService } from './services/attention-signals.service.js';
 import { AttentionService } from './services/attention.service.js';
+import { LastContactsService } from './services/last-contacts.service.js';
 import { PlatformKpisService } from './services/platform-kpis.service.js';
 import { PlatformOverviewService } from './services/platform-overview.service.js';
 
@@ -29,6 +30,7 @@ import { PlatformOverviewService } from './services/platform-overview.service.js
   providers: [
     AttentionService,
     AttentionSignalsService,
+    LastContactsService,
     PlatformKpisService,
     PlatformOverviewService,
   ],

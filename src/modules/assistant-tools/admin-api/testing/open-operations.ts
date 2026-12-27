@@ -34,7 +34,6 @@ export const OPEN_OPERATIONS: ReadonlySet<string> = new Set([
 
   'DELETE /admin/platform/requests/{id}',
   'PATCH /admin/platform/requests/{id}',
-  'POST /admin/platform/requests/{id}/client-messages',
 
   'POST /admin/notifications/emails/cancel',
   'POST /admin/notifications/emails/retry',
