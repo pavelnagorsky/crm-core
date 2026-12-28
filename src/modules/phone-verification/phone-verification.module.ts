@@ -2,6 +2,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
 import { Module } from '@nestjs/common';
 import { SmsModule } from '../../shared/sms/sms.module.js';
 import { BillingCoreModule } from '../billing/billing-core.module.js';
+import { BookingPageLinksModule } from '../booking-channels/booking-page-links.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { PublicPhoneVerificationController } from './controllers/public-phone-verification.controller.js';
 import { PhoneVerificationCron } from './jobs/phone-verification.cron.js';
@@ -13,7 +14,13 @@ import { PhoneVerificationService } from './services/phone-verification.service.
 import { VerifiedPhoneService } from './services/verified-phone.service.js';
 
 @Module({
-  imports: [SmsModule, LocationModule, BillingCoreModule, NotificationsModule],
+  imports: [
+    SmsModule,
+    LocationModule,
+    BillingCoreModule,
+    BookingPageLinksModule,
+    NotificationsModule,
+  ],
   controllers: [PublicPhoneVerificationController],
   providers: [
     PhoneCodeService,

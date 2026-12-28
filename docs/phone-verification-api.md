@@ -14,6 +14,7 @@ model VerifiedPhone {
 
 enum PhoneVerificationStatus { ACTIVE VERIFIED UNAVAILABLE }
 enum PhoneCodeSmsStatus { RESERVED SENT UNKNOWN FAILED }
+enum PhoneCodePurpose { BOOKING GUEST_PAGE }
 
 model PhoneVerification {
   id         String   @id @default(uuid())
@@ -35,6 +36,7 @@ model PhoneCodeSms {
   locationId     String
   ip             String   @db.VarChar(64)
   status         PhoneCodeSmsStatus
+  purpose        PhoneCodePurpose @default(BOOKING)
   providerId     String?  @db.VarChar(64)
   createdAt      DateTime @default(now())
 }
@@ -63,8 +65,8 @@ requestIp       String? @db.VarChar(64)  // только у заявки без 
 | Повтор на номер | 60 секунд |
 | SMS на номер | 3 в час, 5 в сутки |
 | SMS с IP | 30 в час |
-| SMS на филиал | 100 в сутки |
-| SMS на платформу | 500 в сутки, письмо нам на 80% и 100% |
+| SMS на филиал | 100 в сутки на запись и отдельно 100 на «Мои записи» |
+| SMS на платформу | 500 в сутки, письмо нам на 80% и 100%. Коды для «Моих записей» останавливаются на 400: остальные - записи |
 | Заявки без кода на номер | 2 открытые на платформе: `PENDING`, `phoneUnverified`, визит не прошёл |
 | Заявки без кода с IP | 20 в сутки |
 | Попытки ввода | 5 на код |
@@ -74,11 +76,13 @@ requestIp       String? @db.VarChar(64)  // только у заявки без 
 
 ## Эндпоинты
 
-Публичные, под `PublicRateLimit`. Филиал должен принимать онлайн-записи.
+Публичные, под `PublicRateLimit`. Филиал должен принимать онлайн-записи, для `GUEST_PAGE` - иметь опубликованную страницу
+записи, даже если запись закрыта. Бизнес, который не оплатил Klendo, кодов не отправляет.
 
 ### `POST /public/locations/:locationId/phone-verifications`
 
-Тело: `{ phone, verificationId? }`. `verificationId` - повторная отправка. Без него создаётся новая попытка: id другого
+Тело: `{ phone, verificationId?, purpose? }`. `purpose`: `BOOKING` (по умолчанию) или `GUEST_PAGE` - вход в «Мои записи»
+([guest-page-api](./guest-page-api.md)). Сам код одинаковый. `verificationId` - повторная отправка. Без него создаётся новая попытка: id другого
 посетителя не выдаётся, пауза 60 секунд и лимиты общие на номер.
 
 ```ts
@@ -116,6 +120,9 @@ requestIp       String? @db.VarChar(64)  // только у заявки без 
 
 Токен чужого бренда - неверный: `loyalty/me` отвечает 401 `PHONE_TOKEN_INVALID`, цена и запись считаются без абонементов и
 бонусов. Токен без `brandId`, выданный раньше, тоже неверный. На саму запись это не влияет: подтверждённый номер действует во всех брендах.
+
+Страница «Мои записи и бонусы» (`GET /public/booking-pages/:slug/my`) строже: принимает только токен сайта Klendo с `brandId: null`,
+любой другой - 401. Там видны все визиты клиента, см. `guest-page-api.md`.
 
 ### `POST /public/locations/:locationId/bookings`
 
@@ -164,11 +171,11 @@ requestIp       String? @db.VarChar(64)  // только у заявки без 
 | включено, есть логин и пароль | RocketSMS |
 | включено, логина или пароля нет | SMS нет, неподтверждённые номера записываются заявкой |
 
-Текст, 61 знак, одна SMS. Строки с доменом нет: она привязала бы автоподстановку iPhone к `klendo.by`, и в виджете на
+Текст, 47 знаков, одна SMS. Строки с доменом нет: она привязала бы автоподстановку iPhone к `klendo.by`, и в виджете на
 сайте салона код бы не подставлялся.
 
 ```text
-4829 - код для онлайн-записи Klendo. Никому его не сообщайте.
+4829 - код для Klendo. Никому его не сообщайте.
 ```
 
 RocketSMS, JSON API 1.5.0 ([документация](https://rocketsms.by/storage/rocketsms_api.pdf)): `POST /simple/send`, параметры

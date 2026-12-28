@@ -18,6 +18,7 @@ describe('OwnVisits', () => {
   const freeTime = { findForMove: vi.fn() };
   const locations = { getBookingSettings: vi.fn() };
   const messages = { answer: vi.fn(), replace: vi.fn(), send: vi.fn() };
+  const guestPage = { urlFor: vi.fn() };
   const own = new OwnVisits(
     guests as never,
     places as never,
@@ -26,6 +27,7 @@ describe('OwnVisits', () => {
     freeTime as never,
     locations as never,
     messages as never,
+    guestPage as never,
   );
   const said = () => JSON.stringify(messages.answer.mock.calls);
   const settings = {
@@ -50,6 +52,23 @@ describe('OwnVisits', () => {
     await expect(own.show(step(), 'other')).resolves.toBe(false);
     expect(bookings.cancelByClient).not.toHaveBeenCalled();
     expect(messages.answer).not.toHaveBeenCalled();
+  });
+
+  it('offers the page with bonuses under the list', async () => {
+    visits.upcoming.mockResolvedValue([booking()]);
+    guestPage.urlFor.mockResolvedValue('https://klendo.by/b/lokon/my');
+    await own.list(step());
+    expect(messages.answer).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(messages.answer.mock.lastCall)).toContain(
+      'https://klendo.by/b/lokon/my',
+    );
+  });
+
+  it('adds nothing to the list without such a page', async () => {
+    visits.upcoming.mockResolvedValue([booking()]);
+    guestPage.urlFor.mockResolvedValue(null);
+    await own.list(step());
+    expect(messages.answer).toHaveBeenCalledOnce();
   });
 
   it('cancels in the message with the question', async () => {

@@ -73,6 +73,32 @@ export class BookingPageLinksService {
     return result;
   }
 
+  /**
+   * The page of the business itself, where «Мои записи» lives (docs/guest-page-api.md): the published network page, else
+   * the earliest published page of a location; null without one.
+   */
+  async brandPageSlug(brandId: string): Promise<string | null> {
+    const inBrand = { brandId, ...ACTIVE_LOCATION_WHERE };
+    const pages = await this.db.bookingPage.findMany({
+      where: {
+        status: BookingChannelStatus.PUBLISHED,
+        OR: [
+          { scope: BookingPageScope.LOCATION, location: inBrand },
+          {
+            scope: BookingPageScope.NETWORK,
+            locations: { some: { location: inBrand } },
+          },
+        ],
+      },
+      select: { slug: true, scope: true },
+      orderBy: [{ publishedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const network = pages.find(
+      ({ scope }) => (scope as BookingPageScope) === BookingPageScope.NETWORK,
+    );
+    return (network ?? pages[0])?.slug ?? null;
+  }
+
   /** Whom each page lets a guest see and pick. */
   async performersShown(
     pageIds: readonly string[],

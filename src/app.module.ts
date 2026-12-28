@@ -45,6 +45,7 @@ import { LoyaltyBonusesModule } from './modules/loyalty-bonuses/loyalty-bonuses.
 import { LoyaltyCabinetModule } from './modules/loyalty-cabinet/loyalty-cabinet.module.js';
 import { LoyaltyModule } from './modules/loyalty/loyalty.module.js';
 import { MailingsModule } from './modules/mailings/mailings.module.js';
+import { GuestPageModule } from './modules/guest-page/guest-page.module.js';
 import { LoyaltyPublicModule } from './modules/loyalty-public/loyalty-public.module.js';
 import { ProductsAnalyticsModule } from './modules/products/analytics/products-analytics.module.js';
 import { ProductImportModule } from './modules/product-import/product-import.module.js';
@@ -156,6 +157,7 @@ import { PlatformOverviewModule } from './modules/platform-overview/platform-ove
     LoyaltyBonusesModule,
     ClientLoyaltyNoticesModule,
     CertificateLookupModule,
+    GuestPageModule,
     LoyaltyPublicModule,
     TelegramModule,
     ClientBotModule,

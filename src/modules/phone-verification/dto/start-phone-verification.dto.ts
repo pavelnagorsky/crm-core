@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsOptional, IsUUID } from 'class-validator';
+import { IsEnum, IsOptional, IsUUID } from 'class-validator';
 import { IsPhone } from '../../../shared/decorators/is-phone.decorator.js';
+import { PhoneCodePurpose } from '../enums/phone-code-purpose.enum.js';
 
 export class StartPhoneVerificationDto {
   @IsPhone()
@@ -15,4 +16,16 @@ export class StartPhoneVerificationDto {
   @IsOptional()
   @IsUUID()
   verificationId?: string;
+
+  @ApiProperty({
+    enum: PhoneCodePurpose,
+    enumName: 'PhoneCodePurpose',
+    required: false,
+    default: PhoneCodePurpose.BOOKING,
+    description:
+      'BOOKING: the location must take online bookings. GUEST_PAGE («Мои записи»): it must have a published page, closed for booking or not; its daily limit is apart, and it stops before the platform limit so that bookings keep the rest.',
+  })
+  @IsOptional()
+  @IsEnum(PhoneCodePurpose)
+  purpose: PhoneCodePurpose = PhoneCodePurpose.BOOKING;
 }

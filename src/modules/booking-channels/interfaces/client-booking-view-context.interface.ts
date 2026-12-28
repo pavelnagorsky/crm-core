@@ -11,6 +11,8 @@ export interface ClientBookingViewContext {
   /** Visits of upcoming bookings by abonement counter id. */
   heldVisits: ReadonlyMap<string, number>;
   channel: ClientBookingChannel;
+  /** The page «Мои записи» of the client is at. */
+  guestPageSlug: string | null;
   sms: BookingSmsOutlook;
   /** The short link of the booking with the scheme, `https://klendo.by/v/Ab3dE7k`. */
   shortUrl: string;

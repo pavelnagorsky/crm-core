@@ -175,7 +175,7 @@
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
-| `POST /public/locations/:locationId/phone-verifications` | `start` | P: `public` | SMS с кодом для подтверждения телефона онлайн-записи. |
+| `POST /public/locations/:locationId/phone-verifications` | `start` | P: `public` | SMS с кодом для онлайн-записи или входа в «Мои записи». |
 | `POST /public/locations/:locationId/phone-verifications/:verificationId/confirm` | `confirm` | P: `public` | Ответ содержит `phoneToken`. |
 
 ## public-booking-create
@@ -512,6 +512,14 @@
 | `GET /public/locations/:locationId/certificates/:code` | `check` | P: `public` | Проверка кода в форме записи: статус, остаток и последний день. |
 | `GET /public/locations/:locationId/loyalty/me` | `me` | P: `phone-token` | Сертификаты по подтверждённому телефону (`phoneToken`). |
 | `GET /public/certificates/:token` | `page` | P: `public` | Страница сертификата по токену ссылки. |
+
+## guest-page
+
+[Исходник](../../src/modules/guest-page/controllers/public-guest-page.controller.ts). Контракт: [guest-page-api](../guest-page-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /public/booking-pages/:slug/my` | `find` | P: `phone-token` | Записи, визиты за год и бонусы по подтверждённому телефону. Только ключ, выданный на сайте Klendo. |
 
 ## mailings
 

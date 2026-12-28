@@ -8,6 +8,8 @@ export const LOCATION_BOOKING_SLUG_RESERVED: readonly string[] = [
   'apple-icon',
   'sitemap',
   'manifest',
+  // «Мои записи» of a client (docs/guest-page-api.md).
+  'my',
 ];
 
 export const LOCATION_BOOKING_SLUG_BASE_LENGTH = 44;

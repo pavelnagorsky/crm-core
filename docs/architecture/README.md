@@ -55,6 +55,7 @@ flowchart LR
   AppModule --> LoyaltyCabinetModule
   AppModule --> LoyaltyBonusesModule
   AppModule --> LoyaltyPublicModule
+  AppModule --> GuestPageModule
   AppModule --> MailingsModule
   AppModule --> LocationSetupModule
   AppModule --> McpModule

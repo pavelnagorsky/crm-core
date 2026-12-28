@@ -33,6 +33,7 @@ describe('location booking slug', () => {
     expect(candidates).not.toContain('icon');
     expect(candidates[0]).toBe('icon-2');
     expect(isReservedLocationBookingSlug('sitemap')).toBe(true);
+    expect(locationBookingSlugCandidates('My')[0]).toBe('my-2');
     expect(isReservedLocationBookingSlug('icon-2')).toBe(false);
   });
 

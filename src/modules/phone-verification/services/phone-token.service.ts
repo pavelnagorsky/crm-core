@@ -70,15 +70,35 @@ export class PhoneTokenService {
    * token is missing, forged, expired or of another brand, or the phone is no longer confirmed (data
    * deletion, a year without use).
    */
-  async resolve(
+  resolve(
     token: string | undefined,
     brandId: string,
     now = new Date(),
   ): Promise<string> {
+    return this.phoneOf(
+      token,
+      (payload) => payload.brandId === null || payload.brandId === brandId,
+      now,
+    );
+  }
+
+  /**
+   * The phone behind a token of the Klendo site, for «Мои записи» (docs/guest-page-api.md): the page opens visits and
+   * their links, so a token any site of a salon can read does not open it, not even for that salon. Else 401 as above.
+   */
+  resolveOwn(token: string | undefined, now = new Date()): Promise<string> {
+    return this.phoneOf(token, ({ brandId }) => brandId === null, now);
+  }
+
+  private async phoneOf(
+    token: string | undefined,
+    opens: (payload: PhoneTokenPayload) => boolean,
+    now: Date,
+  ): Promise<string> {
     const payload = token ? this.read(token, now) : null;
     if (
       !payload ||
-      (payload.brandId !== null && payload.brandId !== brandId) ||
+      !opens(payload) ||
       !(await this.verified.isVerified(payload.phone, this.db, now))
     )
       throw new AppException(

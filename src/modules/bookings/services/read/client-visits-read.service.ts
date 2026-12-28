@@ -1,15 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { subDays } from 'date-fns';
+import { subDays, subMinutes } from 'date-fns';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
+import { guestVisitSelect } from '../../constants/guest-visit.select.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BotVisitCounts } from '../../interfaces/bot-visit-counts.interface.js';
+import { GuestVisit } from '../../interfaces/guest-visit.type.js';
 import { ClientVisitsOf } from '../../interfaces/client-visits-of.interface.js';
 
 const UPCOMING = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
+/** The job that completes visits runs every 10 minutes: until then a visit that is over still shows. */
+const ENDED_SHOWN_MINUTES = 15;
 
 /** Visits of one client of a brand, for the client themselves: whose they are is checked in every query. */
 @Injectable()
@@ -30,6 +34,45 @@ export class ClientVisitsReadService {
       },
       include: bookingWithItemsInclude,
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      take,
+    });
+  }
+
+  /**
+   * Upcoming and running visits for «Мои записи», the nearest first: a guest who is late looks for the address after the
+   * visit has started.
+   */
+  current(
+    of: ClientVisitsOf,
+    take: number,
+    now = new Date(),
+  ): Promise<GuestVisit[]> {
+    return this.db.booking.findMany({
+      where: {
+        ...ownWhere(of),
+        status: { in: UPCOMING },
+        endAt: { gt: subMinutes(now, ENDED_SHOWN_MINUTES) },
+      },
+      select: guestVisitSelect,
+      orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      take,
+    });
+  }
+
+  /** The visits they came to since `since`, the latest first. */
+  completedSince(
+    of: ClientVisitsOf,
+    since: Date,
+    take: number,
+  ): Promise<GuestVisit[]> {
+    return this.db.booking.findMany({
+      where: {
+        ...ownWhere(of),
+        status: BookingStatus.COMPLETED,
+        startAt: { gte: since },
+      },
+      select: guestVisitSelect,
+      orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
       take,
     });
   }

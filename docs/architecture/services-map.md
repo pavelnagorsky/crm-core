@@ -143,6 +143,7 @@ bookings. План: [companies-groups-tech](../companies-groups-tech.md), кон
 | LoyaltyLedgerFacade | Записи журнала, общие для всех типов счетов: оплаты, сторно продажи, сгорание, продление, смена клиента, аннулирование с возвратом. Работает в транзакции вызывающего и блокирует счета. |
 | BonusLedgerFacade | Бонусные счета и строки журнала для `loyalty-bonuses` и уведомлений: блокировки счетов, строки покупок, ручные и сгорания, отметки уведомлений. |
 | LoyaltyTemplatesFacade / LoyaltyAudienceFacade | Чтение шаблонов сертификатов и абонементов; факты лояльности для аудитории разовой рассылки (только чтение). |
+| ClientBonusView | Бонусы и уровень глазами клиента: форма записи и «Мои записи». |
 | BonusProgramFacade | Бонусная программа бренда и её уровни; единственный владелец их таблиц. Модуль без импортов: цены и лояльность читают программу без механики покупок. |
 | PurchaseSyncService | Покупка визита или продажи и её бонусы: приводит покупку и строки к текущему состоянию источника (начисление, приветственные и реферальные, повышение и откат уровня). |
 | BonusDailyService / BonusLevelRecountService | Ежедневная работа программы (сгорание, пересмотр уровней, уведомления за 14 дней) и пересчёт уровней после сохранения программы. |
@@ -173,6 +174,7 @@ bookings. План: [companies-groups-tech](../companies-groups-tech.md), кон
 | [ClientNotificationsFacade](../../src/modules/client-notifications/client-notifications.facade.ts) | Что другие модули просят у клиентских уведомлений: настройки, ссылки, журнал SMS, SMS сертификата, ожидающее уведомление об изменении мастера. |
 | SmsOutboxService / SmsConnectionFacade | SMS ставится в очередь вместе со строкой журнала; подключение SMS-сервиса филиала. |
 | StaffNotificationsSubscriber / StaffNotificationService | Уведомления сотрудникам (колокол и письмо) из доменных событий; получатели - по аудитории, доступу и настройкам. Контракт: [staff-notifications-api](../staff-notifications-api.md). |
+| GuestPageService | «Мои записи и бонусы» клиента: собирает ответ из модулей записей, лояльности и каналов. Контракт: [guest-page-api](../guest-page-api.md). |
 | PhoneVerificationService / VerifiedPhoneService | Подтверждение телефона онлайн-записи по SMS; подтверждённый номер принадлежит платформе, не клиенту. Контракт: [phone-verification-api](../phone-verification-api.md). |
 | DomainEventPublisher / DomainEventRelay / DomainEventsFacade | Публикация события в транзакции, передача подписчикам и чтение состояния доставки. Правила - в CLAUDE.md, «Operations and reactions». |
 

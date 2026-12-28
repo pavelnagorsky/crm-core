@@ -4585,6 +4585,12 @@ enum PhoneCodeSmsStatus {
   FAILED
 }
 
+/// A code opens a booking or «Мои записи» (docs/guest-page-api.md); the daily limits of a location are apart.
+enum PhoneCodePurpose {
+  BOOKING
+  GUEST_PAGE
+}
+
 model PhoneVerification {
   id               String                  @id @default(uuid())
   phone            String                  @db.VarChar(30)
@@ -4610,6 +4616,7 @@ model PhoneCodeSms {
   locationId     String
   ip             String             @db.VarChar(64)
   status         PhoneCodeSmsStatus @default(RESERVED)
+  purpose        PhoneCodePurpose   @default(BOOKING)
   providerId     String?            @db.VarChar(64)
   createdAt      DateTime           @default(now())
   verification   PhoneVerification  @relation(fields: [verificationId], references: [id], onDelete: Cascade)

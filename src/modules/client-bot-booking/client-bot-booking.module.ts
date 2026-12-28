@@ -3,6 +3,7 @@ import { BillingCoreModule } from '../billing/billing-core.module.js';
 import { BookingChannelsModule } from '../booking-channels/booking-channels.module.js';
 import { BookingPageLinksModule } from '../booking-channels/booking-page-links.module.js';
 import { BookingsModule } from '../bookings/bookings.module.js';
+import { BonusProgramModule } from '../loyalty-bonuses/program/bonus-program.module.js';
 import { BrandModule } from '../brand/brand.module.js';
 import { CalendarModule } from '../calendar/calendar.module.js';
 import { ClientBotModule } from '../client-bot/client-bot.module.js';
@@ -23,6 +24,7 @@ import { VisitHandler } from './handlers/visit.handler.js';
 import { ClientBotDraftsCron } from './jobs/client-bot-drafts.cron.js';
 import { BotDrafts } from './services/bot-drafts.service.js';
 import { BotFreeTime } from './services/bot-free-time.service.js';
+import { BotGuestPage } from './services/bot-guest-page.service.js';
 import { BotGuests } from './services/bot-guests.service.js';
 import { BotLinkTargets } from './services/bot-link-targets.service.js';
 import { BotOpenings } from './services/bot-openings.service.js';
@@ -43,6 +45,7 @@ import { VisitCards } from './services/visit-cards.service.js';
     BookingChannelsModule,
     BookingPageLinksModule,
     BookingsModule,
+    BonusProgramModule,
     BrandModule,
     CalendarModule,
     ClientBotModule,
@@ -60,6 +63,7 @@ import { VisitCards } from './services/visit-cards.service.js';
   providers: [
     BotDrafts,
     BotFreeTime,
+    BotGuestPage,
     BotGuests,
     BotLinkTargets,
     BotOpenings,

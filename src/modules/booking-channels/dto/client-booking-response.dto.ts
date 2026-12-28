@@ -84,6 +84,14 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   bookingPagePath: string | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'The page of the business «Мои записи» of the client is at: /b/{guestPageSlug}/my (docs/guest-page-api.md). The published network page, else the earliest page of a location, closed for booking or not; null without one',
+  })
+  guestPageSlug: string | null;
+
+  @ApiProperty({
     type: () => BookingFormThemeDto,
     description:
       'Colors of the page or widget the guest booked through, else of the page above, else the default palette',
@@ -226,6 +234,7 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
       changesUntil: clientChangesUntil(booking, policy, now),
       cancelledBy: booking.cancelledBy,
       ...context.channel,
+      guestPageSlug: context.guestPageSlug,
       nextSmsReminderAt: context.sms.nextReminderAt,
       nextTelegramReminderAt: context.sms.nextTelegramReminderAt,
       confirmationSms: context.sms.confirmationSms,

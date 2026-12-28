@@ -254,6 +254,11 @@ export class ServiceCatalogFacade {
     return this.services.bookableLocationIds(locationIds);
   }
 
+  /** The services among `ids` a guest can book online now, by the same rule. */
+  bookableServiceIds(ids: readonly string[]): Promise<Set<string>> {
+    return this.services.bookableIds(ids);
+  }
+
   /** «Напомнить о повторе» of the location: categories and services in catalog order. */
   intervalCatalog(locationId: string): Promise<ServiceIntervalCategory[]> {
     return this.intervals.catalog(locationId);

@@ -87,7 +87,7 @@ enum BookingWidgetTrigger { INLINE_BUTTON FLOATING_BUTTON NONE }
   `coordinatesPending: boolean` (адрес сменился, координаты ещё считаются). `mapWidgetUrl` удалён.
 - `PATCH /locations/{id}`: `bookingSlug?` - латиница, цифры, дефис, до 48. Занят в бренде -
   `409 LOCATION_BOOKING_SLUG_TAKEN`; зарезервирован (`opengraph-image`, `twitter-image`, `icon`, `apple-icon`,
-  `sitemap`, `manifest`) - `400 LOCATION_BOOKING_SLUG_RESERVED`. Старые ссылки на филиал после смены ведут на новый
+  `sitemap`, `manifest`, `my`) - `400 LOCATION_BOOKING_SLUG_RESERVED`. Старые ссылки на филиал после смены ведут на новый
   адрес (4.6).
 - Новый филиал бренда с сетевой страницей сам добавляется в её конец. Удалённый филиал уходит из всех каналов;
   восстановление его не возвращает.

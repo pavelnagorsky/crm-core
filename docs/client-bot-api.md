@@ -371,6 +371,10 @@ location. One address for the page and the widget; a failure of it hides the but
 `POST /public/bookings/me/bot-link` with the token of the booking -> `{ url }`: a one-time link of 7 days that opens this
 booking in the bot; 404 `CLIENT_BOT_NOT_FOUND` without a bot.
 
+After the list of «Мои записи» the bot sends a separate message with a button to the page «Мои записи и бонусы» (`/b/:slug/my`,
+contract in `guest-page-api.md`). It is sent only when the page of the location is published, the phone of the chat is the phone of
+the client card and there is something to show there. The page asks for a code by SMS: the bot gives no key to it.
+
 ## The admin panel
 
 | Address                                           | What                                                  |

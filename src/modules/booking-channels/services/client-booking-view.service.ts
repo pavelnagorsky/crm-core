@@ -10,6 +10,7 @@ import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { ClientBookingResponseDto } from '../dto/client-booking-response.dto.js';
 import { ClientBookingMailings } from '../interfaces/client-booking-mailings.interface.js';
 import { ClientBookingReviewContext } from '../interfaces/client-booking-review-context.interface.js';
+import { BookingPageLinksService } from './booking-page-links.service.js';
 import { ClientBookingChannelService } from './client-booking-channel.service.js';
 
 type BookingSettings = Awaited<ReturnType<LocationService['getBookingSettings']>>;
@@ -27,6 +28,7 @@ export class ClientBookingViewService {
     private readonly loyalty: LoyaltyFacade,
     private readonly notifications: ClientNotificationsFacade,
     private readonly channels: ClientBookingChannelService,
+    private readonly links: BookingPageLinksService,
     private readonly clients: ClientsService,
     private readonly mailingAvailability: MailingAvailabilityFacade,
     private readonly waitlist: GroupWaitlistFacade,
@@ -40,12 +42,13 @@ export class ClientBookingViewService {
     const accountIds = booking.items.flatMap((item) =>
       item.abonementAccountId ? [item.abonementAccountId] : [],
     );
-    const [review, reserve, channel, sms, shortUrl, mailings, inWaitlistSession] = await Promise.all([
+    const [review, reserve, channel, guestPageSlug, sms, shortUrl, mailings, inWaitlistSession] = await Promise.all([
       this.reviewContext(booking, settings),
       accountIds.length > 0
         ? this.loyalty.abonementReserve(accountIds)
         : { byCounter: new Map<string, number>() },
       this.channels.resolve(booking, settings.bookingVisibility),
+      this.links.brandPageSlug(settings.brandId),
       this.notifications.bookingSmsOutlook(booking.id),
       this.notifications.shortLink(booking.id),
       this.mailings(booking.clientId, now),
@@ -56,6 +59,7 @@ export class ClientBookingViewService {
       review,
       heldVisits: reserve.byCounter,
       channel,
+      guestPageSlug,
       sms,
       shortUrl,
       mailings,

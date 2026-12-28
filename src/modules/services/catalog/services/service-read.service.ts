@@ -24,6 +24,13 @@ const serviceCatalogInclude = {
   _count: { select: { staffServices: true } },
 } satisfies Prisma.ServiceInclude;
 
+/** A service a guest can book online: active and with somebody to perform it. */
+const BOOKABLE_SERVICE_WHERE = {
+  location: ACTIVE_LOCATION_WHERE,
+  status: ServiceStatus.ACTIVE,
+  staffServices: { some: { staff: { status: StaffStatus.ACTIVE } } },
+} satisfies Prisma.ServiceWhereInput;
+
 @Injectable()
 export class ServiceReadService {
   constructor(private readonly db: DatabaseService) {}
@@ -213,12 +220,19 @@ export class ServiceReadService {
     const rows = await this.db.service.groupBy({
       by: ['locationId'],
       where: {
-        location: ACTIVE_LOCATION_WHERE,
+        ...BOOKABLE_SERVICE_WHERE,
         locationId: { in: [...locationIds] },
-        status: ServiceStatus.ACTIVE,
-        staffServices: { some: { staff: { status: StaffStatus.ACTIVE } } },
       },
     });
     return new Set(rows.map((row) => row.locationId));
+  }
+
+  async bookableIds(ids: readonly string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.db.service.findMany({
+      where: { ...BOOKABLE_SERVICE_WHERE, id: { in: [...new Set(ids)] } },
+      select: { id: true },
+    });
+    return new Set(rows.map((row) => row.id));
   }
 }

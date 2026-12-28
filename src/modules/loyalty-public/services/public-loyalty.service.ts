@@ -92,28 +92,14 @@ export class PublicLoyaltyService {
       bonus: bonuses && { balance: bonuses.balance, burnOn: bonuses.burnOn },
       level: bonuses?.hasLevels ? bonuses.level : null,
       certificates: accounts.flatMap((account) =>
-        account.code ? [this.listed(account, account.code, now)] : [],
+        account.code
+          ? [PublicLoyaltyCertificateDto.fromAccount(account, account.code, now)]
+          : [],
       ),
       abonements: abonements.map(
         ({ reserved: _, locationIds: __, ...abonement }): PublicLoyaltyAbonementDto =>
           abonement,
       ),
-    };
-  }
-
-  private listed(
-    account: Sold<LoyaltyAccountWithLocations>,
-    code: string,
-    now: Date,
-  ): PublicLoyaltyCertificateDto {
-    return {
-      code: this.loyalty.formatCode(code),
-      name: account.name,
-      balance: MoneyUtils.format(account.balance),
-      initialAmount: MoneyUtils.format(account.initialAmount),
-      currency: account.currency,
-      validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
-      expiringSoon: this.loyalty.isExpiringSoon(account, now),
     };
   }
 

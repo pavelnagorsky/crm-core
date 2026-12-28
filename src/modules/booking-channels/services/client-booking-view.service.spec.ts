@@ -37,6 +37,7 @@ function setup(settings: Record<string, unknown> = {}) {
     shortLink: vi.fn().mockResolvedValue('https://klendo.by/v/Ab3dE7k'),
   };
   const channels = { resolve: vi.fn().mockResolvedValue(channel) };
+  const links = { brandPageSlug: vi.fn().mockResolvedValue('lokon-set') };
   const clients = {
     mailingsState: vi
       .fn()
@@ -50,6 +51,7 @@ function setup(settings: Record<string, unknown> = {}) {
     loyalty as never,
     notifications as never,
     channels as never,
+    links as never,
     clients as never,
     mailingAvailability as never,
     waitlist as never,
@@ -83,6 +85,7 @@ describe('ClientBookingViewService', () => {
       changesUntil: new Date('2026-09-24T09:00:00Z'),
       cancelledBy: null,
       ...channel,
+      guestPageSlug: 'lokon-set',
       nextSmsReminderAt: null,
       confirmationSms: true,
       shortUrl: 'https://klendo.by/v/Ab3dE7k',

@@ -23,6 +23,7 @@ import {
   cancelQuestion,
   changedMeanwhileScreen,
   failedChangeScreen,
+  guestPageScreen,
   moveQuestion,
   moreVisitsScreen,
   moveTimesAnswer,
@@ -33,6 +34,7 @@ import {
 } from '../rules/own-visit-screens.js';
 import { testDoneScreen } from '../rules/visit-screens.js';
 import { BotFreeTime } from './bot-free-time.service.js';
+import { BotGuestPage } from './bot-guest-page.service.js';
 import { BotGuests } from './bot-guests.service.js';
 import { BotPlaces } from './bot-places.service.js';
 
@@ -52,13 +54,15 @@ export class OwnVisits {
     private readonly freeTime: BotFreeTime,
     private readonly locations: LocationService,
     private readonly messages: ClientBotMessages,
+    private readonly guestPage: BotGuestPage,
   ) {}
 
   async list(step: DraftStep): Promise<void> {
     const { chat, dialogId, now } = step;
     const say = (answer: Pick<ClientBotAnswer, 'screen' | 'bookingId'>) =>
       this.messages.answer(chat.id, { ...answer, dialogId });
-    const { phone, visits } = await this.guests.of(chat, now);
+    const guest = await this.guests.of(chat, now);
+    const { phone, visits } = guest;
     const upcoming = await this.visits.upcoming(visits, SHOWN_VISITS + 1, now);
     // One after another: the nearest stays above.
     for (const booking of upcoming.slice(0, SHOWN_VISITS))
@@ -70,6 +74,8 @@ export class OwnVisits {
       await say({ screen: moreVisitsScreen() });
     if (!phone) await say({ screen: phoneForVisitsScreen() });
     else if (!upcoming.length) await say({ screen: noVisitsScreen(phone) });
+    const pageUrl = await this.guestPage.urlFor(guest);
+    if (pageUrl) await say({ screen: guestPageScreen(pageUrl) });
   }
 
   /** False here and below: there is no such booking of this person. */

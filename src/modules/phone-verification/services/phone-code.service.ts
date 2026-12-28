@@ -33,8 +33,8 @@ export class PhoneCodeService {
     );
   }
 
-  /** One SMS (70 characters). The code goes first: it shows in the notification. */
+  /** One SMS (at most 70 characters). The code goes first: it shows in the notification. */
   text(code: string): string {
-    return `${code} - код для онлайн-записи Klendo. Никому его не сообщайте.`;
+    return `${code} - код для Klendo. Никому его не сообщайте.`;
   }
 }

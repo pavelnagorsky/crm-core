@@ -30,6 +30,7 @@ import { BookingReadService } from '../services/read/booking-read.service.js';
 import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
 import { BookingBulkActionsService } from '../services/write/booking-bulk-actions.service.js';
 import { PublicClientBookingController } from '../../booking-channels/controllers/public-client-booking.controller.js';
+import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
 import { ClientBookingChannelService } from '../../booking-channels/services/client-booking-channel.service.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
 import { GroupWaitlistFacade } from '../../group-sessions/group-waitlist.facade.js';
@@ -112,6 +113,10 @@ describe('Client booking API (HTTP)', () => {
         { provide: ReviewsFacade, useValue: reviews },
         { provide: LoyaltyFacade, useValue: {} },
         { provide: ClientBookingChannelService, useValue: channels },
+        {
+          provide: BookingPageLinksService,
+          useValue: { brandPageSlug: vi.fn().mockResolvedValue(null) },
+        },
         ClientBookingViewService,
         {
           provide: ClientsService,

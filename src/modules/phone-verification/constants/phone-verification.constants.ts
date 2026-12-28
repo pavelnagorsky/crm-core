@@ -13,8 +13,11 @@ export const HISTORY_DAYS = 30;
 export const SMS_PER_PHONE_HOUR = 3;
 export const SMS_PER_PHONE_DAY = 5;
 export const SMS_PER_IP_HOUR = 30;
+/** Of each purpose. */
 export const SMS_PER_LOCATION_DAY = 100;
 export const SMS_PER_PLATFORM_DAY = 500;
+/** Codes of «Мои записи» stop here: the rest of the day belongs to bookings. */
+export const GUEST_PAGE_SMS_PLATFORM_DAY = 400;
 /** An email to support when the daily platform count reaches these. */
 export const PLATFORM_ALERT_COUNTS: readonly number[] = [
   400,

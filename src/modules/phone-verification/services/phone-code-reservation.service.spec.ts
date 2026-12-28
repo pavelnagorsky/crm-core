@@ -1,3 +1,4 @@
+import { PhoneCodePurpose } from '../enums/phone-code-purpose.enum.js';
 import { PhoneVerificationState } from '../enums/phone-verification-state.enum.js';
 import { PhoneCodeReservationService } from './phone-code-reservation.service.js';
 import { PhoneCodeService } from './phone-code.service.js';
@@ -31,6 +32,7 @@ const input = {
   locationId: 'location-1',
   phone: '+375291112233',
   ip: '203.0.113.7',
+  purpose: PhoneCodePurpose.BOOKING,
 };
 
 describe('PhoneCodeReservationService', () => {
@@ -74,6 +76,44 @@ describe('PhoneCodeReservationService', () => {
     expect(result.state).toBe(PhoneVerificationState.UNAVAILABLE);
     expect(sms).toBeNull();
   });
+
+  it.each([
+    [PhoneCodePurpose.BOOKING, 400, PhoneVerificationState.CODE_SENT],
+    [PhoneCodePurpose.BOOKING, 500, PhoneVerificationState.UNAVAILABLE],
+    [PhoneCodePurpose.GUEST_PAGE, 399, PhoneVerificationState.CODE_SENT],
+    [PhoneCodePurpose.GUEST_PAGE, 400, PhoneVerificationState.UNAVAILABLE],
+  ])(
+    'leaves the end of the platform day to bookings: %s after %i SMS',
+    async (purpose, sent, state) => {
+      const { service, tx } = setup();
+      tx.phoneCodeSms.count.mockResolvedValueOnce(sent);
+
+      const { result } = await service.reserve(
+        { ...input, purpose },
+        tx as never,
+      );
+
+      expect(result.state).toBe(state);
+    },
+  );
+
+  it.each(Object.values(PhoneCodePurpose))(
+    'counts the day of a location apart for %s',
+    async (purpose) => {
+      const { service, tx } = setup();
+      tx.phoneCodeSms.count.mockImplementation(
+        async ({ where }: { where: { locationId?: string; purpose?: string } }) =>
+          where.locationId && where.purpose !== purpose ? 100 : 0,
+      );
+
+      const { sms } = await service.reserve({ ...input, purpose }, tx as never);
+
+      expect(sms).not.toBeNull();
+      expect(tx.phoneCodeSms.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ purpose }),
+      });
+    },
+  );
 
   it('shows the live code again without an SMS when a reloaded page asks within the pause', async () => {
     const { service, tx } = setup();

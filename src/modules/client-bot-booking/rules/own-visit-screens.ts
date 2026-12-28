@@ -10,6 +10,7 @@ import { ClientScreen } from '../../client-bot/interfaces/client-screen.interfac
 import {
   clientScreen,
   pressButton,
+  urlButton,
 } from '../../client-bot/rules/client-screen.js';
 import {
   bookingCard,
@@ -78,6 +79,14 @@ export function moreVisitsScreen(): ClientScreen {
       `Это ближайшие записи, ${SHOWN_VISITS} из всех. Об остальных напишите администратору.`,
     ],
     buttons: [ADMIN],
+  });
+}
+
+/** After the list: what the bot itself does not show. */
+export function guestPageScreen(url: string): ClientScreen {
+  return clientScreen({
+    lines: ['Бонусы и абонементы - на вашей странице.'],
+    buttons: [[urlButton('Бонусы и абонементы', url)]],
   });
 }
 

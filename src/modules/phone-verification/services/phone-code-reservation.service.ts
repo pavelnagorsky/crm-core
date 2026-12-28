@@ -12,6 +12,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import {
   CODE_TTL_MS,
   DAY_MS,
+  GUEST_PAGE_SMS_PLATFORM_DAY,
   HOUR_MS,
   REQUEST_WINDOW_MS,
   RESEND_PAUSE_MS,
@@ -21,6 +22,7 @@ import {
   SMS_PER_PHONE_HOUR,
   SMS_PER_PLATFORM_DAY,
 } from '../constants/phone-verification.constants.js';
+import { PhoneCodePurpose } from '../enums/phone-code-purpose.enum.js';
 import { PhoneVerificationReason } from '../enums/phone-verification-reason.enum.js';
 import { PhoneVerificationState } from '../enums/phone-verification-state.enum.js';
 import { ReservedPhoneCode } from '../interfaces/reserved-phone-code.interface.js';
@@ -76,7 +78,7 @@ export class PhoneCodeReservationService {
   }
 
   private async newCode(
-    { phone, locationId, ip }: StartPhoneVerification,
+    { phone, locationId, ip, purpose }: StartPhoneVerification,
     current: PhoneVerification | null,
     platformCount: number,
     now: Date,
@@ -99,7 +101,7 @@ export class PhoneCodeReservationService {
       update: data,
     });
     const sms = await tx.phoneCodeSms.create({
-      data: { verificationId: id, phone, locationId, ip },
+      data: { verificationId: id, phone, locationId, ip, purpose },
     });
     return {
       result: {
@@ -182,7 +184,7 @@ export class PhoneCodeReservationService {
 
   /** SMS of the platform in the last day, or null when any limit is used up. */
   private async countPlatform(
-    { phone, ip, locationId }: StartPhoneVerification,
+    { phone, ip, locationId, purpose }: StartPhoneVerification,
     now: Date,
     tx: Prisma.TransactionClient,
   ): Promise<number | null> {
@@ -192,11 +194,14 @@ export class PhoneCodeReservationService {
       tx.phoneCodeSms.count({ where: { ...COUNTED, ...where } });
     const platform = await count({ createdAt: day });
     const free =
-      platform < SMS_PER_PLATFORM_DAY &&
+      platform <
+        (purpose === PhoneCodePurpose.GUEST_PAGE
+          ? GUEST_PAGE_SMS_PLATFORM_DAY
+          : SMS_PER_PLATFORM_DAY) &&
       (await count({ phone, createdAt: hour })) < SMS_PER_PHONE_HOUR &&
       (await count({ phone, createdAt: day })) < SMS_PER_PHONE_DAY &&
       (await count({ ip, createdAt: hour })) < SMS_PER_IP_HOUR &&
-      (await count({ locationId, createdAt: day })) < SMS_PER_LOCATION_DAY;
+      (await count({ locationId, purpose, createdAt: day })) < SMS_PER_LOCATION_DAY;
     return free ? platform : null;
   }
 

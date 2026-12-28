@@ -121,12 +121,13 @@ async function rejection(promise: Promise<unknown>): Promise<AppException> {
 
 describe('PublicLoyaltyService.me', () => {
   it('lists the usable certificates of the brand client with the confirmed phone, with hyphened codes', async () => {
+    vi.useFakeTimers({ now: new Date('2027-05-01T10:00:00Z'), toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
     const { service, loyalty, clients, locations } = setup();
     clients.findByPhoneForBooking.mockResolvedValue({ id: 'client-1' });
     loyalty.findUsableForClient.mockResolvedValue([
       account({ code: 'K7M4QX2' }),
     ]);
-    loyalty.isExpiringSoon.mockReturnValue(true);
 
     const me = await service.me('l1', 'token');
 
