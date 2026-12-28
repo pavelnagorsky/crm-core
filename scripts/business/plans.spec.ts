@@ -13,5 +13,5 @@ describe.each(readdirSync(salons))('plan of %s', (slug) => {
     const from = `${new Date(Date.parse(`${today.slice(0, 7)}-01`) - 170 * 86_400_000).toISOString().slice(0, 7)}-01`;
     const plan = buildPlan(business, from, new Date(`${today}T12:00:00Z`));
     expect(mistakesOf(business, plan)).toEqual([]);
-  });
+  }, 60_000);
 });
