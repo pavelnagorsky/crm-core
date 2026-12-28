@@ -197,7 +197,7 @@ describe('TelegramSessionService', () => {
         cabinet: 'https://klendo.by/app',
         notifications:
           'https://klendo.by/app/locations/l-1/notifications?tab=mine',
-        support: 'https://klendo.by/contacts',
+        support: 'https://t.me/klendo_support_bot',
       },
     });
     expect(auth.issueShortAccessToken).toHaveBeenCalledWith('user-1', 600);

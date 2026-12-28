@@ -58,9 +58,9 @@ loki.process "logs" {
     expression = "^\\[[^\\]]+\\] (?P<level>[A-Z]+):"
   }
 
-  // The bot writes JSON: {"level":"warn",...} -> level=WARN.
+  // The bots write JSON: {"level":"warn",...} -> level=WARN.
   stage.match {
-    selector = "{service=\"bot\"}"
+    selector = "{service=~\"bot|support\"}"
 
     stage.json {
       expressions = { level = "level" }

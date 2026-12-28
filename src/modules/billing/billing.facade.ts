@@ -9,6 +9,7 @@ import { BrandClosedReason } from './enums/brand-closed-reason.enum.js';
 import { SubscriptionState } from './enums/subscription-state.enum.js';
 import { UsageResource } from './enums/usage-resource.enum.js';
 import { AiAccess } from './interfaces/ai-access.interface.js';
+import { BrandPlanSummary } from './interfaces/brand-plan-summary.interface.js';
 import { LimitReachedPayload } from './interfaces/limit-reached-payload.interface.js';
 import { SubscriptionOrigin } from './interfaces/subscription-origin.interface.js';
 import { BillingSettingsService } from './settings/services/billing-settings.service.js';
@@ -164,6 +165,19 @@ export class BillingFacade {
     return snapshot.pendingPayment
       ? BrandClosedReason.PAYMENT_PENDING
       : BrandClosedReason.UNPAID;
+  }
+
+  /** The card of a person in the support bot. */
+  async planSummary(
+    brandId: string,
+    now = new Date(),
+  ): Promise<BrandPlanSummary> {
+    const { view, snapshot } = await this.access.state(brandId, now);
+    return {
+      planName: snapshot.subscription?.plan?.name ?? null,
+      state: view.state,
+      lastAccessDate: view.lastAccessDate,
+    };
   }
 
   /** What the brand may use of a feature of the AI, from the cache. */

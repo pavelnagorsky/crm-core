@@ -887,6 +887,7 @@
 | `DELETE /users/me/telegram` | `disconnect` | U: `own-account` | - |
 | `PUT /users/me/telegram/brand` | `chooseBrand` | U: `accessible-brands` | Бизнес без доступа - 403. |
 | `POST /telegram/links`, `POST /telegram/session`, `POST /telegram/links/blocked` | `connect`, `session`, `blocked` | P: ключ бота `X-Bot-Key` | Снаружи закрыто в nginx. Связь должна быть живой: после сброса пароля её нет. |
+| `POST /telegram/support/person` | `person` | P: ключ бота `X-Bot-Key` | [TelegramSupportController](../../src/modules/telegram/controllers/telegram-support.controller.ts). Для бота поддержки: имя, email и бизнесы. Снаружи закрыто в nginx. |
 | `POST /telegram/cards/:id/refresh` | `refresh` | U: своя карточка | Чужая или удалённая - 404. |
 | `GET /telegram/cards/:id` | `getCard` | U: своя карточка | [TelegramNoticeCardsController](../../src/modules/staff-notifications/controllers/telegram-notice-cards.controller.ts). Запись и действия - по правам сейчас, чужая карточка - 404. |
 | `POST /telegram/cards` | `sendRequests` | L: `booking:write` или `booking.own:write`, проверяет сервис | Там же. При own-записи только свои заявки. Без права - 403, бот не подключён - 404. |

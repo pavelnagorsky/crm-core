@@ -16,7 +16,8 @@ updated. A field is removed only after the bot stopped reading it.
 ## Keys
 
 - `TELEGRAM_BOT_KEY`: the bot sends it as `X-Bot-Key` with **every** request, with `X-Bot-User: <telegramUserId>`. With a
-  right key the throttler counts by the person, otherwise by IP. `/telegram/links` and `/telegram/session` require the key.
+  right key the throttler counts by the person, otherwise by IP. `/telegram/links`,
+  `/telegram/session` and `/telegram/support` require the key.
 - `BOT_OUTBOX_KEY`: crm-core sends it as `X-Bot-Key` to `BOT_OUTBOX_URL` + `/outbox`.
 - `TELEGRAM_BOT_USERNAME`: for the `t.me` link. Without all four settings the feature is off: the tab says so
   (`available: false`), nothing is queued, `/telegram/*` answers 404. Tests of CI run without them. With only some of them
@@ -47,6 +48,10 @@ from the same Telegram answers `CONNECTED` again.
 `TELEGRAM_NOT_CONNECTED`. Updates `chatId`, `username` and `name` when they changed.
 
 `POST /telegram/links/blocked` `{ telegramUserId }` -> 204: the person blocked the bot, the link is deleted.
+
+`POST /telegram/support/person` `{ telegramUserId }` -> `{ name, email | null, brands: { name, role, planName | null, state,
+lastAccessDate | null, adminUrl }[] }`: who writes to the support bot (`klendo-bots/docs/support-bot.md`). No live link -
+404 `TELEGRAM_NOT_CONNECTED`.
 
 ```ts
 interface Session {
