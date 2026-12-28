@@ -3,6 +3,7 @@ import { DatabaseService } from '../../database/database.service.js';
 import { deadLetterQueueOf } from './constants/domain-events.constants.js';
 import { DomainEventBacklog } from './interfaces/domain-event-backlog.interface.js';
 import { DomainEventMessage } from './interfaces/domain-event-message.interface.js';
+import { DomainEventSubscribers } from './services/domain-event-subscribers.service.js';
 
 /**
  * What other modules may read about the delivery of events to a subscriber queue, for one location
@@ -11,7 +12,10 @@ import { DomainEventMessage } from './interfaces/domain-event-message.interface.
  */
 @Injectable()
 export class DomainEventsFacade {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly subscribers: DomainEventSubscribers,
+  ) {}
 
   /**
    * True while something of the location is on the way to `queue`: an event waits for the relay,
@@ -46,14 +50,18 @@ export class DomainEventsFacade {
 
   /**
    * How far the subscribers are behind the brand: events and jobs still on the way (a job delayed to a later moment is
-   * not), and jobs given up.
+   * not), and jobs given up. A queue whose subscriber was removed from the code still gets events, but nobody works it: it
+   * does not count.
    */
   async brandBacklog(brandId: string): Promise<DomainEventBacklog> {
+    const queues = this.subscribers.queues();
+    const deadLetters = queues.map(deadLetterQueueOf);
     const [row] = await this.db.$queryRaw<DomainEventBacklog[]>`
       WITH places AS (SELECT "id" FROM "Location" WHERE "brandId" = ${brandId}),
       jobs AS (
-        SELECT name LIKE ${`%${deadLetterQueueOf('')}`} AS dead FROM pgboss.job
-        WHERE state::text IN ('created', 'retry', 'active')
+        SELECT name = ANY(${deadLetters}) AS dead FROM pgboss.job
+        WHERE name = ANY(${[...queues, ...deadLetters]})
+          AND state::text IN ('created', 'retry', 'active')
           AND (start_after <= now() OR state::text = 'retry')
           AND (data->>'brandId' = ${brandId} OR data->>'locationId' IN (SELECT "id" FROM places))
           AND data ? 'occurredAt'
