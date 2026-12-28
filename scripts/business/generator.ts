@@ -434,4 +434,4 @@ function pageHoursOf(business: Business, operations: Operation[], from: string, 
   return [...hours.values()].sort((a, b) => a.hour.localeCompare(b.hour));
 }
 
-const feminine = (surname: string) => surname.replace(/(ов|ев|ёв|ин)$/, '$1а').replace(/ский$/, 'ская');
+const feminine = (surname: string) => surname.replace(/(ов|ев|ёв|ин)$/, '$1а').replace(/(с|ц)кий$/, '$1кая');
