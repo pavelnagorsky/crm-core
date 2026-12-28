@@ -119,7 +119,13 @@ export class BookingCreatePreparation {
       trusted,
     );
     const isCustomTime = manual?.isCustomTime === true;
-    const pricing = await this.openPricing(locationId, input, manual, startAt);
+    const pricing = await this.openPricing(
+      locationId,
+      location.brandId,
+      input,
+      manual,
+      startAt,
+    );
     // A session with a subject always has a context.
     const pricingContext = (await pricing.context())!;
     const scheduleRequest = this.scheduleRequest(location, input, selection, {
@@ -232,6 +238,7 @@ export class BookingCreatePreparation {
 
   private async openPricing(
     locationId: string,
+    brandId: string,
     input: BookingCreateInput,
     manual: ManualCreateBookingDto | null,
     startAt: Date,
@@ -248,6 +255,7 @@ export class BookingCreatePreparation {
           (await this.abonements.phoneTokenMatches(
             input.phoneToken,
             dto.phone,
+            brandId,
           ));
     // The booking fixes its prices, so they are read fresh, never from a stale cache. The
     // limits of the promotions they use are re-checked under their lock in the transaction.

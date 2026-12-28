@@ -548,7 +548,7 @@ CertificateSummaryDto {                // вкладка «Сертификат�
 подтверждённому номеру» нельзя, их увидит любой, кто введёт чужой номер. Поэтому нужен токен номера в браузере.
 
 - `POST public/locations/:locationId/phone-verifications/:verificationId/confirm` отвечает
-  `{ verified: true, phoneToken: string }`. `phoneToken` - подписанный HMAC токен `{ phone, exp }` на 90 дней, ключ -
+  `{ verified: true, phoneToken: string }`. `phoneToken` - подписанный HMAC токен `{ phone, brandId, exp }` на 90 дней, ключ -
   HMAC от `jwt.emailTokenSecret` с меткой `phone-token:v1`. Форма хранит его в localStorage с TTL (по токену на номер)
   и при следующей записи с этого номера отправляет снова. Повтор `confirm` после успеха тоже отдаёт токен.
 - Номер подтверждён раньше, но токена в этом браузере нет: форма показывает ссылку «Показать мои сертификаты» и
@@ -556,7 +556,7 @@ CertificateSummaryDto {                // вкладка «Сертификат�
   удалено): тот же поток, те же лимиты SMS, `CODE_SENT`, а `confirm` отдаёт токен.
 - `GET public/locations/:locationId/loyalty/me` с заголовком `X-Phone-Token` - `@PublicRateLimit()`, `Cache-Control: no-store`.
   `X-Phone-Token` добавлен в `allowedHeaders` публичного CORS. Токен считается неверным и тогда, когда номер больше не
-  подтверждён (`VerifiedPhone` удалён).
+  подтверждён (`VerifiedPhone` удалён), и когда он выдан в виджете другого бренда (`phone-verification-api.md`, `confirm`).
   ```ts
   PublicLoyaltyMeDto {
     certificates: {                    // закреплённые за клиентом бренда с этим номером, ACTIVE и действуют в филиале

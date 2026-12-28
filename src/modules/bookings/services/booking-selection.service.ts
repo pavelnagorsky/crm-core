@@ -132,6 +132,7 @@ export class BookingSelectionService {
         (await this.abonements.phoneTokenMatches(
           access.phoneToken,
           dto.clientPhone,
+          location.brandId,
         )));
     const withAbonements =
       selection !== null && (access.cabinet || guestVerified);

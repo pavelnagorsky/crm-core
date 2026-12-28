@@ -25,15 +25,19 @@ export class BookingAbonementService {
 
   /**
    * Online, abonements are personal data: they apply only with a phone token of the same
-   * number as the booking phone. A missing, forged or expired token is no token.
+   * number as the booking phone. A missing, forged or expired token, or one of another brand, is
+   * no token.
    */
   async phoneTokenMatches(
     token: string | null | undefined,
     phone: string | null | undefined,
+    brandId: string,
   ): Promise<boolean> {
     if (!token || !phone?.trim()) return false;
     try {
-      return (await this.phoneTokens.resolve(token)) === phone.trim();
+      return (
+        (await this.phoneTokens.resolve(token, brandId)) === phone.trim()
+      );
     } catch (error) {
       this.logger.debug(`phone token not accepted: ${String(error)}`);
       return false;

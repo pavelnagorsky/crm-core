@@ -2529,6 +2529,7 @@ describe('BookingCommands online price', () => {
     expect(internals.abonements.phoneTokenMatches).toHaveBeenLastCalledWith(
       'token',
       online.phone,
+      'brand-1',
     );
     expect(lastSubject()).toEqual(
       expect.objectContaining({

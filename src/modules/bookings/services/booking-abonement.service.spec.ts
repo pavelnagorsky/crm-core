@@ -54,19 +54,20 @@ function scheduled(
 describe('BookingAbonementService', () => {
   describe('phoneTokenMatches: online abonements need a token of the booking phone', () => {
     it('accepts a token of the same number', async () => {
-      const { service } = setup();
-      expect(await service.phoneTokenMatches('token', ' +375291112233 ')).toBe(true);
+      const { service, phoneTokens } = setup();
+      expect(await service.phoneTokenMatches('token', ' +375291112233 ', 'b1')).toBe(true);
+      expect(phoneTokens.resolve).toHaveBeenCalledWith('token', 'b1');
     });
 
     it('refuses another number, no token, no phone and a forged token (no 401)', async () => {
       const { service, phoneTokens } = setup();
-      expect(await service.phoneTokenMatches('token', '+375290000000')).toBe(false);
-      expect(await service.phoneTokenMatches(undefined, '+375291112233')).toBe(false);
-      expect(await service.phoneTokenMatches('token', null)).toBe(false);
+      expect(await service.phoneTokenMatches('token', '+375290000000', 'b1')).toBe(false);
+      expect(await service.phoneTokenMatches(undefined, '+375291112233', 'b1')).toBe(false);
+      expect(await service.phoneTokenMatches('token', null, 'b1')).toBe(false);
       phoneTokens.resolve.mockRejectedValueOnce(
         new AppException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED),
       );
-      expect(await service.phoneTokenMatches('bad', '+375291112233')).toBe(false);
+      expect(await service.phoneTokenMatches('bad', '+375291112233', 'b1')).toBe(false);
     });
   });
 

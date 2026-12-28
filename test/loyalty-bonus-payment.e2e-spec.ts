@@ -550,6 +550,8 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
         { cabinet: false, phoneToken },
       );
     const otherPhone = '+375290000099';
+    const tokenOf = (number: string, brandId: string) =>
+      phoneTokens.issue({ phone: number, brandId, origin: undefined });
     beforeAll(async () => {
       // A token counts only for a confirmed phone.
       for (const number of [phone, otherPhone])
@@ -581,13 +583,18 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
       if (!fixture) return context.skip();
       const current = fixture;
       await setBalance(current, 30);
-      const token = phoneTokens.issue(phone);
+      const token = tokenOf(phone, current.brandId);
 
       // 50% of 20.00 of products.
       expect((await price(current, token)).bonusMaxAmount).toBe(10);
       expect((await price(current)).bonusMaxAmount).toBeNull();
       expect(
-        (await price(current, phoneTokens.issue(otherPhone))).bonusMaxAmount,
+        (await price(current, tokenOf(otherPhone, current.brandId)))
+          .bonusMaxAmount,
+      ).toBeNull();
+      // Confirmed in the widget of another brand.
+      expect(
+        (await price(current, tokenOf(phone, 'another-brand'))).bonusMaxAmount,
       ).toBeNull();
       // Less on the balance than the limit.
       await setBalance(current, 4);
@@ -601,7 +608,7 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
       if (!fixture) return context.skip();
       const current = fixture;
       await setBalance(current, 30);
-      const token = phoneTokens.issue(phone);
+      const token = tokenOf(phone, current.brandId);
       try {
         await program(current, { enabled: false });
         expect((await price(current, token)).bonusMaxAmount).toBeNull();

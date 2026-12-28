@@ -82,8 +82,8 @@ export class PublicLoyaltyService {
     locationId: string,
     phoneToken: string | undefined,
   ): Promise<PublicLoyaltyMeDto> {
-    const phone = await this.phoneTokens.resolve(phoneToken);
     const { brandId } = await this.locations.getBookingSettings(locationId);
+    const phone = await this.phoneTokens.resolve(phoneToken, brandId);
     const client = await this.clients.findByPhoneForBooking(brandId, phone);
     if (!client) return { certificates: [], abonements: [], bonus: null, level: null };
     const [accounts, abonements, bonuses] = await Promise.all([

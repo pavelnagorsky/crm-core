@@ -102,11 +102,20 @@ requestIp       String? @db.VarChar(64)  // только у заявки без 
 
 ### `POST /public/locations/:locationId/phone-verifications/:verificationId/confirm`
 
-Тело: `{ phone, code }`, `code` - 4 цифры. Ответ `{ verified: true, phoneToken: string }`: `phoneToken` - подписанный HMAC токен номера `{ phone, exp }` на 90 дней
+Тело: `{ phone, code }`, `code` - 4 цифры. Ответ `{ verified: true, phoneToken: string }`: `phoneToken` - подписанный HMAC токен номера `{ phone, brandId, exp }` на 90 дней
 (ключ - HMAC от `jwt.emailTokenSecret` с меткой `phone-token:v1`), им форма читает личные данные номера
 (`X-Phone-Token`, см. `loyalty-stage1-api.md`, раздел 7). Номер, подтверждённый раньше, тоже получает код и токен. Попытка увеличивается атомарно до сравнения,
 сравнение - `timingSafeEqual`. Верный код одной транзакцией создаёт или обновляет `VerifiedPhone` и закрывает попытку.
 Повтор того же запроса после успеха в пределах 10 минут - снова `{ verified: true, phoneToken }`.
+
+**Что открывает токен.** Виджет хранит токен на сайте салона, где его прочитает любой скрипт этого сайта. Поэтому область зависит
+от того, где введён код (заголовок `Origin`):
+
+- сайт Klendo (`DOMAIN`) - `brandId: null`, данные номера во всех брендах;
+- любой другой сайт или запрос без `Origin` - бренд филиала, где введён код.
+
+Токен чужого бренда - неверный: `loyalty/me` отвечает 401 `PHONE_TOKEN_INVALID`, цена и запись считаются без абонементов и
+бонусов. Токен без `brandId`, выданный раньше, тоже неверный. На саму запись это не влияет: подтверждённый номер действует во всех брендах.
 
 ### `POST /public/locations/:locationId/bookings`
 

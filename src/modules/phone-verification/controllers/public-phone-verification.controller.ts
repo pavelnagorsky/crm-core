@@ -83,7 +83,7 @@ export class PublicPhoneVerificationController {
   @ApiOperation({
     summary: 'Confirm a phone with the SMS code',
     description:
-      'Answers with a phone token. A phone confirmed before may confirm again.',
+      'Answers with a phone token. Confirmed on the Klendo site it opens the data of the phone in every brand, on any other site (the widget) only in the brand of the location. A phone confirmed before may confirm again.',
   })
   @ApiOkResponse({ type: ApiResponse(ConfirmPhoneCodeResponseDto) })
   @ApiBadRequestResponse({
@@ -93,6 +93,7 @@ export class PublicPhoneVerificationController {
     description:
       'PHONE_CODE_EXPIRED: expired, replaced, out of attempts or unknown',
   })
+  @ApiNotFoundResponse({ description: 'Location not found' })
   @Post(':verificationId/confirm')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
@@ -100,7 +101,9 @@ export class PublicPhoneVerificationController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('verificationId', ParseUUIDPipe) verificationId: string,
     @Body() dto: ConfirmPhoneCodeDto,
+    @Req() req: Request,
   ): Promise<BaseResponseDto<ConfirmPhoneCodeResponseDto>> {
+    const { brandId } = await this.locations.getBookingSettings(locationId);
     await this.verifications.confirm({
       locationId,
       verificationId,
@@ -109,7 +112,11 @@ export class PublicPhoneVerificationController {
     });
     return BaseResponseDto.success({
       verified: true,
-      phoneToken: this.tokens.issue(dto.phone),
+      phoneToken: this.tokens.issue({
+        phone: dto.phone,
+        brandId,
+        origin: req.headers.origin,
+      }),
     });
   }
 

@@ -834,8 +834,8 @@ LoyaltyMovementDto { opening: string; sold: string; redeemed: string; expired: s
 - **Создание.** Блокировка всех абонементов клиента из контекста (`FOR UPDATE`, по `id`), затем резерв читается
   заново и позиции считаются из того же снимка цен. Позиции не сменили счётчик - пишутся как есть. `AUTO` потерял
   визит - обычная цена и сверка `expectedTotal`. `ACCOUNT` потерял визит - 409 `ABONEMENT_NOT_APPLICABLE`.
-- **Онлайн.** `X-Phone-Token` того же номера, что `phone`, включает `AUTO`. Без токена, с чужим, просроченным или
-  поддельным токеном абонементов нет (не 401). Режим онлайн - только `AUTO` и `NONE` (`PublicAbonementChoiceMode`).
+- **Онлайн.** `X-Phone-Token` того же номера, что `phone`, включает `AUTO`. Без токена, с чужим, просроченным,
+  поддельным или выданным в виджете другого бренда токеном абонементов нет (не 401). Режим онлайн - только `AUTO` и `NONE` (`PublicAbonementChoiceMode`).
   `ACCOUNT` в публичном pricing без кабинетного токена - 403. Публичное создание: `items?: { serviceId: string;
   abonement?: { mode: 'AUTO' | 'NONE' } }[]` вместо `serviceIds`, не вместе с `bundleId`. Публичный pricing берёт
   те же `items` (`ManualBookingItemDto`), `abonementOptions` с токеном отдаются и онлайн.

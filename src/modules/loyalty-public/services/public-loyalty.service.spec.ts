@@ -249,7 +249,7 @@ describe('PublicLoyaltyService.me', () => {
   });
 
   it('opens nothing without a valid phone token', async () => {
-    const { service, phoneTokens, clients, locations } = setup();
+    const { service, phoneTokens, clients } = setup();
     phoneTokens.resolve.mockRejectedValue(
       new AppException(
         { code: 'PHONE_TOKEN_INVALID', message: 'invalid' },
@@ -261,9 +261,8 @@ describe('PublicLoyaltyService.me', () => {
 
     expect(error.errorCode).toBe('PHONE_TOKEN_INVALID');
     expect(error.getStatus()).toBe(HttpStatus.UNAUTHORIZED);
-    expect(phoneTokens.resolve).toHaveBeenCalledWith(undefined);
+    expect(phoneTokens.resolve).toHaveBeenCalledWith(undefined, 'brand-1');
     expect(clients.findByPhoneForBooking).not.toHaveBeenCalled();
-    expect(locations.getBookingSettings).not.toHaveBeenCalled();
   });
 
   it('looks the client up in the brand of the location, never in another', async () => {

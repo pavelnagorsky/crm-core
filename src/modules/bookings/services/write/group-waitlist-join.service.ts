@@ -77,6 +77,7 @@ export class GroupWaitlistJoinService {
     const byAbonement = await this.abonements.phoneTokenMatches(
       context.phoneToken,
       phone,
+      settings.brandId,
     );
 
     const entry = await withTransactionRetry('waitlist.join', () =>
