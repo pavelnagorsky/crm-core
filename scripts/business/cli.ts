@@ -1,6 +1,7 @@
 /**
  * Fills a salon with a believable past through the API (crm-frontend docs/demo-seeding-plan.md):
  *   yarn business <check|apply|refresh|verify|reset> <salon> [--env local]
+ *   yarn business guest <salon> [--env local]
  *   yarn business mcp <salon> [tool] ['{"json":"input"}'] [--env local]
  *   yarn business photos <salon> "back massage" "massage oil"
  */
@@ -8,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { Api, ApiError } from './api.js';
 import { mistakesOf, printPlan } from './check.js';
 import { buildPlan, planVersion } from './generator.js';
+import { type Account, letGuestIn } from './guest.js';
 import { HistorySender } from './history.js';
 import { addMonths, monthOf, SalonClock } from './lib/calendar.js';
 import { callMcp } from './mcp.js';
@@ -25,8 +27,10 @@ interface Environment {
   origin: string;
   /** Where AI agents connect. */
   mcp: string;
-  owner: { email: string; password: string };
-  admin: { email: string; password: string };
+  owner: Account;
+  admin: Account;
+  /** The shared login given to people who look at the demo. */
+  guest?: Account;
 }
 
 const [command, slug, ...rest] = process.argv.slice(2).filter((one, index, all) => one !== '--env' && all[index - 1] !== '--env');
@@ -45,6 +49,7 @@ const commands: Record<string, () => Promise<void> | void> = {
   refresh: () => fill(true),
   verify,
   mcp: askMcp,
+  guest: () => invite(),
   photos: () => findPhotos(new URL(`.local/photos/${slug}/`, folder), rest),
   reset: async () => {
     await remove();
@@ -52,7 +57,7 @@ const commands: Record<string, () => Promise<void> | void> = {
   },
 };
 if (!commands[command] || !slug) {
-  console.error('yarn business <check|apply|refresh|verify|reset|mcp|photos> <салон> [--env local]');
+  console.error('yarn business <check|apply|refresh|verify|reset|guest|mcp|photos> <салон> [--env local]');
   process.exit(1);
 }
 if (['apply', 'refresh', 'reset'].includes(command) && existsSync(runFile)) {
@@ -141,6 +146,7 @@ async function fill(isRefresh: boolean): Promise<void> {
   console.log(JSON.stringify(sender.report.counts));
   if (sender.report.skipped.length) console.log(`Пропущено ${sender.report.skipped.length}:\n${sender.report.skipped.join('\n')}`);
   console.log(`заполнено за ${seconds(started)} с`);
+  if (isFirst) await invite();
   await verify();
 }
 
@@ -158,6 +164,15 @@ async function verify(): Promise<void> {
   if (!differences.length) return console.log('Сверка чистая');
   console.log(`Расхождений ${differences.length}:\n${differences.slice(0, 60).join('\n')}`);
   process.exitCode = 1;
+}
+
+async function invite(): Promise<void> {
+  const { owner } = connect();
+  const { origin, guest } = read<Record<string, Environment>>('.local/environments.json')[envName];
+  if (!guest) return console.log('Гостя в environments.json нет, вход не выдан');
+  const brand = await findBrand(owner, businessOf());
+  if (!brand) throw new Error('Салон ещё не заполнен');
+  console.log(await letGuestIn(owner, origin, guest, brand.brandId));
 }
 
 /** Looks at the salon and corrects it with the eyes and hands of an AI agent. */
