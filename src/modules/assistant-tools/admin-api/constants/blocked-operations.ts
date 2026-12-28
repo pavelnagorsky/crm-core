@@ -192,6 +192,13 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     template: '/admin/billing/subscriptions/{brandId}/custom-plan/close',
     reason: MONEY,
   },
+  // Filling a business with a past writes hundreds of visits at once; only the scripts do it.
+  {
+    method: '*',
+    template: '/admin/brands/{brandId}/history',
+    prefix: true,
+    reason: SERVICE,
+  },
   // The payment details owners pay to and the admin's payment email.
   { method: 'PUT', template: '/admin/billing/settings', reason: MONEY },
   // Private talks of clients: only their salon reads them and answers.

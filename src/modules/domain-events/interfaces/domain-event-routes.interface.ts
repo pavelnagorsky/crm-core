@@ -6,4 +6,6 @@ export interface DomainEventRoutes {
   handlers: Map<string, DomainEventHandler[]>;
   /** The version of each event type the handlers are written for. */
   versions: Map<string, number>;
+  /** Does not get events of a history import. */
+  skipsHistory?: boolean;
 }

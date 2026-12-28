@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccountStatus, LoyaltyAccountType, Prisma } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BonusAccountLevel } from '../interfaces/bonus-account-level.interface.js';
@@ -36,9 +37,10 @@ export class BonusAccountsService {
     currency: string,
   ): Promise<{ id: string }> {
     await tx.$executeRaw`
-      INSERT INTO "LoyaltyAccount" ("id", "brandId", "type", "status", "clientId", "balance", "currency", "updatedAt")
+      INSERT INTO "LoyaltyAccount" ("id", "brandId", "type", "status", "clientId", "balance", "currency", "createdAt", "updatedAt")
       VALUES (${randomUUID()}, ${brandId}, ${LoyaltyAccountType.BONUS}::"LoyaltyAccountType",
-              ${LoyaltyAccountStatus.ACTIVE}::"LoyaltyAccountStatus", ${clientId}, 0, ${currency}, now())
+              ${LoyaltyAccountStatus.ACTIVE}::"LoyaltyAccountStatus", ${clientId}, 0, ${currency},
+              ${actionNow()}::timestamptz AT TIME ZONE 'UTC', now())
       ON CONFLICT ("brandId", "clientId") WHERE "type" = 'BONUS' DO NOTHING`;
     const [account] = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "LoyaltyAccount"

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -175,7 +176,7 @@ export class PricingSession {
       this.locationId,
       ruleIds,
       subject.clientId ?? null,
-      subject.visitStartAt ?? new Date(),
+      subject.visitStartAt ?? actionNow(),
       subject.bookingId ?? null,
     );
   }
@@ -277,7 +278,7 @@ export class PricingSession {
     const at =
       subject?.kind === QuoteSubjectKind.SALE
         ? subject.at
-        : (subject?.visitStartAt ?? new Date());
+        : (subject?.visitStartAt ?? actionNow());
     return {
       date: TimeUtils.zonedDateStr(at, timezone),
       minute: TimeUtils.dateToMinutes(at, timezone),

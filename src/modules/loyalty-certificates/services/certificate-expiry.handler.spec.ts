@@ -15,6 +15,7 @@ import { CertificatesExpiring } from '../events/loyalty-certificates.events.js';
 import { AccountPublication } from '../../loyalty-cabinet/interfaces/account-publication.interface.js';
 import { LoyaltyExpiryJob } from '../../loyalty-cabinet/jobs/loyalty-expiry.job.js';
 import { CertificateExpiryHandler } from './certificate-expiry.handler.js';
+import { AUTOMATIC_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 
 // 2026-11-20 09:00 UTC is 12:00 in Minsk.
 const NOON_MINSK = new Date('2026-11-20T09:00:00Z');
@@ -273,6 +274,7 @@ describe('expiring notices', () => {
             { NOT: { expiringNoticeFor: { equals: expect.anything() } } },
           ],
         },
+        { brand: AUTOMATIC_BRAND_WHERE },
       ],
     });
   });

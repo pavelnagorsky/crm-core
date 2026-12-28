@@ -51,7 +51,7 @@ const NONE = { sms: false, email: false } as const;
  * the mark of the event and the messages commit together.
  */
 @Injectable()
-@DomainEventSubscriber(CERTIFICATE_NOTICES_QUEUE)
+@DomainEventSubscriber(CERTIFICATE_NOTICES_QUEUE, { skipsHistory: true })
 export class CertificateNoticesService {
   private readonly logger = new Logger(CertificateNoticesService.name);
 

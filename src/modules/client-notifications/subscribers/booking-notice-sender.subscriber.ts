@@ -43,7 +43,7 @@ import { SmsLocationService } from '../services/sms-location.service.js';
  * does nothing.
  */
 @Injectable()
-@DomainEventSubscriber(CLIENT_BOOKING_NOTICE_DUE_QUEUE)
+@DomainEventSubscriber(CLIENT_BOOKING_NOTICE_DUE_QUEUE, { skipsHistory: true })
 export class BookingNoticeSender {
   constructor(
     private readonly db: DatabaseService,

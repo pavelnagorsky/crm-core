@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -72,7 +73,7 @@ export class OrderPaymentService {
     dto: PaymentInputDto,
     actor: AuditActor,
   ): Promise<OrderPaymentResult> {
-    const now = new Date();
+    const now = actionNow();
     const request = await this.prepareRequest(locationId, dto, now);
     const requestHash = paymentRequestHash({ orderId }, dto);
     return this.persistence.inTransaction(async (tx) => {
@@ -168,7 +169,7 @@ export class OrderPaymentService {
     dto: RefundInputDto,
     actor: AuditActor,
   ): Promise<OrderPaymentResult> {
-    const now = new Date();
+    const now = actionNow();
     const occurredAt =
       (await this.explicitPaymentDate(locationId, dto.occurredAt, now)) ?? now;
     const requestHash = refundRequestHash(orderId, dto);

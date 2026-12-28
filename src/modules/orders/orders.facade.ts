@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { actionNow } from '../../shared/time/action-clock.js';
 import { AuditActionType } from '../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
@@ -172,7 +173,7 @@ export class OrdersFacade {
     orderItemIds: string[],
     expectedProductTotal: Prisma.Decimal,
     tx: Prisma.TransactionClient,
-    occurredAt = new Date(),
+    occurredAt = actionNow(),
     stock: InventorySaleOptions = {},
   ): Promise<OrderTransition> {
     if (orderItemIds.length === 0) return { order, changed: false };
@@ -283,6 +284,11 @@ export class OrdersFacade {
     query: PriceAnalyticsQuery,
   ): Promise<PriceAnalyticsItem[]> {
     return this.priceAnalytics.items(locationId, query);
+  }
+
+  /** Confirmed sales of the brand without a visit. */
+  saleIdsOfBrand(brandId: string): Promise<string[]> {
+    return this.persistence.saleIdsOfBrand(brandId);
   }
 
   /** How many product lines the report loader would select (before returns and reasons). */

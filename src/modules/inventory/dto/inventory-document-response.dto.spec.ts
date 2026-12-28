@@ -49,6 +49,7 @@ function document(
     type: InventoryDocumentType.RECEIPT,
     status,
     occurredAt: new Date('2026-10-01T10:00:00.000Z'),
+    idempotencyKey: null,
     reference: null,
     supplierName: null,
     reason: null,

@@ -25,6 +25,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { PriceRuleKind } from '@prisma/client';
+import { AcceptsHistoryDate } from '../../../shared/time/accepts-history-date.decorator.js';
 import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
@@ -360,6 +361,7 @@ export class PriceRulesController {
       'PRICE_RULE_HOLIDAY_CONFLICT, payload { ruleId, ruleName, date }: an enabled exclusive holiday rule already has the date; PROMO_CODE_TAKEN, payload { ruleId, ruleName }: a live promotion has the promo code',
   })
   @Permissions(Write(Claim.PRICING))
+  @AcceptsHistoryDate()
   @Post()
   async create(
     @Param('locationId', ParseUUIDPipe) locationId: string,

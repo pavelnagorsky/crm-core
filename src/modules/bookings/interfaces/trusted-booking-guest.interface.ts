@@ -14,4 +14,6 @@ export interface TrustedBookingGuest {
    * its own lock (CLAUDE.md, «Lock order»). Not called for a draft.
    */
   admitVisit: (tx: Prisma.TransactionClient) => Promise<void>;
+  /** Agrees to whatever the visit costs: `expectedTotal` is not looked at (a history import). */
+  acceptsAnyTotal?: boolean;
 }

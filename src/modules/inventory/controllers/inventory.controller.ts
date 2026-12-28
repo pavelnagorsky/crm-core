@@ -20,6 +20,7 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
+import { AcceptsHistoryDate } from '../../../shared/time/accepts-history-date.decorator.js';
 import { Claim } from '../../access/enums/claim.enum.js';
 import { Read, Write } from '../../access/utils/permission.js';
 import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
@@ -262,6 +263,7 @@ export class InventoryController {
       'Only with post: true. INVENTORY_INSUFFICIENT_STOCK: not enough stock; INVENTORY_ADJUSTMENT_NO_CHANGES: every counted quantity matches the stock',
   })
   @Permissions(Write(Claim.INVENTORY))
+  @AcceptsHistoryDate()
   @Post('documents')
   async createDocument(
     @Param('locationId', ParseUUIDPipe) locationId: string,

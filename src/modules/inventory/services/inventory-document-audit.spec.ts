@@ -17,6 +17,7 @@ describe('Inventory document audit', () => {
     type: 'TRANSFER',
     status: 'OPEN',
     occurredAt: new Date('2026-11-04'),
+    idempotencyKey: null,
     reference: 'TR-1',
     reason: null,
     note: null,

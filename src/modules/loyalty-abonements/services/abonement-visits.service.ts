@@ -5,6 +5,7 @@ import {
   LoyaltyEntryKind,
   Prisma,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
@@ -62,7 +63,7 @@ export class AbonementVisitsService {
   async syncBookingVisits(
     bookingId: string,
     actor: AuditActor,
-    now = new Date(),
+    now = actionNow(),
   ): Promise<void> {
     const first = await this.readState(this.db, bookingId);
     if (!first?.accountIds.length) return;

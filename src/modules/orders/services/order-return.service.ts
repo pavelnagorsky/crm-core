@@ -8,6 +8,7 @@ import {
   ProductUnit,
 } from '@prisma/client';
 import { createHash } from 'crypto';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -86,8 +87,8 @@ export class OrderReturnService {
           this.stateAssertions.assertActive(order.status);
           const occurredAt = dto.occurredAt
             ? new Date(dto.occurredAt)
-            : new Date();
-          if (occurredAt.getTime() > Date.now()) {
+            : actionNow();
+          if (occurredAt.getTime() > actionNow().getTime()) {
             throw new AppException(
               ErrorCode.ORDER_FUTURE_DATE,
               HttpStatus.BAD_REQUEST,
@@ -100,6 +101,7 @@ export class OrderReturnService {
               orderId,
               reason,
               occurredAt,
+              createdAt: actionNow(),
               idempotencyKey,
               requestHash,
               createdById: actor.id ?? null,
@@ -276,7 +278,7 @@ export class OrderReturnService {
     );
     if (amount.lte(0)) return null;
     // The same bounds as any payment date.
-    assertPaymentDate(orderReturn.occurredAt, new Date());
+    assertPaymentDate(orderReturn.occurredAt, actionNow());
     return this.payments.refundMarked(tx, {
       locationId: order.locationId,
       orderId: order.id,

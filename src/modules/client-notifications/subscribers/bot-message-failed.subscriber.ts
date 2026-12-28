@@ -34,7 +34,7 @@ import { VisitMessageRule } from '../telegram/interfaces/visit-message-rule.inte
  * is still true. When SMS cannot carry it either, the booking says that the client was not reached.
  */
 @Injectable()
-@DomainEventSubscriber(CLIENT_BOT_FALLBACK_QUEUE)
+@DomainEventSubscriber(CLIENT_BOT_FALLBACK_QUEUE, { skipsHistory: true })
 export class BotMessageFailedSubscriber {
   private readonly logger = new Logger(BotMessageFailedSubscriber.name);
 

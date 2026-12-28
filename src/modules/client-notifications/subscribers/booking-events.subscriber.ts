@@ -53,7 +53,7 @@ const SHOWN: Pick<ToldNotice, 'messageId'> = { messageId: null };
  * queues its messages once: the mark of the event and the messages commit together.
  */
 @Injectable()
-@DomainEventSubscriber(CLIENT_NOTIFICATIONS_EVENTS_QUEUE)
+@DomainEventSubscriber(CLIENT_NOTIFICATIONS_EVENTS_QUEUE, { skipsHistory: true })
 export class BookingEventsSubscriber {
   private readonly logger = new Logger(BookingEventsSubscriber.name);
 

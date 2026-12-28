@@ -97,6 +97,25 @@ export class BookingReadService {
     return rows.map((row) => ({ bookingId: row.id, people: row.partySize }));
   }
 
+  async hasAny(brandId: string, tx: Prisma.TransactionClient): Promise<boolean> {
+    const booking = await tx.booking.findFirst({
+      where: { location: { brandId } },
+      select: { id: true },
+    });
+    return booking !== null;
+  }
+
+  async idsOfHappened(brandId: string): Promise<string[]> {
+    const rows = await this.db.booking.findMany({
+      where: {
+        location: { ...ACTIVE_LOCATION_WHERE, brandId },
+        OR: [{ status: BookingStatus.COMPLETED }, { earnings: { some: {} } }],
+      },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
   /** The version of the booking after the write that just committed, for the response of that write. */
   async versionOf(bookingId: string): Promise<number> {
     const row = await this.db.booking.findUniqueOrThrow({

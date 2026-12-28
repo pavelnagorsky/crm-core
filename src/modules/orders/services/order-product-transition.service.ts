@@ -7,6 +7,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { createHash } from 'crypto';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -66,7 +67,7 @@ export class OrderProductTransitionService {
       );
     }
     const requestHash = this.confirmItemsRequestHash(locationId, orderId, dto);
-    const now = new Date();
+    const now = actionNow();
     const paymentRequest = dto.payment
       ? await this.orderPayments.prepareRequest(locationId, dto.payment, now)
       : null;
@@ -171,7 +172,7 @@ export class OrderProductTransitionService {
       this.assertActive(order.status);
       this.assertStandaloneOrder(order);
       await this.orderPayments.assertNothingPaid(tx, orderId);
-      const voidedAt = new Date();
+      const voidedAt = actionNow();
       // Its certificates and abonements must be untouched (409 CERTIFICATE_ALREADY_USED or
       // ABONEMENT_ALREADY_USED { accountIds }). Bookings take the future visits off a voided
       // abonement on `loyalty.abonement-voided`.
@@ -227,7 +228,7 @@ export class OrderProductTransitionService {
     draft: OrderWithItems,
     orderItemIds: string[],
     pricing: ConfirmationPricing,
-    occurredAt = new Date(),
+    occurredAt = actionNow(),
     stock: InventorySaleOptions = {},
   ): Promise<OrderTransition> {
     this.assertActive(draft.status);

@@ -29,6 +29,7 @@ import { BillingOwnerModule } from './modules/billing/owner/billing-owner.module
 import { BillingJobsModule } from './modules/billing/jobs/billing-jobs.module.js';
 import { FeedbackModule } from './modules/feedback/feedback.module.js';
 import { SupportModule } from './modules/support/support.module.js';
+import { HistoryImportModule } from './modules/history-import/history-import.module.js';
 import { GroupSessionsModule } from './modules/group-sessions/group-sessions.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
@@ -129,6 +130,7 @@ import { PlatformOverviewModule } from './modules/platform-overview/platform-ove
     BookingsAnalyticsModule,
     AuditModule,
     HealthModule,
+    HistoryImportModule,
     FilesModule,
     FeedbackModule,
     BillingOwnerModule,

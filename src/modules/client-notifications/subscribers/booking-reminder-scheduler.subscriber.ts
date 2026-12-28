@@ -28,7 +28,7 @@ import { BookingReminderService } from '../services/booking-reminder.service.js'
  * their events. Handlers of one booking run one by one.
  */
 @Injectable()
-@DomainEventSubscriber(CLIENT_BOOKING_REMINDER_QUEUE)
+@DomainEventSubscriber(CLIENT_BOOKING_REMINDER_QUEUE, { skipsHistory: true })
 export class BookingReminderScheduler {
   constructor(
     private readonly db: DatabaseService,

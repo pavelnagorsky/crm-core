@@ -26,6 +26,7 @@
     "db:push": "prisma db push",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
+    "business": "tsx scripts/business/cli.ts",
     "template:reviews-import": "tsx scripts/build-reviews-import-template.ts",
     "locations:geocode": "tsx scripts/locations-geocode.ts",
     "events:replay": "tsx scripts/replay-domain-event.ts",

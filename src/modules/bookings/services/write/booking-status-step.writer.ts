@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus, Prisma } from '@prisma/client';
+import { actionNow } from '../../../../shared/time/action-clock.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { BOOKING_STATUS_STEP_ACTOR_NAME_MAX } from '../../constants/booking-status-step.constants.js';
@@ -21,6 +22,7 @@ export class BookingStatusStepWriter {
       data: {
         bookingId,
         status,
+        at: actionNow(),
         actorName: automatic
           ? null
           : actor.name.slice(0, BOOKING_STATUS_STEP_ACTOR_NAME_MAX) || null,

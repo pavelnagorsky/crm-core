@@ -7,6 +7,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
@@ -53,7 +54,7 @@ export class InventoryShortfallReceiptService {
           new Prisma.Decimal(0));
       return { line, unitCost };
     });
-    const now = new Date();
+    const now = actionNow();
     const number = await this.counters.nextForLocation(
       tx,
       locationId,
@@ -68,6 +69,7 @@ export class InventoryShortfallReceiptService {
         status: InventoryDocumentStatus.POSTED,
         occurredAt,
         postedAt: now,
+        createdAt: now,
         reason: FOUND_ON_SALE_REASON,
         createdById: actor.id ?? null,
         createdByName: actor.name,

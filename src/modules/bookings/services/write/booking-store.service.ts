@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { BrandCounterKind, Prisma } from '@prisma/client';
+import { actionNow } from '../../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { BrandCounterService } from '../../../brand/counters/brand-counter.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
@@ -67,6 +68,19 @@ export class BookingStore {
     return existing;
   }
 
+  /** The booking made with the key, whatever the request was; a deleted one too. */
+  findByKey(
+    locationId: string,
+    idempotencyKey: string,
+  ): Promise<BookingWithItems | null> {
+    return this.db.booking.findUnique({
+      where: {
+        locationId_idempotencyKey: { locationId, idempotencyKey },
+      },
+      include: bookingWithItemsInclude,
+    });
+  }
+
   async insert(
     tx: Prisma.TransactionClient,
     write: NewBookingWrite,
@@ -120,6 +134,7 @@ export class BookingStore {
         createdByStaffId: actor ? prepared.creatorStaffId : null,
         idempotencyKey: request?.idempotencyKey ?? null,
         creationRequestHash: request?.creationRequestHash ?? null,
+        createdAt: actionNow(),
         items: {
           create: items.map((item) => ({
             locationId,

@@ -1063,6 +1063,7 @@ model Brand {
   platformFeatureDays           PlatformFeatureDaily[]
   platformProfile               PlatformBusinessProfile?
   platformNotes                 PlatformNote[]
+  historyImport                 HistoryImport?
   aiAddons                      AiAddon[]
   aiAddonPeriods                AiAddonPeriod[]
 
@@ -1402,6 +1403,8 @@ model InventoryDocument {
   voidedByName          String?                 @db.VarChar(300)
   postedAt              DateTime?
   voidedAt              DateTime?
+  /// Of a history import: a repeated request answers with the document it made.
+  idempotencyKey        String?                 @db.VarChar(36)
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
 
@@ -1412,6 +1415,7 @@ model InventoryDocument {
   movements           InventoryMovement[]
 
   @@unique([locationId, number])
+  @@unique([locationId, idempotencyKey])
   @@index([locationId, occurredAt])
   @@index([locationId, status])
   @@index([supplierId, occurredAt])
@@ -4698,6 +4702,8 @@ model DomainEvent {
   dispatchedAt   DateTime?
   /// A delayed event: subscribers get it not before this time (pg-boss `startAfter`). Null - at once.
   deliverAt      DateTime?      @db.Timestamptz(3)
+  /// Published by a history import: handled on the clock of the event, never announced to anyone.
+  history        Boolean        @default(false)
 
   // Partial, in migration 20261205140000_domain_event_bus (raw SQL):
   //   "DomainEvent_undispatched_idx" ("occurredAt", "id") WHERE "dispatchedAt" IS NULL - the relay's queue.
@@ -6022,4 +6028,26 @@ model PlatformSnooze {
   createdAt DateTime                @default(now())
 
   @@id([subjectId, reason])
+}
+
+/// A business filled with its past through the API (crm-frontend docs/demo-seeding-plan.md). Kept after the import: a
+/// later run continues from `filledTo`. Owned by the history-import module.
+model HistoryImport {
+  brandId       String    @id
+  /// The run that may write now; the x-history-run header of its requests.
+  runId         String    @unique
+  planVersion   String    @db.VarChar(64)
+  /// A later run came with another plan: the past was written by the older one and cannot be compared with it.
+  isPlanChanged Boolean   @default(false)
+  startedFrom   DateTime
+  /// The border: nothing before it is accepted any more.
+  filledTo      DateTime
+  /// A run that stopped loses the right to write by itself.
+  openUntil     DateTime
+  /// Null while the past is not complete: background jobs leave the brand alone.
+  closedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
 }

@@ -65,6 +65,7 @@ import { BookingClientLinkService } from './services/write/booking-client-link.s
 import { BookingOccupancyModule } from './booking-occupancy.module.js';
 import { BookingReadModule } from './booking-read.module.js';
 import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
+import { BookingHistoryImportService } from './services/write/booking-history-import.service.js';
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingPaymentService } from './services/write/booking-payment.service.js';
@@ -187,6 +188,7 @@ import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.stra
     BookingStatusStepWriter,
     BookingWriteLockService,
     BookingLifecycleService,
+    BookingHistoryImportService,
     BookingBulkActionsService,
     BookingRescheduleService,
     BookingCompositionService,
@@ -227,6 +229,7 @@ import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.stra
     BookingsFacade,
     BookingAccessService,
     BookingClientService,
+    BookingHistoryImportService,
     BookingHistoryReadService,
     ClientBookingHistoryService,
     ClientVisitsReadService,

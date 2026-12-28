@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { actionNow } from '../../../../shared/time/action-clock.js';
 import { ReferralInvalidReason } from '../../../clients/enums/referral-invalid-reason.enum.js';
 import { BookingVisibility, Location, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
@@ -132,6 +133,7 @@ export class BookingCreatePreparation {
     // a price edited meanwhile or another staff member must be confirmed again.
     const checksTotal =
       !input.isDraft &&
+      !input.trusted?.acceptsAnyTotal &&
       ((!internal && !input.waitlist) || manual?.expectedTotal != null);
     const checkTeam = this.teamCheck(input, checksTotal);
     checkTeam(scheduled);
@@ -202,7 +204,7 @@ export class BookingCreatePreparation {
     startAt: Date,
   ): void {
     const requestedStatus = manual?.status;
-    if (requestedStatus && !canHaveStatus(requestedStatus, startAt, new Date()))
+    if (requestedStatus && !canHaveStatus(requestedStatus, startAt, actionNow()))
       throw new AppException(
         ErrorCode.BOOKING_STATUS_BEFORE_START,
         HttpStatus.BAD_REQUEST,
@@ -351,7 +353,7 @@ export class BookingCreatePreparation {
         isCustomTime,
         envelope.endAt,
         location.isBookingConfirmationRequired && !internal,
-        new Date(),
+        actionNow(),
       );
     // Paying a visit that has started completes it, as on an existing booking.
     return paymentPlan?.payment &&

@@ -1795,4 +1795,36 @@ export const ErrorCode = {
     code: 'TELEGRAM_BRAND_CLOSED',
     message: 'The business is closed: its subscription does not work now',
   },
+  HISTORY_IMPORT_NOT_EMPTY: {
+    code: 'HISTORY_IMPORT_NOT_EMPTY',
+    message: 'The business has visits already: its history cannot be filled',
+  },
+  HISTORY_IMPORT_RUNNING: {
+    code: 'HISTORY_IMPORT_RUNNING',
+    message: 'Another run fills the history of the business now',
+  },
+  HISTORY_IMPORT_NOT_OPEN: {
+    code: 'HISTORY_IMPORT_NOT_OPEN',
+    message: 'The run does not fill the history of this business now',
+  },
+  HISTORY_IMPORT_NO_OWNER: {
+    code: 'HISTORY_IMPORT_NO_OWNER',
+    message: 'The business has no owner to fill its history for',
+  },
+  HISTORY_EVENTS_PENDING: {
+    code: 'HISTORY_EVENTS_PENDING',
+    message: 'The accruals of the business are not finished yet',
+  },
+  HISTORY_DATE_INVALID: {
+    code: 'HISTORY_DATE_INVALID',
+    message: 'The moment is in the future or in the part that is filled already',
+  },
+  HISTORY_DATE_NOT_ACCEPTED: {
+    code: 'HISTORY_DATE_NOT_ACCEPTED',
+    message: 'This request cannot be made in the past',
+  },
+  HISTORY_STEPS_OUT_OF_ORDER: {
+    code: 'HISTORY_STEPS_OUT_OF_ORDER',
+    message: 'The steps must go in the order of time',
+  },
 } as const satisfies Record<string, ErrorCodeEntry>;

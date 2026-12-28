@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AbonementFreeze, BrandCounterKind, Prisma } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -111,6 +112,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
         orderItemId: input.orderItemId,
         sellerStaffId: input.sellerStaffId,
         issuedAt: input.issuedAt,
+        createdAt: actionNow(),
         abonement: {
           create: {
             templateId: terms.templateId,

@@ -18,7 +18,7 @@ import { StaffNotificationService } from '../services/staff-notification.service
  * or reordered one changes nothing.
  */
 @Injectable()
-@DomainEventSubscriber(STAFF_BOOKING_CARDS_QUEUE)
+@DomainEventSubscriber(STAFF_BOOKING_CARDS_QUEUE, { skipsHistory: true })
 export class BookingCardsSubscriber {
   constructor(
     private readonly rows: StaffNotificationService,

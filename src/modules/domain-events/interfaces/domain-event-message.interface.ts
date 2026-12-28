@@ -12,5 +12,7 @@ export interface DomainEventMessage<TData = unknown> {
   locationId: string | null;
   actor: AuditActor;
   subject: DomainEventSubject | null;
+  /** Of a history import: its handlers run on the clock of `occurredAt`. */
+  history?: true;
   data: TData;
 }

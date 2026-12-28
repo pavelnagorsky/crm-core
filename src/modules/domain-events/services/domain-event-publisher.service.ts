@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { actionNow, isInHistory } from '../../../shared/time/action-clock.js';
 import { AuditService } from '../../audit/services/audit.service.js';
 import { DomainEventInput } from '../interfaces/domain-event-input.interface.js';
 import { DomainEventType } from '../interfaces/domain-event-type.interface.js';
@@ -23,7 +24,7 @@ export class DomainEventPublisher {
     type: DomainEventType<TData>,
     input: DomainEventInput<TData>,
   ): Promise<string> {
-    const occurredAt = input.occurredAt ?? new Date();
+    const occurredAt = input.occurredAt ?? actionNow();
     const locationId = input.locationId ?? null;
     const brandId =
       input.brandId ?? (locationId ? await this.brandOf(tx, locationId) : null);
@@ -42,6 +43,7 @@ export class DomainEventPublisher {
         data: input.data as Prisma.InputJsonValue,
         occurredAt,
         deliverAt: input.deliverAt ?? null,
+        history: isInHistory(),
       },
       select: { id: true },
     });

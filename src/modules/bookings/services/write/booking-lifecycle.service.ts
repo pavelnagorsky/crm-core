@@ -1,8 +1,9 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Booking, CancelledBy, Prisma } from '@prisma/client';
+import { actionNow } from '../../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import {
-  ACTIVE_LOCATION_WHERE,
+  AUTOMATIC_LOCATION_WHERE,
   automaticProcessingLocationWhere,
 } from '../../../../shared/database/fragments/active-business.where.js';
 import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
@@ -62,7 +63,7 @@ export class BookingLifecycleService {
     // The same status again changes nothing: no write, no event.
     if (dto.status === old.status) return old;
     // As on creation: only a visit that has begun can be completed or be a no-show.
-    if (!canHaveStatus(dto.status, old.startAt, new Date()))
+    if (!canHaveStatus(dto.status, old.startAt, actionNow()))
       throw new AppException(
         ErrorCode.BOOKING_STATUS_BEFORE_START,
         HttpStatus.BAD_REQUEST,
@@ -183,7 +184,7 @@ export class BookingLifecycleService {
           endAt: { lte: now },
           status: { in: [...AUTO_COMPLETABLE_STATUSES] },
           deletedAt: null,
-          location: ACTIVE_LOCATION_WHERE,
+          location: AUTOMATIC_LOCATION_WHERE,
           ...(after && {
             OR: [
               { endAt: { gt: after.endAt } },
@@ -354,7 +355,7 @@ export class BookingLifecycleService {
         const deleted = await tx.booking.update({
           where: { id: booking.id },
           data: {
-            deletedAt: new Date(),
+            deletedAt: actionNow(),
           },
           include: bookingWithItemsInclude,
         });
@@ -416,7 +417,7 @@ export class BookingLifecycleService {
             status: BookingStatus.CANCELLED,
             cancelledBy,
             cancellationInitiator: initiator,
-            cancelledAt: new Date(),
+            cancelledAt: actionNow(),
             cancellationReason: storedReason,
           },
           include: bookingWithItemsInclude,

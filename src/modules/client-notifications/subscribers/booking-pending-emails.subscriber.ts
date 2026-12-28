@@ -23,7 +23,7 @@ import { CLIENT_PENDING_EMAILS_QUEUE } from '../constants/client-notification-ev
  * after the change describe the booking as it is and stay. A repeat cancels nothing more.
  */
 @Injectable()
-@DomainEventSubscriber(CLIENT_PENDING_EMAILS_QUEUE)
+@DomainEventSubscriber(CLIENT_PENDING_EMAILS_QUEUE, { skipsHistory: true })
 export class BookingPendingEmailsSubscriber {
   constructor(
     private readonly db: DatabaseService,

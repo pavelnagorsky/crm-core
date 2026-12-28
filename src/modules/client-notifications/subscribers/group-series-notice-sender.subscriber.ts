@@ -27,7 +27,7 @@ type Message<E> = DomainEventMessage<DomainEventData<E>>;
  * message tells the series as it is now, so two quick edits never tell the older one last.
  */
 @Injectable()
-@DomainEventSubscriber(CLIENT_SERIES_NOTICES_QUEUE)
+@DomainEventSubscriber(CLIENT_SERIES_NOTICES_QUEUE, { skipsHistory: true })
 export class GroupSeriesNoticeSender {
   private readonly logger = new Logger(GroupSeriesNoticeSender.name);
 

@@ -7,6 +7,7 @@ import {
   Staff,
   StaffEarning,
 } from '@prisma/client';
+import { actionNow } from '../../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { stableOrderBy } from '../../../../shared/database/pagination/stable-order-by.js';
@@ -98,6 +99,7 @@ export class PayrollPeriodService {
           startDate,
           endDate,
           currency,
+          createdAt: actionNow(),
         },
       });
       await this.publishPayrollAudit(
@@ -345,7 +347,7 @@ export class PayrollPeriodService {
         where: { id: periodId },
         data: {
           status: PayrollPeriodStatus.APPROVED,
-          approvedAt: new Date(),
+          approvedAt: actionNow(),
           approvedById: actor.id ?? null,
           approvedByName: actor.name,
         },
@@ -383,7 +385,7 @@ export class PayrollPeriodService {
         where: { id: periodId },
         data: {
           status: PayrollPeriodStatus.PAID,
-          paidAt: new Date(),
+          paidAt: actionNow(),
           paidById: actor.id ?? null,
           paidByName: actor.name,
         },

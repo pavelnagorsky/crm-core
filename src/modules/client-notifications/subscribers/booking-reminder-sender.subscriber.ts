@@ -33,7 +33,7 @@ const RETRY_MS = 15 * 60_000;
  * once (its key is in the SMS log or in the messages of the bot). Then the row moves to the next reminder or goes.
  */
 @Injectable()
-@DomainEventSubscriber(CLIENT_BOOKING_REMINDER_DUE_QUEUE)
+@DomainEventSubscriber(CLIENT_BOOKING_REMINDER_DUE_QUEUE, { skipsHistory: true })
 export class BookingReminderSender {
   constructor(
     private readonly db: DatabaseService,

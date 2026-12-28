@@ -8,6 +8,7 @@ import {
 import { abonementAccount, d } from '../testing/abonement.factory.js';
 import { LoyaltyExpiryJob } from '../../loyalty-cabinet/jobs/loyalty-expiry.job.js';
 import { AbonementExpiryHandler } from './abonement-expiry.handler.js';
+import { AUTOMATIC_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 
 /** 12:30 in Minsk on 4 Dec; the abonements end on 15 Dec (11 days ahead). */
 const NOW = new Date('2026-12-04T09:30:00Z');
@@ -115,6 +116,7 @@ describe('AbonementExpiryHandler reminders', () => {
           { NOT: { expiringNoticeFor: { equals: 'validUntil-ref' } } },
         ],
       },
+      { brand: AUTOMATIC_BRAND_WHERE },
     ]);
   });
 

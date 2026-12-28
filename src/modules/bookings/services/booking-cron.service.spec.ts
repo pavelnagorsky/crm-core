@@ -7,6 +7,7 @@ import {
 } from '../rules/booking-cron.rules.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { BookingCronService } from './booking-cron.service.js';
+import { AUTOMATIC_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 
 function setup() {
   const db = { booking: { findMany: vi.fn(), updateMany: vi.fn() } };
@@ -43,9 +44,9 @@ describe('BookingCronService.sendReviewRequests', () => {
     status: BookingStatus.COMPLETED,
     updatedAt: new Date('2026-09-24T11:05:00.000Z'),
   });
+  // Not of a business whose history is being filled.
   const reviewableLocation = {
-    deletedAt: null,
-    brand: { deletedAt: null },
+    ...AUTOMATIC_LOCATION_WHERE,
     reviewsEnabled: true,
   };
 

@@ -8,6 +8,7 @@ import {
   PriceValueType,
   StaffStatus,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -840,6 +841,7 @@ function createData(
     appliesToAllProducts: rule.appliesToAllProducts,
     ...promotionColumns(rule),
     createdById,
+    createdAt: actionNow(),
     ...children(rule),
   };
 }

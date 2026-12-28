@@ -21,7 +21,7 @@ import { StaffConversations } from '../services/staff-conversations.service.js';
 
 /** What happens around the talks. A repeat of an event finds nothing left to change. */
 @Injectable()
-@DomainEventSubscriber(CONVERSATION_EVENTS_QUEUE)
+@DomainEventSubscriber(CONVERSATION_EVENTS_QUEUE, { skipsHistory: true })
 export class ConversationEventsSubscriber {
   constructor(
     private readonly billing: BillingFacade,

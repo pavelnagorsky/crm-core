@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PayrollPeriodStatus, Prisma, StaffEarning } from '@prisma/client';
+import { actionNow } from '../../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
@@ -47,7 +48,7 @@ export class PayrollCalculationService {
           where: { id: period.id },
           data: {
             status: PayrollPeriodStatus.CALCULATED,
-            calculatedAt: new Date(),
+            calculatedAt: actionNow(),
           },
           include: { results: { orderBy: { staffName: 'asc' } } },
         });

@@ -4,6 +4,7 @@ import {
   InventoryMovementType,
   Prisma,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -27,7 +28,7 @@ export class InventorySaleReversalService {
     tx: Prisma.TransactionClient,
     orderId: string,
     lines?: readonly InventoryReverseLine[],
-    occurredAt = new Date(),
+    occurredAt = actionNow(),
   ): Promise<void> {
     const requested = lines
       ? new Map(lines.map((line) => [line.orderItemId, line]))

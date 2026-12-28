@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Client, Prisma, ReferralRewardState } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
@@ -91,6 +92,7 @@ export class ClientsService {
         const created = await tx.client.create({
           data: {
             brandId,
+            createdAt: actionNow(),
             ...this.buildClientFields(dto),
             ...source,
             ...referralWrite(
@@ -98,7 +100,7 @@ export class ClientsService {
               dto.referredById,
               source.acquisitionSource,
               false,
-              new Date(),
+              actionNow(),
             ),
             servicesDiscountPercent: dto.servicesDiscountPercent ?? null,
             productsDiscountPercent: dto.productsDiscountPercent ?? null,
@@ -453,7 +455,16 @@ export class ClientsService {
     if (tx) {
       // No unique violation here: it would abort the caller's transaction.
       await tx.client.createMany({
-        data: [{ brandId, firstName, lastName, phone, email: email ?? null }],
+        data: [
+          {
+            brandId,
+            firstName,
+            lastName,
+            phone,
+            email: email ?? null,
+            createdAt: actionNow(),
+          },
+        ],
         skipDuplicates: true,
       });
       return tx.client.findUniqueOrThrow({ where });
@@ -648,7 +659,7 @@ export class ClientsService {
       first.referredById,
       TrafficSource.REFERRAL,
       false,
-      new Date(),
+      actionNow(),
     );
   }
 
@@ -701,7 +712,7 @@ export class ClientsService {
     actor: AuditActor,
   ): Promise<number> {
     let inserted = 0;
-    const occurredAt = new Date();
+    const occurredAt = actionNow();
 
     for (let offset = 0; offset < rows.length; offset += IMPORT_INSERT_CHUNK) {
       // One transaction per chunk: its clients and their journal rows commit together.
@@ -725,6 +736,7 @@ export class ClientsService {
             productsDiscountPercent: row.productsDiscountPercent,
             // Imported clients came before Klendo: their first booking here is not an acquisition.
             importedAt: occurredAt,
+            createdAt: occurredAt,
           })),
           skipDuplicates: true,
           select: { id: true, firstName: true, lastName: true, phone: true },
@@ -744,7 +756,7 @@ export class ClientsService {
     brandId: string,
     client: Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone'>,
     actor: AuditActor,
-    occurredAt = new Date(),
+    occurredAt = actionNow(),
   ): Promise<void> {
     await this.publisher.publish(tx, ClientCreated, {
       brandId,

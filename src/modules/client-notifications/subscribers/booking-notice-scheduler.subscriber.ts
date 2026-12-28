@@ -41,7 +41,8 @@ const TOLD_BY_SERIES: readonly (BookingEventOrigin | undefined)[] = [
  * 4.4). It decides nothing about what to say: a change by staff only plans a check after the undo
  * window, and what the client is told is worked out then, from what they know and the booking as it
  * is (`BookingNoticeSender`). A change by the client tells us what they saw, which is what they
- * know now; so does a change that came with a whole series. Both are monotone, so the events may come in any order and more than once.
+ * know now; so does a change that came with a whole series, and a visit of an
+ * imported history: the client has lived through it, and a later change is compared with it. All are monotone, so the events may come in any order and more than once.
  */
 @Injectable()
 @DomainEventSubscriber(CLIENT_BOOKING_NOTICE_QUEUE)
@@ -71,6 +72,7 @@ export class BookingNoticeScheduler {
         return;
       }
       if (
+        event.history ||
         event.actor.role === AuditActorRole.CLIENT ||
         TOLD_BY_SERIES.includes(origin)
       ) {

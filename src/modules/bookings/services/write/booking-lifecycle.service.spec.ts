@@ -102,6 +102,7 @@ describe('Booking lifecycle transaction boundaries', () => {
       data: {
         bookingId: old.id,
         status: BookingStatus.CANCELLED,
+        at: expect.any(Date),
         actorName: 'Owner',
         actorRole: AuditActorRole.OWNER,
         automatic: false,

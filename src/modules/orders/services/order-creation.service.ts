@@ -5,6 +5,7 @@ import {
   OrderOperationType,
   Prisma,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -109,6 +110,7 @@ export class OrderCreationService {
           clientPhone: draft.clientPhone,
           currency: draft.location.currency,
           occurredAt: draft.occurredAt,
+          createdAt: actionNow(),
           note: draft.note,
           promoCode: draft.promoCode,
           createdById: actor.id ?? null,
@@ -178,7 +180,7 @@ export class OrderCreationService {
       );
     const expectedTotal = new Prisma.Decimal(dto.expectedTotal);
     const requestHash = saleRequestHash(locationId, dto);
-    const now = new Date();
+    const now = actionNow();
     const paymentRequest = dto.payment
       ? await this.orderPayments.prepareRequest(locationId, dto.payment, now)
       : null;
@@ -263,6 +265,7 @@ export class OrderCreationService {
         clientPhone: draft.clientPhone,
         currency: draft.location.currency,
         occurredAt: draft.occurredAt,
+        createdAt: actionNow(),
         note: draft.note,
         promoCode: draft.promoCode,
         idempotencyKey,

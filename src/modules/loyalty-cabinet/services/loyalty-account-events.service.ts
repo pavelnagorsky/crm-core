@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccount, Prisma } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -39,7 +40,7 @@ export class LoyaltyAccountEventsService {
       actor,
       subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
       data: publication.data,
-      occurredAt: options.occurredAt ?? new Date(),
+      occurredAt: options.occurredAt ?? actionNow(),
       audit: audit
         ? {
             entityType: AuditEntity.LOYALTY_ACCOUNT,

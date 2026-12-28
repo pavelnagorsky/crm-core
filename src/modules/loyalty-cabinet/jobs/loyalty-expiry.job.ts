@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
 import { LoyaltyAccountStatus, LoyaltyAccountType, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { AUTOMATIC_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
@@ -26,6 +27,8 @@ import { LoyaltyExpiryResult } from '../interfaces/loyalty-expiry-result.interfa
 import { isExpiringNoticeTime } from '../rules/loyalty-expiring-notice.rules.js';
 
 type Tx = Prisma.TransactionClient;
+
+const CRON_SCOPE = { brand: AUTOMATIC_BRAND_WHERE } satisfies Prisma.LoyaltyAccountWhereInput;
 
 /**
  * Hourly job of certificates and abonements (docs/loyalty-stage1-api.md, docs/loyalty-stage3-api.md,
@@ -55,7 +58,7 @@ export class LoyaltyExpiryJob {
   async run(): Promise<void> {
     for (const handler of this.handlers) {
       try {
-        const result = await this.runType(handler, new Date());
+        const result = await this.runType(handler, new Date(), CRON_SCOPE);
         if (result.started || result.expired || result.used || result.notified)
           this.logger.log(
             `${handler.type}: started=${result.started} expired=${result.expired} used=${result.used} notified=${result.notified}`,
@@ -69,21 +72,38 @@ export class LoyaltyExpiryJob {
     }
   }
 
-  /** One run for every type, in the order of the handlers. */
-  async runOnce(now: Date): Promise<Map<LoyaltyAccountType, LoyaltyExpiryResult>> {
+  /**
+   * One run for every type, in the order of the handlers: of every brand the job works on, or of `brandId` alone
+   * (a history import runs the days it has filled itself).
+   */
+  async runOnce(
+    now: Date,
+    brandId?: string,
+  ): Promise<Map<LoyaltyAccountType, LoyaltyExpiryResult>> {
+    const scope = brandId ? { brandId } : CRON_SCOPE;
     const results = new Map<LoyaltyAccountType, LoyaltyExpiryResult>();
-    for (const handler of this.handlers) results.set(handler.type, await this.runType(handler, now));
+    for (const handler of this.handlers)
+      results.set(handler.type, await this.runType(handler, now, scope));
     return results;
   }
 
-  private async runType(handler: LoyaltyExpiryHandler, now: Date): Promise<LoyaltyExpiryResult> {
+  private async runType(
+    handler: LoyaltyExpiryHandler,
+    now: Date,
+    scope: Prisma.LoyaltyAccountWhereInput,
+  ): Promise<LoyaltyExpiryResult> {
     const result: LoyaltyExpiryResult = { started: 0, expired: 0, used: 0, notified: 0 };
-    const timezones = await this.activeTimezones(handler.type);
+    const timezones = await this.activeTimezones(handler.type, scope);
     if (!timezones.length) return result;
     const { start } = handler;
     if (start)
       await this.forEachBatch(
-        { type: handler.type, status: LoyaltyAccountStatus.ACTIVE, ...start.where(timezones, now) },
+        {
+          type: handler.type,
+          status: LoyaltyAccountStatus.ACTIVE,
+          ...start.where(timezones, now),
+          AND: [scope],
+        },
         async (id) => {
           if (await this.inTransaction(id, (tx, account) => start.run(tx, account, now)))
             result.started += 1;
@@ -97,6 +117,7 @@ export class LoyaltyExpiryJob {
           timezone,
           validUntil: { lt: TimeUtils.dateOnly(certificateToday(now, timezone)) },
         })),
+        AND: [scope],
       },
       async (id) => {
         const outcome = await this.inTransaction(id, (tx, account) =>
@@ -112,6 +133,7 @@ export class LoyaltyExpiryJob {
       handler,
       timezones.filter((timezone) => isExpiringNoticeTime(now, timezone)),
       now,
+      scope,
     );
     return result;
   }
@@ -121,6 +143,7 @@ export class LoyaltyExpiryJob {
     handler: LoyaltyExpiryHandler,
     timezones: readonly string[],
     now: Date,
+    scope: Prisma.LoyaltyAccountWhereInput,
   ): Promise<number> {
     if (!timezones.length) return 0;
     const where: Prisma.LoyaltyAccountWhereInput = {
@@ -128,7 +151,7 @@ export class LoyaltyExpiryJob {
       balance: { gt: 0 },
       ...handler.expiringWhere,
       ...expiringWhere(timezones, now),
-      AND: [notToldExpiringWhere(this.db.loyaltyAccount.fields.validUntil)],
+      AND: [notToldExpiringWhere(this.db.loyaltyAccount.fields.validUntil), scope],
     };
     const groups = new Map<string, string[]>();
     let cursor: string | undefined;
@@ -225,10 +248,13 @@ export class LoyaltyExpiryJob {
   }
 
   /** Zones of the ACTIVE accounts of the type; an account without a sale has none. */
-  private async activeTimezones(type: LoyaltyAccountType): Promise<string[]> {
+  private async activeTimezones(
+    type: LoyaltyAccountType,
+    scope: Prisma.LoyaltyAccountWhereInput,
+  ): Promise<string[]> {
     const rows = await this.db.loyaltyAccount.groupBy({
       by: ['timezone'],
-      where: { type, status: LoyaltyAccountStatus.ACTIVE, timezone: { not: null } },
+      where: { type, status: LoyaltyAccountStatus.ACTIVE, timezone: { not: null }, ...scope },
     });
     return rows.flatMap((row) => (row.timezone ? [row.timezone] : []));
   }

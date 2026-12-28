@@ -6,6 +6,7 @@ import {
   OrderStatus,
   Prisma,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -162,7 +163,7 @@ export class OrderBookingSyncService {
     );
 
     for (const item of booking.items) {
-      const confirmedAt = new Date();
+      const confirmedAt = actionNow();
       const data = this.completedBookingServiceItemData(
         booking.locationId,
         item,
@@ -451,6 +452,7 @@ export class OrderBookingSyncService {
         ...client,
         currency,
         occurredAt: booking.endAt,
+        createdAt: actionNow(),
         createdById: actor.id ?? null,
         createdByName: actor.name,
       },

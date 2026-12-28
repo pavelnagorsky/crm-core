@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { LOYALTY_ACCOUNT_INCLUDE } from '../constants/loyalty-account.include.js';
 import { LoyaltyEntryKind } from '../enums/loyalty-entry-kind.enum.js';
@@ -97,7 +98,7 @@ export class LoyaltyJournalService {
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
-    const start = Math.max(Date.now(), (last?.createdAt.getTime() ?? 0) + 1);
+    const start = Math.max(actionNow().getTime(), (last?.createdAt.getTime() ?? 0) + 1);
     await tx.loyaltyEntry.createMany({
       data: lines.map((entry, index) => ({
         accountId,

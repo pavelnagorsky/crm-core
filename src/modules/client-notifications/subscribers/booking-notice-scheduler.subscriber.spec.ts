@@ -143,6 +143,21 @@ describe('BookingNoticeScheduler', () => {
     expect(store.publisher.published).toHaveLength(0);
   });
 
+  it('takes an imported visit as known to the client and plans nothing', async () => {
+    const { store, scheduler } = setup();
+    await scheduler.onBookingChanged({
+      ...event(BookingCreated, { version: 1 }),
+      history: true,
+    });
+    expect(store.rows.get('b1')).toMatchObject({
+      knownStatus: BookingStatus.CONFIRMED,
+      knownStartAt: START,
+      knownVersion: 1,
+      dueAt: null,
+    });
+    expect(store.publisher.published).toHaveLength(0);
+  });
+
   it('forgets a deleted booking', async () => {
     const { store, scheduler } = setup();
     store.seed(knownRow(START, 1));

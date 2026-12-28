@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service.js';
 import { deadLetterQueueOf } from './constants/domain-events.constants.js';
+import { DomainEventBacklog } from './interfaces/domain-event-backlog.interface.js';
 import { DomainEventMessage } from './interfaces/domain-event-message.interface.js';
 
 /**
@@ -41,6 +42,29 @@ export class DomainEventsFacade {
           )
       ) AS pending`;
     return jobs[0]?.pending ?? false;
+  }
+
+  /**
+   * How far the subscribers are behind the brand: events and jobs still on the way (a job delayed to a later moment is
+   * not), and jobs given up.
+   */
+  async brandBacklog(brandId: string): Promise<DomainEventBacklog> {
+    const [row] = await this.db.$queryRaw<DomainEventBacklog[]>`
+      WITH places AS (SELECT "id" FROM "Location" WHERE "brandId" = ${brandId}),
+      jobs AS (
+        SELECT name LIKE ${`%${deadLetterQueueOf('')}`} AS dead FROM pgboss.job
+        WHERE state::text IN ('created', 'retry', 'active')
+          AND (start_after <= now() OR state::text = 'retry')
+          AND (data->>'brandId' = ${brandId} OR data->>'locationId' IN (SELECT "id" FROM places))
+          AND data ? 'occurredAt'
+      )
+      SELECT
+        ((SELECT count(*) FROM "DomainEvent"
+          WHERE "dispatchedAt" IS NULL
+            AND ("brandId" = ${brandId} OR "locationId" IN (SELECT "id" FROM places)))
+         + (SELECT count(*) FROM jobs WHERE NOT dead))::int AS "pending",
+        (SELECT count(*) FROM jobs WHERE dead)::int AS "failed"`;
+    return row;
   }
 
   /**

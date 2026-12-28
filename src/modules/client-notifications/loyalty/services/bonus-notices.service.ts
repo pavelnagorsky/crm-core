@@ -66,7 +66,7 @@ const EMAIL_TEMPLATES = {
  * the messages commit together, so a redelivered event sends nothing twice.
  */
 @Injectable()
-@DomainEventSubscriber(BONUS_NOTICES_QUEUE)
+@DomainEventSubscriber(BONUS_NOTICES_QUEUE, { skipsHistory: true })
 export class BonusNoticesService {
   private readonly logger = new Logger(BonusNoticesService.name);
   private readonly host: string;

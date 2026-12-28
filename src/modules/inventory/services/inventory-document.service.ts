@@ -11,9 +11,11 @@ import {
   Prisma,
   ProductUnit,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { StockShortfallLine } from '../interfaces/stock-shortfall-line.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -73,6 +75,10 @@ export class InventoryDocumentService {
     const location = await this.locations.findById(locationId);
     const draft = await this.drafts.prepare(locationId, location.brandId, dto);
     return this.inTransaction(async (tx) => {
+      const made = dto.idempotencyKey
+        ? await this.findByKey(tx, locationId, dto.idempotencyKey)
+        : null;
+      if (made) return made;
       // Posting at once: the balances come before the brand counter (lock order 8, then 9).
       if (dto.post)
         await this.lockBalances(tx, {
@@ -93,6 +99,8 @@ export class InventoryDocumentService {
           supplierId: draft.supplierId,
           type: dto.type,
           occurredAt: new Date(dto.occurredAt),
+          createdAt: actionNow(),
+          idempotencyKey: dto.idempotencyKey ?? null,
           reference: this.text(dto.reference),
           supplierName: draft.supplierName,
           reason: this.text(dto.reason),
@@ -127,6 +135,19 @@ export class InventoryDocumentService {
       return dto.post
         ? this.postDraft(tx, document, location.brandId, actor)
         : document;
+    });
+  }
+
+  /** The document an earlier request with this key made; the key is locked until commit. */
+  private async findByKey(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    idempotencyKey: string,
+  ): Promise<InventoryDocumentWithItems | null> {
+    await AdvisoryLock.xact(tx, 'inventory-document', `${locationId}:${idempotencyKey}`);
+    return tx.inventoryDocument.findUnique({
+      where: { locationId_idempotencyKey: { locationId, idempotencyKey } },
+      include: documentInclude,
     });
   }
 
@@ -394,7 +415,7 @@ export class InventoryDocumentService {
       where: { id: document.id },
       data: {
         status: InventoryDocumentStatus.POSTED,
-        postedAt: new Date(),
+        postedAt: actionNow(),
         postedById: actor.id ?? null,
         postedByName: actor.name,
       },
@@ -452,7 +473,7 @@ export class InventoryDocumentService {
           where: { id: documentId },
           data: {
             status: InventoryDocumentStatus.VOIDED,
-            voidedAt: new Date(),
+            voidedAt: actionNow(),
             voidedById: actor.id ?? null,
             voidedByName: actor.name,
           },
@@ -532,7 +553,7 @@ export class InventoryDocumentService {
             stockValueAfter: movement.stockValueBefore,
             unitCost: movement.unitCost,
             totalCost: movement.totalCost.neg(),
-            occurredAt: new Date(),
+            occurredAt: actionNow(),
             idempotencyKey: `${documentId}:void:${movement.id}`,
             reversedMovementId: movement.id,
           },
@@ -546,7 +567,7 @@ export class InventoryDocumentService {
         where: { id: documentId },
         data: {
           status: InventoryDocumentStatus.VOIDED,
-          voidedAt: new Date(),
+          voidedAt: actionNow(),
           voidedById: actor.id ?? null,
           voidedByName: actor.name,
         },
