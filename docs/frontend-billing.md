@@ -67,7 +67,8 @@
       },
       upcomingPrices: [{ billingPeriod: 'MONTH', amount: '35.00', effectiveFrom: '2027-01-01T...' }],
     },
-    { code: 'network', name: 'Сеть', position: 3, pricingMode: 'CUSTOM',
+    // team, network-8, network-15, network-45: у «Сети до N» locationLimit = null
+    { code: 'network', name: 'Сеть', position: 6, pricingMode: 'CUSTOM',
       staffLimit: null, locationLimit: null, prices: null, upcomingPrices: [] },
   ],
 }
