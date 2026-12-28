@@ -14,6 +14,7 @@ function setup() {
     phoneVerification: {
       findFirst: vi.fn().mockResolvedValue(null),
       upsert: vi.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({}),
       create: vi.fn().mockResolvedValue({ id: 'unavailable-1' }),
     },
     phoneCodeSms: {
@@ -135,6 +136,35 @@ describe('PhoneCodeReservationService', () => {
       expect(tx.phoneCodeSms.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ purpose }),
       });
+    },
+  );
+
+  it.each([
+    ['works', 60_000, 0, PhoneVerificationState.CODE_SENT],
+    ['has expired', -60_000, 0, PhoneVerificationState.UNAVAILABLE],
+    ['has no tries left', 60_000, 5, PhoneVerificationState.UNAVAILABLE],
+  ])(
+    'signs in without a new SMS only by a code that works: the code %s',
+    async (_, expiresIn, attempts, state) => {
+      const { service, tx } = setup();
+      tx.phoneCodeSms.count.mockResolvedValue(3);
+      tx.phoneVerification.findFirst.mockResolvedValue({
+        id: 'verification-1',
+        expiresAt: new Date(Date.now() + expiresIn),
+        attempts,
+      });
+
+      const { result, sms } = await service.reserve(
+        {
+          ...input,
+          verificationId: 'verification-1',
+          purpose: PhoneCodePurpose.GUEST_PAGE,
+        },
+        tx as never,
+      );
+
+      expect(result.state).toBe(state);
+      expect(sms).toBeNull();
     },
   );
 

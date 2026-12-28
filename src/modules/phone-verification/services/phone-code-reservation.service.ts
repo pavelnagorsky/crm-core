@@ -10,6 +10,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import {
+  CODE_ATTEMPTS,
   CODE_TTL_MS,
   DAY_MS,
   GUEST_PAGE_SMS_PLATFORM_DAY,
@@ -71,10 +72,20 @@ export class PhoneCodeReservationService {
     }
     const platform = await this.countPlatform(input, now, tx);
     if (platform === null)
-      return current
+      return current && this.staysOpen(current, input.purpose, now)
         ? this.keepCode(current, input.purpose, now, tx)
         : this.unavailable(input, PhoneVerificationReason.LIMIT, now, tx);
     return this.newCode(input, current, platform + 1, now, tx);
+  }
+
+  /** Without SMS a booking still goes as a request; «Мои записи» opens only by a code that works. */
+  private staysOpen(
+    { expiresAt, attempts }: PhoneVerification,
+    purpose: PhoneCodePurpose,
+    now: Date,
+  ): boolean {
+    if (purpose === PhoneCodePurpose.BOOKING) return true;
+    return expiresAt !== null && expiresAt > now && attempts < CODE_ATTEMPTS;
   }
 
   /** A booking may go as a request without a code; signing in to «Мои записи» never opens that way. */
