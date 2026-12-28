@@ -28,7 +28,8 @@ import { FreeTimeWish } from '../interfaces/free-time-wish.interface.js';
 import { VisitRequest } from '../interfaces/visit-request.interface.js';
 import { closestDay, notBookedThen } from '../rules/closest-day.js';
 import { draftRefusal } from '../rules/draft-refusal.js';
-import { goneText, isKindShown } from '../rules/performer-words.js';
+import { isKindShown } from '../../booking-channels/rules/performers-shown.js';
+import { goneText } from '../rules/performer-words.js';
 import { profileName, typedForWhom, typedName } from '../rules/person-name.js';
 import {
   closedScreen,

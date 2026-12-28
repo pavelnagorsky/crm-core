@@ -337,7 +337,7 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
         await w.publicReads.usableForClient(
           w.brand.id,
           w.client.id,
-          w.location.id,
+          [w.location.id],
         )
       ).map((row) => [row.name, row.remaining]),
     );

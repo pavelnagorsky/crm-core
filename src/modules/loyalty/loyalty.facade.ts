@@ -387,9 +387,9 @@ export class LoyaltyFacade {
   findUsableForClient(
     brandId: string,
     clientId: string,
-    locationId: string,
+    locationIds: readonly string[],
   ): Promise<Sold<LoyaltyAccountWithLocations>[]> {
-    return this.publicReads.usableForClient(brandId, clientId, locationId);
+    return this.publicReads.usableForClient(brandId, clientId, locationIds);
   }
 
   // ─── Analytics ─────────────────────────────────────────────────────────────

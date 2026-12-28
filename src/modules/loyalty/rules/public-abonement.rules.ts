@@ -30,14 +30,14 @@ export function abonementLocationIds(account: AbonementPublicRow): string[] {
 }
 
 /**
- * The abonement as a guest sees it at the location: the counters whose lines cover a service
- * there (removed ones that still work for the sold abonement included), their free visits
+ * The abonement as a guest sees it at `locationIds`: the counters whose lines cover a service
+ * at one of them (removed ones that still work for the sold abonement included), their free visits
  * (`reserved` holds visits of upcoming bookings by counter), the last day and the freeze that
- * covers `today` (`YYYY-MM-DD`). Null when nothing of it works at the location or the term is over.
+ * covers `today` (`YYYY-MM-DD`). Null when nothing of it works there or the term is over.
  */
 export function publicAbonement(
   account: AbonementPublicRow,
-  locationId: string,
+  locationIds: readonly string[],
   reserved: ReadonlyMap<string, number>,
   today: string,
 ): PublicAbonement | null {
@@ -53,24 +53,29 @@ export function publicAbonement(
     return null;
   let remaining = 0;
   let total = 0;
-  let working = false;
+  let held = 0;
+  const at = new Set<string>();
   const services = new Set<string>();
   for (const counter of row.counters) {
     const line = counter.templateLine;
     if (!line || !covers(line.removedAt, row.issuedAt)) continue;
     const here = line.services.filter(
       (item) =>
-        item.locationId === locationId &&
+        locationIds.includes(item.locationId) &&
         item.service.status === ServiceStatus.ACTIVE &&
         covers(item.removedAt, row.issuedAt),
     );
     if (here.length === 0) continue;
-    working = true;
+    const heldHere = reserved.get(counter.id) ?? 0;
     total += counter.initialVisits;
-    remaining += Math.max(counter.balance - (reserved.get(counter.id) ?? 0), 0);
-    for (const item of here) services.add(item.service.title);
+    held += heldHere;
+    remaining += Math.max(counter.balance - heldHere, 0);
+    for (const item of here) {
+      services.add(item.service.title);
+      at.add(item.locationId);
+    }
   }
-  if (!working) return null;
+  if (at.size === 0) return null;
   const frozen = row.freezes.find(
     (freeze) =>
       TimeUtils.dateOnlyStr(freeze.startDate) <= today &&
@@ -79,9 +84,11 @@ export function publicAbonement(
   return {
     name: row.name,
     remaining,
+    reserved: held,
     total,
     validUntil,
     frozenUntil: frozen ? TimeUtils.dateOnlyStr(frozen.endDate) : null,
     services: [...services].sort((a, b) => a.localeCompare(b)),
+    locationIds: locationIds.filter((id) => at.has(id)),
   };
 }

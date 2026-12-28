@@ -213,7 +213,7 @@ describe('LoyaltyPublicService.usableForClient', () => {
   it('asks for the active certificates of the client, soonest expiry first', async () => {
     const { service, db } = setup();
 
-    await service.usableForClient('brand-1', 'client-1', here, now);
+    await service.usableForClient('brand-1', 'client-1', [here], now);
 
     expect(db.loyaltyAccount.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -255,7 +255,7 @@ describe('LoyaltyPublicService.usableForClient', () => {
     const usable = await service.usableForClient(
       'brand-1',
       'client-1',
-      here,
+      [here],
       now,
     );
 

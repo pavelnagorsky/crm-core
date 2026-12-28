@@ -20,6 +20,7 @@ import { BonusTermsService } from './services/bonus-terms.service.js';
 import { AbonementReserveQuery } from './services/abonement-reserve.query.js';
 import { CertificateOrderReadsService } from './services/certificate-order-reads.service.js';
 import { CertificateTemplatesService } from './services/certificate-templates.service.js';
+import { ClientBonusView } from './services/client-bonus-view.service.js';
 import { LoyaltyAccountsService } from './services/loyalty-accounts.service.js';
 import { LoyaltySalesReportService } from './services/loyalty-sales-report.service.js';
 import { LoyaltyAnalyticsService } from './services/loyalty-analytics.service.js';
@@ -59,6 +60,7 @@ import { LoyaltyUsageService } from './services/loyalty-usage.service.js';
     BonusAccountsService,
     BonusTermsService,
     CertificateTemplatesService,
+    ClientBonusView,
     LoyaltyAccountsService,
     LoyaltyJournalService,
     CertificateLedgerService,
@@ -83,6 +85,7 @@ import { LoyaltyUsageService } from './services/loyalty-usage.service.js';
     LoyaltyLedgerFacade,
     AbonementLedgerService,
     AbonementPublicReadsService,
+    ClientBonusView,
     LoyaltySellerHistoryService,
     BonusLedgerFacade,
     LoyaltyUsageService,

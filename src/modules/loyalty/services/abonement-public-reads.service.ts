@@ -36,14 +36,14 @@ export class AbonementPublicReadsService {
   }
 
   /**
-   * ACTIVE abonements of the client that work at the location, soonest last day first (a term
+   * ACTIVE abonements of the client that work at one of the locations, soonest last day first (a term
    * that has not started goes last). Free visits are the balance minus the reserve
    * (`AbonementReserveQuery`), the same one pricing gives at booking time.
    */
   async usableForClient(
     brandId: string,
     clientId: string,
-    locationId: string,
+    locationIds: readonly string[],
     now = new Date(),
   ): Promise<PublicAbonement[]> {
     const rows = await this.db.loyaltyAccount.findMany({
@@ -63,7 +63,7 @@ export class AbonementPublicReadsService {
     return rows.flatMap((row) => {
       const listed = publicAbonement(
         row,
-        locationId,
+        locationIds,
         reserved,
         TimeUtils.zonedDateStr(now, soldAccount(row).timezone),
       );

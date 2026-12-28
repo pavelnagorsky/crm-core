@@ -1,6 +1,7 @@
 import { StaffKind } from '@prisma/client';
 import { TermGender } from '../../location/terms/enums/term-gender.enum.js';
 import { TermForms } from '../../location/terms/interfaces/term-forms.interface.js';
+import { isKindShown } from '../../booking-channels/rules/performers-shown.js';
 import { BotPlace } from '../interfaces/bot-place.interface.js';
 
 const THIS: Record<TermGender, string> = {
@@ -30,14 +31,6 @@ export function performerTerm(
   kind: StaffKind,
 ): TermForms {
   return kind === StaffKind.RESOURCE ? terms.resource : terms.person;
-}
-
-/** Whether the booking page of the location names them. */
-export function isKindShown(
-  { showStaff, showResources }: Pick<BotPlace, 'showStaff' | 'showResources'>,
-  kind: StaffKind,
-): boolean {
-  return kind === StaffKind.RESOURCE ? showResources : showStaff;
 }
 
 /** Lines of a visit without the names the booking page hides. */

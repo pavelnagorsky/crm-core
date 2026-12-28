@@ -71,11 +71,11 @@ export class LoyaltyPublicService {
     return account.code;
   }
 
-  /** ACTIVE certificates linked to the client that are valid at the location, soonest expiry first. */
+  /** ACTIVE certificates linked to the client that are valid at one of the locations, soonest expiry first. */
   async usableForClient(
     brandId: string,
     clientId: string,
-    locationId: string,
+    locationIds: readonly string[],
     now = new Date(),
   ): Promise<Sold<LoyaltyAccountWithLocations>[]> {
     const linked = await this.db.loyaltyAccount.findMany({
@@ -89,10 +89,11 @@ export class LoyaltyPublicService {
       orderBy: [{ validUntil: 'asc' }, { issuedAt: 'asc' }],
     });
     return linked
-      .filter(
-        (account) =>
-          this.statusAt(account, locationId, now) ===
-          PublicCertificateStatus.ACTIVE,
+      .filter((account) =>
+        locationIds.some(
+          (id) =>
+            this.statusAt(account, id, now) === PublicCertificateStatus.ACTIVE,
+        ),
       )
       .map(soldAccount);
   }

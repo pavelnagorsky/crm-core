@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
+import { DEFAULT_PERFORMERS_SHOWN } from '../../booking-channels/rules/performers-shown.js';
 import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
 import { LocationOpennessService } from '../../booking-channels/services/location-openness.service.js';
 import { ClientBotSettingsService } from '../../client-bot/services/client-bot-settings.service.js';
@@ -76,11 +77,8 @@ export class BotPlaces {
       [...links.values()].map(({ pageId }) => pageId),
     );
     return locations.map((location) => ({
-      // As the page of a booking does without a published one.
-      ...(shown.get(links.get(location.id)?.pageId ?? '') ?? {
-        showStaff: true,
-        showResources: false,
-      }),
+      ...(shown.get(links.get(location.id)?.pageId ?? '') ??
+        DEFAULT_PERFORMERS_SHOWN),
       id: location.id,
       brandId: location.brandId,
       name: location.name,

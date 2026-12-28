@@ -5,6 +5,7 @@ import { LoyaltyAccountStatus } from '../../loyalty/enums/loyalty-account-status
 import { LoyaltyAccountType } from '../../loyalty/enums/loyalty-account-type.enum.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { ClientBonusView } from '../../loyalty/services/client-bonus-view.service.js';
 import { PublicLoyaltyService } from './public-loyalty.service.js';
 
 const now = new Date('2026-12-03T10:00:00.000Z');
@@ -89,8 +90,11 @@ function setup() {
     bookingPages as never,
     clients as never,
     phoneTokens as never,
-    bonusProgram as never,
-    bonusLedger as never,
+    new ClientBonusView(
+      bonusProgram as never,
+      bonusLedger as never,
+      locations as never,
+    ),
   );
   return {
     service,
@@ -134,7 +138,7 @@ describe('PublicLoyaltyService.me', () => {
     expect(loyalty.findUsableForClient).toHaveBeenCalledWith(
       'brand-1',
       'client-1',
-      'l1',
+      ['l1'],
     );
     expect(me).toEqual({
       certificates: [
@@ -165,14 +169,16 @@ describe('PublicLoyaltyService.me', () => {
       frozenUntil: null,
       services: ['Массаж спины'],
     };
-    abonements.usableForClient.mockResolvedValue([massage]);
+    abonements.usableForClient.mockResolvedValue([
+      { ...massage, reserved: 2, locationIds: ['l1'] },
+    ]);
 
     const me = await service.me('l1', 'token');
 
     expect(abonements.usableForClient).toHaveBeenCalledWith(
       'brand-1',
       'client-1',
-      'l1',
+      ['l1'],
     );
     expect(me.abonements).toEqual([massage]);
   });

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { BookingStaff } from '../../staff/interfaces/booking-staff.interface.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { BotPlace } from '../interfaces/bot-place.interface.js';
-import { isKindShown } from '../rules/performer-words.js';
+import { isKindShown } from '../../booking-channels/rules/performers-shown.js';
 
 /** People and resources the bot may name: online ones the booking page of the location shows. */
 @Injectable()

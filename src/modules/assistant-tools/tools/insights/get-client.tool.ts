@@ -189,7 +189,7 @@ export class GetClientTool implements AssistantTool<Input> {
       await Promise.all([
         this.loyalty.bonusBalance(brandId, client.id),
         this.loyalty.abonementsFor(brandId, client.id),
-        this.loyalty.findUsableForClient(brandId, client.id, here.id),
+        this.loyalty.findUsableForClient(brandId, client.id, [here.id]),
         this.bookings(
           client.id,
           here,
