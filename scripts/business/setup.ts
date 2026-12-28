@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { ApiError, type Api } from './api.js';
 import { addMonths, clockText, monthEnd, monthOf, SalonClock } from './lib/calendar.js';
-import type { Business, Plan } from './types.js';
+import { type Business, canDo } from './schema.js';
+import type { Plan } from './types.js';
 
 /** Ids of everything the operations name by keys. */
 export interface Directory {
@@ -17,6 +18,7 @@ export interface Directory {
 }
 
 const DAY = 86_400_000;
+const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 type Named = { id: string; name?: string; title?: string };
 /** A list comes bare or as a page. Anything else is a mistake of the script: taken for "empty" it would create twins. */
 export function rowsOf<T = any>(answer: any): T[] {
@@ -57,7 +59,7 @@ export async function setUp(owner: Api, admin: Api, business: Business, hasHisto
   const upload = async (image?: string): Promise<string | undefined> => {
     if (!image) return undefined;
     const content = new Uint8Array(readFileSync(new URL(`salons/${business.slug}/images/${image}`, import.meta.url)));
-    return (await owner.upload(`${B}/files`, image, content, image.endsWith('.png') ? 'image/png' : 'image/jpeg')).id;
+    return (await owner.upload(`${B}/files`, image, content, IMAGE_TYPES[image.split('.').pop()!])).id;
   };
 
   const { accessEndsAt } = await admin.get(`/admin/billing/subscriptions/${brandId}`);
@@ -122,7 +124,7 @@ export async function setUp(owner: Api, admin: Api, business: Business, hasHisto
     if (!id) {
       ({ ids: [id] } = await owner.post<{ ids: string[] }>(`${L}/staff`, {
         kind: 'PERSON', name: master.name, roleTitle: master.roleTitle, description: master.description,
-        serviceIds: business.services.map((service) => items.get(service.key)), priceLevelId: levels.get(master.level),
+        serviceIds: business.services.filter((service) => canDo(business, master, service)).map((service) => items.get(service.key)), priceLevelId: levels.get(master.level),
         onlineBooking: true, employmentType: master.employmentType, payoutMethod: master.payoutMethod,
       }));
     }
@@ -239,7 +241,10 @@ export async function setUpPromotions(owner: Api, business: Business, plan: Plan
 
 /** Online bookings of the past are taken only for a published page. */
 export async function publishPage(owner: Api, directory: Directory): Promise<void> {
-  await owner.patch(`/locations/${directory.locationId}/booking-pages/${directory.pageId}/status`, { status: 'PUBLISHED' });
+  await owner.patch(`/locations/${directory.locationId}/booking-pages/${directory.pageId}/status`, { status: 'PUBLISHED' }).catch((error: unknown) => {
+    // Published before a break.
+    if (!(error instanceof ApiError && error.code === 'BOOKING_CHANNEL_STATUS_ALREADY_SET')) throw error;
+  });
 }
 
 /** Hints of the first steps are not for a salon that has worked for half a year. */

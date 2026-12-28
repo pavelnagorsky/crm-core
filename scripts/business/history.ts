@@ -4,7 +4,8 @@ import { addDays, monthEnd, SalonClock, wallText, weekdayOf } from './lib/calend
 import { pause } from './lib/pause.js';
 import { stableKey } from './lib/random.js';
 import type { Directory } from './setup.js';
-import type { Business, Operation, Plan, PlannedVisit } from './types.js';
+import type { Business } from './schema.js';
+import type { Operation, Plan, PlannedVisit } from './types.js';
 
 const BATCH = 50;
 const CLIENTS_BATCH = 200;

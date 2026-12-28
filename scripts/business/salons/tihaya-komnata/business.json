@@ -1,0 +1,125 @@
+{
+  "slug": "tihaya-komnata",
+  "name": "Студия массажа «Тихая комната»",
+  "cover": "cover.jpg",
+  "invented": ["весь салон: название, адрес, услуги, цены, мастера, товары и вся история"],
+  "location": {
+    "name": "Тихая комната на Горького",
+    "countryCode": "BY",
+    "currency": "BYN",
+    "timezone": "Europe/Minsk",
+    "businessType": "MASSAGE",
+    "city": "Гродно",
+    "addressLine": "ул. Горького, 300",
+    "slotIntervalMinutes": 30,
+    "advanceBookingWindowDays": 30,
+    "minimumBookingNoticeMinutes": 60,
+    "reviewsEnabled": true
+  },
+  "hours": [
+    { "weekday": 1, "open": "09:00", "close": "20:00" },
+    { "weekday": 2, "open": "09:00", "close": "20:00" },
+    { "weekday": 3, "open": "09:00", "close": "20:00" },
+    { "weekday": 4, "open": "09:00", "close": "20:00" },
+    { "weekday": 5, "open": "09:00", "close": "20:00" },
+    { "weekday": 6, "open": "10:00", "close": "18:00" }
+  ],
+  "priceLevels": ["Массажист"],
+  "serviceCategories": ["Массаж", "Для лица", "СПА-программы"],
+  "services": [
+    { "key": "back", "title": "Массаж спины", "category": "Массаж", "description": "Снимаем напряжение в спине, шее и плечах.", "price": "45.00", "duration": 30, "weight": 22, "image": "back.jpg" },
+    { "key": "neck", "title": "Массаж шеи и плеч", "category": "Массаж", "description": "Для тех, кто много сидит за компьютером.", "price": "35.00", "duration": 30, "weight": 12 },
+    { "key": "classic", "title": "Классический массаж всего тела", "category": "Массаж", "description": "Спокойный массаж с тёплым маслом, 60 минут.", "price": "75.00", "duration": 60, "weight": 24, "image": "classic.jpg" },
+    { "key": "sport", "title": "Спортивный массаж", "category": "Массаж", "description": "Глубокая проработка мышц после нагрузок.", "price": "90.00", "duration": 60, "weight": 9 },
+    { "key": "anti", "title": "Антицеллюлитный массаж", "category": "Массаж", "description": "Интенсивный массаж бёдер и живота.", "price": "70.00", "duration": 45, "weight": 10, "gender": "FEMALE" },
+    { "key": "lympho", "title": "Лимфодренажный массаж", "category": "Массаж", "description": "Мягкий массаж, помогает снять отёки.", "price": "80.00", "duration": 60, "weight": 8, "gender": "FEMALE" },
+    { "key": "face", "title": "Массаж лица", "category": "Для лица", "description": "Расслабляет лицо и освежает цвет кожи.", "price": "50.00", "duration": 45, "weight": 8, "gender": "FEMALE", "image": "face.jpg" },
+    { "key": "stones", "title": "Массаж горячими камнями", "category": "СПА-программы", "description": "Тёплые базальтовые камни и масло, 90 минут тишины.", "price": "120.00", "duration": 90, "weight": 5, "image": "stones.jpg" },
+    { "key": "spa", "title": "Программа «Выдох»", "category": "СПА-программы", "description": "Скраб, массаж всего тела и травяной чай.", "price": "150.00", "duration": 120, "weight": 4 }
+  ],
+  "bundles": [
+    { "key": "back-face", "title": "Спина + лицо", "category": "СПА-программы", "description": "Короткий отдых после работы.", "services": ["back", "face"], "price": "85.00", "weight": 5, "gender": "FEMALE" }
+  ],
+  "staff": [
+    { "key": "olga", "name": "Ольга", "roleTitle": "Массажист, СПА-мастер", "level": "Массажист", "description": "Десять лет практики. Мягкая техника и СПА-программы.", "serviceCommissionPercent": "45.00", "load": 0.64, "rota": { "weekdays": [1, 2, 3, 5] } },
+    { "key": "roman", "name": "Роман", "roleTitle": "Массажист", "level": "Массажист", "description": "Спортивный и глубокий массаж, работает со спиной.", "categories": ["Массаж"], "load": 0.6, "rota": { "weekdays": [2, 4, 5, 6] } },
+    { "key": "vera", "name": "Вера", "roleTitle": "Массажист лица и тела", "level": "Массажист", "description": "Лицо, лимфодренаж и спокойный классический массаж.", "payoutMethod": "BANK_TRANSFER", "load": 0.56, "rota": { "weekdays": [1, 3, 4, 6] } }
+  ],
+  "suppliers": [{ "name": "Масла и травы", "productCategories": ["Масла", "Для дома"] }],
+  "productCategories": ["Масла", "Для дома"],
+  "products": [
+    { "sku": "TK-OIL-BODY-200", "name": "Массажное масло «Миндаль», 200 мл", "category": "Масла", "description": "Без запаха, для чувствительной кожи.", "price": "36.00", "cost": "16.20", "box": 12, "weight": 8, "image": "oil.jpg" },
+    { "sku": "TK-OIL-LAV-10", "name": "Эфирное масло лаванды, 10 мл", "category": "Масла", "description": "Для ванны и аромалампы.", "price": "19.00", "cost": "7.90", "box": 12, "weight": 9 },
+    { "sku": "TK-OIL-ORANGE-10", "name": "Эфирное масло апельсина, 10 мл", "category": "Масла", "description": "Тёплый цитрусовый запах.", "price": "17.00", "cost": "6.80", "box": 12, "weight": 5 },
+    { "sku": "TK-SALT-500", "name": "Соль для ванны с лавандой, 500 г", "category": "Для дома", "description": "Хватает на пять ванн.", "price": "24.00", "cost": "9.70", "box": 10, "weight": 7 },
+    { "sku": "TK-CANDLE", "name": "Свеча из соевого воска", "category": "Для дома", "description": "Горит до 30 часов.", "price": "32.00", "cost": "14.10", "box": 8, "weight": 6 },
+    { "sku": "TK-TEA-80", "name": "Травяной чай «Выдох», 80 г", "category": "Для дома", "description": "Мята, мелисса и липа. Такой же подаём в студии.", "price": "15.00", "cost": "5.90", "box": 16, "weight": 9 }
+  ],
+  "promotions": [
+    { "kind": "PROMOTION", "scenario": "HAPPY_HOURS", "scheduleType": "WEEKLY", "name": "Тихое утро", "publicName": "Тихое утро", "publicDescription": "Скидка 15% на визиты до полудня по будням.", "channels": ["ONLINE", "ADMIN"], "valueType": "PERCENT", "value": "15", "weekdays": [1, 2, 3, 4, 5], "intervals": [{ "start": "09:00", "end": "12:00" }], "appliesToAllServices": true, "enabled": true },
+    { "kind": "PROMOTION", "scenario": "NEW_CLIENTS", "scheduleType": "WEEKLY", "name": "Знакомство", "publicName": "Знакомство", "publicDescription": "Скидка 10% на первый визит.", "channels": ["ONLINE", "ADMIN"], "clientFilter": "NEW", "valueType": "PERCENT", "value": "10", "appliesToAllServices": true, "enabled": true },
+    { "kind": "PROMOTION", "scenario": "PROMO_CODE", "scheduleType": "WEEKLY", "name": "Промокод OTDYH", "publicName": "Скидка по промокоду", "channels": ["ONLINE", "ADMIN"], "promoCode": "OTDYH", "valueType": "PERCENT", "value": "10", "appliesToAllServices": true, "enabled": true },
+    { "kind": "PROMOTION", "scenario": "CUSTOM", "scheduleType": "WEEKLY", "name": "Осень в тепле", "publicName": "Осень в тепле", "publicDescription": "Скидка 20% на массаж горячими камнями.", "channels": ["ONLINE", "ADMIN"], "valueType": "PERCENT", "value": "20", "appliesToAllServices": false, "services": ["stones"], "enabled": true, "months": { "from": 3, "to": 4 } }
+  ],
+  "certificates": [
+    { "name": "Час тишины", "amountType": "FIXED", "amount": "100", "validityValue": 3, "validityUnit": "MONTH", "forServices": true, "forProducts": true, "allLocations": true, "locationIds": [], "terms": "Действует на все услуги и товары.", "onSale": true }
+  ],
+  "abonements": [
+    { "name": "5 массажей спины", "price": "195", "counterMode": "SHARED", "visits": 5, "service": "back", "everyDays": 8, "validityValue": 90, "validityUnit": "DAY", "startMode": "ON_SALE", "freezeMaxTimes": 1, "freezeMaxDays": 14, "onSale": true }
+  ],
+  "bonusProgram": {
+    "enabled": true, "maxPaymentPercent": 30, "bonusSpendScope": "SERVICES", "earnOnPrepaidSales": false, "expiryDays": 180,
+    "welcomeBonus": 0, "referralBonus": 0, "referralMonthlyLimit": 1,
+    "levels": [
+      { "name": "Гость", "threshold": "0", "rewardType": "BONUS", "servicesPercent": "3", "productsPercent": "3" },
+      { "name": "Друг", "threshold": "300", "rewardType": "BONUS", "servicesPercent": "5", "productsPercent": "5" }
+    ]
+  },
+  "profile": {
+    "clientsBefore": 330,
+    "promoCode": "OTDYH",
+    "femaleShare": 0.68,
+    "onlineShare": 0.48,
+    "visitEveryDays": [[14, 5], [21, 6], [28, 5], [45, 3]],
+    "certificatesPerMonth": 3,
+    "abonementsPerMonth": 3,
+    "salesPerWeek": 2,
+    "season": { "01": 0.9, "02": 1, "06": 0.9, "07": 0.82, "08": 0.85, "11": 1.08, "12": 1.15 },
+    "notes": ["Болит поясница после дороги", "Нажим посильнее", "Без разговоров, хочу тишины", "Без масла с запахом", "Как в прошлый раз"]
+  },
+  "page": {
+    "slug": "tihaya-komnata",
+    "title": "Тихая комната",
+    "heading": "Студия массажа «Тихая комната»",
+    "tagline": "Массаж и СПА-программы в Гродно",
+    "metaTitle": "Студия массажа «Тихая комната» в Гродно - запись онлайн",
+    "metaDescription": "Классический, спортивный массаж и СПА-программы. Выберите мастера и время онлайн.",
+    "paletteId": "SAGE",
+    "headline": "Выберите время для отдыха",
+    "caption": "Услуга, мастер и удобное время"
+  },
+  "reviews": {
+    "share": 0.03,
+    "texts": {
+      "5": [
+        "После первого же визита перестала болеть спина. Спасибо, {name}!",
+        "Тихо, тепло, чисто. После визита чувствую себя другим человеком.",
+        "{name} сразу находит, где зажато. Хожу каждые две недели.",
+        "Подарили сертификат, теперь хожу постоянно. Очень спокойное место.",
+        "Запись онлайн за минуту, приняли вовремя. Массаж отличный.",
+        "Чай после массажа - отдельное удовольствие. Рекомендую.",
+        "Чувствуется большой опыт. {name}, спасибо!",
+        "Сижу за компьютером весь день, без этих визитов уже не могу.",
+        "Внимательно расспросили обо всём до начала. Приятно.",
+        "Лучшее завершение недели. Следующий визит уже в календаре."
+      ],
+      "4": ["Массаж отличный, но с парковкой рядом сложно.", "Всё хорошо, хотелось бы работать и в воскресенье.", "Понравилось, только в комнате было чуть прохладно."],
+      "3": ["Неплохо, но нажим был слабее, чем хотелось.", "Начали на десять минут позже."]
+    },
+    "replies": {
+      "5": ["Спасибо! Ждём вас отдохнуть снова.", "Спасибо за тёплые слова, передадим мастеру.", "Рады, что вам стало легче!"],
+      "4": ["Спасибо за отзыв! Учтём.", "Спасибо! Уже поправили."],
+      "3": ["Нам жаль. Скажите мастеру в начале визита, и мы подберём нажим."]
+    }
+  }
+}

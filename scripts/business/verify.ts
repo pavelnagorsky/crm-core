@@ -1,7 +1,8 @@
 import type { Api } from './api.js';
 import { addMonths, monthEnd, monthOf, SalonClock } from './lib/calendar.js';
 import type { Directory } from './setup.js';
-import type { Business, Plan } from './types.js';
+import type { Business } from './schema.js';
+import type { Plan } from './types.js';
 
 const MINUTE = 60_000;
 

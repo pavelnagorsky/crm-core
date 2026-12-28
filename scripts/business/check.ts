@@ -1,5 +1,6 @@
 import { addDays, monthOf, weekdayOf } from './lib/calendar.js';
-import type { Business, Operation, Plan, PlannedVisit } from './types.js';
+import { type Business, canDo } from './schema.js';
+import type { Operation, Plan, PlannedVisit } from './types.js';
 
 interface MonthNumbers {
   visits: number;
@@ -53,6 +54,9 @@ export function mistakesOf(business: Business, plan: Plan): string[] {
         taken.set(`${visit.staff}|${visit.day}`, [...same, visit]);
         if (booked.has(visit.key)) say(`${visit.key}: записан дважды`);
         booked.set(visit.key, operation.at);
+        const item = [...business.services, ...business.bundles].find((one) => one.key === visit.item)!;
+        if (!canDo(business, business.staff.find((one) => one.key === visit.staff)!, item)) say(`${visit.day} ${visit.staff}: не делает «${item.title}»`);
+        if (item.gender && item.gender !== plan.clients.get(visit.client)!.gender) say(`${visit.day} ${visit.client}: «${item.title}» не для этого клиента`);
         break;
       }
       case 'CANCEL':

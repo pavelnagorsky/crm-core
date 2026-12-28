@@ -1,6 +1,8 @@
 /**
  * Fills a salon with a believable past through the API (crm-frontend docs/demo-seeding-plan.md):
  *   yarn business <check|apply|refresh|verify|reset> <salon> [--env local]
+ *   yarn business mcp <salon> [tool] ['{"json":"input"}'] [--env local]
+ *   yarn business photos <salon> "back massage" "massage oil"
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Api, ApiError } from './api.js';
@@ -8,8 +10,11 @@ import { mistakesOf, printPlan } from './check.js';
 import { buildPlan, planVersion } from './generator.js';
 import { HistorySender } from './history.js';
 import { addMonths, monthOf, SalonClock } from './lib/calendar.js';
+import { callMcp } from './mcp.js';
+import { findPhotos } from './photos.js';
 import { dismissHints, findBrand, publishPage, rowsOf, setUp, setUpHistory, setUpPromotions } from './setup.js';
-import type { Business, Operation, Plan } from './types.js';
+import { type Business, readBusiness } from './schema.js';
+import type { Operation, Plan } from './types.js';
 import { differencesOf } from './verify.js';
 
 /** The history starts with the first day of the month this many months ago: seven months with the current one. */
@@ -18,11 +23,13 @@ const HELD_REQUESTS = 2;
 
 interface Environment {
   origin: string;
+  /** Where AI agents connect. */
+  mcp: string;
   owner: { email: string; password: string };
   admin: { email: string; password: string };
 }
 
-const [command, slug] = process.argv.slice(2);
+const [command, slug, ...rest] = process.argv.slice(2).filter((one, index, all) => one !== '--env' && all[index - 1] !== '--env');
 const envName = process.argv.includes('--env') ? process.argv[process.argv.indexOf('--env') + 1] : 'local';
 const folder = new URL('./', import.meta.url);
 const read = <T>(path: string): T => JSON.parse(readFileSync(new URL(path, folder), 'utf8')) as T;
@@ -37,31 +44,33 @@ const commands: Record<string, () => Promise<void> | void> = {
   apply: () => fill(false),
   refresh: () => fill(true),
   verify,
+  mcp: askMcp,
+  photos: () => findPhotos(new URL(`.local/photos/${slug}/`, folder), rest),
   reset: async () => {
     await remove();
     await fill(false);
   },
 };
 if (!commands[command] || !slug) {
-  console.error('yarn business <check|apply|refresh|verify|reset> <салон> [--env local]');
+  console.error('yarn business <check|apply|refresh|verify|reset|mcp|photos> <салон> [--env local]');
   process.exit(1);
 }
-if (command !== 'check' && command !== 'verify' && existsSync(runFile)) {
+if (['apply', 'refresh', 'reset'].includes(command) && existsSync(runFile)) {
   const { pid } = JSON.parse(readFileSync(runFile, 'utf8'));
   if (pid && isRunning(pid)) throw new Error('Этот салон уже заполняется в другом окне');
 }
 await commands[command]();
 
 function businessOf(): Business {
-  return read<Business>(`salons/${slug}/business.json`);
+  return readBusiness(new URL(`salons/${slug}/`, folder));
 }
 
-function connect(): { owner: Api; admin: Api } {
+function connect(): { owner: Api; admin: Api; mcp: string } {
   const environment = read<Record<string, Environment>>('.local/environments.json')[envName];
   if (!environment) throw new Error(`В scripts/business/.local/environments.json нет окружения ${envName}`);
   if (envName === 'production') throw new Error('На продакшен скрипт не идёт');
-  const { origin, owner, admin } = environment;
-  return { owner: new Api(origin, owner.email, owner.password), admin: new Api(origin, admin.email, admin.password) };
+  const { origin, mcp, owner, admin } = environment;
+  return { mcp, owner: new Api(origin, owner.email, owner.password), admin: new Api(origin, admin.email, admin.password) };
 }
 
 function defaultStart(business: Business): string {
@@ -149,6 +158,14 @@ async function verify(): Promise<void> {
   if (!differences.length) return console.log('Сверка чистая');
   console.log(`Расхождений ${differences.length}:\n${differences.slice(0, 60).join('\n')}`);
   process.exitCode = 1;
+}
+
+/** Looks at the salon and corrects it with the eyes and hands of an AI agent. */
+async function askMcp(): Promise<void> {
+  const { owner, mcp } = connect();
+  const brand = await findBrand(owner, businessOf());
+  if (!brand) throw new Error('Салон ещё не заполнен');
+  console.log(await callMcp(owner, mcp, brand, new URL(`.local/mcp-${slug}-${envName}.json`, folder), rest[0], rest[1]));
 }
 
 /** Usual removal of a business; the address of the page is freed first, the next filling takes it again. */

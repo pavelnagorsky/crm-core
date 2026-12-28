@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { addDays, addMonths, daysBetween, minuteOf, monthEnd, monthOf, SalonClock, weekdayOf } from './lib/calendar.js';
 import { Random, stableKey } from './lib/random.js';
-import type { Business, Operation, PageHour, Plan, PlannedClient, PlannedReview, PlannedShift, PlannedVisit } from './types.js';
+import { type Business, canDo } from './schema.js';
+import type { Operation, PageHour, Plan, PlannedClient, PlannedReview, PlannedShift, PlannedVisit } from './types.js';
 
 /** Raise when the rules below change: a broken first filling goes on only with the plan it was started with. */
-const GENERATOR_VERSION = 1;
+const GENERATOR_VERSION = 2;
 /** Visits are planned this far ahead; of them only those already booked are sent. */
 export const AHEAD_DAYS = 28;
 
@@ -14,7 +15,6 @@ const LOW_STOCK = 2;
 const WEEKDAY_LOAD: Record<number, number> = { 1: 0.8, 2: 0.87, 3: 0.9, 4: 0.95, 5: 1.12, 6: 1.18, 7: 1 };
 const GAPS = [15, 30, 45, 60] as const;
 const AVERAGE_GAP = 37;
-const AVERAGE_VISIT = 55;
 
 interface Person extends PlannedClient {
   /** Around this day they want to come again; null - lost. */
@@ -66,6 +66,15 @@ export function buildPlan(business: Business, from: string, now: Date): Plan {
       duration: bundle.services.reduce((sum, key) => sum + business.services.find((s) => s.key === key)!.duration, 0),
     })),
   ];
+
+  /** What each master does and how long their usual visit is: a colourist is busy with fewer guests than a barber. */
+  const skills = new Map(business.staff.map((master) => {
+    const own = items.filter((item) => item.weight > 0 && canDo(business, master, item));
+    const weights = own.reduce((sum, item) => sum + item.weight, 0);
+    const average = own.reduce((sum, item) => sum + Math.ceil(item.duration / 15) * 15 * item.weight, 0) / weights;
+    return [master.key, { items: own, average }] as const;
+  }));
+  const abonementItem = items.find((item) => item.key === business.abonements[0]?.service);
 
   const hoursOf = (day: string) => {
     const monthDay = day.slice(5);
@@ -169,8 +178,10 @@ export function buildPlan(business: Business, from: string, now: Date): Plan {
 
   const visitOf = (random: Random, day: string, shift: PlannedShift, minute: number): PlannedVisit | null => {
     const week = weekOf(day);
+    const own = skills.get(shift.staff)!.items;
     const waiting = people.filter(
       (person) =>
+        (!person.abonementLeft || own.includes(abonementItem!)) &&
         person.due !== null && person.due <= addDays(day, 2) && person.boughtInWeek !== week &&
         (!person.lastDay || person.lastDay < week),
     );
@@ -182,8 +193,8 @@ export function buildPlan(business: Business, from: string, now: Date): Plan {
       : holders[0] ??
         random.weighted(waiting.map((one) => [one, one.favourite === shift.staff ? 4 : 1] as const));
 
-    const fitting = items.filter((item) => item.weight > 0 && minute + item.duration <= shift.close);
-    const wanted = person.abonementLeft > 0 ? items.find((item) => item.key === business.abonements[0].service)! : null;
+    const fitting = own.filter((item) => minute + item.duration <= shift.close && (!item.gender || item.gender === person.gender));
+    const wanted = person.abonementLeft > 0 ? abonementItem! : null;
     if (wanted ? minute + wanted.duration > shift.close : !fitting.length) return null;
     const item = wanted ?? random.weighted(fitting.map((one) => [one, one.weight] as const));
     const start = clock.moment(day, minute).getTime();
@@ -262,9 +273,13 @@ export function buildPlan(business: Business, from: string, now: Date): Plan {
 
   let previousMonth = '';
   let hasReturn = false;
+  /** Goods brought back in the evening are on the shelf the next day. */
+  const returned = new Map<string, string>();
   for (let day = from; day <= to; day = addDays(day, 1)) {
     const random = new Random(slug, day);
     const month = monthOf(day);
+    const back = returned.get(day);
+    if (back) stock.set(back, stock.get(back)! + 1);
     if (month !== previousMonth) {
       if (previousMonth) {
         const closed = previousMonth;
@@ -282,7 +297,8 @@ export function buildPlan(business: Business, from: string, now: Date): Plan {
     for (const shift of shifts) {
       const master = business.staff.find((one) => one.key === shift.staff)!;
       const load = Math.min(0.92, master.load * WEEKDAY_LOAD[weekdayOf(day)] * season);
-      const busy = (load * AVERAGE_GAP) / (AVERAGE_VISIT * (1 - load) + load * AVERAGE_GAP);
+      const { average } = skills.get(master.key)!;
+      const busy = (load * AVERAGE_GAP) / (average * (1 - load) + load * AVERAGE_GAP);
       let minute = shift.open;
       while (minute < shift.close) {
         const visit = random.chance(busy) ? visitOf(random, day, shift, minute) : null;
@@ -299,7 +315,7 @@ export function buildPlan(business: Business, from: string, now: Date): Plan {
         operations.push({ at: at(day, random.int(11 * 60, 19 * 60)), key, kind: 'SALE', client: client?.key ?? null, product: product.sku, quantity: 1, paid: random.chance(0.6) ? 'CARD' : 'CASH' });
         if (!client && !hasReturn && Number(day.slice(8)) <= 20) {
           hasReturn = true;
-          stock.set(product.sku, stock.get(product.sku)! + 1);
+          returned.set(addDays(day, 3), product.sku);
           operations.push({ at: at(addDays(day, 2), 20 * 60 + 30), key: stableKey(slug, 'return', day), kind: 'RETURN', sale: key });
         }
       }
@@ -319,7 +335,7 @@ export function buildPlan(business: Business, from: string, now: Date): Plan {
       }
     }
     if (business.abonements.length && random.chance(profile.abonementsPerMonth / 26)) {
-      const regular = buyer(random, day, (person) => person.completed >= 2 && person.every <= 28 && !person.abonementLeft);
+      const regular = buyer(random, day, (person) => person.completed >= 2 && person.every <= 28 && !person.abonementLeft && (!abonementItem!.gender || abonementItem!.gender === person.gender));
       if (regular) {
         operations.push({ at: at(day, random.int(11 * 60, 19 * 60)), key: stableKey(slug, 'abonement', day), kind: 'ABONEMENT', client: regular.key, template: business.abonements[0].name });
         regular.abonementLeft = business.abonements[0].visits;
