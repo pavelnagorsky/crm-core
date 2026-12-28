@@ -894,6 +894,7 @@ model User {
 enum SignUpMethod {
   EMAIL
   GOOGLE
+  GOOGLE_ONE_TAP
   YANDEX
   VK
 }

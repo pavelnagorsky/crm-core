@@ -39,7 +39,7 @@
 
 | Вопрос | Решение | Основание |
 | --- | --- | --- |
-| Тарифы на старте | `master` (1 место, 1 филиал) 29 / 290 BYN, `team` (5 мест, 1 филиал) 59 / 590 BYN, `network` — индивидуально | текущий `/pricing` |
+| Тарифы на старте | `master` (1 место, 1 филиал) 29 / 290 BYN, `team` (4 места, 1 филиал) 59 / 590 BYN, `network-8` / `-15` / `-45` (8 / 15 / 45 мест, филиалы без ограничения) 109 / 1090, 199 / 1990, 379 / 3790 BYN, `network` (больше 45 мест) — индивидуально | владелец продукта, 2026-12-28; `../crm-frontend/docs/network-pricing-plan.md` |
 | Место сотрудника | `Staff.status = ACTIVE` в неудалённых филиалах бренда. Профиль владельца занимает место, управляющий без профиля — нет | — |
 | Страна бренда | Снимок страны первого филиала, меняет админ | владелец продукта |
 | Налоги и документы | Цены итоговые. Акты и чеки модуль не формирует | владелец продукта |
@@ -454,12 +454,15 @@ SQL в миграциях:
   CREATE UNIQUE INDEX "Subscription_one_trial_per_user"
     ON "Subscription" ("trialUserId") WHERE "trialUserId" IS NOT NULL;
   ```
-- Сид (`countryCode = BY`, `currency = BYN`, `effectiveFrom` — дата миграции):
+- Тарифы (`countryCode = BY`, `currency = BYN`, `effectiveFrom` — дата миграции; `network-*` и 4 места у `team` — миграция `20261228100000_billing_network_prices`):
 
   | code | name | staffLimit | locationLimit | pricingMode | MONTH | YEAR |
   | --- | --- | --- | --- | --- | --- | --- |
   | `master` | Мастер | 1 | 1 | STANDARD | 29.00 | 290.00 |
-  | `team` | Команда | 5 | 1 | STANDARD | 59.00 | 590.00 |
+  | `team` | Команда | 4 | 1 | STANDARD | 59.00 | 590.00 |
+  | `network-8` | Сеть до 8 | 8 | null | STANDARD | 109.00 | 1090.00 |
+  | `network-15` | Сеть до 15 | 15 | null | STANDARD | 199.00 | 1990.00 |
+  | `network-45` | Сеть до 45 | 45 | null | STANDARD | 379.00 | 3790.00 |
   | `network` | Сеть | null | null | CUSTOM | — | — |
 
 Подписки создаёт `BrandService.create` (4.1), а не миграция.
@@ -783,8 +786,8 @@ await this.billing.assertUsageIncreaseAllowed(brandId, UsageResource.STAFF, () =
       },
       upcomingPrices: [], // [{ billingPeriod, amount, effectiveFrom }]
     },
-    // team …
-    { code: 'network', name: 'Сеть', position: 3, pricingMode: 'CUSTOM', staffLimit: null, locationLimit: null, prices: null, upcomingPrices: [] },
+    // team, network-8, network-15, network-45 …
+    { code: 'network', name: 'Сеть', position: 6, pricingMode: 'CUSTOM', staffLimit: null, locationLimit: null, prices: null, upcomingPrices: [] },
   ],
 }
 ```

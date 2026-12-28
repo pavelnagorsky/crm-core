@@ -148,6 +148,29 @@ describe('AuthService refresh token storage', () => {
     },
   );
 
+  it('tells a One Tap registration from the button, but not in the sign-ins', async () => {
+    users.findByEmail.mockResolvedValueOnce(null);
+    users.create.mockResolvedValueOnce(user);
+
+    await service.handleOAuth(
+      {
+        email: user.email!,
+        providerType: OAuthProviderEnum.Google,
+        signUpMethod: 'GOOGLE_ONE_TAP',
+      } as never,
+      'browser',
+    );
+
+    expect(users.create).toHaveBeenCalledWith(
+      expect.objectContaining({ signUpMethod: 'GOOGLE_ONE_TAP' }),
+    );
+    expect(signIns.record).toHaveBeenCalledExactlyOnceWith(
+      user.id,
+      'GOOGLE',
+      'browser',
+    );
+  });
+
   it('counts a refresh as a visit, not as a sign-in', async () => {
     db.refreshToken.deleteMany.mockResolvedValueOnce({ count: 1 });
 
@@ -241,12 +264,21 @@ describe('AuthService refresh token storage', () => {
     users.findByEmail.mockResolvedValueOnce(null);
     users.create.mockResolvedValueOnce(user);
     await service.handleOAuth(
-      { email: 'Anna@Example.COM', providerType: 'GOOGLE' } as never,
+      {
+        email: 'Anna@Example.COM',
+        providerType: 'GOOGLE',
+        firstName: 'Anna',
+        lastName: 'Volkova',
+      } as never,
       'browser',
     );
     expect(users.findByEmail).toHaveBeenCalledWith('anna@example.com');
     expect(users.create).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'anna@example.com' }),
+      expect.objectContaining({
+        email: 'anna@example.com',
+        firstName: 'Anna',
+        lastName: 'Volkova',
+      }),
     );
   });
 

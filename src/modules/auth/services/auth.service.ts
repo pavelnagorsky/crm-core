@@ -36,7 +36,6 @@ import { ResetPasswordRequestDto } from '../dto/reset-password-request.dto.js';
 import { ResetPasswordDto } from '../dto/reset-password.dto.js';
 import { TokenPayloadDto } from '../dto/token-payload.dto.js';
 import { LoginErrorEnum } from '../enums/login-error.enum.js';
-import { OAuthProviderEnum } from '../enums/oauth-provider.enum.js';
 import { ITokens } from '../interfaces/tokens.interface.js';
 import { loginErrorCode } from '../utils/login-error-code.js';
 import { PasswordResetService } from './password-reset.service.js';
@@ -244,7 +243,7 @@ export class AuthService {
     }
 
     const email = normalizeEmail(dto.email);
-    const found = await this.findOrCreateOAuthUser(email, dto.providerType);
+    const found = await this.findOrCreateOAuthUser(email, dto);
     let { user } = found;
     if (!found.isNewUser) {
       if (
@@ -271,15 +270,22 @@ export class AuthService {
 
   private async findOrCreateOAuthUser(
     email: string,
-    provider: OAuthProviderEnum,
+    {
+      providerType: provider,
+      firstName,
+      lastName,
+      signUpMethod = OAUTH_METHODS[provider],
+    }: OAuthResponseDto,
   ): Promise<{ user: User; isNewUser: boolean }> {
     const existing = await this.userService.findByEmail(email);
     if (existing) return { user: existing, isNewUser: false };
     try {
       const user = await this.userService.create({
         email,
+        firstName,
+        lastName,
         emailVerifiedAt: new Date(),
-        signUpMethod: OAUTH_METHODS[provider],
+        signUpMethod,
       });
       this.logger.log(
         `oauth register: userId=${user.id} email=${user.email} provider=${provider}`,

@@ -1,6 +1,7 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
+import { SignUpMethod } from '@prisma/client';
 import { isEmail } from 'class-validator';
 import { Request } from 'express';
 import { OAuth2Client } from 'google-auth-library';
@@ -11,6 +12,14 @@ import { OAuthResponseDto } from '../dto/oauth-response.dto.js';
 import { GoogleOauthTypeEnum } from '../enums/google-oauth-type.enum.js';
 import { OAuthProviderEnum } from '../enums/oauth-provider.enum.js';
 import { validateOAuthRequest } from '../utils/validate-oauth-request.js';
+
+/** Limit of `User.firstName` and `User.lastName`. */
+const NAME_MAX_LENGTH = 100;
+
+function profileName(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  return value.trim().slice(0, NAME_MAX_LENGTH) || undefined;
+}
 
 @Injectable()
 export class GoogleOAuthStrategy extends PassportStrategy(
@@ -71,6 +80,12 @@ export class GoogleOAuthStrategy extends PassportStrategy(
         providerId: payload.sub,
         providerType: OAuthProviderEnum.Google,
         email: payload.email,
+        firstName: profileName(payload.given_name),
+        lastName: profileName(payload.family_name),
+        signUpMethod:
+          dto.type === GoogleOauthTypeEnum.ONE_TAP
+            ? SignUpMethod.GOOGLE_ONE_TAP
+            : undefined,
       });
     } catch {
       this.logger.warn(`oauth failed: provider=google reason=${reason}`);

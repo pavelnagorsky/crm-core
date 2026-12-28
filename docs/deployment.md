@@ -10,10 +10,10 @@ Workflow: `.github/workflows/deploy.yml`.
 
 ## Как работает
 
-1. `checks` и `image` идут параллельно. `checks`: `prisma validate`, lint, typecheck, тесты, сборка.
+1. `checks`, `tests` и `image` идут параллельно. `checks`: `prisma validate`, lint, typecheck, сборка. `tests`: юнит-тесты, четыре части на своих машинах.
    `image`: собирает образы и кладёт в GHCR: `ghcr.io/pavelnagorsky/crm-core:<sha>` (runtime) и
    `:<sha>-migrate` (Prisma CLI для миграций).
-2. `deploy` (после обоих): rsync копирует на сервер `compose.yaml`, `docker/` и `scripts/deploy/`,
+2. `deploy` (после всех): rsync копирует на сервер `compose.yaml`, `docker/` и `scripts/deploy/`,
    затем по SSH запускает `scripts/deploy/deploy.sh`. Сервер ничего не собирает, только скачивает образы.
 3. `deploy.sh`: скачивает образы (вход в GHCR токеном этого запуска, во временный docker config),
    применяет миграции, поднимает инфраструктуру, перечитывает конфиг `lb`, без простоя заменяет

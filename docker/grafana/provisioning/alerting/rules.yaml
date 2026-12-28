@@ -1,5 +1,6 @@
 # Generated shape: one rule = query (A) -> reduce -> threshold, or two queries -> math.
-# Rules and thresholds are described in docs/metrics.md. $$ is a literal $ (Grafana expands $VAR in these files).
+# Rules and thresholds are described in docs/metrics.md. Grafana does not expand $VAR in rules: $C is a
+# query, a label is {{ .Labels.name }}.
 # noDataState: OK where "no series" means nothing to report (no traffic, exporter not started);
 # Alerting where a missing series is itself the failure (api, worker).
 # execErrState: OK everywhere except the two "Grafana не видит ..." rules, which fire on a failed query.
@@ -139,8 +140,8 @@ groups:
         execErrState: OK
         for: 3m
         annotations:
-          summary: Реплика {{ $$labels.container }} не отвечает, остальные работают.
-          check: docker compose logs --tail 100 {{ $$labels.container }}; нет ли рестартов в docker compose ps api.
+          summary: Реплика {{ .Labels.container }} не отвечает, остальные работают.
+          check: docker compose logs --tail 100 {{ .Labels.container }}; нет ли рестартов в docker compose ps api.
         labels:
           severity: warning
         isPaused: false
@@ -344,7 +345,7 @@ groups:
         execErrState: OK
         for: 5m
         annotations:
-          summary: Процесс {{ $$labels.container }} иногда не отвечает больше полсекунды (задержка event loop).
+          summary: Процесс {{ .Labels.container }} иногда не отвечает больше полсекунды (задержка event loop).
           check: 'Дашборд «Klendo - API»: CPU и память реплики; тяжёлые маршруты в списке самых медленных.'
         labels:
           severity: warning
@@ -411,7 +412,7 @@ groups:
         execErrState: OK
         for: 5m
         annotations:
-          summary: В {{ $$labels.container }} запросы к БД ждут свободного соединения.
+          summary: В {{ .Labels.container }} запросы к БД ждут свободного соединения.
           check: Дашборд «Klendo - API», панель пула; соединения Postgres в дашборде инфраструктуры; медленные запросы.
         labels:
           severity: warning
@@ -620,7 +621,7 @@ groups:
         execErrState: OK
         for: 1m
         annotations:
-          summary: 'Событие {{ $$labels.type }} в очереди {{ $$labels.queue }} не обработано после всех повторов.'
+          summary: 'Событие {{ .Labels.type }} в очереди {{ .Labels.queue }} не обработано после всех повторов.'
           check: 'Логи worker со строкой domain event lost: очередь, тип, eventId, locationId и причина. Событие хранится в таблице DomainEvent 30 дней. Повтор идёт сам: при старте приложения и каждый час; после исправления причины задеплойте, и событие обработается.'
         labels:
           severity: critical
@@ -772,7 +773,7 @@ groups:
         execErrState: OK
         for: 2m
         annotations:
-          summary: Крон {{ $$labels.cron }} давно не завершался без ошибки.
+          summary: Крон {{ .Labels.cron }} давно не завершался без ошибки.
           check: Логи worker по имени крона; панель «С последнего успешного запуска» в дашборде фоновых задач.
         labels:
           severity: warning
@@ -978,7 +979,7 @@ groups:
         execErrState: OK
         for: 10m
         annotations:
-          summary: Контейнер {{ $$labels.name }} использует больше 90% своего лимита памяти.
+          summary: Контейнер {{ .Labels.name }} использует больше 90% своего лимита памяти.
           check: docker stats; не растёт ли память постоянно (утечка); лимит mem_limit в compose.yaml.
         labels:
           severity: warning
@@ -1045,7 +1046,7 @@ groups:
         execErrState: OK
         for: 15m
         annotations:
-          summary: На диске {{ $$labels.device }} свободно меньше 15%.
+          summary: На диске {{ .Labels.device }} свободно меньше 15%.
           check: df -h; du -sh /var/lib/docker /var/log; docker system df. Чужие проекты на сервере не трогать.
         labels:
           severity: warning
@@ -1112,7 +1113,7 @@ groups:
         execErrState: OK
         for: 5m
         annotations:
-          summary: На диске {{ $$labels.device }} свободно меньше 5%. Postgres и логи могут остановиться.
+          summary: На диске {{ .Labels.device }} свободно меньше 5%. Postgres и логи могут остановиться.
           check: df -h; du -sh /var/lib/docker /var/log; docker system df. Чужие проекты на сервере не трогать.
         labels:
           severity: critical
@@ -1179,7 +1180,7 @@ groups:
         execErrState: OK
         for: 15m
         annotations:
-          summary: Цель {{ $$labels.job }} не отвечает Prometheus 15 минут.
+          summary: Цель {{ .Labels.job }} не отвечает Prometheus 15 минут.
           check: http://127.0.0.1:9090/targets на сервере; docker compose ps и логи этого контейнера.
         labels:
           severity: warning
@@ -1393,7 +1394,7 @@ groups:
                 type: __expr__
                 uid: __expr__
               type: math
-              expression: $$C == 0 && $$D > 0
+              expression: $C == 0 && $D > 0
               refId: E
         noDataState: OK
         execErrState: OK
@@ -1611,7 +1612,7 @@ groups:
                 type: __expr__
                 uid: __expr__
               type: math
-              expression: $$C == 0 && $$D > 0
+              expression: $C == 0 && $D > 0
               refId: E
         noDataState: OK
         execErrState: OK
