@@ -11,6 +11,7 @@ import { SubscriptionState } from './enums/subscription-state.enum.js';
 import { UsageResource } from './enums/usage-resource.enum.js';
 import { AiAccess } from './interfaces/ai-access.interface.js';
 import { AiAddonTerms } from './interfaces/ai-addon-terms.interface.js';
+import { BrandPlanSummary } from './interfaces/brand-plan-summary.interface.js';
 import { LimitReachedPayload } from './interfaces/limit-reached-payload.interface.js';
 import { PaidAiFeature } from './interfaces/paid-ai-feature.type.js';
 import { PlanAiFeature } from './interfaces/plan-ai-feature.type.js';
@@ -169,6 +170,19 @@ export class BillingFacade {
     return snapshot.pendingPayment
       ? BrandClosedReason.PAYMENT_PENDING
       : BrandClosedReason.UNPAID;
+  }
+
+  /** The card of a person in the support bot. */
+  async planSummary(
+    brandId: string,
+    now = new Date(),
+  ): Promise<BrandPlanSummary> {
+    const { view, snapshot } = await this.access.state(brandId, now);
+    return {
+      planName: snapshot.subscription?.plan?.name ?? null,
+      state: view.state,
+      lastAccessDate: view.lastAccessDate,
+    };
   }
 
   /** What the brand may use of a feature of the AI that comes with its plan, from the cache. */

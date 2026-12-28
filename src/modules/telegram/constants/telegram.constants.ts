@@ -6,3 +6,5 @@ export const BOT_SESSION_SECONDS = 10 * 60;
 export const CARD_RETENTION_DAYS = 14;
 /** Length of TelegramLink.name. */
 export const TELEGRAM_NAME_LENGTH = 130;
+/** People write to Klendo here; the bot is a process of klendo-bots. */
+export const SUPPORT_BOT_URL = 'https://t.me/klendo_support_bot';

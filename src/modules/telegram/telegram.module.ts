@@ -10,6 +10,7 @@ import { StaffModule } from '../staff/staff.module.js';
 import { UserModule } from '../user/user.module.js';
 import { TelegramBotController } from './controllers/telegram-bot.controller.js';
 import { TelegramCardRefreshController } from './controllers/telegram-card-refresh.controller.js';
+import { TelegramSupportController } from './controllers/telegram-support.controller.js';
 import { UserTelegramController } from './controllers/user-telegram.controller.js';
 import { TelegramCleanupCron } from './jobs/telegram-cleanup.cron.js';
 import { TelegramCabinetLinks } from './services/telegram-cabinet-links.service.js';
@@ -23,6 +24,7 @@ import { TelegramOutboxClient } from './services/telegram-outbox.client.js';
 import { TelegramSessionService } from './services/telegram-session.service.js';
 import { TelegramSettings } from './services/telegram-settings.service.js';
 import { TelegramCardUsageService } from './services/telegram-card-usage.service.js';
+import { TelegramSupportService } from './services/telegram-support.service.js';
 
 /**
  * The Telegram bot of the team (docs/telegram-bot-api.md): links of people, sign-in of the bot, cards and their
@@ -44,6 +46,7 @@ import { TelegramCardUsageService } from './services/telegram-card-usage.service
     UserTelegramController,
     TelegramBotController,
     TelegramCardRefreshController,
+    TelegramSupportController,
   ],
   providers: [
     TelegramSettings,
@@ -51,6 +54,7 @@ import { TelegramCardUsageService } from './services/telegram-card-usage.service
     TelegramLinksService,
     TelegramConnectService,
     TelegramSessionService,
+    TelegramSupportService,
     TelegramCardBuilders,
     TelegramOutboxClient,
     TelegramCardSender,

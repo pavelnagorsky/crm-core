@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
+import { SUPPORT_BOT_URL } from '../constants/telegram.constants.js';
 
 /** Pages of the cabinet the bot opens: paths of crm-frontend `src/shared/router/paths.ts` on the frontend domain. */
 @Injectable()
@@ -41,8 +42,14 @@ export class TelegramCabinetLinks {
     );
   }
 
+  /** The support bot of Klendo: the person is in Telegram already. */
   support(): string {
-    return this.url('/contacts');
+    return SUPPORT_BOT_URL;
+  }
+
+  /** The business in the admin panel of Klendo. */
+  adminSubscription(brandId: string): string {
+    return this.url(`/admin/businesses/${brandId}?tab=subscription`);
   }
 
   private url(path: string): string {

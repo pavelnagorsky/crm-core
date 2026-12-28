@@ -161,7 +161,7 @@ function setup(
     reader as never,
     places as never,
     new StaffNotificationTextService({} as never, locale),
-    { support: () => 'https://app.example.com/contacts' } as never,
+    { support: () => 'https://t.me/klendo_support_bot' } as never,
     { get: () => ({ domain: 'https://app.example.com' }) } as never,
   );
   return { builder, places, history, reader, assistant };
@@ -564,7 +564,7 @@ describe('StaffNoticeCardBuilder', () => {
     const { data } = (await builder.build(aiCard(), 'maria', NOW))!;
     expect(data).toMatchObject({
       text: { title: 'Запросы к ИИ закончились' },
-      supportUrl: 'https://app.example.com/contacts',
+      supportUrl: 'https://t.me/klendo_support_bot',
     });
     const stranger = await builder.build(aiCard(sent), 'olga', NOW);
     expect(stranger?.data.supportUrl).toBeNull();
