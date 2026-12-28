@@ -72,9 +72,14 @@ export class PhoneCodeReservationService {
     const platform = await this.countPlatform(input, now, tx);
     if (platform === null)
       return current
-        ? this.keepCode(current, now, tx)
+        ? this.keepCode(current, input.purpose, now, tx)
         : this.unavailable(input, PhoneVerificationReason.LIMIT, now, tx);
     return this.newCode(input, current, platform + 1, now, tx);
+  }
+
+  /** A booking may go as a request without a code; signing in to «Мои записи» never opens that way. */
+  private requestFrom(purpose: PhoneCodePurpose, at: Date): Date | null {
+    return purpose === PhoneCodePurpose.BOOKING ? at : null;
   }
 
   private async newCode(
@@ -93,7 +98,7 @@ export class PhoneCodeReservationService {
       expiresAt: new Date(now.getTime() + CODE_TTL_MS),
       attempts: 0,
       // The second SMS of one verification opens the way without the code.
-      requestAllowedAt: current ? resendAt : null,
+      requestAllowedAt: current ? this.requestFrom(purpose, resendAt) : null,
     };
     await tx.phoneVerification.upsert({
       where: { id },
@@ -166,10 +171,7 @@ export class PhoneCodeReservationService {
   }
 
   /** The live attempt as it is, without a new SMS: the guest types the code already sent. */
-  private resumed(
-    live: PhoneVerification,
-    resendAt: Date,
-  ): ReservedPhoneCode {
+  private resumed(live: PhoneVerification, resendAt: Date): ReservedPhoneCode {
     return {
       result: {
         ...verificationResult(PhoneVerificationState.CODE_SENT),
@@ -201,50 +203,54 @@ export class PhoneCodeReservationService {
       (await count({ phone, createdAt: hour })) < SMS_PER_PHONE_HOUR &&
       (await count({ phone, createdAt: day })) < SMS_PER_PHONE_DAY &&
       (await count({ ip, createdAt: hour })) < SMS_PER_IP_HOUR &&
-      (await count({ locationId, purpose, createdAt: day })) < SMS_PER_LOCATION_DAY;
+      (await count({ locationId, purpose, createdAt: day })) <
+        SMS_PER_LOCATION_DAY;
     return free ? platform : null;
   }
 
   /** No more SMS, but the sent code still works and a request is open at once. */
   private async keepCode(
     current: PhoneVerification,
+    purpose: PhoneCodePurpose,
     now: Date,
     tx: Prisma.TransactionClient,
   ): Promise<ReservedPhoneCode> {
+    const requestAllowedAt = this.requestFrom(purpose, now);
     await tx.phoneVerification.update({
       where: { id: current.id },
-      data: { requestAllowedAt: now },
+      data: { requestAllowedAt },
     });
     return {
       result: {
         ...verificationResult(PhoneVerificationState.CODE_SENT),
         verificationId: current.id,
         expiresAt: current.expiresAt,
-        canRequestWithoutCodeAt: now,
+        canRequestWithoutCodeAt: requestAllowedAt,
       },
       sms: null,
     };
   }
 
   private async unavailable(
-    { phone, locationId }: StartPhoneVerification,
+    { phone, locationId, purpose }: StartPhoneVerification,
     reason: PhoneVerificationReason,
     now: Date,
     tx: Prisma.TransactionClient,
   ): Promise<ReservedPhoneCode> {
+    const requestAllowedAt = this.requestFrom(purpose, now);
     const { id } = await tx.phoneVerification.create({
       data: {
         phone,
         locationId,
         status: PhoneVerificationStatus.UNAVAILABLE,
-        requestAllowedAt: now,
+        requestAllowedAt,
       },
     });
     return {
       result: {
         ...verificationResult(PhoneVerificationState.UNAVAILABLE),
         verificationId: id,
-        canRequestWithoutCodeAt: now,
+        canRequestWithoutCodeAt: requestAllowedAt,
         reason,
       },
       sms: null,

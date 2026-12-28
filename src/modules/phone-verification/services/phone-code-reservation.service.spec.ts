@@ -97,13 +97,36 @@ describe('PhoneCodeReservationService', () => {
     },
   );
 
+  it.each([
+    [PhoneCodePurpose.BOOKING, true],
+    [PhoneCodePurpose.GUEST_PAGE, false],
+  ])(
+    'opens a request without a code only for a booking: %s',
+    async (purpose, isOpen) => {
+      const { service, tx } = setup();
+      tx.phoneCodeSms.count.mockResolvedValue(10_000);
+
+      const { result } = await service.reserve(
+        { ...input, purpose },
+        tx as never,
+      );
+
+      expect(result.canRequestWithoutCodeAt !== null).toBe(isOpen);
+      const [[{ data }]] = tx.phoneVerification.create.mock.calls;
+      expect(data.requestAllowedAt !== null).toBe(isOpen);
+    },
+  );
+
   it.each(Object.values(PhoneCodePurpose))(
     'counts the day of a location apart for %s',
     async (purpose) => {
       const { service, tx } = setup();
       tx.phoneCodeSms.count.mockImplementation(
-        async ({ where }: { where: { locationId?: string; purpose?: string } }) =>
-          where.locationId && where.purpose !== purpose ? 100 : 0,
+        async ({
+          where,
+        }: {
+          where: { locationId?: string; purpose?: string };
+        }) => (where.locationId && where.purpose !== purpose ? 100 : 0),
       );
 
       const { sms } = await service.reserve({ ...input, purpose }, tx as never);
@@ -138,7 +161,9 @@ describe('PhoneCodeReservationService', () => {
 
   it('answers «too early» within the pause when the phone has no live code at this location', async () => {
     const { service, tx } = setup();
-    tx.phoneCodeSms.findFirst.mockResolvedValue({ createdAt: new Date(Date.now() - 20_000) });
+    tx.phoneCodeSms.findFirst.mockResolvedValue({
+      createdAt: new Date(Date.now() - 20_000),
+    });
 
     await expect(service.reserve(input, tx as never)).rejects.toMatchObject({
       errorCode: 'PHONE_CODE_TOO_EARLY',

@@ -101,7 +101,8 @@ requestIp       String? @db.VarChar(64)  // только у заявки без 
 - Код отправляется только на `+375` 25, 29, 33, 44. Остальные номера, включая городские, - `FOREIGN_PHONE`.
 - Ответ провайдера ждём 8 секунд вне транзакции. Таймаут - `UNKNOWN`: SMS могла уйти, показываем ввод кода.
 - Новый код той же попытки отменяет прежний. Коды разных попыток независимы: посторонний не сбросит чужой код.
-- `canRequestWithoutCodeAt` - через 60 секунд после второй SMS или сразу при `UNAVAILABLE`.
+- `canRequestWithoutCodeAt` - через 60 секунд после второй SMS или сразу при `UNAVAILABLE`. У `GUEST_PAGE` всегда `null`:
+  вход не открывает запись без кода.
 - Лимит при повторе, когда первая SMS ушла: `CODE_SENT` прежнего кода с `resendAt: null`, заявка доступна сразу.
 
 ### `POST /public/locations/:locationId/phone-verifications/:verificationId/confirm`

@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { IsEnum, IsOptional, IsUUID, ValidateIf } from 'class-validator';
 import { IsPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import { PhoneCodePurpose } from '../enums/phone-code-purpose.enum.js';
 
@@ -25,7 +25,8 @@ export class StartPhoneVerificationDto {
     description:
       'BOOKING: the location must take online bookings. GUEST_PAGE («Мои записи»): it must have a published page, closed for booking or not; its daily limit is apart, and it stops before the platform limit so that bookings keep the rest.',
   })
-  @IsOptional()
+  // Not IsOptional: a null would skip the check and never get the default.
+  @ValidateIf((_, value) => value !== undefined)
   @IsEnum(PhoneCodePurpose)
   purpose: PhoneCodePurpose = PhoneCodePurpose.BOOKING;
 }

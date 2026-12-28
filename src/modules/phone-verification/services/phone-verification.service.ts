@@ -22,6 +22,7 @@ import {
 } from '../constants/phone-verification.constants.js';
 import { PhoneVerificationReason } from '../enums/phone-verification-reason.enum.js';
 import { PhoneVerificationState } from '../enums/phone-verification-state.enum.js';
+import { PhoneCodePurpose } from '../enums/phone-code-purpose.enum.js';
 import { ConfirmPhoneCode } from '../interfaces/confirm-phone-code.interface.js';
 import { PhoneVerificationResult } from '../interfaces/phone-verification-result.interface.js';
 import { StartPhoneVerification } from '../interfaces/start-phone-verification.interface.js';
@@ -58,7 +59,12 @@ export class PhoneVerificationService {
       text: this.codes.text(sms.code),
     });
     if (answer.status === SmsSendStatus.REJECTED)
-      return this.failed(sms.smsId, sms.verificationId, answer.error ?? '-');
+      return this.failed(
+        sms.smsId,
+        sms.verificationId,
+        input.purpose,
+        answer.error ?? '-',
+      );
     if (answer.status === SmsSendStatus.UNKNOWN)
       this.logger.warn(
         `SMS answer unknown: id=${sms.smsId} error=${answer.error ?? '-'}`,
@@ -157,9 +163,11 @@ export class PhoneVerificationService {
   private async failed(
     smsId: string,
     verificationId: string,
+    purpose: PhoneCodePurpose,
     error: string,
   ): Promise<PhoneVerificationResult> {
     const now = new Date();
+    const requestAllowedAt = purpose === PhoneCodePurpose.BOOKING ? now : null;
     this.logger.error(`SMS not sent: id=${smsId} error=${error}`);
     const recent = await this.db.phoneCodeSms.findFirst({
       where: {
@@ -178,7 +186,7 @@ export class PhoneVerificationService {
         data: {
           status: PhoneVerificationStatus.UNAVAILABLE,
           codeHash: null,
-          requestAllowedAt: now,
+          requestAllowedAt,
         },
       }),
     ]);
@@ -186,7 +194,7 @@ export class PhoneVerificationService {
     return {
       ...verificationResult(PhoneVerificationState.UNAVAILABLE),
       verificationId,
-      canRequestWithoutCodeAt: now,
+      canRequestWithoutCodeAt: requestAllowedAt,
       reason: PhoneVerificationReason.PROVIDER,
     };
   }

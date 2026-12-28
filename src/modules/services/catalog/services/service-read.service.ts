@@ -1,5 +1,11 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, ServiceStatus, StaffStatus } from '@prisma/client';
+import {
+  LocationFeature,
+  Prisma,
+  ServiceKind,
+  ServiceStatus,
+  StaffStatus,
+} from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
@@ -29,6 +35,19 @@ const BOOKABLE_SERVICE_WHERE = {
   location: ACTIVE_LOCATION_WHERE,
   status: ServiceStatus.ACTIVE,
   staffServices: { some: { staff: { status: StaffStatus.ACTIVE } } },
+} satisfies Prisma.ServiceWhereInput;
+
+/** What the online form offers in an open location: with somebody who takes online bookings, a class only with classes on. */
+const OFFERED_ONLINE_WHERE = {
+  location: ACTIVE_LOCATION_WHERE,
+  status: ServiceStatus.ACTIVE,
+  staffServices: {
+    some: { staff: { status: StaffStatus.ACTIVE, onlineBooking: true } },
+  },
+  OR: [
+    { kind: { not: ServiceKind.GROUP } },
+    { location: { features: { has: LocationFeature.GROUPS } } },
+  ],
 } satisfies Prisma.ServiceWhereInput;
 
 @Injectable()
@@ -68,7 +87,10 @@ export class ServiceReadService {
     });
   }
 
-  listActiveForBooking(locationId: string, db: Prisma.TransactionClient = this.db) {
+  listActiveForBooking(
+    locationId: string,
+    db: Prisma.TransactionClient = this.db,
+  ) {
     return db.service.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
@@ -230,7 +252,7 @@ export class ServiceReadService {
   async bookableIds(ids: readonly string[]): Promise<Set<string>> {
     if (ids.length === 0) return new Set();
     const rows = await this.db.service.findMany({
-      where: { ...BOOKABLE_SERVICE_WHERE, id: { in: [...new Set(ids)] } },
+      where: { ...OFFERED_ONLINE_WHERE, id: { in: [...new Set(ids)] } },
       select: { id: true },
     });
     return new Set(rows.map((row) => row.id));

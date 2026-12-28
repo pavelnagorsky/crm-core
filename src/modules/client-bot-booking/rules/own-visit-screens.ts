@@ -85,7 +85,7 @@ export function moreVisitsScreen(): ClientScreen {
 /** After the list: what the bot itself does not show. */
 export function guestPageScreen(url: string): ClientScreen {
   return clientScreen({
-    lines: ['Бонусы и абонементы - на вашей странице.'],
+    lines: ['Бонусы, абонементы и прошлые визиты - на вашей странице.'],
     buttons: [[urlButton('Бонусы и абонементы', url)]],
   });
 }

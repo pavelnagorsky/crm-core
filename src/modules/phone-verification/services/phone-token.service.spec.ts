@@ -155,14 +155,49 @@ describe('PhoneTokenService', () => {
     ['Klendo without https', 'http://klendo.by'],
     ['a sandboxed frame', 'null'],
     ['a request without Origin', undefined],
-  ])('opens only the brand of the widget after a code from %s', async (_, origin) => {
-    const { service } = createService();
-    const token = service.issue({ phone, brandId: 'b1', origin }, now);
+  ])(
+    'opens only the brand of the widget after a code from %s',
+    async (_, origin) => {
+      const { service } = createService();
+      const token = service.issue({ phone, brandId: 'b1', origin }, now);
 
-    await expect(service.resolve(token, 'b1', now)).resolves.toBe(phone);
-    const error = await rejection(service.resolve(token, 'b2', now));
-    expect(error.errorCode).toBe('PHONE_TOKEN_INVALID');
-    expect(error.getStatus()).toBe(HttpStatus.UNAUTHORIZED);
+      await expect(service.resolve(token, 'b1', now)).resolves.toBe(phone);
+      const error = await rejection(service.resolve(token, 'b2', now));
+      expect(error.errorCode).toBe('PHONE_TOKEN_INVALID');
+      expect(error.getStatus()).toBe(HttpStatus.UNAUTHORIZED);
+    },
+  );
+
+  describe('resolveOwn', () => {
+    it('opens «Мои записи» after a code typed on the Klendo site', async () => {
+      const { service } = createService();
+
+      await expect(
+        service.resolveOwn(service.issue(onSite, now), now),
+      ).resolves.toBe(phone);
+    });
+
+    it.each([
+      ['of a widget', (s: PhoneTokenService) => s.issue(inWidget, now), true],
+      ['missing', () => undefined, true],
+      [
+        'expired',
+        (s: PhoneTokenService) =>
+          s.issue(onSite, new Date(now.getTime() - PHONE_TOKEN_TTL_MS)),
+        true,
+      ],
+      [
+        'of a phone no longer confirmed',
+        (s: PhoneTokenService) => s.issue(onSite, now),
+        false,
+      ],
+    ])('answers 401 for a token %s', async (_, tokenOf, verified) => {
+      const { service } = createService({ verified });
+
+      const error = await rejection(service.resolveOwn(tokenOf(service), now));
+
+      expect(error.errorCode).toBe('PHONE_TOKEN_INVALID');
+    });
   });
 
   describe('resolve', () => {

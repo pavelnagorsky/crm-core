@@ -7,7 +7,7 @@ export class PublicLoyaltyAbonementDto {
   @ApiProperty({
     type: Number,
     description:
-      'Free visits on the counters that work at the location: balance minus the visits held by upcoming bookings',
+      'Free visits on the counters that work where the guest looks (the location of the booking, every location on «Мои записи»): balance minus the visits held by upcoming bookings',
   })
   remaining: number;
 
@@ -29,14 +29,15 @@ export class PublicLoyaltyAbonementDto {
     type: String,
     nullable: true,
     example: '2026-12-20',
-    description: 'Last day of the freeze that covers today; null when not frozen',
+    description:
+      'Last day of the freeze that covers today; null when not frozen',
   })
   frozenUntil: string | null;
 
   @ApiProperty({
     type: String,
     isArray: true,
-    description: 'Services of the location the abonement covers',
+    description: 'Services the abonement covers there',
   })
   services: string[];
 }

@@ -2,8 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Client, Location } from '@prisma/client';
 import { subMonths } from 'date-fns';
 import { BillingFacade } from '../../billing/billing.facade.js';
-import { BookingPageScope } from '../../booking-channels/enums/booking-page-scope.enum.js';
-import { BookingPageWithLocations } from '../../booking-channels/interfaces/booking-page-with-locations.interface.js';
+import { channelLocationIds } from '../../booking-channels/rules/channel-locations.js';
 import { DEFAULT_PERFORMERS_SHOWN } from '../../booking-channels/rules/performers-shown.js';
 import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
 import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
@@ -75,7 +74,7 @@ export class GuestPageService {
       isPaid && !client?.bannedAt
         ? await this.openness.openLocationIds(all.map(({ id }) => id))
         : new Set<string>();
-    const canBook = pageLocationIds(page).some((id) => open.has(id));
+    const canBook = channelLocationIds(page).some((id) => open.has(id));
     if (!client)
       return {
         known: false,
@@ -225,10 +224,4 @@ export class GuestPageService {
       ),
     };
   }
-}
-
-function pageLocationIds(page: BookingPageWithLocations): string[] {
-  return (page.scope as BookingPageScope) === BookingPageScope.NETWORK
-    ? page.locations.map(({ locationId }) => locationId)
-    : [page.locationId];
 }
