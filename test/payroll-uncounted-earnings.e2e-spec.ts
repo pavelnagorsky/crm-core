@@ -186,7 +186,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       {} as never,
       {} as never,
     );
-    const events = new DomainEventsFacade(inTest as never);
+    const events = new DomainEventsFacade(inTest as never, {} as never);
     // The period page asks about `payroll.earnings`; here that is the queue of the run.
     const failures = new PayrollSyncFailuresService(
       inTest as never,

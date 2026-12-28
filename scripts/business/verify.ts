@@ -118,7 +118,8 @@ async function reportsOf(
   const isIn = (at: string) => monthOf(clock.dayOf(new Date(at))) === month;
   const happened = plan.operations.filter((one) => one.at <= until);
   const visits = happened.flatMap((one) => (one.kind === 'FINISH' || one.kind === 'CANCEL' ? [one.visit] : []));
-  const ofMonth = visits.filter((visit) => monthOf(visit.day) === month);
+  // A visit of the coming days that is already cancelled is not in the report yet.
+  const ofMonth = visits.filter((visit) => monthOf(visit.day) === month && visit.day <= today);
   const known = new Set([...plan.clients].filter(([, client]) => client.before).map(([key]) => key));
   let newClients = 0;
   for (const visit of [...visits].sort((a, b) => a.day.localeCompare(b.day)))

@@ -134,7 +134,7 @@ describe('DomainEventsFacade', () => {
       domainEvent: { findFirst: vi.fn().mockResolvedValue(event) },
       $queryRaw: vi.fn().mockResolvedValue(rows),
     };
-    return { db, facade: new DomainEventsFacade(db as never) };
+    return { db, facade: new DomainEventsFacade(db as never, {} as never) };
   }
 
   it('is pending while an event of the location or its brand waits for the relay', async () => {
@@ -177,5 +177,18 @@ describe('DomainEventsFacade', () => {
     ];
     expect(sql.join('?')).toContain('pgboss.job');
     expect(values).toContain('payroll.earnings.dead-letter');
+  });
+});
+
+describe('DomainEventsFacade.brandBacklog', () => {
+  it('waits only for queues that still have a subscriber', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([{ pending: 0, failed: 0 }]);
+    const facade = new DomainEventsFacade(
+      { $queryRaw: queryRaw } as never,
+      { queues: () => ['live.events'] } as never,
+    );
+    await facade.brandBacklog('brand-1');
+    const values = queryRaw.mock.calls[0].slice(1);
+    expect(values).toContainEqual(['live.events', 'live.events.dead-letter']);
   });
 });

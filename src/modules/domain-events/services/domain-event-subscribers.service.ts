@@ -148,6 +148,11 @@ export class DomainEventSubscribers
     this.metrics.eventLost(subscriber.queue, message.type);
   }
 
+  /** Queues that have a subscriber in this version of the code. */
+  queues(): string[] {
+    return this.collect().map(({ queue }) => queue);
+  }
+
   private collect(): DomainEventRoutes[] {
     const subscribers: DomainEventRoutes[] = [];
     for (const wrapper of this.discovery.getProviders()) {

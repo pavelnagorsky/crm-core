@@ -170,10 +170,11 @@ export async function setUp(owner: Api, admin: Api, business: Business, hasHisto
   return { brandId, locationId, items, staff, products, suppliers, certificates, abonements, pageId };
 }
 
-/** A new salon comes with inactive sample services, some under our own names, and with a card of its owner. */
+/** A new salon comes with sample categories, inactive sample services, some under our own names, and a card of its owner. */
 async function removeStarters(owner: Api, L: string, business: Business): Promise<void> {
   const catalog = rowsOf(await owner.get(`${L}/service-catalog`, { pageSize: 100 }));
   for (const one of catalog) if (one.kind === 'SERVICE' && one.status === 'INACTIVE') await owner.delete(`${L}/services/${one.id}`);
+  for (const one of rowsOf<Named>(await owner.get(`${L}/service-categories`))) if (!business.serviceCategories.includes(one.name!)) await owner.delete(`${L}/service-categories/${one.id}`);
   const team = rowsOf<Named>(await owner.get(`${L}/staff/directory`, { kind: 'PERSON' }));
   for (const one of team) if (!byName(business.staff.map(({ key, name }) => ({ id: key, name })), one.name!)) await owner.delete(`${L}/staff/${one.id}`);
 }
