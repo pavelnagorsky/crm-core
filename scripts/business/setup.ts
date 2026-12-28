@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { ApiError, type Api } from './api.js';
 import { addMonths, clockText, monthEnd, monthOf, SalonClock } from './lib/calendar.js';
 import type { Business, Plan } from './types.js';
@@ -52,14 +53,24 @@ export async function setUp(owner: Api, admin: Api, business: Business, hasHisto
     return ids;
   };
 
+  /** Uploads a picture of the salon; answers the id of the file. */
+  const upload = async (image?: string): Promise<string | undefined> => {
+    if (!image) return undefined;
+    const content = new Uint8Array(readFileSync(new URL(`salons/${business.slug}/images/${image}`, import.meta.url)));
+    return (await owner.upload(`${B}/files`, image, content, image.endsWith('.png') ? 'image/png' : 'image/jpeg')).id;
+  };
+
   const { accessEndsAt } = await admin.get(`/admin/billing/subscriptions/${brandId}`);
   if (!accessEndsAt || Date.parse(accessEndsAt) < Date.now() + 180 * DAY)
     await admin.post(`/admin/billing/subscriptions/${brandId}/prolong`, {
+      knownAccessEndsAt: accessEndsAt,
       until: new Date(Date.now() + 365 * DAY).toISOString().slice(0, 10),
       reason: 'Демо-салон',
     });
   // Later these belong to people.
   if (!hasHistory) {
+    const logoFileId = await upload(business.logo);
+    if (logoFileId) await owner.put(B, { logoFileId });
     await muteNotices(owner, L);
     await removeStarters(owner, L, business);
     await owner.put(`${L}/hours`, { week: business.hours });
@@ -83,7 +94,7 @@ export async function setUp(owner: Api, admin: Api, business: Business, hasHisto
         performerKind: 'PERSON', durationMode: 'FIXED', status: 'ACTIVE', bufferMinutes: 0,
         title: service.title, description: service.description, categoryId: categories.get(service.category),
         sortOrder: orderOf(service, index),
-        price: service.price, durationMinutes: service.duration,
+        price: service.price, durationMinutes: service.duration, imageFileId: await upload(service.image),
       }));
       if (service.levelPrices)
         await owner.put(`${L}/services/${id}/level-prices`, {
@@ -126,7 +137,7 @@ export async function setUp(owner: Api, admin: Api, business: Business, hasHisto
     if (!id) {
       ({ id } = await owner.post(`${B}/products`, {
         name: product.name, sku: product.sku, description: product.description, unit: 'PIECE', isForSale: true,
-        categoryId: productCategories.get(product.category),
+        categoryId: productCategories.get(product.category), imageFileId: await upload(product.image),
       }));
       await owner.put(`${L}/products/${id}`, { retailPrice: product.price, status: 'ACTIVE', trackInventory: true, reorderLevel: '4' });
     }
@@ -144,13 +155,13 @@ export async function setUp(owner: Api, admin: Api, business: Business, hasHisto
   );
   const pages = rowsOf(await owner.get(`${L}/booking-pages`));
   const { paletteId, headline, caption, ...page } = business.page;
-  let pageId = pages.find((one) => one.slug === business.page.slug)?.id;
+  // The draft of a new salon may already have our address: it is still not our page.
+  let pageId = pages.find((one) => one.slug === business.page.slug && one.status !== 'DRAFT')?.id;
   if (!pageId) {
     const body = {
-      ...page, html: '', coverFileId: null,
+      ...page, html: '', coverFileId: (await upload(business.cover)) ?? null,
       form: { paletteId, customPalette: null, headline, caption, showStaff: true, showResources: false, showBranding: true },
     };
-    // A new salon already has a draft page of its own.
     const draft = pages.find((one) => one.status === 'DRAFT');
     pageId = (draft ? await owner.put(`${L}/booking-pages/${draft.id}`, body) : await owner.post(`${L}/booking-pages`, body)).id ?? draft?.id;
   }

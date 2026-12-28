@@ -2,6 +2,9 @@
 export interface Business {
   slug: string;
   name: string;
+  /** Pictures are names of files in `salons/<slug>/images`. No portraits of real masters next to made-up names. */
+  logo?: string;
+  cover?: string;
   /** Parts of this file that were made up, to show the user before filling. */
   invented: string[];
   location: Record<string, unknown> & { name: string; timezone: string };
@@ -28,6 +31,7 @@ export interface Business {
 }
 
 export interface BusinessService {
+  image?: string;
   key: string;
   title: string;
   category: string;
@@ -64,6 +68,7 @@ export interface BusinessStaff {
 }
 
 export interface BusinessProduct {
+  image?: string;
   sku: string;
   name: string;
   category: string;
