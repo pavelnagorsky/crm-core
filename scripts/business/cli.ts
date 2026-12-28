@@ -11,7 +11,7 @@ import { mistakesOf, printPlan } from './check.js';
 import { buildPlan, planVersion } from './generator.js';
 import { type Account, letGuestIn } from './guest.js';
 import { HistorySender } from './history.js';
-import { addMonths, monthOf, SalonClock } from './lib/calendar.js';
+import { addDays, addMonths, monthOf, SalonClock, weekdayOf } from './lib/calendar.js';
 import { callMcp } from './mcp.js';
 import { findPhotos } from './photos.js';
 import { dismissHints, findBrand, publishPage, rowsOf, setUp, setUpHistory, setUpPromotions } from './setup.js';
@@ -136,7 +136,10 @@ async function fill(isRefresh: boolean): Promise<void> {
   }
   console.log(`салон готов за ${seconds(started)} с, отправляю историю с ${run.filledTo}`);
   const waiting = await owner.all(`/locations/${directory.locationId}/bookings`, { status: 'PENDING', startFrom: new Date().toISOString() });
-  const held = heldRequests(plan, new Date(run.filledTo).toISOString(), HELD_REQUESTS - waiting.length);
+  // They are sent last, when the weeks before this one are already closed.
+  const today = clock.dayOf(new Date());
+  const monday = clock.moment(addDays(today, 1 - weekdayOf(today)), 0).getTime();
+  const held = heldRequests(plan, new Date(Math.max(Date.parse(run.filledTo), monday)).toISOString(), HELD_REQUESTS - waiting.length);
   await sender.send(new Date(run.filledTo).toISOString(), held);
   await sender.addReviews();
   await sender.sendHeld(held);
