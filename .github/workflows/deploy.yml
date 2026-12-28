@@ -1,7 +1,7 @@
 # Branches: development (daily work) -> stage (push deploys stage) -> main (production, added later
 # as environment `production` with the same secrets and variables).
 #
-# checks and image run in parallel; deploy starts when both pass. Images go to GHCR
+# checks, tests and image run in parallel; deploy starts when all pass. Images go to GHCR
 # (ghcr.io/<owner>/crm-core:<sha> and :<sha>-migrate); the server only pulls them, it never builds.
 # Docs: docs/deployment.md.
 name: Deploy
@@ -37,8 +37,25 @@ jobs:
       - run: npx prisma validate
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build
+
+  # One runner needs over 13 minutes for the whole suite (mostly imports), so it is split between four.
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test -- --shard=${{ matrix.shard }}/4
 
   image:
     runs-on: ubuntu-latest
@@ -76,7 +93,7 @@ jobs:
           cache-to: type=gha,scope=migrate,mode=max
 
   deploy:
-    needs: [checks, image]
+    needs: [checks, tests, image]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: stage
