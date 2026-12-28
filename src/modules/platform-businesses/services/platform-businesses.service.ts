@@ -20,6 +20,8 @@ import {
 import { PlatformBusinessRowsService } from './platform-business-rows.service.js';
 
 /** Businesses of the platform for its administrator: the list and the card. */
+const ACTIVITY_WEEKS = 26;
+
 @Injectable()
 export class PlatformBusinessesService {
   constructor(
@@ -69,8 +71,8 @@ export class PlatformBusinessesService {
     return { row, features, previousBookings30, steps };
   }
 
-  activity(brandId: string, weeks: number): Promise<ActivityWeek[]> {
-    return this.activityFacts.weeklyByBrand(brandId, weeks);
+  activity(brandId: string): Promise<ActivityWeek[]> {
+    return this.activityFacts.weeklyByBrand(brandId, ACTIVITY_WEEKS);
   }
 
   /** People with access, the ones with a role in the whole business first. */

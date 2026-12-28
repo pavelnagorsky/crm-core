@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
 import {
   BillingActorRole,
@@ -41,6 +42,7 @@ describe('ManualPaymentService', () => {
 
   describe('recordPayment', () => {
     const input = (overrides = {}) => ({
+      operationId: randomUUID(),
       plan: START_PLAN,
       billingPeriod: BillingPeriod.MONTH,
       amount: new Prisma.Decimal('29'),

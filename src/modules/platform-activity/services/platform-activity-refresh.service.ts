@@ -3,8 +3,8 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingActivityService } from '../../bookings/aggregates/services/booking-activity.service.js';
 import { OrderActivityService } from '../../orders/aggregates/services/order-activity.service.js';
 import {
-  RECENT_ACTIVITY_DAYS,
-  RECENT_FEATURE_DAYS,
+  HOURLY_DAYS,
+  NIGHTLY_DAYS,
 } from '../constants/platform-activity.constants.js';
 import { PlatformBrandsQuery } from '../queries/platform-brands.query.js';
 import { ActivityDaysService } from './activity-days.service.js';
@@ -26,25 +26,25 @@ export class PlatformActivityRefreshService {
     private readonly orders: OrderActivityService,
   ) {}
 
-  /** Today and yesterday of every zone, then the stages. */
-  async recent(now: Date, brandIds?: readonly string[]): Promise<void> {
+  /** Today and yesterday of every zone, then the stages. The first run of all computes the whole history. */
+  async hourly(now: Date, brandIds?: readonly string[]): Promise<void> {
+    if (!(await this.states.exist())) return this.backfill(now, brandIds);
     const today = TimeUtils.dateOnlyStr(now);
     await this.activity.refresh(
-      TimeUtils.addDaysStr(today, -RECENT_ACTIVITY_DAYS),
+      TimeUtils.addDaysStr(today, -HOURLY_DAYS),
       TimeUtils.addDaysStr(today, 1),
       brandIds,
     );
     await this.states.refresh(now, brandIds);
   }
 
-  async recentFeatures(now: Date, brandIds?: readonly string[]): Promise<void> {
+  /** Two weeks of activity and features; the stages follow with the next hourly run. */
+  async nightly(now: Date, brandIds?: readonly string[]): Promise<void> {
     const today = TimeUtils.dateOnlyStr(now);
-    await this.features.refresh(
-      TimeUtils.addDaysStr(today, -RECENT_FEATURE_DAYS),
-      TimeUtils.addDaysStr(today, 1),
-      now,
-      brandIds,
-    );
+    const from = TimeUtils.addDaysStr(today, -NIGHTLY_DAYS);
+    const to = TimeUtils.addDaysStr(today, 1);
+    await this.activity.refresh(from, to, brandIds);
+    await this.features.refresh(from, to, now, brandIds);
   }
 
   /** The whole history, month by month; stored `everWorked` and `stageSince` are derived anew. */

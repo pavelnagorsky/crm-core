@@ -11,6 +11,7 @@ import {
   localDaysSql,
 } from '../../../../shared/database/fragments/local-day.sql.js';
 import { DailyUsage } from '../../../../shared/platform-usage/daily-usage.interface.js';
+import { SYSTEM_MADE_SQL as SYSTEM_MADE } from '../rules/system-made.sql.js';
 import { BookingDayCount } from '../../interfaces/booking-day-count.interface.js';
 
 const ZONE = Prisma.sql`l."timezone"`;
@@ -24,15 +25,6 @@ const CLIENT_CHANNELS = [
 ];
 /** The bot has a feature of its own (CLIENT_BOT). */
 const PAGE_CHANNELS = [BookingChannel.PUBLIC_PAGE, BookingChannel.WIDGET];
-
-/**
- * A participant row the system made: the nightly series fill books permanent members months ahead, so its
- * creation says nothing about anyone working in the product.
- */
-const SYSTEM_MADE = Prisma.sql`(b."groupSessionId" IS NOT NULL
-  AND b."channel"::text = ${BookingChannel.MANUAL}
-  AND b."createdByUserId" IS NULL
-  AND b."createdByStaffId" IS NULL)`;
 
 /**
  * What businesses did with bookings, for the platform admin panel. Deleted bookings count: the product was

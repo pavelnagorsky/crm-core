@@ -76,6 +76,7 @@ export class AdminClientAiService {
         kind: dto.kind,
         dialogs: dto.dialogs,
         billingPeriod: dto.billingPeriod,
+        operationId: dto.operationId,
         amount: new Prisma.Decimal(dto.amount),
         currency: dto.currency,
         paidAt: new Date(dto.paidAt),

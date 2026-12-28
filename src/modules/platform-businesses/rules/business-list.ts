@@ -68,10 +68,6 @@ export function matchesFilter(
     row.contact.kind !== PlatformContactKind.OWNER_EMAIL
   )
     return false;
-  if (filter.createdFrom && row.createdAt < new Date(filter.createdFrom))
-    return false;
-  if (filter.createdTo && row.createdAt > new Date(filter.createdTo))
-    return false;
   return !filter.search || matchesSearch(row, filter.search);
 }
 

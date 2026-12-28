@@ -9,10 +9,11 @@ import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-co
 import { UserDirectoryService } from '../../user/directory/services/user-directory.service.js';
 import { NewPlatformNote } from '../interfaces/new-platform-note.interface.js';
 import { PlatformNoteChanges } from '../interfaces/platform-note-changes.interface.js';
+import { PlatformNoteSubject } from '../interfaces/platform-note-subject.interface.js';
 import { PlatformNoteView } from '../interfaces/platform-note-view.interface.js';
 import { PlatformNotesRequestDto } from '../dto/platform-notes-request.dto.js';
 
-/** Notes of the platform administrator about a business or a person. */
+/** Notes of the platform administrator about a business, a person or a request. */
 @Injectable()
 export class PlatformNotesService {
   constructor(
@@ -101,10 +102,12 @@ export class PlatformNotesService {
     return note;
   }
 
-  private subject({ brandId, userId }: { brandId?: string; userId?: string }) {
-    if (Boolean(brandId) === Boolean(userId))
-      throw new BadRequestException('Pass either brandId or userId');
-    return brandId ? { brandId } : { userId };
+  private subject({ brandId, userId, requestId }: PlatformNoteSubject) {
+    if ([brandId, userId, requestId].filter(Boolean).length !== 1)
+      throw new BadRequestException(
+        'Pass exactly one of brandId, userId and requestId',
+      );
+    return { brandId, userId, requestId };
   }
 
   private day(value: string | null | undefined): Date | null | undefined {

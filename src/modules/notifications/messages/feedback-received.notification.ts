@@ -5,7 +5,7 @@ import { FeedbackEmailData } from '../interfaces/feedback-email-data.interface.j
 import { HasEmailChannel } from '../interfaces/has-email-channel.interface.js';
 import { AbstractNotification } from './abstract.notification.js';
 
-/** Tells the author of a demo request that sales got it. Sent only when they left an email. */
+/** Tells the author of a form of the site that sales got it. Sent only when they left an email. */
 export class FeedbackReceivedNotification
   extends AbstractNotification
   implements HasEmailChannel
@@ -21,10 +21,10 @@ export class FeedbackReceivedNotification
   }
 
   toEmail(): ChannelPayload {
-    const { name, company, phone, email, message } = this.feedback;
+    const { variant, name, company, phone, email, message } = this.feedback;
     return {
       to: this.email,
-      data: { name, company, phone, email, message },
+      data: { variant, name, company, phone, email, message },
     };
   }
 }

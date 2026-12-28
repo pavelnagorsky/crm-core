@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PlatformAttentionReason } from '@prisma/client';
+import { PlatformAttentionReason, PlatformRequestStatus } from '@prisma/client';
 import { BillingDirectoryService } from '../../billing/directory/services/billing-directory.service.js';
 import { DEFAULT_ADMIN_TIMEZONE } from '../../notifications/constants/email-admin.constants.js';
 import { PlatformBusinessRow } from '../../platform-businesses/interfaces/platform-business-row.interface.js';
 import { PlatformBusinessRowsService } from '../../platform-businesses/services/platform-business-rows.service.js';
 import { PlatformNotesFacade } from '../../platform-notes/services/platform-notes.facade.js';
 import { PlatformUserSegment } from '../../platform-users/enums/platform-user-segment.enum.js';
+import { MAX_WAITING_REQUESTS } from '../../platform-requests/constants/platform-requests.constants.js';
+import { PlatformRequestsService } from '../../platform-requests/services/platform-requests.service.js';
 import { PlatformUsersService } from '../../platform-users/services/platform-users.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { UserDirectoryService } from '../../user/directory/services/user-directory.service.js';
@@ -35,6 +37,7 @@ export class AttentionSignalsService {
     private readonly notes: PlatformNotesFacade,
     private readonly people: PlatformUsersService,
     private readonly users: UserDirectoryService,
+    private readonly requests: PlatformRequestsService,
   ) {}
 
   async collect(
@@ -44,9 +47,14 @@ export class AttentionSignalsService {
     signals: AttentionSignal[];
     failed: PlatformAttentionReason[];
   }> {
-    const rows = (
-      await this.businesses.load(brandId ? [brandId] : undefined, now)
-    ).filter((row) => !row.deletedAt && !row.profile?.isTest);
+    const all = await this.businesses.load(
+      brandId ? [brandId] : undefined,
+      now,
+    );
+    const rows = all.filter((row) => !row.deletedAt && !row.profile?.isTest);
+    const testIds = new Set(
+      all.filter((row) => row.profile?.isTest).map(({ id }) => id),
+    );
     const failed: PlatformAttentionReason[] = [];
     const attempt = async (
       reasons: PlatformAttentionReason[],
@@ -71,8 +79,15 @@ export class AttentionSignalsService {
         ],
         () => this.payments(rows, now),
       ),
+      attempt(
+        [
+          PlatformAttentionReason.REQUEST_NEW,
+          PlatformAttentionReason.REQUEST_WAITING,
+        ],
+        () => this.waitingRequests(rows, testIds, brandId),
+      ),
       attempt([PlatformAttentionReason.FOLLOW_UP], () =>
-        this.followUps(rows, now, brandId),
+        this.followUps(rows, testIds, now, brandId),
       ),
       brandId
         ? []
@@ -106,8 +121,44 @@ export class AttentionSignalsService {
     );
   }
 
+  /** A request joins the line of its business, else of its person, else it is a line of its own. */
+  private async waitingRequests(
+    rows: PlatformBusinessRow[],
+    testIds: ReadonlySet<string>,
+    brandId?: string,
+  ): Promise<AttentionSignal[]> {
+    const requests = (
+      await this.requests.waiting(MAX_WAITING_REQUESTS, brandId)
+    ).filter((request) => !testIds.has(request.brandId ?? ''));
+    const rowById = new Map(rows.map((row) => [row.id, row]));
+    const contacts = await this.users.contacts(
+      requests.flatMap(({ userId }) => userId ?? []),
+    );
+    const userById = new Map(contacts.map((user) => [user.id, user]));
+    return requests.map((request) => {
+      const business = rowById.get(request.brandId ?? '') ?? null;
+      const user = business
+        ? null
+        : (userById.get(request.userId ?? '') ?? null);
+      return {
+        reason:
+          request.status === PlatformRequestStatus.NEW
+            ? PlatformAttentionReason.REQUEST_NEW
+            : PlatformAttentionReason.REQUEST_WAITING,
+        subjectId: business?.id ?? user?.id ?? request.id,
+        business,
+        user,
+        marker: request.id,
+        dueAt: request.waitingSince ?? request.createdAt,
+        request,
+      };
+    });
+  }
+
+  /** A promise about a request joins the line of its business or person, like the request itself. */
   private async followUps(
     rows: PlatformBusinessRow[],
+    testIds: ReadonlySet<string>,
     now: Date,
     brandId?: string,
   ): Promise<AttentionSignal[]> {
@@ -116,14 +167,30 @@ export class AttentionSignalsService {
     );
     const notes = await this.notes.openFollowUps(today);
     const rowById = new Map(rows.map((row) => [row.id, row]));
+    const requests = await this.requests.findMany(
+      notes.flatMap(({ requestId }) => requestId ?? []),
+    );
+    const requestById = new Map(requests.map((row) => [row.id, row]));
+    const promises = notes.map((note) => {
+      const request = requestById.get(note.requestId ?? '');
+      return {
+        note,
+        request,
+        brandId: note.brandId ?? request?.brandId ?? '',
+        userId: note.userId ?? request?.userId ?? '',
+      };
+    });
     const contacts = brandId
       ? []
-      : await this.users.contacts(notes.flatMap(({ userId }) => userId ?? []));
+      : await this.users.contacts(
+          promises.flatMap(({ userId }) => userId || []),
+        );
     const userById = new Map(contacts.map((user) => [user.id, user]));
-    return notes.flatMap((note) => {
-      const business = rowById.get(note.brandId ?? '') ?? null;
-      const user = userById.get(note.userId ?? '') ?? null;
-      const subjectId = business?.id ?? user?.id;
+    return promises.flatMap(({ note, request, ...about }) => {
+      const business = rowById.get(about.brandId) ?? null;
+      if (!business && (brandId || testIds.has(about.brandId))) return [];
+      const user = business ? null : (userById.get(about.userId) ?? null);
+      const subjectId = business?.id ?? user?.id ?? request?.id;
       return subjectId
         ? [
             {
@@ -134,6 +201,7 @@ export class AttentionSignalsService {
               marker: note.id,
               dueAt: note.followUpOn!,
               note,
+              request,
             },
           ]
         : [];

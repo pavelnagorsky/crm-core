@@ -10,7 +10,7 @@
 - **Смена тарифа** оркестрируется в HTTP-модулях (`BrandPlanChangeService`, `AdminSubscriptionBillingService`): проверка лимитов через `BillingUsageService`, затем `SubscriptionPlanService` внутри `SubscriptionService.withLock`. Ядро не знает о сотрудниках и филиалах.
 - **`payment-quote` и `applyPayment` считают период одной функцией** `PaymentProjectionCalculator.project` (пересчёт остатка + период 4.3), поэтому сумма и даты в предпросмотре совпадают с применённой оплатой. `nextAction` строит `PaymentNextActionService` через `PaymentProviderRegistry.nextAction` по провайдеру платежа.
 - Владелец и админ получают разные DTO одного платежа: у владельца нет `adminNote`, `providerData`, `actorId`.
-- **Ссылки в письмах**: владельцу — `{FRONTEND}/app/brands/:brandId/billing`, админу — `{FRONTEND}/admin/billing/payments?search=KL-…`.
+- **Ссылки в письмах**: владельцу — `{FRONTEND}/app/brands/:brandId/billing`, админу — `{FRONTEND}/admin/payments?search=KL-…`.
 - **Вопрос 16.1 закрыт:** контакт по оплате и приостановке - `support@klendo.by` (в текстах писем). Для «Сети» клиент никому не пишет: заявка в один клик (5.2.1), константа `BILLING_CONTACTS` удалена 2026-12-15. Реквизиты присылает менеджер, в кабинете их нет (решено 2026-12-25). Дополнительной почты в настройках нет: пересылку с почты поддержки настраивают в самом ящике.
 
 
@@ -57,7 +57,7 @@
 
 **Бэкенд.** Подписок, тарифов и лимитов нет. Что пригодится:
 
-- `UserRole.ADMIN`, `PlatformAdminGuard` — по образцу `admin/feedback`, `admin/support-requests`.
+- `UserRole.ADMIN`, `PlatformAdminGuard`.
 - `BrandService.create` создаёт бренд, первый филиал и владельца в одной транзакции. Здесь стартует триал.
 - `Location.countryCode`, `currency`, `timezone`; `COUNTRY_DEFAULTS` в `src/shared/geo/country-defaults.ts`.
 - `permission-registry.ts`: `action()` без настраиваемых ролей — «только владелец».

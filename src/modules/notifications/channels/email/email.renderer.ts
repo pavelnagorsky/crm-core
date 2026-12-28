@@ -42,6 +42,8 @@ const PLATFORM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.SUPPORT_REQUEST_FORWARDED,
   EmailTemplate.FEEDBACK_RECEIVED,
   EmailTemplate.FEEDBACK_FORWARDED,
+  EmailTemplate.REQUEST_REPLY,
+  EmailTemplate.LEAD_REPLY,
 ]);
 /** Sent to the brand's own team: the salon's contacts mean nothing to them. */
 const TEAM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
@@ -84,6 +86,7 @@ const PARTIALS: Record<string, string> = {
   bonusCard: 'bonus-card',
   certificateCard: 'certificate-card',
   greeting: 'greeting',
+  reply: 'reply',
   linkFallback: 'link-fallback',
 };
 

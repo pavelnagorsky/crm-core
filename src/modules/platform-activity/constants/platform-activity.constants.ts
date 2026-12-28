@@ -10,6 +10,7 @@ export const QUIET_AFTER_DAYS = 14;
 /** `bookings30`, `sales30` and the features a business used. */
 export const SUMMARY_WINDOW_DAYS = 30;
 
-/** Days the crons compute again: any zone's today and yesterday, and a late source of features. */
-export const RECENT_ACTIVITY_DAYS = 2;
-export const RECENT_FEATURE_DAYS = 3;
+/** Days computed again every hour: any zone's today and yesterday. */
+export const HOURLY_DAYS = 2;
+/** Days computed again every night: what a stopped worker missed and what was cancelled later. */
+export const NIGHTLY_DAYS = 14;

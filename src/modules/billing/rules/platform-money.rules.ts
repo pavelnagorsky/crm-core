@@ -11,6 +11,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AiPackOfferResolver } from '../compute/ai-pack-offer.resolver.js';
 import { AiPackWithPrices } from '../interfaces/ai-pack-with-prices.interface.js';
+import { BusinessIncome } from '../interfaces/business-income.interface.js';
 import { MoneyStep } from '../interfaces/money-step.type.js';
 import { Money } from '../interfaces/money.interface.js';
 import { PaidAiTerms } from '../interfaces/paid-ai-terms.interface.js';
@@ -90,26 +91,29 @@ export function isOnGiftedDays(
   return !isPaying(paid, now) && paidUntil !== null && paidUntil > now;
 }
 
-/** «Не продлил»: paid for the plan before, the access is over, and time has passed or the client said no. */
-export function hasNotRenewed(
+/**
+ * Since when the business counts as «Не продлил», maybe a moment ahead; null: it never paid. It is after the access is over
+ * and 14 days have passed, or at once with the mark «Не продлевает».
+ */
+export function notRenewedAt(
   facts: SubscriptionEndFacts,
-  isMarkedNotRenewing: boolean,
-  now: Date,
-): boolean {
+  notRenewingAt: Date | null,
+): Date | null {
   const { moneyPaidUntil: paid, paidUntil, accessEndsAt, timezone } = facts;
-  if (!paid || accessEndsAt > now) return false;
-  return (
-    isMarkedNotRenewing ||
-    now >= TimeUtils.addDaysInTz(paidUntil ?? paid, CHURN_DAYS, timezone)
-  );
+  if (!paid) return null;
+  const waited = TimeUtils.addDaysInTz(paidUntil ?? paid, CHURN_DAYS, timezone);
+  const known =
+    notRenewingAt && notRenewingAt < waited ? notRenewingAt : waited;
+  return known > accessEndsAt ? known : accessEndsAt;
 }
 
-/** «Не купил»: never paid. Free days move the end of the access, so their owner is not lost yet. */
-export function hasNotBought(facts: SubscriptionEndFacts, now: Date): boolean {
-  return (
-    !facts.moneyPaidUntil &&
-    now > TimeUtils.addDaysInTz(facts.accessEndsAt, CHURN_DAYS, facts.timezone)
-  );
+/**
+ * The same for «Не купил»; null: it has paid. Free days move the end of the access, so their owner is not lost yet.
+ */
+export function notBoughtAt(facts: SubscriptionEndFacts): Date | null {
+  return facts.moneyPaidUntil
+    ? null
+    : TimeUtils.addDaysInTz(facts.accessEndsAt, CHURN_DAYS, facts.timezone);
 }
 
 /** Regular income a month: a year is a twelfth. Not rounded: the totals are. */
@@ -152,6 +156,10 @@ export function sumByCurrency(items: readonly Money[]): Money[] {
     amount: MoneyUtils.quantize(amount),
   }));
 }
+
+/** The regular income of these businesses together. */
+export const totalIncome = (items: readonly BusinessIncome[]): Money[] =>
+  sumByCurrency(items.flatMap(({ monthly }) => monthly ?? []));
 
 /** The paid rest is converted to days of the new plan; the gifted days after it are not a part of it. */
 function afterPlanChange(

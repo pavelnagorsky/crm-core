@@ -12,6 +12,9 @@ export class SnoozedAttentionDto {
   })
   reason: PlatformAttentionReason;
 
+  @ApiProperty({ description: 'Goes back when the reason is shown again' })
+  marker: string;
+
   @ApiProperty({ type: String, nullable: true })
   name: string | null;
 
@@ -26,6 +29,7 @@ export class SnoozedAttentionDto {
     return Object.assign(new SnoozedAttentionDto(), {
       subjectId: signal.subjectId,
       reason: signal.reason,
+      marker: signal.marker,
       name: business?.name ?? user?.name ?? user?.email ?? null,
       isBusiness: business !== null,
       until: signal.until,

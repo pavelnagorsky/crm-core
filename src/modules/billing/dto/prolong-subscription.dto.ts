@@ -1,6 +1,13 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, Max, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsDateString,
+  IsInt,
+  IsOptional,
+  Max,
+  Min,
+} from 'class-validator';
 import { IsCalendarDate } from '../../../shared/time/decorators/is-calendar-date.validator.js';
 import { BillingReasonDto } from './billing-reason.dto.js';
 
@@ -24,6 +31,15 @@ export class ProlongSubscriptionDto extends BillingReasonDto {
   @IsOptional()
   @IsCalendarDate()
   until?: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    description:
+      'The end of access the days are added to; another one now answers SUBSCRIPTION_CHANGED',
+  })
+  @IsDateString()
+  knownAccessEndsAt: string;
 
   @ApiPropertyOptional({
     description: 'true: nothing is written, the answer has the new end',

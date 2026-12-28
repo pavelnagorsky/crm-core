@@ -4,10 +4,18 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { paginationSql } from '../../../shared/database/pagination/pagination-sql.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { PlatformUserOrderBy } from '../enums/platform-user-order-by.enum.js';
+import { KeyCount } from '../interfaces/key-count.interface.js';
 import { PlatformUserFilter } from '../interfaces/platform-user-filter.interface.js';
 import { PlatformUserRow } from '../interfaces/platform-user-row.interface.js';
 import { PlatformUserSummary } from '../interfaces/platform-user-summary.interface.js';
-import { filterSql, INVITED_SQL, SEGMENT_SQL } from './platform-user-sql.js';
+import {
+  filterSql,
+  whereSql,
+  INVITED_SQL,
+  SEGMENT_SQL,
+  SIGN_UP_METHOD_SQL,
+  SIGN_UP_ORIGIN_SQL,
+} from './platform-user-sql.js';
 
 const DAY_MS = 86_400_000;
 
@@ -34,9 +42,7 @@ export class PlatformUserQueries {
     orderBy: PlatformUserOrderBy = PlatformUserOrderBy.CREATED_AT,
     orderDirection: OrderDirection = OrderDirection.DESC,
   ): Promise<{ rows: PlatformUserRow[]; totalItems: number }> {
-    const where = filter.segment
-      ? Prisma.sql`${filterSql(filter)} AND ${SEGMENT_SQL} = ${filter.segment}`
-      : filterSql(filter);
+    const where = whereSql(filter);
     const direction =
       orderDirection === OrderDirection.ASC
         ? Prisma.sql`ASC`
@@ -59,22 +65,59 @@ export class PlatformUserQueries {
     return row ?? null;
   }
 
-  /** The tiles count everyone, the tab numbers follow the filters of the list. */
+  async count(filter: PlatformUserFilter): Promise<number> {
+    const [{ count }] = await this.db.$queryRaw<{ count: number }[]>`
+      SELECT count(*)::int AS "count" FROM "User" u WHERE ${whereSql(filter)}`;
+    return count;
+  }
+
+  async firstCreatedAt(filter: PlatformUserFilter): Promise<Date | null> {
+    const [{ first }] = await this.db.$queryRaw<{ first: Date | null }[]>`
+      SELECT min(u."createdAt") AS "first" FROM "User" u WHERE ${whereSql(filter)}`;
+    return first;
+  }
+
+  /** Which of these people pass the filter. */
+  async among(filter: PlatformUserFilter, ids: string[]): Promise<string[]> {
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT u."id" FROM "User" u
+      WHERE u."id" = ANY(${ids}::text[]) AND ${whereSql(filter)}`;
+    return rows.map(({ id }) => id);
+  }
+
+  countByOrigin(filter: PlatformUserFilter): Promise<KeyCount[]> {
+    return this.countBy(SIGN_UP_ORIGIN_SQL, filter);
+  }
+
+  countByMethod(filter: PlatformUserFilter): Promise<KeyCount[]> {
+    return this.countBy(SIGN_UP_METHOD_SQL, filter);
+  }
+
+  private countBy(
+    key: Prisma.Sql,
+    filter: PlatformUserFilter,
+  ): Promise<KeyCount[]> {
+    return this.db.$queryRaw<KeyCount[]>`
+      SELECT ${key} AS "key", count(*)::int AS "count"
+      FROM "User" u WHERE ${whereSql(filter)} GROUP BY 1`;
+  }
+
+  /** The tiles count everyone except administrators, the tab numbers follow the filters of the list. */
   async summary(
     filter: PlatformUserFilter,
     now = new Date(),
   ): Promise<PlatformUserSummary> {
     const [summary] = await this.db.$queryRaw<PlatformUserSummary[]>`
       WITH people AS (
-        SELECT u."createdAt", u."lastSeenAt", ${SEGMENT_SQL} AS "segment",
+        SELECT u."createdAt", u."lastSeenAt", u."role" <> 'ADMIN' AS "counted", ${SEGMENT_SQL} AS "segment",
           (${filterSql(filter)}) AS "matched"
         FROM "User" u
       )
       SELECT
-        count(*)::int AS "total",
-        count(*) FILTER (WHERE "createdAt" >= ${new Date(now.getTime() - 30 * DAY_MS)})::int AS "new30Days",
-        count(*) FILTER (WHERE "lastSeenAt" >= ${new Date(now.getTime() - 7 * DAY_MS)})::int AS "seen7Days",
-        count(*) FILTER (WHERE "segment" = 'NONE')::int AS "withoutBusiness",
+        count(*) FILTER (WHERE "counted")::int AS "total",
+        count(*) FILTER (WHERE "counted" AND "createdAt" >= ${new Date(now.getTime() - 30 * DAY_MS)})::int AS "new30Days",
+        count(*) FILTER (WHERE "counted" AND "lastSeenAt" >= ${new Date(now.getTime() - 7 * DAY_MS)})::int AS "seen7Days",
+        count(*) FILTER (WHERE "counted" AND "segment" = 'NONE')::int AS "withoutBusiness",
         count(*) FILTER (WHERE "matched")::int AS "all",
         count(*) FILTER (WHERE "matched" AND "segment" = 'OWNER')::int AS "owners",
         count(*) FILTER (WHERE "matched" AND "segment" = 'STAFF')::int AS "staff",

@@ -12,4 +12,10 @@ export interface PlatformUserFilter {
   /** ISO instants, both included. */
   createdFrom?: string;
   createdTo?: string;
+  /** Of the registrations in the analytics only. */
+  signUpOrigin?: string;
+  signUpMethodKey?: string;
+  exceptIds?: string[];
+  /** Leaves out people whose every business is one of these: the owner and the team of a test business. */
+  exceptOnlyInBrands?: string[];
 }

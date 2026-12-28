@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { BusinessRole } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AccessDirectoryService } from '../../access/directory/services/access-directory.service.js';
@@ -17,15 +18,18 @@ export class HistoryActorService {
   ) {}
 
   async ownerOf(brandId: string): Promise<AuditActor> {
-    const [ownerId] = (await this.access.ownersOf([brandId])).get(brandId) ?? [];
-    if (!ownerId)
+    const members = await this.access.membersOf(brandId);
+    const [first] = members
+      .filter((one) => one.role === BusinessRole.OWNER)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    if (!first)
       throw new AppException(
         ErrorCode.HISTORY_IMPORT_NO_OWNER,
         HttpStatus.CONFLICT,
       );
-    const [owner] = await this.users.contacts([ownerId]);
+    const [owner] = await this.users.contacts([first.userId]);
     return {
-      id: ownerId,
+      id: first.userId,
       name: owner?.name ?? 'Владелец',
       role: AuditActorRole.OWNER,
     };

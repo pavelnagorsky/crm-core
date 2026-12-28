@@ -5,12 +5,14 @@ import { sumByCurrency } from '../../billing/rules/platform-money.rules.js';
 import { EmailLogService } from '../../notifications/services/email-log.service.js';
 import { matchesSearch } from '../../platform-businesses/rules/business-list.js';
 import { PlatformBusinessRowsService } from '../../platform-businesses/services/platform-business-rows.service.js';
+import { PlatformRequestsService } from '../../platform-requests/services/platform-requests.service.js';
 import { PlatformUsersService } from '../../platform-users/services/platform-users.service.js';
 import { PlatformBadges } from '../interfaces/platform-badges.interface.js';
 import { PlatformExpiring } from '../interfaces/platform-expiring.interface.js';
 import { PlatformSearchResult } from '../interfaces/platform-search-result.interface.js';
 import { AttentionService } from './attention.service.js';
 
+const EXPIRING_DAYS = 30;
 const SEARCH_BUSINESSES = 5;
 const SEARCH_USERS = 5;
 const SEARCH_PAYMENTS = 3;
@@ -24,13 +26,14 @@ export class PlatformOverviewService {
     private readonly billing: BillingDirectoryService,
     private readonly users: PlatformUsersService,
     private readonly emails: EmailLogService,
+    private readonly requests: PlatformRequestsService,
   ) {}
 
   /** Without the businesses «Требует внимания» already shows and the ones that do not renew. */
-  async expiring(days: number, now = new Date()): Promise<PlatformExpiring> {
+  async expiring(now = new Date()): Promise<PlatformExpiring> {
     const [{ today, watch }, subscriptions] = await Promise.all([
       this.attention.report(undefined, now),
-      this.billing.expiring(days, [], now),
+      this.billing.expiring(EXPIRING_DAYS, now),
     ]);
     const shown = new Set(
       [...today, ...watch].map(({ subjectId }) => subjectId),
@@ -58,15 +61,17 @@ export class PlatformOverviewService {
   }
 
   async badges(): Promise<PlatformBadges> {
-    const [payments, failedEmails] = await Promise.all([
+    const [payments, failedEmails, newRequests] = await Promise.all([
       this.billing.openPayments(),
       this.emails.countByStatusOnly(EmailStatus.FAILED),
+      this.requests.countNew(),
     ]);
     return {
       pendingPayments: payments.filter(
         ({ status }) => status === SubscriptionPaymentStatus.PENDING,
       ).length,
       failedEmails,
+      newRequests,
     };
   }
 

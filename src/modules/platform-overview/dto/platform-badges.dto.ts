@@ -6,4 +6,7 @@ export class PlatformBadgesDto {
 
   @ApiProperty()
   failedEmails: number;
+
+  @ApiProperty({ description: 'Requests nobody has taken yet' })
+  newRequests: number;
 }

@@ -6,7 +6,8 @@ export class PlatformNotesRequestDto extends PaginationRequestDto {
   @ApiProperty({
     required: false,
     format: 'uuid',
-    description: 'The business of the notes; exactly one of brandId and userId',
+    description:
+      'The business of the notes; exactly one of brandId, userId and requestId',
   })
   @IsOptional()
   @IsUUID()
@@ -16,4 +17,9 @@ export class PlatformNotesRequestDto extends PaginationRequestDto {
   @IsOptional()
   @IsUUID()
   userId?: string;
+
+  @ApiProperty({ required: false, format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
 }

@@ -7,11 +7,14 @@ import { AttentionExtras } from '../interfaces/attention-extras.interface.js';
 import { AttentionLine } from '../interfaces/attention-line.interface.js';
 import { AttentionNoteDto } from './attention-note.dto.js';
 import { AttentionUserDto } from './attention-user.dto.js';
+import { LastContactDto } from './last-contact.dto.js';
+import { WaitingRequestDto } from './waiting-request.dto.js';
 
 export class PlatformAttentionItemDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Id of the business or the person',
+    description:
+      'Id of the business, the person or the request when nobody is known',
   })
   subjectId: string;
 
@@ -20,6 +23,9 @@ export class PlatformAttentionItemDto {
     enumName: 'PlatformAttentionReason',
   })
   reason: PlatformAttentionReason;
+
+  @ApiProperty({ description: 'Goes back when the reason is put off' })
+  marker: string;
 
   @ApiProperty({
     enum: PlatformAttentionReason,
@@ -50,6 +56,14 @@ export class PlatformAttentionItemDto {
   payment: PlatformOpenPaymentDto | null;
 
   @ApiProperty({
+    type: () => WaitingRequestDto,
+    nullable: true,
+    description:
+      'The request that waits, or the one the promise of FOLLOW_UP is about',
+  })
+  request: WaitingRequestDto | null;
+
+  @ApiProperty({
     type: () => AttentionNoteDto,
     nullable: true,
     description: 'The note with the promise, for FOLLOW_UP',
@@ -57,17 +71,18 @@ export class PlatformAttentionItemDto {
   note: AttentionNoteDto | null;
 
   @ApiProperty({
-    type: () => AttentionNoteDto,
+    type: () => LastContactDto,
     nullable: true,
-    description: 'The last contact',
+    description:
+      'The last note or answer, in the requests of the subject as well',
   })
-  lastNote: AttentionNoteDto | null;
+  lastContact: LastContactDto | null;
 
   @ApiProperty({
     type: String,
     format: 'date-time',
     nullable: true,
-    description: 'When the last email about the end of access went out',
+    description: 'When the last reminder about this end of access went out',
   })
   noticeSentAt: Date | null;
 
@@ -76,12 +91,12 @@ export class PlatformAttentionItemDto {
 
   static fromLine(
     line: AttentionLine,
-    { lastNotes, noticesSentAt }: AttentionExtras,
+    { lastContacts, noticesSentAt }: AttentionExtras,
   ): PlatformAttentionItemDto {
-    const lastNote = lastNotes.get(line.subjectId);
     return Object.assign(new PlatformAttentionItemDto(), {
       subjectId: line.subjectId,
       reason: line.reason,
+      marker: line.marker,
       also: line.also,
       dueAt: line.dueAt,
       business: line.business && PlatformBusinessDto.fromRow(line.business),
@@ -95,8 +110,11 @@ export class PlatformAttentionItemDto {
       payment: line.payment
         ? PlatformOpenPaymentDto.fromPayment(line.payment)
         : null,
+      request: line.request
+        ? WaitingRequestDto.fromRequest(line.request)
+        : null,
       note: line.note ? AttentionNoteDto.fromNote(line.note) : null,
-      lastNote: lastNote ? AttentionNoteDto.fromNote(lastNote) : null,
+      lastContact: lastContacts.get(line.subjectId) ?? null,
       noticeSentAt: noticesSentAt.get(line.subjectId) ?? null,
       canSnooze: !URGENT_REASONS.has(line.reason),
     });

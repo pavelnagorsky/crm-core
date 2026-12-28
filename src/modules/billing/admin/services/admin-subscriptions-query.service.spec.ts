@@ -77,6 +77,7 @@ function setup(
     brands as never,
     users as never,
     accessService as never,
+    { findBrandIdsByPhone: vi.fn().mockResolvedValue([]) } as never,
   );
   const assessment = new SubscriptionAssessmentService(
     access,

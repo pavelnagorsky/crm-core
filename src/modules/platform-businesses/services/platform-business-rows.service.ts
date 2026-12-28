@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PlatformBusinessStage } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { AccessDirectoryService } from '../../access/directory/services/access-directory.service.js';
+import { AccessService } from '../../access/services/access.service.js';
 import { BillingDirectoryService } from '../../billing/directory/services/billing-directory.service.js';
 import { BrandDirectoryService } from '../../brand/directory/services/brand-directory.service.js';
 import { DirectoryLocation } from '../../location/directory/interfaces/directory-location.interface.js';
@@ -11,6 +11,7 @@ import { PlatformActivityFacade } from '../../platform-activity/platform-activit
 import { StaffDirectoryService } from '../../staff/directory/services/staff-directory.service.js';
 import { UserDirectoryService } from '../../user/directory/services/user-directory.service.js';
 import { PlatformBusinessRow } from '../interfaces/platform-business-row.interface.js';
+import { cityName } from '../rules/city-name.js';
 import { pickContact } from '../rules/pick-contact.js';
 import { primaryAction } from '../rules/primary-action.js';
 import { subscriptionMark } from '../rules/subscription-mark.js';
@@ -26,7 +27,7 @@ export class PlatformBusinessRowsService {
     private readonly brands: BrandDirectoryService,
     private readonly locations: LocationDirectoryService,
     private readonly staff: StaffDirectoryService,
-    private readonly access: AccessDirectoryService,
+    private readonly access: AccessService,
     private readonly users: UserDirectoryService,
     private readonly billing: BillingDirectoryService,
     private readonly activity: PlatformActivityFacade,
@@ -47,7 +48,7 @@ export class PlatformBusinessRowsService {
         }),
         this.locations.byBrands(ids),
         this.staff.countsByBrands(ids),
-        this.access.ownersOf(ids),
+        this.access.findOwnerIdsByBrands(ids),
         this.billing.stateByBrands(ids, now),
       ]);
     const contacts = await this.users.contacts(
@@ -77,7 +78,7 @@ export class PlatformBusinessRowsService {
         stage,
         profile,
         businessType: primary?.businessType ?? null,
-        city: primary?.city ?? null,
+        city: cityName(primary?.city),
         locations: own,
         staff: staff.get(brand.id) ?? { people: 0, devices: 0 },
         owner,

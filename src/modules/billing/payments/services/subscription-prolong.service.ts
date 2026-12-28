@@ -53,6 +53,14 @@ export class SubscriptionProlongService {
     now = new Date(),
   ): Promise<ProlongResult> {
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      if (
+        subscription.accessEndsAt.getTime() !==
+        input.knownAccessEndsAt.getTime()
+      )
+        throw new AppException(
+          ErrorCode.SUBSCRIPTION_CHANGED,
+          HttpStatus.CONFLICT,
+        );
       const length = lengthOf(input, subscription.timezone);
       if (!subscription.paidUntil) {
         const { accessEndsAt } = await this.terms.extendTrial(

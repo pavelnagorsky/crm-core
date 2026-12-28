@@ -12,6 +12,7 @@ import { SubscriptionPaymentService } from '../../payments/services/subscription
 import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionMoneyService } from '../../subscriptions/services/subscription-money.service.js';
+import { SubscriptionNoticeService } from '../../subscriptions/services/subscription-notice.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import {
   NOW,
@@ -97,6 +98,7 @@ function setup(
     plans,
     addons,
     new AiPackService(db, addons),
+    new SubscriptionNoticeService(db, {} as never),
   );
   return { service, wheres, queries: () => queries };
 }
@@ -114,7 +116,7 @@ describe('BillingDirectoryService', () => {
       for (const call of [
         () => ctx.service.stateByBrands(ids, NOW),
         () => ctx.service.money(NOW, PAID_TILL, [], NOW),
-        () => ctx.service.expiring(30, [], NOW),
+        () => ctx.service.expiring(30, NOW),
         () => ctx.service.payingBrandIds(NOW),
       ]) {
         const before = ctx.queries();
@@ -227,7 +229,7 @@ describe('BillingDirectoryService', () => {
       ],
       { paid: ['payer'] },
     );
-    const list = await service.expiring(30, [], at);
+    const list = await service.expiring(30, at);
     expect(
       list.map(({ brandId, expected }) => [
         brandId,

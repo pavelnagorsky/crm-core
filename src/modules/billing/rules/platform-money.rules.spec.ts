@@ -9,13 +9,13 @@ import { AI_PACKS } from '../testing/ai-addon.fixtures.js';
 import { minsk, TZ } from '../testing/subscription.fixtures.js';
 import {
   aiMonthlyIncome,
-  hasNotBought,
-  hasNotRenewed,
   isOnGiftedDays,
   isPaying,
   moneyPaidUntil,
   moneyStep,
   monthlyIncome,
+  notBoughtAt,
+  notRenewedAt,
   sumByCurrency,
 } from './platform-money.rules.js';
 
@@ -186,35 +186,32 @@ describe('who left', () => {
     paidUntil: END,
     moneyPaidUntil: END,
   };
-  const before = (date: Date) => new Date(date.getTime() - 1);
 
   it('«Не продлил» from the 14th day after the paid period', () => {
-    const line = minsk('2026-06-15');
-    expect(hasNotRenewed(facts, false, before(line))).toBe(false);
-    expect(hasNotRenewed(facts, false, line)).toBe(true);
+    expect(notRenewedAt(facts, null)).toEqual(minsk('2026-06-15'));
   });
 
   it('«Не продлевает» makes it at once, but not before the access ends', () => {
-    expect(hasNotRenewed(facts, true, before(END))).toBe(false);
-    expect(hasNotRenewed(facts, true, END)).toBe(true);
-  });
-
-  it('who paid once is never «Не купил», who did not is never «Не продлил»', () => {
-    const later = minsk('2027-01-01');
-    expect(hasNotBought(facts, later)).toBe(false);
-    expect(hasNotRenewed({ ...facts, moneyPaidUntil: null }, true, later)).toBe(
-      false,
+    expect(notRenewedAt(facts, minsk('2026-05-20'))).toEqual(END);
+    const marked = minsk('2026-06-05');
+    expect(notRenewedAt(facts, marked)).toEqual(marked);
+    // A late mark changes nothing: the business was lost already.
+    expect(notRenewedAt(facts, minsk('2026-08-01'))).toEqual(
+      minsk('2026-06-15'),
     );
   });
 
-  it('«Не купил» more than 14 days after the access ends, gifted days included', () => {
+  it('who paid once is never «Не купил», who did not is never «Не продлил»', () => {
+    expect(notBoughtAt(facts)).toBeNull();
+    expect(notRenewedAt({ ...facts, moneyPaidUntil: null }, END)).toBeNull();
+  });
+
+  it('«Не купил» 14 days after the access ends, gifted days included', () => {
     const never = { ...facts, moneyPaidUntil: null };
-    const line = minsk('2026-06-15');
-    expect(hasNotBought(never, line)).toBe(false);
-    expect(hasNotBought(never, new Date(line.getTime() + 1))).toBe(true);
+    expect(notBoughtAt(never)).toEqual(minsk('2026-06-15'));
     // A gift moved the end of the access: not lost yet.
     const gifted = { ...never, accessEndsAt: minsk('2026-06-10') };
-    expect(hasNotBought(gifted, minsk('2026-06-20'))).toBe(false);
+    expect(notBoughtAt(gifted)).toEqual(minsk('2026-06-24'));
   });
 });
 

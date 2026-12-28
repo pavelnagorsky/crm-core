@@ -1,11 +1,6 @@
 import { Money } from '../../billing/interfaces/money.interface.js';
 import { ReceivedTotal } from '../../billing/interfaces/received-total.interface.js';
-
-/** A number today and 30 days ago. */
-export interface CountChange {
-  current: number;
-  previous: number;
-}
+import { CountChange } from './count-change.interface.js';
 
 export interface PlatformKpis {
   /** Living businesses. */

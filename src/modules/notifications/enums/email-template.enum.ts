@@ -41,6 +41,8 @@ export enum EmailTemplate {
   SUPPORT_REQUEST_FORWARDED = 'support-request-forwarded',
   FEEDBACK_RECEIVED = 'feedback-received',
   FEEDBACK_FORWARDED = 'feedback-forwarded',
+  REQUEST_REPLY = 'request-reply',
+  LEAD_REPLY = 'lead-reply',
   PHONE_SMS_ALERT = 'phone-sms-alert',
   AI_PLATFORM_CONNECTED = 'ai-platform-connected',
   TELEGRAM_CONNECTED = 'telegram-connected',

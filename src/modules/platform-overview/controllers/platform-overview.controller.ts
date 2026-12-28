@@ -28,7 +28,6 @@ import { PlatformAdminGuard } from '../../auth/guards/platform-admin.guard.js';
 import { AttentionRequestDto } from '../dto/attention-request.dto.js';
 import { AttentionSubjectDto } from '../dto/attention-subject.dto.js';
 import { AttentionDto } from '../dto/attention.dto.js';
-import { PlatformExpiringRequestDto } from '../dto/platform-expiring-request.dto.js';
 import { ExpiringDto } from '../dto/expiring.dto.js';
 import { PlatformBadgesDto } from '../dto/platform-badges.dto.js';
 import { PlatformKpisDto } from '../dto/platform-kpis.dto.js';
@@ -88,11 +87,7 @@ export class PlatformOverviewController {
   async snooze(
     @Body() dto: SnoozeAttentionDto,
   ): Promise<BaseResponseDto<SnoozedUntilDto>> {
-    const until = await this.attentions.snooze(
-      dto.subjectId,
-      dto.reason,
-      new Date(dto.until),
-    );
+    const until = await this.attentions.snooze(dto, new Date(dto.until));
     return BaseResponseDto.success({ until });
   }
 
@@ -101,7 +96,7 @@ export class PlatformOverviewController {
   @ApiOperation({ summary: 'Show the reason again' })
   @ApiNoContentResponse()
   wake(@Query() dto: AttentionSubjectDto): Promise<void> {
-    return this.attentions.wake(dto.subjectId, dto.reason);
+    return this.attentions.wake(dto);
   }
 
   @Get('kpis')
@@ -117,15 +112,13 @@ export class PlatformOverviewController {
   @Get('expiring')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Whose access ends soon',
+    summary: 'Whose access ends in the next 30 days',
     description: 'Without the businesses «Требует внимания» already shows.',
   })
   @ApiOkResponse({ type: ApiResponse(ExpiringDto) })
-  async expiring(
-    @Query() dto: PlatformExpiringRequestDto,
-  ): Promise<BaseResponseDto<ExpiringDto>> {
+  async expiring(): Promise<BaseResponseDto<ExpiringDto>> {
     return BaseResponseDto.success(
-      ExpiringDto.fromExpiring(await this.overview.expiring(dto.days)),
+      ExpiringDto.fromExpiring(await this.overview.expiring()),
     );
   }
 

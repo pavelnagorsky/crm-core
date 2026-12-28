@@ -37,6 +37,32 @@ export const INVITED_SQL = Prisma.sql`EXISTS (
   WHERE i."acceptedById" = u."id" AND i."createdAt" < u."createdAt"
 )`;
 
+/** «Откуда пришли»: an invited person came by the invitation, whatever the browser remembered. */
+export const SIGN_UP_ORIGIN_SQL = Prisma.sql`CASE
+  WHEN ${INVITED_SQL} THEN 'INVITED'
+  ELSE coalesce(u."signUpSource"::text, 'NO_DATA') END`;
+
+export const SIGN_UP_METHOD_SQL = Prisma.sql`coalesce(u."signUpMethod"::text, 'NO_DATA')`;
+
+/** Has a place in one of the businesses and none in any other; deleted businesses are businesses too. */
+function onlyInBrands(brandIds: string[]): Prisma.Sql {
+  const brands = Prisma.sql`(
+    SELECT m."brandId" FROM "BrandMembership" m WHERE m."userId" = u."id"
+    UNION
+    SELECT l."brandId" FROM "LocationMembership" m
+    JOIN "Location" l ON l."id" = m."locationId" WHERE m."userId" = u."id"
+  )`;
+  return Prisma.sql`(EXISTS ${brands} AND NOT EXISTS (
+    SELECT 1 FROM ${brands} own WHERE NOT (own."brandId" = ANY(${brandIds}::text[]))
+  ))`;
+}
+
+/** The whole filter. */
+export const whereSql = (filter: PlatformUserFilter): Prisma.Sql =>
+  filter.segment
+    ? Prisma.sql`${filterSql(filter)} AND ${SEGMENT_SQL} = ${filter.segment}`
+    : filterSql(filter);
+
 /** Everything of the filter but the segment, which the tabs count apart. */
 export function filterSql(filter: PlatformUserFilter): Prisma.Sql {
   const conditions: Prisma.Sql[] = [Prisma.sql`TRUE`];
@@ -72,5 +98,17 @@ export function filterSql(filter: PlatformUserFilter): Prisma.Sql {
     );
   if (filter.createdTo)
     conditions.push(Prisma.sql`u."createdAt" <= ${new Date(filter.createdTo)}`);
+  if (filter.signUpOrigin !== undefined)
+    conditions.push(Prisma.sql`${SIGN_UP_ORIGIN_SQL} = ${filter.signUpOrigin}`);
+  if (filter.signUpMethodKey !== undefined)
+    conditions.push(
+      Prisma.sql`${SIGN_UP_METHOD_SQL} = ${filter.signUpMethodKey}`,
+    );
+  if (filter.exceptIds?.length)
+    conditions.push(
+      Prisma.sql`NOT (u."id" = ANY(${filter.exceptIds}::text[]))`,
+    );
+  if (filter.exceptOnlyInBrands?.length)
+    conditions.push(Prisma.sql`NOT ${onlyInBrands(filter.exceptOnlyInBrands)}`);
   return Prisma.join(conditions, ' AND ');
 }

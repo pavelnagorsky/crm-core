@@ -28,6 +28,7 @@ describe('resolveEmailSender', () => {
     EmailTemplate.SUBSCRIPTION_PAYMENT_RECEIVED,
     EmailTemplate.AI_STOPPED,
     EmailTemplate.FEEDBACK_RECEIVED,
+    EmailTemplate.LEAD_REPLY,
   ])('sends %s from sales without Reply-To', (template) => {
     expect(resolveEmailSender(template, {}, MAILBOXES)).toEqual({
       address: 'sales@klendo.by',
@@ -69,10 +70,14 @@ describe('resolveEmailSender', () => {
     });
   });
 
-  it('confirms a support request from support', () => {
-    expect(
-      resolveEmailSender(EmailTemplate.SUPPORT_REQUEST_RECEIVED, {}, MAILBOXES),
-    ).toEqual({ address: 'support@klendo.by', replyTo: null });
+  it.each([
+    EmailTemplate.SUPPORT_REQUEST_RECEIVED,
+    EmailTemplate.REQUEST_REPLY,
+  ])('sends %s from support: the reply joins the request', (template) => {
+    expect(resolveEmailSender(template, {}, MAILBOXES)).toEqual({
+      address: 'support@klendo.by',
+      replyTo: null,
+    });
   });
 
   it.each([

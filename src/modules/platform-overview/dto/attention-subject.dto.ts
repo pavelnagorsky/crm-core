@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { PlatformAttentionReason } from '@prisma/client';
-import { IsEnum, IsUUID } from 'class-validator';
+import { IsEnum, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class AttentionSubjectDto {
   @ApiProperty({
@@ -16,4 +16,12 @@ export class AttentionSubjectDto {
   })
   @IsEnum(PlatformAttentionReason)
   reason: PlatformAttentionReason;
+
+  @ApiProperty({
+    maxLength: 64,
+    description: 'Tells apart two reasons of one kind: two notes, two ends',
+  })
+  @IsString()
+  @MaxLength(64)
+  marker: string;
 }

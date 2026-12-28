@@ -295,7 +295,8 @@ export class AiAddonService {
           brandId: { in: brandIds },
           feature,
           endsAt: { gt: now },
-          paymentId: { not: null },
+          // Gifted days make the month longer, not the payment.
+          payment: { periodEnd: { gt: now } },
         },
         select: {
           brandId: true,

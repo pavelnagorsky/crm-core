@@ -40,10 +40,10 @@ IMAGE_TAG=<sha> bash scripts/deploy/deploy.sh
 | Сервис | Назначение |
 | --- | --- |
 | `api` | HTTP API (`APP_ROLE=api`, без кронов). Число реплик - `API_REPLICAS` в `.env` сервера (стейдж - 1, прод - 2-3). `lb` находит все реплики по DNS-имени `api` |
-| `worker` | Кроны (`APP_ROLE=worker`), тот же образ |
+| `worker` | Кроны (`APP_ROLE=worker`), тот же образ. Историю активности бизнесов для админки заполняет сам при первом запуске |
 | `lb` | nginx, балансировщик на `127.0.0.1:${APP_PORT:-3000}`; лимиты по IP; хостовый nginx (TLS) проксирует на него |
 | `redis` | Кэш, счётчики rate limit, блокировки кронов |
-| `loki`, `alloy`, `grafana`, `prometheus`, экспортеры | Логи, метрики и алерты (Grafana на `127.0.0.1:3200`, только через SSH-туннель; письма-алерты - `ALERT_EMAIL`). `alloy` читает и логи хостового nginx из `/var/www/httpd-logs` ([логи](logging.md)) |
+| `loki`, `alloy`, `grafana`, `prometheus`, экспортеры | Логи, метрики и алерты (Grafana на `127.0.0.1:3200`; снаружи - SSH-туннель или поддомен на хостовом nginx, [логи](logging.md); письма-алерты - `ALERT_EMAIL`). `alloy` читает и логи хостового nginx из `/var/www/httpd-logs` ([логи](logging.md)) |
 | `node-exporter`, `cadvisor` | Диск, память сервера и контейнеров для алертов (профиль `host-metrics`): [метрики](metrics.md) |
 | `migrate` | Одноразовый: применяет миграции |
 | `postgres` | Только локально (профиль `local`); на сервере БД снаружи, адрес в `DOCKER_DATABASE_URL` |
@@ -118,6 +118,8 @@ Compose читает только `.env` в каталоге проекта. К�
 | --- | --- |
 | `ALERT_EMAIL` | адрес писем-алертов Grafana (несколько - через `;`); пустая - писем нет. SMTP тот же, что у приложения |
 | `ALERT_TELEGRAM_BOT_TOKEN`, `ALERT_TELEGRAM_CHAT_ID` | бот и чат для тех же алертов ([метрики](metrics.md)); пустые - в Telegram не уходят |
+| `GRAFANA_PUBLIC_URL` | адрес Grafana на поддомене; пустой - открыта только через SSH-туннель ([логи](logging.md)) |
+| `GRAFANA_API_TOKEN` | токен Viewer для страницы «Состояние системы»; без него она показывает «Нет данных» ([логи](logging.md)) |
 | `DOMAIN` | уже есть; его хост (`stage.klendo.by`) открывает тему каждого письма-алерта |
 | `COMPOSE_PROFILES` | профили через запятую: `backup` (бэкапы), `host-metrics` (`node-exporter`, `cadvisor`; алерты диска и памяти). Пример: `backup,host-metrics` |
 

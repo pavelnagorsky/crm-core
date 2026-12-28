@@ -8,6 +8,7 @@ const MONEY = 'деньги и удаление';
 const SERVICE = 'служебное';
 const GUEST = 'действия гостя на странице записи';
 const PEOPLE = 'чужие учётные записи';
+const LETTERS = 'письма клиентам';
 
 /**
  * Closed to the platform admin's AI agent whatever it is asked: it reads other people's texts (support requests,
@@ -266,12 +267,26 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     prefix: true,
     reason: PEOPLE,
   },
+  // A letter to a client in the name of Klendo.
+  {
+    method: 'POST',
+    template: '/admin/platform/requests/{id}/replies',
+    reason: LETTERS,
+  },
+  // Words of a client that nobody has said: the texts of requests come from strangers.
+  {
+    method: 'POST',
+    template: '/admin/platform/requests/{id}/client-messages',
+    reason: LETTERS,
+  },
   // Devices and times of a person's sign-ins.
   {
     method: 'GET',
     template: '/admin/platform/users/{id}/sign-ins',
     reason: SECRETS,
   },
+  // Clients of businesses, though with a hidden phone.
+  { method: 'GET', template: '/admin/platform/sms', reason: SECRETS },
   { method: '*', template: '/health', prefix: true, reason: SERVICE },
   { method: '*', template: '/metrics', prefix: true, reason: SERVICE },
   { method: '*', template: '/webhooks', prefix: true, reason: SERVICE },

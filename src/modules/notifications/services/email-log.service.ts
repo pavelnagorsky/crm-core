@@ -12,12 +12,15 @@ import {
 import { DatabaseService } from '../../../database/database.service.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
+import { emailHealth } from '../calculators/email-health.calculator.js';
 import { EmailSearchRequestDto } from '../dto/email-search-request.dto.js';
 import { EmailMessageOrderBy } from '../enums/email-message-order-by.enum.js';
 import { EmailTemplate } from '../enums/email-template.enum.js';
 import { EmailAttemptFailure } from '../interfaces/email-attempt-failure.interface.js';
 import { EmailDeliveryResult } from '../interfaces/email-delivery-result.interface.js';
 import { EmailFilter } from '../interfaces/email-filter.interface.js';
+import { EmailHealth } from '../interfaces/email-health.interface.js';
+import { EmailHealthSnapshot } from '../interfaces/email-health-snapshot.interface.js';
 import { NewEmailMessage } from '../interfaces/new-email-message.interface.js';
 import {
   CANCELLABLE_STATUSES,
@@ -26,6 +29,8 @@ import {
 import { emailFilterWhere } from '../utils/email-filter-where.js';
 
 type Db = Prisma.TransactionClient;
+
+const HEALTH_SAMPLE = 20;
 
 const OPEN_STATUSES: EmailStatus[] = [
   EmailStatus.QUEUED,
@@ -324,24 +329,6 @@ export class EmailLogService {
     return new Map(rows.map((row) => [row.status, row._count._all]));
   }
 
-  /** When the last of these emails went out to each business. */
-  async lastSentByBrand(
-    brandIds: string[],
-    templates: EmailTemplate[],
-  ): Promise<Map<string, Date>> {
-    if (!brandIds.length) return new Map();
-    const rows = await this.db.emailMessage.groupBy({
-      by: ['brandId'],
-      where: {
-        brandId: { in: brandIds },
-        template: { in: templates },
-        sentAt: { not: null },
-      },
-      _max: { sentAt: true },
-    });
-    return new Map(rows.map((row) => [row.brandId!, row._max.sentAt!]));
-  }
-
   findMany(ids: string[]): Promise<EmailMessage[]> {
     return this.db.emailMessage.findMany({ where: { id: { in: ids } } });
   }
@@ -363,6 +350,70 @@ export class EmailLogService {
 
   countByStatusOnly(status: EmailStatus): Promise<number> {
     return this.db.emailMessage.count({ where: { status } });
+  }
+
+  /** The health of SMTP by the latest attempts since `since`. */
+  async smtpHealth(
+    since: Date,
+    queueReady: boolean,
+    now: Date,
+  ): Promise<EmailHealth> {
+    // SMTP evidence only: a broken template or a deleted business says nothing about the server.
+    const outcomes = await this.db.emailMessageEvent.findMany({
+      where: {
+        OR: [
+          { type: EmailEventType.SENT },
+          {
+            type: {
+              in: [EmailEventType.ATTEMPT_FAILED, EmailEventType.FAILED],
+            },
+            smtpError: true,
+          },
+        ],
+        occurredAt: { gte: since },
+      },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: HEALTH_SAMPLE,
+      select: { type: true, occurredAt: true, error: true },
+    });
+    return emailHealth(
+      outcomes.map((event) => ({
+        sent: event.type === EmailEventType.SENT,
+        occurredAt: event.occurredAt,
+        error: event.error,
+      })),
+      queueReady,
+      now,
+    );
+  }
+
+  /** The state of sending for the health page: SMTP health, counts since `since` and the last send. */
+  async healthSnapshot(
+    since: Date,
+    queueReady: boolean,
+    now: Date,
+  ): Promise<EmailHealthSnapshot> {
+    const [health, counts, last] = await Promise.all([
+      this.smtpHealth(since, queueReady, now),
+      this.db.emailMessage.groupBy({
+        by: ['status'],
+        where: { queuedAt: { gte: since } },
+        _count: { _all: true },
+      }),
+      this.db.emailMessage.findFirst({
+        where: { status: EmailStatus.SENT },
+        orderBy: { queuedAt: 'desc' },
+        select: { sentAt: true },
+      }),
+    ]);
+    const count = (status: EmailStatus) =>
+      counts.find((row) => row.status === status)?._count._all ?? 0;
+    return {
+      health,
+      sent: count(EmailStatus.SENT),
+      failed: count(EmailStatus.FAILED),
+      lastSentAt: last?.sentAt ?? null,
+    };
   }
 
   private event(

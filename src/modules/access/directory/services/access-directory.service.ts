@@ -21,23 +21,6 @@ export class AccessDirectoryService {
     return this.roles({ userId }, { userId });
   }
 
-  /** Owners of each business, the earliest first; a business without an owner has no entry. */
-  async ownersOf(brandIds: string[]): Promise<Map<string, string[]>> {
-    const owners = new Map<string, string[]>();
-    if (!brandIds.length) return owners;
-    const rows = await this.db.brandMembership.findMany({
-      where: {
-        brandId: { in: [...new Set(brandIds)] },
-        role: BusinessRole.OWNER,
-      },
-      select: { brandId: true, userId: true },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    });
-    for (const { brandId, userId } of rows)
-      owners.set(brandId, [...(owners.get(brandId) ?? []), userId]);
-    return owners;
-  }
-
   private async roles(
     brandWhere: Prisma.BrandMembershipWhereInput,
     locationWhere: Prisma.LocationMembershipWhereInput,

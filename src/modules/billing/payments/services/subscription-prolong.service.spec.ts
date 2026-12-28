@@ -6,6 +6,7 @@ import {
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { BillingActors } from '../../constants/billing-actors.js';
+import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { memoryBilling } from '../../testing/memory-billing.js';
 import {
   minsk,
@@ -60,7 +61,7 @@ describe('SubscriptionProlongService', () => {
 
     const result = await m.prolongs.prolong(
       'brand-1',
-      { days: 5, ...reason },
+      { days: 5, ...reason, knownAccessEndsAt: m.current().accessEndsAt },
       NOW,
     );
     expect(result).toEqual(preview);
@@ -85,7 +86,11 @@ describe('SubscriptionProlongService', () => {
     const m = memoryBilling(current, NOW);
     const until = { until: '2027-02-01' };
     const preview = await m.prolongs.preview('brand-1', until, NOW);
-    await m.prolongs.prolong('brand-1', { ...until, ...reason }, NOW);
+    await m.prolongs.prolong(
+      'brand-1',
+      { ...until, ...reason, knownAccessEndsAt: m.current().accessEndsAt },
+      NOW,
+    );
     expect(m.current().accessEndsAt).toEqual(minsk('2027-02-01'));
     expect(preview).toMatchObject({
       accessEndsAt: minsk('2027-02-01'),
@@ -96,7 +101,11 @@ describe('SubscriptionProlongService', () => {
   it('a gift is a payment of 0 and leaves the open request: it is still to be paid', async () => {
     const m = memoryBilling(paid('2027-01-01'), NOW);
     const request = await m.request();
-    await m.prolongs.prolong('brand-1', { days: 5, ...reason }, NOW);
+    await m.prolongs.prolong(
+      'brand-1',
+      { days: 5, ...reason, knownAccessEndsAt: m.current().accessEndsAt },
+      NOW,
+    );
     const payments = [...m.store.payments.values()];
     expect(payments.find(({ id }) => id === request.id)!.status).toBe(
       SubscriptionPaymentStatus.PENDING,
@@ -111,9 +120,29 @@ describe('SubscriptionProlongService', () => {
     expect(gift.amount.toFixed(2)).toBe('0.00');
   });
 
+  it('the same days sent twice are added once', async () => {
+    const m = memoryBilling(paid('2027-01-01'), NOW);
+    const input = {
+      days: 5,
+      ...reason,
+      knownAccessEndsAt: m.current().accessEndsAt,
+    };
+    await m.prolongs.prolong('brand-1', input, NOW);
+    await expect(
+      m.prolongs.prolong('brand-1', input, NOW),
+    ).rejects.toMatchObject({
+      errorCode: ErrorCode.SUBSCRIPTION_CHANGED.code,
+    });
+    expect(m.current().accessEndsAt).toEqual(minsk('2027-01-06'));
+  });
+
   it('a gift never counts as paid with money', async () => {
     const m = memoryBilling(paid('2027-01-01'), NOW);
-    await m.prolongs.prolong('brand-1', { days: 5, ...reason }, NOW);
+    await m.prolongs.prolong(
+      'brand-1',
+      { days: 5, ...reason, knownAccessEndsAt: m.current().accessEndsAt },
+      NOW,
+    );
     expect((await m.money.paidUntil([m.current()])).size).toBe(0);
   });
 
@@ -132,7 +161,11 @@ describe('SubscriptionProlongService', () => {
       m.prolongs.preview('brand-1', length, NOW),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      m.prolongs.prolong('brand-1', { ...length, ...reason }, NOW),
+      m.prolongs.prolong(
+        'brand-1',
+        { ...length, ...reason, knownAccessEndsAt: m.current().accessEndsAt },
+        NOW,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(m.store.events).toHaveLength(0);
   });

@@ -10,6 +10,8 @@ import { BillingActor } from './billing-actor.interface.js';
 export interface AdminPaymentInput {
   plan: BillingPlan;
   billingPeriod: BillingPeriod;
+  /** Id of the payment to be: a repeated request finds it and adds nothing. */
+  operationId: string;
   amount: Prisma.Decimal;
   currency: string;
   paidAt: Date;
