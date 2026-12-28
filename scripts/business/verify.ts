@@ -21,7 +21,7 @@ export async function differencesOf(
   const until = new Date(state.filledTo).toISOString();
   const today = clock.dayOf(new Date(state.filledTo));
 
-  const integrity = await admin.get(`/admin/brands/${directory.brandId}/history/integrity`);
+  const integrity = await admin.getOnce(`/admin/brands/${directory.brandId}/history/integrity`);
   if (!integrity.isClean) say(`Сверка базы: ${JSON.stringify(integrity)}`);
   if (state.isPlanChanged) {
     console.log('План меняли после первого заполнения: сверяется только база, без сравнения с планом');

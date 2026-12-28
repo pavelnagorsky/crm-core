@@ -47,6 +47,11 @@ export class Api {
     return this.send<T>('GET', search ? `${path}?${search}` : path);
   }
 
+  /** A long check of the server: asked once, a repeat would only start it again. */
+  getOnce<T = any>(path: string): Promise<T> {
+    return this.send<T>('GET', path, undefined, undefined, 1);
+  }
+
   post<T = any>(path: string, body: unknown = {}, history?: HistoryMoment): Promise<T> {
     return this.send<T>('POST', path, body, history);
   }
@@ -80,7 +85,7 @@ export class Api {
   }
 
   /** A temporary failure is repeated with the same body: every create that matters carries its own key. */
-  private async send<T>(method: string, path: string, body?: unknown, history?: HistoryMoment): Promise<T> {
+  private async send<T>(method: string, path: string, body?: unknown, history?: HistoryMoment, attempts = ATTEMPTS): Promise<T> {
     if (Date.now() - this.signedInAt > TOKEN_LIFE_MS) await this.signIn();
     for (let attempt = 1; ; attempt += 1) {
       const isForm = body instanceof FormData;
@@ -94,7 +99,7 @@ export class Api {
         body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(120_000),
       }).catch((error: unknown) => {
-        if (attempt === ATTEMPTS) throw error;
+        if (attempt === attempts) throw error;
         return null;
       });
       if (response) {
@@ -102,7 +107,7 @@ export class Api {
         const json = text.startsWith('{') ? JSON.parse(text) : null;
         if (response.ok) return (json?.responseValue ?? json) as T;
         const isTemporary = response.status === 429 || response.status >= 502;
-        if (!isTemporary || attempt === ATTEMPTS)
+        if (!isTemporary || attempt === attempts)
           throw new ApiError(response.status, json?.responseCode ?? '', `${method} ${path}`, json?.responseValue ?? json?.responseMessage);
       }
       await pause(1000 * 2 ** attempt);
