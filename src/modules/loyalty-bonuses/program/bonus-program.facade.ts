@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { AUTOMATIC_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BONUS_LEVELS_MAX } from '../constants/loyalty-bonuses.constants.js';
 import { BonusLevelsPlan } from '../interfaces/bonus-levels-plan.interface.js';
@@ -40,10 +41,10 @@ export class BonusProgramFacade {
     return program?.enabled ?? false;
   }
 
-  /** Brands whose program is on: the daily bonus job walks them. */
+  /** Brands whose program is on and that jobs may work on: the daily bonus job walks them. */
   async enabledBrandIds(): Promise<string[]> {
     const rows = await this.db.loyaltyBonusProgram.findMany({
-      where: { enabled: true },
+      where: { enabled: true, brand: AUTOMATIC_BRAND_WHERE },
       select: { brandId: true },
       orderBy: { brandId: 'asc' },
     });

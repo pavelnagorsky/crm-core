@@ -10,9 +10,11 @@ import { AuthController } from './controllers/auth.controller.js';
 import { PermissionGuard } from './guards/permission.guard.js';
 import { SessionGuard } from './guards/session.guard.js';
 import { UserFromTokenPipe } from './pipes/user-from-token.pipe.js';
+import { AccountAdminService } from './services/account-admin.service.js';
 import { AuthCleanupService } from './services/auth-cleanup.service.js';
 import { AuthService } from './services/auth.service.js';
 import { PasswordResetService } from './services/password-reset.service.js';
+import { UserSignInsService } from './services/user-sign-ins.service.js';
 import { GoogleOAuthStrategy } from './strategies/google.strategy.js';
 import { JwtAccessStrategy } from './strategies/jwt-access.strategy.js';
 import { JwtEmailStrategy } from './strategies/jwt-email.strategy.js';
@@ -36,6 +38,8 @@ import { YandexOAuthStrategy } from './strategies/yandex.strategy.js';
     PermissionGuard,
     AuthService,
     AuthCleanupService,
+    UserSignInsService,
+    AccountAdminService,
     JwtAccessStrategy,
     JwtRefreshStrategy,
     JwtEmailStrategy,
@@ -51,6 +55,8 @@ import { YandexOAuthStrategy } from './strategies/yandex.strategy.js';
     PermissionGuard,
     PassportModule,
     AuthService,
+    AccountAdminService,
+    UserSignInsService,
     UserFromTokenPipe,
     SessionGuard,
   ],

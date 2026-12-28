@@ -11,9 +11,14 @@ import { eventSendAt } from './sms-night.rules.js';
  */
 export const CLIENT_NOTICE_DELAY_MS = 2 * 60 * 1000;
 
-/** When a notice of a staff change made at `at` goes out: after the undo window, never at night. */
+/** The end of the undo window of a staff change made at `at`. */
+export function noticeCheckAt(at: Date): Date {
+  return new Date(at.getTime() + CLIENT_NOTICE_DELAY_MS);
+}
+
+/** When a notice of a staff change made at `at` goes to a client without the bot: after the undo window, never at night. */
 export function noticeSendAt(at: Date, timezone: string): Date {
-  return eventSendAt(new Date(at.getTime() + CLIENT_NOTICE_DELAY_MS), timezone);
+  return eventSendAt(noticeCheckAt(at), timezone);
 }
 
 function isActive(status: BookingStatus): boolean {

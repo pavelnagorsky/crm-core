@@ -3,7 +3,7 @@ import { CronExpression } from '@nestjs/schedule';
 import { BookingStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
+import { AUTOMATIC_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { BookingRequestsUnanswered } from '../events/booking.events.js';
@@ -41,7 +41,7 @@ export class BookingRequestsUnansweredCron {
             lte: now,
           },
           deletedAt: null,
-          location: ACTIVE_LOCATION_WHERE,
+          location: AUTOMATIC_LOCATION_WHERE,
         },
         select: {
           id: true,

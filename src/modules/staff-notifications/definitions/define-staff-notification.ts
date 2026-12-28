@@ -44,7 +44,13 @@ export function defineStaffNotification<
       byClient: false,
       notifyActor: false,
       coalesce: true,
-      reach: { own: true, toAll: false, byAccess: null, named: null },
+      reach: {
+        own: true,
+        toAll: false,
+        byAccess: null,
+        ownersWhenNobody: false,
+        named: null,
+      },
       outcomes: input.outcomes,
       applies,
       async change(event, reader) {
@@ -67,6 +73,7 @@ export function defineStaffNotification<
       own: !!audience.own,
       toAll: !!audience.toAll,
       byAccess: audience.byAccess ?? null,
+      ownersWhenNobody: !!audience.ownersWhenNobody,
       named: audience.named?.offer ?? null,
     },
     spec: { kind: input.kind, topic: input.topic, email: input.email },

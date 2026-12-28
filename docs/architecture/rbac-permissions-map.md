@@ -74,20 +74,27 @@
 | `DELETE /admin/billing/plans/:id/prices/:priceId` | `deletePrice` | P: администратор платформы | — |
 | `GET /admin/billing/countries` | `countries` | P: администратор платформы | — |
 | `GET /admin/billing/settings` | `findSettings` | P: администратор платформы | — |
+| `GET /admin/billing/settings/enforcement-preview` | `enforcementPreview` | P: администратор платформы | — |
 | `PUT /admin/billing/settings` | `updateSettings` | P: администратор платформы | — |
 | `GET /admin/billing/subscriptions` | `search` | P: администратор платформы | — |
 | `POST /admin/billing/subscriptions/extend-trials` | `extendTrials` | P: администратор платформы | — |
+| `GET /admin/billing/subscriptions/without` | `searchWithout` | P: администратор платформы | — |
 | `GET /admin/billing/subscriptions/:brandId` | `findOne` | P: администратор платформы | — |
 | `POST /admin/billing/subscriptions/:brandId/start` | `start` | P: администратор платформы | — |
-| `POST /admin/billing/subscriptions/:brandId/extend-trial` | `extendTrial` | P: администратор платформы | — |
-| `POST /admin/billing/subscriptions/:brandId/extend` | `extend` | P: администратор платформы | — |
+| `POST /admin/billing/subscriptions/:brandId/prolong` | `prolong` | P: администратор платформы | — |
+| `POST /admin/billing/subscriptions/:brandId/payments/preview` | `previewPayment` | P: администратор платформы | — |
 | `POST /admin/billing/subscriptions/:brandId/payments` | `recordPayment` | P: администратор платформы | — |
 | `PUT /admin/billing/subscriptions/:brandId/plan` | `assignPlan` | P: администратор платформы | — |
+| `POST /admin/billing/subscriptions/:brandId/custom-plan/close` | `closeCustomPlan` | P: администратор платформы | — |
 | `PUT /admin/billing/subscriptions/:brandId/country` | `changeCountry` | P: администратор платформы | — |
 | `PUT /admin/billing/subscriptions/:brandId/ai/:feature` | `setAiLimit` | P: администратор платформы | — |
 | `POST /admin/billing/subscriptions/:brandId/suspend` | `suspend` | P: администратор платформы | — |
 | `POST /admin/billing/subscriptions/:brandId/resume` | `resume` | P: администратор платформы | — |
 | `GET /admin/billing/payments` | `search` | P: администратор платформы | — |
+| `GET /admin/billing/payments/summary` | `summary` | P: администратор платформы | — |
+| `GET /admin/billing/payments/export` | `export` | P: администратор платформы | — |
+| `POST /admin/billing/payments/:id/preview` | `preview` | P: администратор платформы | — |
+| `POST /admin/billing/payments/:id/details-sent` | `markDetailsSent` | P: администратор платформы | — |
 | `POST /admin/billing/payments/:id/confirm` | `confirm` | P: администратор платформы | — |
 | `POST /admin/billing/payments/:id/cancel` | `cancel` | P: администратор платформы | — |
 
@@ -810,31 +817,111 @@
 | `PUT /locations/:locationId/staff-shifts` | `replaceStaffShifts` | L: `staff:write` | Смены нескольких сотрудников за период. |
 | `PUT /locations/:locationId/staff/:id/shifts` | `replaceShifts` | L: `staff:write` | — |
 
-## support
+## platform-requests
 
-[Исходники](../../src/modules/support/controllers/)
+[Исходники](../../src/modules/platform-requests/controllers/). Контракт: [platform-requests](../platform-requests.md).
 
-Вложения обращений — приватные файлы (см. [files](#files)).
+Файлы обращений - приватные (см. [files](#files)).
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
 | `POST /public/support-requests` | `create` | P: гость или вход | Вложения (`fileIds` из `POST /private-files`) только после входа, свои и ещё не использованные. |
-| `GET /admin/support-requests` | `search` | P: администратор платформы | — |
-| `GET /admin/support-requests/:id` | `findById` | P: администратор платформы | Вложения с подписанными ссылками (`url`, `urlExpiresAt`). |
-| `PATCH /admin/support-requests/:id` | `update` | P: администратор платформы | — |
-| `DELETE /admin/support-requests/:id` | `delete` | P: администратор платформы | Удаляет и вложения. |
+| `POST /public/feedback` | `create` | P: `public` | Без регистрации; нужны имя и хотя бы один контакт. Rate limit. |
+| `POST /telegram/support/requests` | `receive` | P: ключ бота | Снаружи закрыт в nginx. |
+| `GET /admin/platform/requests` | `search` | P: администратор платформы | - |
+| `GET /admin/platform/requests/counts` | `counts` | P: администратор платформы | - |
+| `GET /admin/platform/requests/:id` | `findOne` | P: администратор платформы | - |
+| `PATCH /admin/platform/requests/:id` | `update` | P: администратор платформы | - |
+| `POST /admin/platform/requests/:id/replies` | `reply` | P: администратор платформы | - |
+| `POST /admin/platform/requests/:id/client-messages` | `addClientMessage` | P: администратор платформы | - |
+| `DELETE /admin/platform/requests/:id` | `remove` | P: администратор платформы | - |
 
-## feedback
+## platform-sms
 
-[Исходники](../../src/modules/feedback/controllers/). Контракт: [feedback](../feedback.md).
+[Исходник](../../src/modules/platform-sms/controllers/platform-sms.controller.ts)
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
-| `POST /public/feedback` | `create` | P: `public` | Без регистрации; нужны имя и хотя бы один контакт. Rate limit. |
-| `GET /admin/feedback` | `search` | P: администратор платформы | - |
-| `GET /admin/feedback/:id` | `findById` | P: администратор платформы | Обращение и внутренние заметки. |
-| `PATCH /admin/feedback/:id` | `update` | P: администратор платформы | Статус и заметки. |
-| `DELETE /admin/feedback/:id` | `delete` | P: администратор платформы | Удаляет навсегда. |
+| `GET /admin/platform/sms` | `search` | P: администратор платформы | Без текста и имени клиента, телефон скрыт частично. Закрыт для ИИ-агента. |
+
+## platform-businesses
+
+[Исходник](../../src/modules/platform-businesses/controllers/platform-businesses.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /admin/platform/businesses` | `search` | P: администратор платформы | - |
+| `GET /admin/platform/businesses/counts` | `counts` | P: администратор платформы | - |
+| `GET /admin/platform/businesses/:brandId` | `card` | P: администратор платформы | - |
+| `GET /admin/platform/businesses/:brandId/activity` | `activity` | P: администратор платформы | - |
+| `GET /admin/platform/businesses/:brandId/members` | `members` | P: администратор платформы | - |
+| `PATCH /admin/platform/businesses/:brandId/profile` | `updateProfile` | P: администратор платформы | - |
+| `PUT /admin/platform/businesses/:brandId/not-renewing` | `markNotRenewing` | P: администратор платформы | - |
+| `DELETE /admin/platform/businesses/:brandId/not-renewing` | `clearNotRenewing` | P: администратор платформы | - |
+
+## platform-users
+
+[Исходник](../../src/modules/platform-users/controllers/platform-users.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /admin/platform/users` | `search` | P: администратор платформы | - |
+| `GET /admin/platform/users/summary` | `summary` | P: администратор платформы | - |
+| `GET /admin/platform/users/:id` | `card` | P: администратор платформы | - |
+| `GET /admin/platform/users/:id/sign-ins` | `signIns` | P: администратор платформы | - |
+| `POST /admin/platform/users/:id/resend-confirmation` | `resendConfirmation` | P: администратор платформы | - |
+| `POST /admin/platform/users/:id/send-password-help` | `sendPasswordHelp` | P: администратор платформы | - |
+| `POST /admin/platform/users/:id/end-sessions` | `endSessions` | P: администратор платформы | - |
+
+## platform-notes
+
+[Исходник](../../src/modules/platform-notes/controllers/platform-notes.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /admin/platform/notes` | `search` | P: администратор платформы | - |
+| `POST /admin/platform/notes` | `create` | P: администратор платформы | - |
+| `PATCH /admin/platform/notes/:id` | `update` | P: администратор платформы | - |
+| `DELETE /admin/platform/notes/:id` | `remove` | P: администратор платформы | - |
+| `POST /admin/platform/notes/:id/done` | `done` | P: администратор платформы | - |
+
+## platform-analytics
+
+[Исходник](../../src/modules/platform-analytics/controllers/platform-analytics.controller.ts). Контракт: [platform-analytics](../platform-analytics.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /admin/platform/analytics/growth` | `growth` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/money` | `money` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/clients` | `clients` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/services` | `services` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/usage` | `usage` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/leads` | `leads` | P: администратор платформы | - |
+| `GET /admin/platform/analytics/drill` | `drill` | P: администратор платформы | - |
+
+## platform-overview
+
+[Исходник](../../src/modules/platform-overview/controllers/platform-overview.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /admin/platform/attention` | `attention` | P: администратор платформы | - |
+| `GET /admin/platform/attention/snoozed` | `snoozed` | P: администратор платформы | - |
+| `PUT /admin/platform/attention/snooze` | `snooze` | P: администратор платформы | - |
+| `DELETE /admin/platform/attention/snooze` | `wake` | P: администратор платформы | - |
+| `GET /admin/platform/kpis` | `kpis` | P: администратор платформы | - |
+| `GET /admin/platform/expiring` | `expiring` | P: администратор платформы | - |
+| `GET /admin/platform/badges` | `badges` | P: администратор платформы | - |
+| `GET /admin/platform/search` | `search` | P: администратор платформы | - |
+
+## platform-health
+
+[Исходник](../../src/modules/platform-health/controllers/platform-health.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /admin/platform/health` | `report` | P: администратор платформы | - |
+| `GET /admin/platform/health/history` | `history` | P: администратор платформы | - |
 
 ## admin-emails
 

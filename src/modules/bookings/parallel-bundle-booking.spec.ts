@@ -12,8 +12,11 @@ import { CalendarEventWithCancellations } from '../calendar/interfaces/calendar-
 import { availabilityServiceOf } from '../calendar/testing/availability-service.testing.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { BookingCommands } from './booking-commands.js';
+import { BookingChannel } from './enums/booking-channel.enum.js';
 import { bookingCommandsOf } from './testing/factories/booking-commands.factory.js';
 import { BookingScheduleRequest } from './interfaces/booking-schedule-request.interface.js';
+import { PublicBookingRequestContext } from './interfaces/public-booking-request-context.interface.js';
+import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
 import { BookingStaffLoadService } from './services/booking-staff-load.service.js';
@@ -281,7 +284,10 @@ function setup() {
     {} as never,
     {} as never,
   );
-  const clients = { resolveForBooking: vi.fn() };
+  const clients = {
+    resolveForBooking: vi.fn(),
+    findByPhoneForBooking: vi.fn(async () => null),
+  };
   const create = bookingCommandsOf({
     db,
     clients,
@@ -296,7 +302,7 @@ function setup() {
     loyalty: loyaltyStub(),
     abonements: bookingAbonementStub(),
     billing: createBillingFacadeStub(),
-    limiter: {},
+    limiter: { assertAllowed: vi.fn() },
   });
   const resolve = new BookingSetupService(
     catalog as never,
@@ -1171,5 +1177,69 @@ describe('Any staff: the price preview and creation agree', () => {
       },
     });
     expect(db.booking.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a guest of the bot another staff member than the card showed; the page books whoever is free', async () => {
+    const { selection, create, blockingEvents, db, staff, clients } =
+      anyStaff();
+    staff.listPricingProfiles.mockResolvedValue(
+      ['x', 'y'].map((id) => ({
+        id,
+        name: id.toUpperCase(),
+        priceLevelId: null,
+        servicePrices: [{ serviceId: 'a', price: new Prisma.Decimal(52) }],
+      })),
+    );
+    clients.resolveForBooking.mockResolvedValue({
+      id: 'client',
+      firstName: 'Анна',
+      lastName: '',
+      bannedAt: null,
+    });
+    const startAt = '2026-11-10T10:00:00';
+    const shown = await preview(selection, { startAt });
+    expect(shown.items.map((line) => line.staffId)).toEqual(['x']);
+    blockingEvents.push({
+      ...blockingEvents[0],
+      id: 'block-x-morning',
+      staffId: 'x',
+      startDateTime: new Date('2026-11-10T09:00:00Z'),
+      endDateTime: new Date('2026-11-10T11:00:00Z'),
+    });
+    const admitVisit = vi.fn();
+    const book = (context: PublicBookingRequestContext) =>
+      create.createPublic(
+        'location',
+        {
+          serviceIds: ['a'],
+          startAt,
+          firstName: 'Анна',
+          phone: '+375291234567',
+          preferredStaffIds: ['x'],
+          expectedTotal: '52.00',
+          idempotencyKey: '00000000-0000-4000-8000-000000000001',
+        },
+        {
+          channel: BookingChannel.PUBLIC_PAGE,
+          bookingPageId: null,
+          bookingWidgetId: null,
+        },
+        { source: TrafficSource.DIRECT, detail: null, touch: null },
+        context,
+      );
+    await expect(
+      book({
+        ip: 'bot',
+        trusted: { phone: '375291234567', clientId: null, admitVisit },
+      }),
+    ).rejects.toMatchObject({
+      errorCode: 'BOOKING_STAFF_CHANGED',
+      status: 409,
+    });
+    expect(admitVisit).not.toHaveBeenCalled();
+    expect(db.booking.create).not.toHaveBeenCalled();
+
+    const booking = await book({ ip: 'page' });
+    expect(booking.items.map((item) => item.staffId)).toEqual(['y']);
   });
 });

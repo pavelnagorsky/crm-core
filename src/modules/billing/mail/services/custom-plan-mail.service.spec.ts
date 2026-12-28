@@ -56,7 +56,8 @@ describe('CustomPlanMailService', () => {
       to: 'support@klendo.example',
       data: expect.objectContaining({
         brandName: 'Лето',
-        actionLink: 'https://klendo.by/admin/billing/subscriptions/brand-1',
+        actionLink:
+          'https://klendo.by/admin/businesses/brand-1?tab=subscription',
         ownerName: 'Анна Петрова',
         ownerEmail: 'anna@example.test',
         ownerPhone: '+375291234567',

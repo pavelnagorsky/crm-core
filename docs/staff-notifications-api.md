@@ -63,6 +63,8 @@ defineStaffNotification({
   - `own(source, event)` - «Мои записи» (мастера), нужен `booking` или `booking.own` read;
   - `toAll` - подписка «Все записи филиала», нужен `booking` read и `scope = ALL`;
   - `byAccess(access)` - все, у кого есть право, без подписки;
+  - `ownersWhenNobody: true` рядом с `byAccess` - если тему выключили все, у кого есть право, или таких людей нет,
+    уведомление получают владельцы бренда, даже с выключенной темой: в колокольчике и Telegram, без письма;
   - `named: { userIds(source, event), offer(access) }` - люди, которых называет событие (кто пригласил); нужен любой
     доступ там, где видна строка. «Мои уведомления» предлагают тему тем, кого пропускает `offer`.
 - **Данные на человека.** Получатель приходит в `data` и `link` как `viewer = { userId, whole }`. `whole = true` -
@@ -103,6 +105,8 @@ defineStaffNotification({
 | `transfer-cancelled` | `inventory.transfer-receipt-voided` | документ есть | `TRANSFER_CANCELLED` | `TRANSFERS` | `inventory` read в филиале-получателе |
 | `invitation-accepted` | `access.invitation-accepted` | | `INVITATION_ACCEPTED` | `TEAM` | кто пригласил + владельцы; строка бренда, если `locationId` события null |
 | `certificates-expiring` | `loyalty.certificates-expiring` | `count > 0` | `CERTIFICATES_EXPIRING` | `CERTIFICATES` | `loyalty` read |
+| `client-waiting` | `client-bot.question-asked` | | `CLIENT_WAITING` | `CLIENT_WAITING` | `booking` write (ведёт все записи филиала), иначе владельцы |
+| `client-bot-notice` | `client-bot.troubled` | | `CLIENT_BOT_NOTICE` | `SUBSCRIPTION` | владельцы бренда; строка бренда |
 
 `booking.completed` и `booking.paid` уведомлений не дают. Клиентское действие с удалённой записью ничего не сообщает.
 Автор события строку не получает (кто провёл перемещение, кто принял приглашение), кроме «Заканчивается товар»: кто
@@ -204,6 +208,8 @@ enum StaffNotificationKind {      // бывший StaffNotificationEvent, зна
   CERTIFICATES_EXPIRING
   MEMBER_ABONEMENT_ENDED
   WAITLIST_ENROLLED
+  CLIENT_WAITING
+  CLIENT_BOT_NOTICE
 }
 
 enum StaffNotificationTopic {     // строки настроек
@@ -221,7 +227,8 @@ enum StaffNotificationTopic {     // строки настроек
   SCHEDULE_ENDING  // со staff write или с booking/booking.own read (свой график)
   CERTIFICATES     // CERTIFICATES_EXPIRING, только с loyalty read
   TEAM             // INVITATION_ACCEPTED, тема бренда; владельцы и кто может приглашать
-  SUBSCRIPTION     // SUBSCRIPTION_NOTICE, AI_NOTICE, тема бренда; владельцы
+  CLIENT_WAITING   // только с booking write
+  SUBSCRIPTION     // SUBSCRIPTION_NOTICE, AI_NOTICE, CLIENT_BOT_NOTICE, тема бренда; владельцы
 }
 
 model StaffNotification {
@@ -258,7 +265,8 @@ model StaffNotification {
 `StaffNotificationSettings`: нет строки - умолчание: `scope = ALL` при `booking` read, иначе `OWN`; все
 темы в колокольчике и письмах. В Telegram по умолчанию включено то, что не ждёт: `NEW`, `REQUESTED`,
 `REQUESTS_UNANSWERED`, `CHANGED`, `CANCELLED`, `REVIEW`, `SMS_FAILED`, `SMS_SERVICE`, `SMS_BALANCE`, `SUBSCRIPTION`, и оба
-ежедневных сообщения (миграция `20261224130000_telegram_bot`). Миграция этапа B дописала новые темы в `inApp` и `email` сохранённых строк (новые темы
+ежедневных сообщения (миграция `20261224130000_telegram_bot`), и `CLIENT_WAITING` (миграция `20261225201000_client_bot`).
+В сохранённые настройки `CLIENT_WAITING` один раз после релиза дописывает `yarn client-waiting-topic:add`. Миграция этапа B дописала новые темы в `inApp` и `email` сохранённых строк (новые темы
 включены, как по умолчанию); отдельной миграцией, потому что новые значения enum можно использовать только после
 фиксации миграции, которая их добавила.
 
@@ -362,7 +370,9 @@ type StaffNotificationLink =
   | { type: 'STAFF_SCHEDULE'; locationId: string; staffId: string | null } // вкладка «График» мастера; null - список сотрудников
   | { type: 'INVENTORY_DOCUMENT'; locationId: string; documentId: string } // документ склада в филиале строки
   | { type: 'TEAM_MEMBER'; locationId: string | null; userId: string }     // человек команды; null - доступ на бренд
-  | { type: 'CERTIFICATES_EXPIRING'; locationId: string };      // сертификаты филиала с фильтром «Истекают»
+  | { type: 'CERTIFICATES_EXPIRING'; locationId: string }       // сертификаты филиала с фильтром «Истекают»
+  | { type: 'CLIENT_DIALOG'; locationId: string; chatId: string } // «Диалоги» филиала, открыт этот чат
+  | { type: 'CLIENT_BOT' };                                     // «Бот в Telegram» бренда строки
 
 // oneOf, discriminator `kind`
 type StaffNotificationData =
@@ -375,6 +385,7 @@ type StaffNotificationData =
       startAt: string;                // время записи после события
       endAt: string;
       previousStartAt: string | null; // перенос: начало до него
+      viaBot?: boolean;               // true: запись из бота салона в Telegram, иначе поля нет
     }
   | {
       kind: 'REVIEW_CREATED';
@@ -430,7 +441,15 @@ type StaffNotificationData =
       balance: string;                // сумма остатков, десятичная строка
       currency: string;
       until: string;                  // самый поздний срок среди них, день филиала YYYY-MM-DD
-    };
+    }
+  | {
+      kind: 'CLIENT_WAITING';
+      conversationId: string;
+      clientName: string;             // имя в Telegram, может быть пустым
+      messageText: string | null;     // начало последних слов; null - фото без подписи
+      isReminder: boolean;            // 15 рабочих минут без ответа
+    }
+  | { kind: 'CLIENT_BOT_NOTICE'; trouble: 'BROKEN' | 'OWNER_LOST' }; // Telegram не принимает токен; создатель бота больше не владелец
 ```
 
 В OpenAPI `link` и `data` - `oneOf` с `discriminator` и `mapping` (все виды записи ведут на одну схему
@@ -578,13 +597,22 @@ tomorrowSchedule?: boolean; daySummary?: boolean; weekSummary?: boolean }`, от
 - **Сертификаты истекают** (`CERTIFICATES_EXPIRING`, тема `CERTIFICATES`). С `loyalty` read в филиале продажи.
   `link` - `CERTIFICATES_EXPIRING`. Письмо есть.
 
+Бот салона для клиентов ([client-bot-api](./client-bot-api.md)):
+
+- **Клиент ждёт ответа** (`CLIENT_WAITING`). Приходит сразу и ещё раз через 15 рабочих минут без ответа.
+  Если разговор ведёт сотрудник, новые слова клиента видит только он (`leaderId` события): отвечает из Telegram -
+  новой карточкой, из кабинета - этим уведомлением. Он не ответил, и разговор вернулся боту - узнаёт вся команда. Письмо - только в
+  первый раз. В Telegram это карточка вопроса, её рисует `client-bot-conversations`. `link` - `CLIENT_DIALOG`.
+- **Бот отключён** или **его создатель больше не владелец** (`CLIENT_BOT_NOTICE`, тема `SUBSCRIPTION`). Владельцам, без
+  письма. `link` - `CLIENT_BOT`.
+
 ## Письма
 
 Письмо вида задаёт определение (`emails/`): `staffBookingEmail(variant)` для записей, отзывов и `SMS_FAILED`,
 `staffSmsServiceEmail`, `staffLowStockEmail`, `staffRequestsUnansweredEmail`, `staffScheduleEndingEmail`,
-`staffSmsBalanceEmail`, `staffCertificatesExpiringEmail`. Имя клиента коротко («Анна К.»), без телефона; филиал назван, если у
+`staffSmsBalanceEmail`, `staffCertificatesExpiringEmail`, `staffClientWaitingEmail`. Имя клиента коротко («Анна К.»), без телефона; филиал назван, если у
 человека доступ к записям больше чем в одном филиале. Варианты письма о записи - `StaffBookingEvent`
-(`CREATED_ONLINE`, `REQUESTED`, `RESCHEDULED_BY_CLIENT`, `CANCELLED_BY_CLIENT`, `CREATED`,
+(`CREATED_ONLINE`, `CREATED_IN_BOT`, `REQUESTED`, `REQUESTED_IN_BOT`, `RESCHEDULED_BY_CLIENT`, `CANCELLED_BY_CLIENT`, `CREATED`,
 `CHANGED`, `CANCELLED`, `UNASSIGNED`, `REVIEW`, `SMS_FAILED`). Письмо уходит в той же транзакции, что `deliveredAt`
 и `emailedAt`.
 
@@ -596,6 +624,7 @@ tomorrowSchedule?: boolean; daySummary?: boolean; weekSummary?: boolean }`, от
 | `staff-schedule-ending` | `OWN`, `ONE`, `MANY` | «Ваш график заканчивается 11 дек», «Заканчивается график: Ольга, Дмитрий и ещё 2» | «Открыть график» - `/app/locations/:id/staff/:staffId?tab=shifts`; «Открыть сотрудников» - `/app/locations/:id/staff` |
 | `staff-sms-balance-low` | `DAYS`, `SOON` | «SMS хватит примерно на 5 дней», «SMS скоро закончатся» | «Открыть настройки SMS» - `/app/locations/:id/notifications` |
 | `staff-certificates-expiring` | `ONE`, `MANY` | «Сертификат истекает 18 дек», «Сертификаты истекают: 2 до 18 дек» | «Открыть сертификаты» - `/app/brands/:brandId/loyalty` |
+| `staff-client-waiting` | | «Клиент ждёт ответа» | «Ответить» - `/app/locations/:id/client-dialogs?chat=<chatId>` |
 
 Остаток SMS в письме - «210 SMS», если сервис считает сообщения, иначе деньги в BYN (оба сервиса ведут баланс в BYN).
 

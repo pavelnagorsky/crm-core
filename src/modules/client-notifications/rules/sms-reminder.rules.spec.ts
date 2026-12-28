@@ -3,6 +3,7 @@ import { SmsReminderRule } from '../interfaces/sms-reminder-rule.interface.js';
 import {
   SMS_REMINDER_TIMES,
   dueReminders,
+  fromPlanned,
   hasDuplicateReminders,
   reminderDue,
   reminderKey,
@@ -57,7 +58,12 @@ describe('dueReminders', () => {
     const startAt = minsk('2026-12-05T15:00');
     const now = minsk('2026-12-04T12:00');
     expect(
-      dueReminders({ startAt, createdAt: created }, [daysAt(1, '12:00')], MINSK, now),
+      dueReminders(
+        { startAt, createdAt: created },
+        [daysAt(1, '12:00')],
+        MINSK,
+        now,
+      ),
     ).toEqual([
       {
         sendAt: minsk('2026-12-04T12:00'),
@@ -158,6 +164,19 @@ describe('dueReminders', () => {
   });
 });
 
+describe('fromPlanned', () => {
+  const due = [
+    { reminderKey: 'k1', sendAt: minsk('2026-12-04T12:00') },
+    { reminderKey: 'k2', sendAt: minsk('2026-12-05T12:00') },
+  ];
+
+  it('leaves out what was past before the plan, and all of it when the plan is out of date', () => {
+    expect(fromPlanned(due, 'k1')).toEqual(due);
+    expect(fromPlanned(due, 'k2')).toEqual([due[1]]);
+    expect(fromPlanned(due, 'k0')).toEqual([]);
+  });
+});
+
 describe('nextReminder', () => {
   const startAt = minsk('2026-12-05T15:00');
   const created = minsk('2026-12-01T10:00');
@@ -165,21 +184,54 @@ describe('nextReminder', () => {
 
   it('the earliest moment not used yet', () => {
     const rules = [hours(1), hours(3)];
-    const next = nextReminder({ startAt, createdAt: created }, rules, MINSK, new Set(), now);
+    const next = nextReminder(
+      { startAt, createdAt: created },
+      rules,
+      MINSK,
+      new Set(),
+      now,
+    );
     expect(next?.sendAt).toEqual(minsk('2026-12-05T12:00'));
     const used = new Set([reminderKey(startAt, minsk('2026-12-05T12:00'))]);
     expect(
-      nextReminder({ startAt, createdAt: created }, rules, MINSK, used, now)?.sendAt,
+      nextReminder({ startAt, createdAt: created }, rules, MINSK, used, now)
+        ?.sendAt,
     ).toEqual(minsk('2026-12-05T14:00'));
+  });
+
+  it('a moment that has passed is not planned', () => {
+    const rules = [hours(1), hours(3)];
+    const at = (time: string) =>
+      nextReminder(
+        { startAt, createdAt: created },
+        rules,
+        MINSK,
+        new Set(),
+        minsk(time),
+      )?.sendAt;
+    expect(at('2026-12-05T12:30')).toEqual(minsk('2026-12-05T14:00'));
+    expect(at('2026-12-05T14:30')).toBeUndefined();
   });
 
   it('nothing when all are used or the visit has started', () => {
     const used = new Set([reminderKey(startAt, minsk('2026-12-05T14:00'))]);
     expect(
-      nextReminder({ startAt, createdAt: created }, [hours(1)], MINSK, used, now),
+      nextReminder(
+        { startAt, createdAt: created },
+        [hours(1)],
+        MINSK,
+        used,
+        now,
+      ),
     ).toBeNull();
     expect(
-      nextReminder({ startAt, createdAt: created }, [hours(1)], MINSK, new Set(), minsk('2026-12-05T15:00')),
+      nextReminder(
+        { startAt, createdAt: created },
+        [hours(1)],
+        MINSK,
+        new Set(),
+        minsk('2026-12-05T15:00'),
+      ),
     ).toBeNull();
   });
 });

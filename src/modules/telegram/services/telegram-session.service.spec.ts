@@ -79,6 +79,7 @@ function setup(
   const links = {
     findByTelegram: vi.fn().mockResolvedValue(link),
     updateContact: vi.fn().mockResolvedValue(link),
+    markUsed: vi.fn().mockResolvedValue(undefined),
     replaceLostBrand: vi.fn().mockResolvedValue(true),
   };
   const auth = { issueShortAccessToken: vi.fn().mockResolvedValue('jwt') };

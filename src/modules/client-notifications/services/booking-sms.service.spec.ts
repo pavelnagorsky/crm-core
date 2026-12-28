@@ -27,6 +27,7 @@ function booking(overrides: Partial<SmsBooking> = {}): SmsBooking {
     status: BookingStatus.CONFIRMED,
     startAt: minsk('2026-12-05T15:00'),
     createdAt: minsk('2026-12-01T10:00'),
+    clientId: 'c1',
     clientPhone: '+375291112233',
     clientFirstName: 'Анна',
     clientLastName: 'Петрова',

@@ -237,6 +237,7 @@ describe('staff notification registry', () => {
       overrides: Partial<StaffNotificationAccess>,
     ): StaffNotificationAccess => ({
       bookings: null,
+      manageBookings: false,
       manageSettings: false,
       inventory: false,
       loyalty: false,
@@ -253,6 +254,7 @@ describe('staff notification registry', () => {
     it('the owner gets every topic; email only where there is one', () => {
       const owner = access({
         bookings: 'ALL',
+        manageBookings: true,
         manageSettings: true,
         inventory: true,
         loyalty: true,

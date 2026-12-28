@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { BOOKING_STATE_EVENTS } from '../../bookings/events/booking.events.js';
 import { ClientReferralPending } from '../../clients/events/client.events.js';
 import {
@@ -56,7 +57,7 @@ export class BonusEventsSubscriber {
       brandId: event.brandId,
       notify: event.data.notifyLevelUp,
       actor: event.actor,
-      now: new Date(),
+      now: actionNow(),
     });
   }
 
@@ -100,6 +101,6 @@ export class BonusEventsSubscriber {
 
 function contextOf(event: DomainEventMessage): PurchaseSyncContext | null {
   return event.brandId
-    ? { brandId: event.brandId, actor: event.actor, now: new Date() }
+    ? { brandId: event.brandId, actor: event.actor, now: actionNow() }
     : null;
 }

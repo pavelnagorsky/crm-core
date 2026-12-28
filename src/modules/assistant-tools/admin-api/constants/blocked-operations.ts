@@ -7,6 +7,8 @@ const SECRETS = 'секреты';
 const MONEY = 'деньги и удаление';
 const SERVICE = 'служебное';
 const GUEST = 'действия гостя на странице записи';
+const PEOPLE = 'чужие учётные записи';
+const LETTERS = 'письма клиентам';
 
 /**
  * Closed to the platform admin's AI agent whatever it is asked: it reads other people's texts (support requests,
@@ -176,9 +178,115 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     template: '/admin/billing/payments/{id}/cancel',
     reason: MONEY,
   },
+  {
+    method: 'POST',
+    template: '/admin/billing/payments/{id}/details-sent',
+    reason: MONEY,
+  },
+  {
+    method: 'GET',
+    template: '/admin/billing/payments/export',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/subscriptions/{brandId}/custom-plan/close',
+    reason: MONEY,
+  },
+  // Filling a business with a past writes hundreds of visits at once; only the scripts do it.
+  {
+    method: '*',
+    template: '/admin/brands/{brandId}/history',
+    prefix: true,
+    reason: SERVICE,
+  },
   // The payment details owners pay to and the admin's payment email.
   { method: 'PUT', template: '/admin/billing/settings', reason: MONEY },
+  // Private talks of clients: only their salon reads them and answers.
+  {
+    method: '*',
+    template: '/locations/{locationId}/client-dialogs',
+    prefix: true,
+    reason: SERVICE,
+  },
+  // Bots of salons: their process, their life, and the AI the salon pays for.
+  {
+    method: '*',
+    template: '/client-bot',
+    prefix: true,
+    reason: SERVICE,
+  },
+  {
+    method: 'POST',
+    template: '/brands/{brandId}/client-bot',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'PUT',
+    template: '/brands/{brandId}/client-bot',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'DELETE',
+    template: '/brands/{brandId}/client-bot',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/client-bots',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/subscriptions/{brandId}/ai',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'PUT',
+    template: '/admin/subscriptions/{brandId}/ai',
+    prefix: true,
+    reason: MONEY,
+  },
+  { method: 'PUT', template: '/admin/ai-packs', reason: MONEY },
   { method: 'DELETE', template: '/brands/{brandId}', reason: MONEY },
+  // «Тестовый» takes a business out of the money of the platform.
+  {
+    method: 'PATCH',
+    template: '/admin/platform/businesses/{brandId}/profile',
+    reason: MONEY,
+  },
+  // Ending sessions and letters to people.
+  {
+    method: 'POST',
+    template: '/admin/platform/users',
+    prefix: true,
+    reason: PEOPLE,
+  },
+  // A letter to a client in the name of Klendo.
+  {
+    method: 'POST',
+    template: '/admin/platform/requests/{id}/replies',
+    reason: LETTERS,
+  },
+  // Words of a client that nobody has said: the texts of requests come from strangers.
+  {
+    method: 'POST',
+    template: '/admin/platform/requests/{id}/client-messages',
+    reason: LETTERS,
+  },
+  // Devices and times of a person's sign-ins.
+  {
+    method: 'GET',
+    template: '/admin/platform/users/{id}/sign-ins',
+    reason: SECRETS,
+  },
+  // Clients of businesses, though with a hidden phone.
+  { method: 'GET', template: '/admin/platform/sms', reason: SECRETS },
   { method: '*', template: '/health', prefix: true, reason: SERVICE },
   { method: '*', template: '/metrics', prefix: true, reason: SERVICE },
   { method: '*', template: '/webhooks', prefix: true, reason: SERVICE },

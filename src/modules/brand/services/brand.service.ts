@@ -309,16 +309,6 @@ export class BrandService {
     return brand?.name ?? null;
   }
 
-  /** Admin search by brand name, deleted brands included. */
-  async findIdsByName(search: string, take: number): Promise<string[]> {
-    const rows = await this.db.brand.findMany({
-      where: { name: { contains: search, mode: 'insensitive' } },
-      select: { id: true },
-      take,
-    });
-    return rows.map((r) => r.id);
-  }
-
   /** Brand ids that are not deleted, from the given ones. */
   async findActiveIds(brandIds: string[]): Promise<Set<string>> {
     if (!brandIds.length) return new Set();

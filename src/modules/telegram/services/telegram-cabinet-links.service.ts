@@ -32,6 +32,16 @@ export class TelegramCabinetLinks {
     return this.url(`/app/brands/${brandId}/billing`);
   }
 
+  clientBot(brandId: string): string {
+    return this.url(`/app/brands/${brandId}/client-bot`);
+  }
+
+  clientDialog(locationId: string, chatId: string): string {
+    return this.url(
+      `/app/locations/${locationId}/client-dialogs?chat=${chatId}`,
+    );
+  }
+
   /** The support bot of Klendo: the person is in Telegram already. */
   support(): string {
     return SUPPORT_BOT_URL;
@@ -39,7 +49,7 @@ export class TelegramCabinetLinks {
 
   /** The business in the admin panel of Klendo. */
   adminSubscription(brandId: string): string {
-    return this.url(`/admin/billing/subscriptions/${brandId}`);
+    return this.url(`/admin/businesses/${brandId}?tab=subscription`);
   }
 
   private url(path: string): string {

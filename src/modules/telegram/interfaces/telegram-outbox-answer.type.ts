@@ -1,11 +1,4 @@
 import { TelegramOutboxStatus } from '../enums/telegram-outbox-status.enum.js';
+import { SendAnswer } from './send-answer.type.js';
 
-export type TelegramOutboxAnswer =
-  | { status: TelegramOutboxStatus.SENT; messageId: number }
-  | { status: TelegramOutboxStatus.RETRY; after: number }
-  | {
-      status:
-        | TelegramOutboxStatus.BLOCKED
-        | TelegramOutboxStatus.GONE
-        | TelegramOutboxStatus.REJECTED;
-    };
+export type TelegramOutboxAnswer = SendAnswer<typeof TelegramOutboxStatus>;

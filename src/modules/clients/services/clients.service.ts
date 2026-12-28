@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Client, Prisma, ReferralRewardState } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
@@ -36,14 +37,23 @@ import { ClientAcquisitionReadService } from '../../bookings/aggregates/services
 import { ReferralInvalidReason } from '../enums/referral-invalid-reason.enum.js';
 import { ClientReferral } from '../interfaces/client-referral.interface.js';
 import { ClientReferralWrite } from '../interfaces/client-referral-write.interface.js';
-import { isNewReferrer, referralWrite } from '../rules/client-referral.rules.js';
+import {
+  isNewReferrer,
+  referralWrite,
+} from '../rules/client-referral.rules.js';
 import { ClientMailingsState } from '../interfaces/client-mailings-state.interface.js';
 
 const PHONE_LOOKUP_CHUNK = 500;
 const IMPORT_INSERT_CHUNK = 200;
 
+/** Of one search by a name. */
+const NAME_MATCHES = 200;
+
 /** The author of what the acquisition projection does on its own. */
-const ACQUISITION_ACTOR: AuditActor = { name: 'Система', role: AuditActorRole.SYSTEM };
+const ACQUISITION_ACTOR: AuditActor = {
+  name: 'Система',
+  role: AuditActorRole.SYSTEM,
+};
 
 @Injectable()
 export class ClientsService {
@@ -82,6 +92,7 @@ export class ClientsService {
         const created = await tx.client.create({
           data: {
             brandId,
+            createdAt: actionNow(),
             ...this.buildClientFields(dto),
             ...source,
             ...referralWrite(
@@ -89,7 +100,7 @@ export class ClientsService {
               dto.referredById,
               source.acquisitionSource,
               false,
-              new Date(),
+              actionNow(),
             ),
             servicesDiscountPercent: dto.servicesDiscountPercent ?? null,
             productsDiscountPercent: dto.productsDiscountPercent ?? null,
@@ -122,7 +133,12 @@ export class ClientsService {
     let client: Client;
     try {
       client = await this.db.$transaction(async (tx) => {
-        const referral = await this.referralUpdate(tx, old, dto, source.acquisitionSource);
+        const referral = await this.referralUpdate(
+          tx,
+          old,
+          dto,
+          source.acquisitionSource,
+        );
         const updated = await tx.client.update({
           where: { id: clientId },
           data: {
@@ -313,7 +329,9 @@ export class ClientsService {
   /** Referrers of these clients (any brand state), by id. */
   async referrers(
     referrerIds: readonly string[],
-  ): Promise<Map<string, Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone'>>> {
+  ): Promise<
+    Map<string, Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone'>>
+  > {
     if (!referrerIds.length) return new Map();
     const rows = await this.db.client.findMany({
       where: { id: { in: [...new Set(referrerIds)] } },
@@ -326,20 +344,82 @@ export class ClientsService {
   async contactsInBrand(
     brandId: string,
     clientIds: readonly string[],
-  ): Promise<Map<string, Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone' | 'email'>>> {
+  ): Promise<
+    Map<
+      string,
+      Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone' | 'email'>
+    >
+  > {
     if (!clientIds.length) return new Map();
     const rows = await this.db.client.findMany({
-      where: { brand: ACTIVE_BRAND_WHERE, brandId, id: { in: [...new Set(clientIds)] } },
-      select: { id: true, firstName: true, lastName: true, phone: true, email: true },
+      where: {
+        brand: ACTIVE_BRAND_WHERE,
+        brandId,
+        id: { in: [...new Set(clientIds)] },
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        email: true,
+      },
     });
     return new Map(rows.map((row) => [row.id, row]));
   }
 
+  /** Cards by the canonical phone. */
+  async contactsByPhone(
+    brandId: string,
+    phones: readonly string[],
+  ): Promise<Map<string, Pick<Client, 'id' | 'firstName' | 'lastName'>>> {
+    if (!phones.length) return new Map();
+    const rows = await this.db.client.findMany({
+      where: {
+        brand: ACTIVE_BRAND_WHERE,
+        brandId,
+        phone: { in: [...new Set(phones)] },
+      },
+      select: { id: true, firstName: true, lastName: true, phone: true },
+    });
+    return new Map(rows.map(({ phone, ...client }) => [phone, client]));
+  }
+
+  /** Clients whose first or last name has this text: enough of them to look through their chats. */
+  findByName(
+    brandId: string,
+    text: string,
+  ): Promise<Pick<Client, 'id' | 'phone'>[]> {
+    const mode = Prisma.QueryMode.insensitive;
+    return this.db.client.findMany({
+      where: {
+        brand: ACTIVE_BRAND_WHERE,
+        brandId,
+        // «Анна Ковалёва»: every word is in one of the two.
+        AND: text.split(/\s+/).map((word) => ({
+          OR: [
+            { firstName: { contains: word, mode } },
+            { lastName: { contains: word, mode } },
+          ],
+        })),
+      },
+      select: { id: true, phone: true },
+      take: NAME_MATCHES,
+    });
+  }
+
   /** How many of these clients of the brand have an email. */
-  countWithEmail(brandId: string, clientIds: readonly string[]): Promise<number> {
+  countWithEmail(
+    brandId: string,
+    clientIds: readonly string[],
+  ): Promise<number> {
     if (!clientIds.length) return Promise.resolve(0);
     return this.db.client.count({
-      where: { brandId, id: { in: [...new Set(clientIds)] }, email: { not: null } },
+      where: {
+        brandId,
+        id: { in: [...new Set(clientIds)] },
+        email: { not: null },
+      },
     });
   }
 
@@ -375,7 +455,16 @@ export class ClientsService {
     if (tx) {
       // No unique violation here: it would abort the caller's transaction.
       await tx.client.createMany({
-        data: [{ brandId, firstName, lastName, phone, email: email ?? null }],
+        data: [
+          {
+            brandId,
+            firstName,
+            lastName,
+            phone,
+            email: email ?? null,
+            createdAt: actionNow(),
+          },
+        ],
         skipDuplicates: true,
       });
       return tx.client.findUniqueOrThrow({ where });
@@ -512,14 +601,23 @@ export class ClientsService {
           client.acquisitionSourceDetail === next.acquisitionSourceDetail &&
           client.acquisitionSourceFromBooking ===
             next.acquisitionSourceFromBooking));
-    const referral = await this.referralFromBooking(client, first, followsBooking);
+    const referral = await this.referralFromBooking(
+      client,
+      first,
+      followsBooking,
+    );
     if (unchanged && !referral) return;
     await tx.client.update({
       where: { id: clientId },
       data: { ...next, ...referral },
     });
     if (referral?.referralRewardState === ReferralRewardState.PENDING)
-      await this.publishReferralPending(tx, client.brandId, clientId, ACQUISITION_ACTOR);
+      await this.publishReferralPending(
+        tx,
+        client.brandId,
+        clientId,
+        ACQUISITION_ACTOR,
+      );
   }
 
   private publishReferralPending(
@@ -556,7 +654,13 @@ export class ClientsService {
       source !== TrafficSource.REFERRAL
     )
       return null;
-    return referralWrite(client, first.referredById, TrafficSource.REFERRAL, false, new Date());
+    return referralWrite(
+      client,
+      first.referredById,
+      TrafficSource.REFERRAL,
+      false,
+      actionNow(),
+    );
   }
 
   /** Clients of an active brand acquired in [from, to), per acquisition source. */
@@ -608,7 +712,7 @@ export class ClientsService {
     actor: AuditActor,
   ): Promise<number> {
     let inserted = 0;
-    const occurredAt = new Date();
+    const occurredAt = actionNow();
 
     for (let offset = 0; offset < rows.length; offset += IMPORT_INSERT_CHUNK) {
       // One transaction per chunk: its clients and their journal rows commit together.
@@ -632,6 +736,7 @@ export class ClientsService {
             productsDiscountPercent: row.productsDiscountPercent,
             // Imported clients came before Klendo: their first booking here is not an acquisition.
             importedAt: occurredAt,
+            createdAt: occurredAt,
           })),
           skipDuplicates: true,
           select: { id: true, firstName: true, lastName: true, phone: true },
@@ -651,7 +756,7 @@ export class ClientsService {
     brandId: string,
     client: Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone'>,
     actor: AuditActor,
-    occurredAt = new Date(),
+    occurredAt = actionNow(),
   ): Promise<void> {
     await this.publisher.publish(tx, ClientCreated, {
       brandId,
@@ -712,17 +817,25 @@ export class ClientsService {
   ): Promise<void> {
     if (!referredById) return;
     if (referredById === clientId)
-      throw new AppException(ErrorCode.REFERRAL_INVALID, HttpStatus.BAD_REQUEST, {
-        reason: ReferralInvalidReason.SELF,
-      });
+      throw new AppException(
+        ErrorCode.REFERRAL_INVALID,
+        HttpStatus.BAD_REQUEST,
+        {
+          reason: ReferralInvalidReason.SELF,
+        },
+      );
     const referrer = await this.db.client.findFirst({
       where: { id: referredById, brandId },
       select: { id: true },
     });
     if (!referrer)
-      throw new AppException(ErrorCode.REFERRAL_INVALID, HttpStatus.BAD_REQUEST, {
-        reason: ReferralInvalidReason.OTHER_BRAND,
-      });
+      throw new AppException(
+        ErrorCode.REFERRAL_INVALID,
+        HttpStatus.BAD_REQUEST,
+        {
+          reason: ReferralInvalidReason.OTHER_BRAND,
+        },
+      );
   }
 
   /** The referral columns of an update; a new referrer reads whether the client was here. */
@@ -746,7 +859,8 @@ export class ClientsService {
     old: Client,
     updated: Client,
   ): Promise<AuditFieldChange[]> {
-    if (!changes.some((change) => change.field === 'referredById')) return changes;
+    if (!changes.some((change) => change.field === 'referredById'))
+      return changes;
     const ids = [old.referredById, updated.referredById].filter(
       (id): id is string => id !== null,
     );
@@ -761,7 +875,11 @@ export class ClientsService {
     const name = (id: string | null) => (id && names.get(id)) || '-';
     return changes.map((change) =>
       change.field === 'referredById'
-        ? { ...change, from: name(old.referredById), to: name(updated.referredById) }
+        ? {
+            ...change,
+            from: name(old.referredById),
+            to: name(updated.referredById),
+          }
         : change,
     );
   }

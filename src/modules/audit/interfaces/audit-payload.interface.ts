@@ -12,6 +12,7 @@ import { LocationUpdatedPayload } from '../../location/interfaces/location-updat
 import { LocationHoursUpdatedPayload } from '../../location/hours/interfaces/location-hours-updated-payload.interface.js';
 import { LocationFeatureSwitchedPayload } from '../../location/interfaces/location-feature-switched-payload.interface.js';
 import { LocationDeletedPayload } from '../../location/interfaces/location-deleted-payload.interface.js';
+import { ClientBotAuditPayload } from '../../client-bot/interfaces/client-bot-audit-payload.interface.js';
 import { ClientCreatedPayload } from '../../clients/interfaces/client-created-payload.interface.js';
 import { ClientDeletedPayload } from '../../clients/interfaces/client-deleted-payload.interface.js';
 import { ClientUpdatedPayload } from '../../clients/interfaces/client-updated-payload.interface.js';
@@ -56,6 +57,7 @@ import { StaffUpdatedPayload } from '../../staff/interfaces/staff-updated-payloa
 
 export type AuditPayload =
   | EntityAuditPayload
+  | ClientBotAuditPayload
   | ProductPackagingAuditPayload
   | BookingCreatedPayload
   | BookingUpdatedPayload

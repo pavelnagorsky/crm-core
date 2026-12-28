@@ -2,16 +2,34 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
   SubscriptionPayment,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { stableOrderBy } from '../../../../shared/database/pagination/stable-order-by.js';
-import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
+import { keysetWhere } from '../../../../shared/database/pagination/keyset-where.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
+import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { PaymentReference } from '../../compute/payment-reference.js';
-import { AdminSubscriptionPaymentsRequestDto } from '../../dto/admin-subscription-payments-request.dto.js';
 import { SubscriptionPaymentsRequestDto } from '../../dto/subscription-payments-request.dto.js';
-import { SubscriptionPaymentOrderBy } from '../../enums/subscription-payment-order-by.enum.js';
+import { OpenPayment } from '../../interfaces/open-payment.interface.js';
+import { OpenPaymentsTotal } from '../../interfaces/open-payments-total.interface.js';
+import { PageWindow } from '../../interfaces/page-window.interface.js';
+import { PaymentFilter } from '../../interfaces/payment-filter.interface.js';
+import { PaymentSort } from '../../interfaces/payment-sort.interface.js';
+import { PaymentWithPlan } from '../../interfaces/payment-with-plan.interface.js';
+import { ReceivedMonthTotal } from '../../interfaces/received-month-total.interface.js';
+import { ReceivedScope } from '../../interfaces/received-scope.interface.js';
+import { ReceivedTotal } from '../../interfaces/received-total.interface.js';
+import {
+  paymentOrder,
+  paymentWhere,
+} from '../../rules/payment-filter.rules.js';
+import { RECEIVED_PAYMENT_WHERE } from '../../rules/platform-money.rules.js';
+import {
+  moneySql,
+  receivedMonthSql,
+  receivedSql,
+} from '../../rules/received-payments.sql.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -23,9 +41,19 @@ type Tx = Prisma.TransactionClient;
 export class SubscriptionPaymentService {
   constructor(private readonly db: DatabaseService) {}
 
-  async findById(id: string): Promise<SubscriptionPayment> {
-    const payment = await this.db.subscriptionPayment.findUnique({
+  async findById(id: string, tx: Tx = this.db): Promise<SubscriptionPayment> {
+    const payment = await tx.subscriptionPayment.findUnique({
       where: { id },
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    return payment;
+  }
+
+  /** With what decides whether its plan may still be paid by an old request. */
+  async findWithPlan(id: string, tx: Tx = this.db): Promise<PaymentWithPlan> {
+    const payment = await tx.subscriptionPayment.findUnique({
+      where: { id },
+      include: { plan: { select: { pricingMode: true } } },
     });
     if (!payment) throw new NotFoundException('Payment not found');
     return payment;
@@ -43,33 +71,163 @@ export class SubscriptionPaymentService {
     return payment;
   }
 
+  /** The open request of a purpose: the plan and the AI may have one each. */
   findPendingByBrand(
     brandId: string,
+    purpose: SubscriptionPaymentPurpose,
     tx: Tx = this.db,
   ): Promise<SubscriptionPayment | null> {
     return tx.subscriptionPayment.findFirst({
-      where: { brandId, status: SubscriptionPaymentStatus.PENDING },
+      where: { brandId, purpose, status: SubscriptionPaymentStatus.PENDING },
     });
   }
 
-  /** Brands with an open request, from the given ones. */
-  async findBrandIdsWithPending(brandIds?: string[]): Promise<Set<string>> {
+  /** Open requests for the plan and for the AI, the oldest first. */
+  async findPending(brandIds: string[]): Promise<OpenPayment[]> {
     const rows = await this.db.subscriptionPayment.findMany({
       where: {
+        brandId: { in: brandIds },
         status: SubscriptionPaymentStatus.PENDING,
-        ...(brandIds ? { brandId: { in: brandIds } } : {}),
       },
-      select: { brandId: true },
+      orderBy: OLDEST_FIRST,
     });
-    return new Set(rows.map((r) => r.brandId));
+    return rows.map(openPayment);
+  }
+
+  /**
+   * Every open request and every expired one that is still the last word for its purpose: no newer request and no money
+   * after it. The oldest first.
+   */
+  async findUnsettled(): Promise<OpenPayment[]> {
+    const ids = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT p."id" FROM "SubscriptionPayment" p
+      WHERE p."status" = 'PENDING' OR (
+        p."status" = 'EXPIRED' AND NOT EXISTS (
+          SELECT 1 FROM "SubscriptionPayment" later
+          WHERE later."subscriptionId" = p."subscriptionId"
+            AND later."purpose" = p."purpose"
+            AND later."id" <> p."id"
+            AND later."provider" <> 'COMPLIMENTARY'
+            AND (later."createdAt" > p."createdAt" OR later."confirmedAt" > p."createdAt")
+        )
+      )`;
+    if (!ids.length) return [];
+    const rows = await this.db.subscriptionPayment.findMany({
+      where: { id: { in: ids.map(({ id }) => id) } },
+      orderBy: OLDEST_FIRST,
+    });
+    return rows.map(openPayment);
+  }
+
+  async findManyByNumber(number: number, take: number): Promise<OpenPayment[]> {
+    const rows = await this.db.subscriptionPayment.findMany({
+      where: { number },
+      take,
+    });
+    return rows.map(openPayment);
+  }
+
+  /** Money that came in the period, by currency and purpose; the days given for free are not in it. */
+  async receivedTotals(
+    from: Date,
+    to: Date,
+    exceptBrandIds: string[] = [],
+  ): Promise<ReceivedTotal[]> {
+    const rows = await this.db.subscriptionPayment.groupBy({
+      by: ['currency', 'purpose'],
+      where: {
+        ...RECEIVED_PAYMENT_WHERE,
+        paidAt: { gte: from, lt: to },
+        brandId: { notIn: exceptBrandIds },
+      },
+      _sum: { amount: true },
+      _count: { _all: true },
+      orderBy: [{ currency: 'asc' }, { purpose: 'asc' }],
+    });
+    return rows.map(({ currency, purpose, _sum, _count }) => ({
+      currency,
+      purpose,
+      amount: MoneyUtils.quantize(_sum.amount ?? 0),
+      count: _count._all,
+    }));
+  }
+
+  /** The money of `receivedTotals` by calendar month of the zone; a month without payments is absent. */
+  async receivedByMonth(scope: ReceivedScope): Promise<ReceivedMonthTotal[]> {
+    return this.db.$queryRaw<ReceivedMonthTotal[]>`
+      SELECT ${receivedMonthSql(scope)} AS "month", p."currency", p."purpose",
+             sum(p."amount") AS "amount", count(*)::int AS "count"
+      FROM "SubscriptionPayment" p
+      WHERE ${receivedSql(scope)}
+      GROUP BY 1, 2, 3
+      ORDER BY 1, 2, 3`;
+  }
+
+  /** The payments `receivedByMonth` counted, of one month (`yyyy-MM`) or of all, the newest first. */
+  async receivedPage(
+    scope: ReceivedScope,
+    month: string | undefined,
+    { skip, take }: Required<PageWindow>,
+  ): Promise<PaginatedResult<SubscriptionPayment>> {
+    const where = month
+      ? Prisma.sql`${receivedSql(scope)} AND ${receivedMonthSql(scope)} = ${month}`
+      : receivedSql(scope);
+    const [ids, [{ count }]] = await Promise.all([
+      this.db.$queryRaw<{ id: string }[]>`
+        SELECT p."id" FROM "SubscriptionPayment" p WHERE ${where}
+        ORDER BY p."paidAt" DESC, p."id" DESC LIMIT ${take} OFFSET ${skip}`,
+      this.db.$queryRaw<{ count: number }[]>`
+        SELECT count(*)::int AS "count" FROM "SubscriptionPayment" p WHERE ${where}`,
+    ]);
+    const items = await this.db.subscriptionPayment.findMany({
+      where: { id: { in: ids.map(({ id }) => id) } },
+      orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
+    });
+    return { items, totalItems: count };
+  }
+
+  /**
+   * How many times a business has paid for a month of its plan since it last paid for a year; one that never did is
+   * absent.
+   */
+  async monthlyPaymentCounts(brandIds: string[]): Promise<Map<string, number>> {
+    if (!brandIds.length) return new Map();
+    const rows = await this.db.$queryRaw<{ brandId: string; count: number }[]>`
+      SELECT p."brandId", count(*)::int AS "count"
+      FROM "SubscriptionPayment" p
+      WHERE p."brandId" = ANY(${brandIds}::text[]) AND ${moneySql()}
+        AND p."purpose" = 'PLAN' AND p."billingPeriod" = 'MONTH'
+        AND NOT EXISTS (
+          SELECT 1 FROM "SubscriptionPayment" y
+          WHERE y."brandId" = p."brandId" AND ${moneySql(Prisma.sql`y`)}
+            AND y."purpose" = 'PLAN' AND y."billingPeriod" = 'YEAR' AND y."paidAt" >= p."paidAt"
+        )
+      GROUP BY 1`;
+    return new Map(rows.map(({ brandId, count }) => [brandId, count]));
+  }
+
+  async pendingTotals(): Promise<OpenPaymentsTotal[]> {
+    const rows = await this.db.subscriptionPayment.groupBy({
+      by: ['currency'],
+      where: { status: SubscriptionPaymentStatus.PENDING },
+      _sum: { amount: true },
+      _count: { _all: true },
+      orderBy: { currency: 'asc' },
+    });
+    return rows.map(({ currency, _sum, _count }) => ({
+      currency,
+      amount: MoneyUtils.quantize(_sum.amount ?? 0),
+      count: _count._all,
+    }));
   }
 
   findRecentForBrand(
     brandId: string,
     take: number,
+    purpose?: SubscriptionPaymentPurpose,
   ): Promise<SubscriptionPayment[]> {
     return this.db.subscriptionPayment.findMany({
-      where: { brandId },
+      where: { brandId, purpose },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take,
     });
@@ -79,48 +237,66 @@ export class SubscriptionPaymentService {
     brandId: string,
     dto: SubscriptionPaymentsRequestDto,
   ): Promise<PaginatedResult<SubscriptionPayment>> {
-    return this.page({ brandId }, dto);
+    return this.search({ brandId }, dto, {
+      skip: (dto.page - 1) * dto.pageSize,
+      take: dto.pageSize,
+    });
   }
 
-  searchAdmin(
-    dto: AdminSubscriptionPaymentsRequestDto,
+  async search(
+    filter: PaymentFilter,
+    sort: PaymentSort,
+    window: PageWindow,
   ): Promise<PaginatedResult<SubscriptionPayment>> {
-    const where: Prisma.SubscriptionPaymentWhereInput = {
-      status: dto.status?.length ? { in: dto.status } : undefined,
-      provider: dto.provider?.length ? { in: dto.provider } : undefined,
-      brandId: dto.brandId,
-    };
-    if (dto.createdFrom || dto.createdTo)
-      where.createdAt = {
-        gte: dto.createdFrom ? new Date(dto.createdFrom) : undefined,
-        lt: dto.createdTo ? new Date(dto.createdTo) : undefined,
-      };
-    if (dto.search) {
-      const number = PaymentReference.parse(dto.search);
-      if (number === null) return Promise.resolve({ items: [], totalItems: 0 });
-      where.number = number;
-    }
-    return this.page(where, dto);
-  }
-
-  private async page(
-    where: Prisma.SubscriptionPaymentWhereInput,
-    dto: SubscriptionPaymentsRequestDto,
-  ): Promise<PaginatedResult<SubscriptionPayment>> {
-    const direction = dto.orderDirection ?? OrderDirection.DESC;
-    const orderBy: Prisma.SubscriptionPaymentOrderByWithRelationInput =
-      dto.orderBy === SubscriptionPaymentOrderBy.PAID_AT
-        ? { paidAt: { sort: direction, nulls: 'last' } }
-        : { [dto.orderBy ?? SubscriptionPaymentOrderBy.CREATED_AT]: direction };
+    const where = paymentWhere(filter);
     const [items, totalItems] = await this.db.$transaction([
       this.db.subscriptionPayment.findMany({
         where,
-        orderBy: stableOrderBy(orderBy, direction),
-        skip: (dto.page - 1) * dto.pageSize,
-        take: dto.pageSize,
+        orderBy: paymentOrder(sort),
+        ...window,
       }),
       this.db.subscriptionPayment.count({ where }),
     ]);
     return { items, totalItems };
   }
+
+  /** The rows of `search` after `after`, for the export. */
+  exportPage(
+    filter: PaymentFilter,
+    sort: PaymentSort,
+    after: SubscriptionPayment | null,
+    take: number,
+  ): Promise<SubscriptionPayment[]> {
+    const where = paymentWhere(filter);
+    const orderBy = paymentOrder(sort);
+    return this.db.subscriptionPayment.findMany({
+      where: after ? { AND: [where, keysetWhere(orderBy, after)] } : where,
+      orderBy,
+      take,
+    });
+  }
+}
+
+const OLDEST_FIRST = [
+  { createdAt: 'asc' },
+  { id: 'asc' },
+] satisfies Prisma.SubscriptionPaymentOrderByWithRelationInput[];
+
+function openPayment(payment: SubscriptionPayment): OpenPayment {
+  return {
+    id: payment.id,
+    displayNumber: PaymentReference.format(payment.number),
+    brandId: payment.brandId,
+    status: payment.status,
+    purpose: payment.purpose,
+    planName: payment.planName,
+    addonKind: payment.addonKind,
+    addonDialogs: payment.addonDialogs,
+    billingPeriod: payment.billingPeriod,
+    amount: payment.amount,
+    currency: payment.currency,
+    createdAt: payment.createdAt,
+    expiresAt: payment.expiresAt,
+    detailsSentAt: payment.detailsSentAt,
+  };
 }

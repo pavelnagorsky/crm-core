@@ -1,5 +1,7 @@
 import { MetadataScanner, Reflector } from '@nestjs/core';
+import { runAt } from '../../shared/time/action-clock.js';
 import {
+  DOMAIN_EVENT_SKIPS_HISTORY,
   DOMAIN_EVENT_SUBSCRIBER,
   ON_DOMAIN_EVENT,
 } from './constants/domain-events.constants.js';
@@ -49,12 +51,19 @@ export function domainEventRoutesOf(
       handlers.set(type, [...(handlers.get(type) ?? []), handler]);
     }
   }
-  return handlers.size ? { queue, handlers, versions } : null;
+  if (!handlers.size) return null;
+  const skipsHistory =
+    reflector.get<boolean | undefined>(
+      DOMAIN_EVENT_SKIPS_HISTORY,
+      instance.constructor,
+    ) ?? false;
+  return { queue, handlers, versions, skipsHistory };
 }
 
 /**
  * Runs every handler of the event's type in order. A type nobody handles any more is skipped; an
- * event of another version than the handlers are written for is not handed to them.
+ * event of another version than the handlers are written for is not handed to them. An event of a
+ * history import is handled on its own clock, or not at all by a subscriber that skips history.
  */
 export async function routeDomainEvent(
   routes: DomainEventRoutes,
@@ -66,6 +75,12 @@ export async function routeDomainEvent(
   const expected = routes.versions.get(message.type);
   if (expected !== undefined && expected !== message.version)
     return { outcome: 'version-mismatch', expected };
-  for (const handler of handlers) await handler(message);
+  if (message.history && routes.skipsHistory) return { outcome: 'handled' };
+  const handle = async () => {
+    for (const handler of handlers) await handler(message);
+  };
+  await (message.history
+    ? runAt(new Date(message.occurredAt), handle)
+    : handle());
   return { outcome: 'handled' };
 }

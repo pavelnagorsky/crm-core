@@ -45,7 +45,7 @@ import { LoyaltyAccountEventsService } from './services/loyalty-account-events.s
  * expiry job with a handler per type. The code of each type stays in its folder
  * (`loyalty-certificates`, `loyalty-abonements`). Templates and the ledger live in the loyalty
  * module, which orders and payments import; this module needs bookings, orders and payments, so
- * nothing imports it.
+ * only the history import takes its expiry job.
  */
 @Module({
   imports: [
@@ -99,5 +99,6 @@ import { LoyaltyAccountEventsService } from './services/loyalty-account-events.s
       inject: [CertificateExpiryHandler, AbonementExpiryHandler],
     },
   ],
+  exports: [LoyaltyExpiryJob],
 })
 export class LoyaltyCabinetModule {}

@@ -23,6 +23,7 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
+import { AcceptsHistoryDate } from '../../../../shared/time/accepts-history-date.decorator.js';
 import { Claim } from '../../../access/enums/claim.enum.js';
 import { Read, Write } from '../../../access/utils/permission.js';
 import { ApiResponseArray } from '../../../../shared/dto/api-response-array.dto.js';
@@ -67,6 +68,7 @@ export class PayrollPeriodsController {
   @ApiOperation({ summary: 'Create a payroll period' })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))
+  @AcceptsHistoryDate()
   @Post('periods')
   async create(
     @Param('locationId', ParseUUIDPipe) locationId: string,
@@ -296,6 +298,7 @@ export class PayrollPeriodsController {
   })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))
+  @AcceptsHistoryDate()
   @Post('periods/:id/calculate')
   @HttpCode(HttpStatus.OK)
   async calculate(
@@ -319,6 +322,7 @@ export class PayrollPeriodsController {
   })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))
+  @AcceptsHistoryDate()
   @Post('periods/:id/approve')
   @HttpCode(HttpStatus.OK)
   async approve(
@@ -341,6 +345,7 @@ export class PayrollPeriodsController {
   })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))
+  @AcceptsHistoryDate()
   @Post('periods/:id/pay')
   @HttpCode(HttpStatus.OK)
   async pay(

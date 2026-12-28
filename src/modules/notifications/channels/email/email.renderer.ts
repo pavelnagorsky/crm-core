@@ -22,6 +22,7 @@ const BRAND_BUTTON_COLOR = '#1C252E';
 const PLATFORM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.CONFIRM_EMAIL,
   EmailTemplate.RESET_PASSWORD,
+  EmailTemplate.PASSWORD_HELP,
   EmailTemplate.SUBSCRIPTION_TRIAL_ENDING,
   EmailTemplate.SUBSCRIPTION_PERIOD_ENDING,
   EmailTemplate.SUBSCRIPTION_ACCESS_ENDED,
@@ -41,12 +42,15 @@ const PLATFORM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.SUPPORT_REQUEST_FORWARDED,
   EmailTemplate.FEEDBACK_RECEIVED,
   EmailTemplate.FEEDBACK_FORWARDED,
+  EmailTemplate.REQUEST_REPLY,
+  EmailTemplate.LEAD_REPLY,
 ]);
 /** Sent to the brand's own team: the salon's contacts mean nothing to them. */
 const TEAM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.ACCESS_INVITATION,
   EmailTemplate.STAFF_BOOKING_EVENT,
   EmailTemplate.STAFF_SMS_SERVICE_FAILED,
+  EmailTemplate.STAFF_CLIENT_WAITING,
   EmailTemplate.STAFF_LOW_STOCK,
   EmailTemplate.STAFF_REQUESTS_UNANSWERED,
   EmailTemplate.STAFF_SCHEDULE_ENDING,
@@ -58,6 +62,7 @@ const TEAM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
 const STAFF_NOTIFICATION_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.STAFF_BOOKING_EVENT,
   EmailTemplate.STAFF_SMS_SERVICE_FAILED,
+  EmailTemplate.STAFF_CLIENT_WAITING,
   EmailTemplate.STAFF_LOW_STOCK,
   EmailTemplate.STAFF_REQUESTS_UNANSWERED,
   EmailTemplate.STAFF_SCHEDULE_ENDING,
@@ -81,6 +86,7 @@ const PARTIALS: Record<string, string> = {
   bonusCard: 'bonus-card',
   certificateCard: 'certificate-card',
   greeting: 'greeting',
+  reply: 'reply',
   linkFallback: 'link-fallback',
 };
 

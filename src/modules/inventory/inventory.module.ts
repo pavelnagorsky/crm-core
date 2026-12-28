@@ -25,6 +25,7 @@ import { InventorySalesService } from './services/inventory-sales.service.js';
 import { InventoryPostedDocumentPublisher } from './services/inventory-posted-document-publisher.service.js';
 import { InventoryShortfallReceiptService } from './services/inventory-shortfall-receipt.service.js';
 import { InventoryStockReadService } from './services/inventory-stock-read.service.js';
+import { InventoryUsageService } from './services/inventory-usage.service.js';
 
 @Module({
   imports: [
@@ -56,7 +57,8 @@ import { InventoryStockReadService } from './services/inventory-stock-read.servi
     InventoryLowStockService,
     InventoryReportService,
     InventoryExportService,
+    InventoryUsageService,
   ],
-  exports: [InventoryFacade],
+  exports: [InventoryFacade, InventoryUsageService],
 })
 export class InventoryModule {}

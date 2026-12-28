@@ -65,6 +65,7 @@ import { BookingClientLinkService } from './services/write/booking-client-link.s
 import { BookingOccupancyModule } from './booking-occupancy.module.js';
 import { BookingReadModule } from './booking-read.module.js';
 import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
+import { BookingHistoryImportService } from './services/write/booking-history-import.service.js';
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingPaymentService } from './services/write/booking-payment.service.js';
@@ -78,6 +79,7 @@ import { BookingPaymentReadService } from './services/read/booking-payment-read.
 import { BookingPriceRuleStatsService } from './services/read/booking-price-rule-stats.service.js';
 import { BookingPriceAnalyticsService } from './services/read/booking-price-analytics.service.js';
 import { BookingPromotionReportService } from './services/read/booking-promotion-report.service.js';
+import { ClientVisitsReadService } from './services/read/client-visits-read.service.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
 import { BookingReviewRequestReadService } from './services/read/booking-review-request-read.service.js';
 import { BookingSummaryReadService } from './services/read/booking-summary-read.service.js';
@@ -186,6 +188,7 @@ import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.stra
     BookingStatusStepWriter,
     BookingWriteLockService,
     BookingLifecycleService,
+    BookingHistoryImportService,
     BookingBulkActionsService,
     BookingRescheduleService,
     BookingCompositionService,
@@ -211,6 +214,7 @@ import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.stra
     BookingPromotionReportService,
     BookingHistoryReadService,
     ClientBookingHistoryService,
+    ClientVisitsReadService,
     BookingSetupService,
     BookingsExportService,
     PublicBookingRateLimiter,
@@ -225,8 +229,13 @@ import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.stra
     BookingsFacade,
     BookingAccessService,
     BookingClientService,
+    BookingHistoryImportService,
     BookingHistoryReadService,
     ClientBookingHistoryService,
+    ClientVisitsReadService,
+    PublicGroupSessionsService,
+    PublicSlotPricingService,
+    BookingSetupService,
     GroupWaitlistJoinService,
     WaitlistGuestService,
     WaitlistGuestLeaveService,

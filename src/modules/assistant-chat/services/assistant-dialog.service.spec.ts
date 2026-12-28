@@ -10,10 +10,10 @@ import {
   AiCompletion,
   AiCompletionInput,
   AiToolCall,
-} from '../interfaces/ai-model.interface.js';
-import { AiModel } from '../model/ai-model.js';
+} from '../../ai-model/interfaces/ai-model.interface.js';
+import { AiModel } from '../../ai-model/ai-model.js';
 import { AssistantContextService } from './assistant-context.service.js';
-import { AiRefusal } from '../model/ai-model.js';
+import { AiRefusal } from '../../ai-model/ai-model.js';
 import { AssistantDialogService } from './assistant-dialog.service.js';
 
 const usage = { inputTokens: 10, outputTokens: 1, cost: 0.5 };
@@ -136,6 +136,40 @@ describe('AssistantDialogService', () => {
     expect(run.asked).toHaveLength(2);
   });
 
+  it('answers a foreign request with the words of the server', async () => {
+    const run = setup([calls(call('off_topic'))]);
+    expect(await run.answer()).toMatchObject({
+      text: expect.stringContaining('только с работой салона'),
+    });
+  });
+
+  it('asks to write a faulty answer again, and then gives none', async () => {
+    const run = setup([
+      calls(call('get_day')),
+      says('Вызвал get_day'),
+      says('Завтра 3 записи'),
+    ]);
+    expect(await run.answer()).toMatchObject({ text: 'Завтра 3 записи' });
+    const twice = setup([calls(call('get_day')), says('Вызвал get_day')]);
+    expect(await twice.answer()).toMatchObject({
+      text: expect.stringContaining('Не получилось'),
+    });
+  });
+
+  it('checks the words above the choices too', async () => {
+    const run = setup([
+      calls(
+        call('offer_choices', {
+          text: '```js```',
+          choices: ['Да'],
+          clarifies: false,
+        }),
+      ),
+      says('Завтра 3 записи'),
+    ]);
+    expect(await run.answer()).toMatchObject({ text: 'Завтра 3 записи' });
+  });
+
   it('takes an answer after a tool as it is', async () => {
     const run = setup([calls(call('get_day')), says('Завтра 3 записи')]);
     expect(await run.answer()).toMatchObject({ text: 'Завтра 3 записи' });
@@ -164,6 +198,7 @@ describe('AssistantDialogService', () => {
       'get_day',
       'create_booking',
       'offer_choices',
+      'off_topic',
     ]);
   });
 

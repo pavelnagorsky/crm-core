@@ -1,12 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
+import { BookingChannel } from '@prisma/client';
 import { subMonths } from 'date-fns';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TRAFFIC_STAT_RETENTION_MONTHS } from '../constants/traffic-limits.constants.js';
 import { TrafficSource } from '../enums/traffic-source.enum.js';
 import { ClassifiedTraffic } from '../interfaces/classified-traffic.interface.js';
+import { PageHourStat } from '../interfaces/page-hour-stat.interface.js';
 import { TrafficTouch } from '../interfaces/traffic-touch.interface.js';
 import { classifyTraffic } from '../rules/traffic-classify.rules.js';
 import { normalizeReferrerHost } from '../rules/traffic-sanitize.rules.js';
@@ -15,6 +17,10 @@ import { TrafficChannelEvent } from '../interfaces/traffic-channel-event.interfa
 import { TrafficSourceViews } from '../interfaces/traffic-source-views.interface.js';
 
 const HOUR_MS = 60 * 60 * 1000;
+
+function hourStartOf(moment: Date): Date {
+  return new Date(Math.floor(moment.getTime() / HOUR_MS) * HOUR_MS);
+}
 
 /**
  * Classifies online visits by marketing source and owns BookingTrafficStat: hourly views, form
@@ -44,7 +50,7 @@ export class BookingTrafficService {
     event: TrafficChannelEvent,
     now = new Date(),
   ): Promise<void> {
-    const hourStart = new Date(Math.floor(now.getTime() / HOUR_MS) * HOUR_MS);
+    const hourStart = hourStartOf(now);
     const one = (kind: BookingChannelEvent) => (event.event === kind ? 1 : 0);
     await this.db.$executeRaw`
       INSERT INTO "BookingTrafficStat"
@@ -67,6 +73,31 @@ export class BookingTrafficService {
           "serviceSelects" = "BookingTrafficStat"."serviceSelects" + EXCLUDED."serviceSelects",
           "slotSelects" = "BookingTrafficStat"."slotSelects" + EXCLUDED."slotSelects"
     `;
+  }
+
+  /** Sets the counters of booking pages in past hours: a repeat gives the same numbers. */
+  async setPageStats(stats: readonly PageHourStat[]): Promise<void> {
+    await this.db.$transaction(
+      stats.map(({ locationId, bookingPageId, hour, source, ...counts }) => {
+        const counters = {
+          views: counts.views,
+          serviceSelects: counts.serviceSelects,
+          slotSelects: counts.slotSelects,
+          formOpens: counts.formOpens,
+        };
+        const key = {
+          locationId,
+          hourStart: hourStartOf(hour),
+          channelId: bookingPageId,
+          source,
+        };
+        return this.db.bookingTrafficStat.upsert({
+          where: { locationId_hourStart_channelId_source: key },
+          create: { ...key, channel: BookingChannel.PUBLIC_PAGE, ...counters },
+          update: counters,
+        });
+      }),
+    );
   }
 
   /** Views, form opens and funnel steps per source of the location's pages and widgets, hours in [from, to). */

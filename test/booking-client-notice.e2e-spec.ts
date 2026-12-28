@@ -15,6 +15,7 @@ import {
   BookingDeleted,
   BookingRescheduled,
 } from '../src/modules/bookings/events/booking.events.js';
+import { ClientNoticeChannel } from '../src/modules/client-notifications/enums/client-notice-channel.enum.js';
 import { BookingNoticeDue } from '../src/modules/client-notifications/events/client-notifications.events.js';
 import { BookingNoticeService } from '../src/modules/client-notifications/services/booking-notice.service.js';
 import { ClientNotificationSettingsService } from '../src/modules/client-notifications/services/client-notification-settings.service.js';
@@ -89,11 +90,27 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
     const reader = new SmsBookingReader(inTx);
     const settings = new ClientNotificationSettingsService(inTx);
     const inbox = new DomainEventInbox();
-    const scheduler = new BookingNoticeScheduler(inTx, inbox, notices, {
+    const locations = {
       profile: async () => ({ timezone: 'Europe/Minsk' }),
-    } as never);
+    } as never;
+    // Nobody is in the bot of the salon: the way of an SMS.
+    const chats = { ofBooking: async () => null } as never;
+    const scheduler = new BookingNoticeScheduler(
+      inTx,
+      inbox,
+      notices,
+      locations,
+      reader,
+      chats,
+    );
     const emails = { queueCreated: vi.fn(), queueStatus: vi.fn() };
-    const sms = { queueEvent: vi.fn() };
+    const sms = {
+      queueEvent: vi.fn(async (..._args: unknown[]) => ({
+        channel: ClientNoticeChannel.SMS,
+        messageId: null,
+      })),
+      channel: async () => ClientNoticeChannel.SMS,
+    };
     const sender = new BookingNoticeSender(
       inTx,
       inbox,
@@ -102,6 +119,8 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
       emails as never,
       sms as never,
       settings,
+      locations,
+      {} as never,
     );
     const bus = new DomainEventTestBus(tx, [scheduler]);
 

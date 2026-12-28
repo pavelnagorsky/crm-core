@@ -1,6 +1,6 @@
 import { BookingChannel } from '../enums/booking-channel.enum.js';
 
-/** Public page and widget cannot book a banned phone. The journal still can. */
+/** The public page, the widget and the bot cannot book a banned phone. The journal still can. */
 export function isSelfBookingBlocked(
   channel: BookingChannel,
   bannedAt: Date | null,

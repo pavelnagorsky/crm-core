@@ -51,6 +51,40 @@ export const ErrorCode = {
 
   // user
   USER_NOT_FOUND: { code: 'USER_NOT_FOUND', message: 'User not found' },
+  USER_HAS_NO_EMAIL: {
+    code: 'USER_HAS_NO_EMAIL',
+    message: 'The user has no email',
+  },
+  CANNOT_END_OWN_SESSIONS: {
+    code: 'CANNOT_END_OWN_SESSIONS',
+    message: 'You cannot end your own sessions here',
+  },
+
+  // platform admin
+  PLATFORM_REQUEST_NOT_FOUND: {
+    code: 'PLATFORM_REQUEST_NOT_FOUND',
+    message: 'Request not found',
+  },
+  PLATFORM_REQUEST_CONTACT_REQUIRED: {
+    code: 'PLATFORM_REQUEST_CONTACT_REQUIRED',
+    message: 'Phone or email is required',
+  },
+  PLATFORM_REQUEST_LINK_NOT_FOUND: {
+    code: 'PLATFORM_REQUEST_LINK_NOT_FOUND',
+    message: 'There is no such person or business',
+  },
+  PLATFORM_REQUEST_LED_BY_TELEGRAM: {
+    code: 'PLATFORM_REQUEST_LED_BY_TELEGRAM',
+    message: 'The talk goes in Telegram, its status follows the topic',
+  },
+  PLATFORM_REQUEST_HAS_NO_EMAIL: {
+    code: 'PLATFORM_REQUEST_HAS_NO_EMAIL',
+    message: 'The person left no email to answer to',
+  },
+  ATTENTION_CANNOT_BE_SNOOZED: {
+    code: 'ATTENTION_CANNOT_BE_SNOOZED',
+    message: 'This is to be done or closed, not put off',
+  },
 
   // brand / locations
   BUSINESS_HAS_OPEN_BOOKINGS: {
@@ -1048,9 +1082,9 @@ export const ErrorCode = {
     code: 'TOO_MANY_REQUESTS',
     message: 'Too many requests. Try again later',
   },
-  SUPPORT_REQUEST_NOT_FOUND: {
-    code: 'SUPPORT_REQUEST_NOT_FOUND',
-    message: 'Support request not found',
+  SUBSCRIPTION_CHANGED: {
+    code: 'SUBSCRIPTION_CHANGED',
+    message: 'The end of access has changed. Load the subscription again',
   },
   SUPPORT_EMAIL_REQUIRED: {
     code: 'SUPPORT_EMAIL_REQUIRED',
@@ -1059,10 +1093,6 @@ export const ErrorCode = {
   SUPPORT_ATTACHMENTS_REQUIRE_AUTH: {
     code: 'SUPPORT_ATTACHMENTS_REQUIRE_AUTH',
     message: 'Sign in to attach files to a support request',
-  },
-  SUPPORT_REQUEST_UPDATE_EMPTY: {
-    code: 'SUPPORT_REQUEST_UPDATE_EMPTY',
-    message: 'Status or notes is required',
   },
   REVIEW_NOT_ALLOWED: {
     code: 'REVIEW_NOT_ALLOWED',
@@ -1162,7 +1192,15 @@ export const ErrorCode = {
   },
   SUBSCRIPTION_PAYMENT_NOT_CANCELABLE: {
     code: 'SUBSCRIPTION_PAYMENT_NOT_CANCELABLE',
-    message: 'Only a pending payment can be canceled',
+    message: 'This payment request is already closed',
+  },
+  SUBSCRIPTION_PAYMENT_NOT_OPEN: {
+    code: 'SUBSCRIPTION_PAYMENT_NOT_OPEN',
+    message: 'This payment request is not waiting for the money any more',
+  },
+  SUBSCRIPTION_PAYMENT_PENDING: {
+    code: 'SUBSCRIPTION_PAYMENT_PENDING',
+    message: 'The business has a request to pay for the same',
   },
   SUBSCRIPTION_PAYMENT_DATE_INVALID: {
     code: 'SUBSCRIPTION_PAYMENT_DATE_INVALID',
@@ -1672,6 +1710,30 @@ export const ErrorCode = {
     code: 'AI_PAUSED',
     message: 'The AI is paused for everybody until midnight',
   },
+  AI_TRIAL_USED: {
+    code: 'AI_TRIAL_USED',
+    message: 'The trial of this AI has been used by the business or its owner',
+  },
+  AI_PACK_NOT_AVAILABLE: {
+    code: 'AI_PACK_NOT_AVAILABLE',
+    message: 'This pack of dialogues has no price for the business',
+  },
+  AI_PACK_IN_USE: {
+    code: 'AI_PACK_IN_USE',
+    message: 'Businesses use this pack of dialogues, it can only go off sale',
+  },
+  AI_QUOTE_CHANGED: {
+    code: 'AI_QUOTE_CHANGED',
+    message: 'The amount has changed since it was shown',
+  },
+  AI_UPGRADE_OUTDATED: {
+    code: 'AI_UPGRADE_OUTDATED',
+    message: 'The months of this bigger pack are over or have changed',
+  },
+  AI_NO_PERIOD: {
+    code: 'AI_NO_PERIOD',
+    message: 'The AI has no trial or paid month now',
+  },
   AI_DAILY_LIMIT: {
     code: 'AI_DAILY_LIMIT',
     message: 'The person has used all their requests to the AI for today',
@@ -1688,8 +1750,97 @@ export const ErrorCode = {
     code: 'TELEGRAM_NOT_CONNECTED',
     message: 'This Telegram is not connected to a Klendo user',
   },
+  TELEGRAM_UNAVAILABLE: {
+    code: 'TELEGRAM_UNAVAILABLE',
+    message: 'Telegram does not answer now',
+  },
+  CLIENT_BOT_NOT_FOUND: {
+    code: 'CLIENT_BOT_NOT_FOUND',
+    message: 'The business has no such bot',
+  },
+  CLIENT_BOT_NOT_READY: {
+    code: 'CLIENT_BOT_NOT_READY',
+    message: 'Online booking is not ready for the bot',
+  },
+  CLIENT_BOT_BROKEN: {
+    code: 'CLIENT_BOT_BROKEN',
+    message: 'Telegram does not take the token of the bot',
+  },
+  CLIENT_BOT_STOPPED: {
+    code: 'CLIENT_BOT_STOPPED',
+    message: 'Klendo has stopped the bot of the business',
+  },
+  CLIENT_BOT_GONE: {
+    code: 'CLIENT_BOT_GONE',
+    message: 'The bot is deleted in Telegram or is not managed by Klendo',
+  },
+  CLIENT_BOT_LOGO_INVALID: {
+    code: 'CLIENT_BOT_LOGO_INVALID',
+    message: 'The logo must be JPG, PNG or WEBP up to 5 MB',
+  },
+  CLIENT_BOT_VISIT_LIMIT: {
+    code: 'CLIENT_BOT_VISIT_LIMIT',
+    message: 'The person has made as many bookings in the bot as it allows',
+  },
+  CLIENT_BOT_PHONE_INVALID: {
+    code: 'CLIENT_BOT_PHONE_INVALID',
+    message: 'Telegram gave no phone',
+  },
+  CLIENT_DIALOG_NOT_FOUND: {
+    code: 'CLIENT_DIALOG_NOT_FOUND',
+    message: 'There is no such person in the bot of this location',
+  },
+  CLIENT_DIALOG_TAKEN: {
+    code: 'CLIENT_DIALOG_TAKEN',
+    message: 'Another employee answers this client now',
+  },
+  CLIENT_DIALOG_MUTED: {
+    code: 'CLIENT_DIALOG_MUTED',
+    message: 'The salon does not answer this person: allow it first',
+  },
+  CLIENT_DIALOG_UNREACHABLE: {
+    code: 'CLIENT_DIALOG_UNREACHABLE',
+    message: 'The person has blocked the bot, or the bot is off in Telegram',
+  },
+  CLIENT_DIALOG_NO_PHONE: {
+    code: 'CLIENT_DIALOG_NO_PHONE',
+    message:
+      'The person has not confirmed a phone: there is nothing to tie to a client',
+  },
   TELEGRAM_BRAND_CLOSED: {
     code: 'TELEGRAM_BRAND_CLOSED',
     message: 'The business is closed: its subscription does not work now',
+  },
+  HISTORY_IMPORT_NOT_EMPTY: {
+    code: 'HISTORY_IMPORT_NOT_EMPTY',
+    message: 'The business has visits already: its history cannot be filled',
+  },
+  HISTORY_IMPORT_RUNNING: {
+    code: 'HISTORY_IMPORT_RUNNING',
+    message: 'Another run fills the history of the business now',
+  },
+  HISTORY_IMPORT_NOT_OPEN: {
+    code: 'HISTORY_IMPORT_NOT_OPEN',
+    message: 'The run does not fill the history of this business now',
+  },
+  HISTORY_IMPORT_NO_OWNER: {
+    code: 'HISTORY_IMPORT_NO_OWNER',
+    message: 'The business has no owner to fill its history for',
+  },
+  HISTORY_EVENTS_PENDING: {
+    code: 'HISTORY_EVENTS_PENDING',
+    message: 'The accruals of the business are not finished yet',
+  },
+  HISTORY_DATE_INVALID: {
+    code: 'HISTORY_DATE_INVALID',
+    message: 'The moment is in the future or in the part that is filled already',
+  },
+  HISTORY_DATE_NOT_ACCEPTED: {
+    code: 'HISTORY_DATE_NOT_ACCEPTED',
+    message: 'This request cannot be made in the past',
+  },
+  HISTORY_STEPS_OUT_OF_ORDER: {
+    code: 'HISTORY_STEPS_OUT_OF_ORDER',
+    message: 'The steps must go in the order of time',
   },
 } as const satisfies Record<string, ErrorCodeEntry>;

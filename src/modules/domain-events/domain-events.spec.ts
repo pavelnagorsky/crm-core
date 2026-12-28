@@ -22,6 +22,7 @@ import {
   OnDomainEvent,
 } from './decorators/on-domain-event.decorator.js';
 import { domainEventRoutesOf } from './domain-event-routes.js';
+import { actionNow, isInHistory, runAt } from '../../shared/time/action-clock.js';
 
 const Happened = defineDomainEvent<{ value: number }>('test.happened');
 const actor = { id: 'user-1', name: 'Анна', role: AuditActorRole.STAFF };
@@ -109,6 +110,21 @@ describe('DomainEventPublisher', () => {
     expect(tx.location.findUnique).not.toHaveBeenCalled();
   });
 
+  it('marks what a history import publishes and dates it by its clock', async () => {
+    const { tx, publisher, run } = publisherWithTx();
+    const input = { brandId: 'brand-1', actor, data: { value: 1 } };
+    const june = new Date('2026-06-10T09:00:00Z');
+    await runAt(june, () => publisher.publish(run, Happened, input));
+    await publisher.publish(run, Happened, input);
+    const [past, live] = tx.domainEvent.create.mock.calls.map(
+      ([args]) => args.data,
+    );
+    expect(past.history).toBe(true);
+    expect(past.occurredAt.getTime() - june.getTime()).toBeLessThan(5_000);
+    expect(live.history).toBe(false);
+    expect(Date.now() - live.occurredAt.getTime()).toBeLessThan(5_000);
+  });
+
   it('looks the brand of a location up once', async () => {
     const { tx, publisher, run } = publisherWithTx();
     const input = { locationId: 'loc-1', actor, data: { value: 1 } };
@@ -146,6 +162,7 @@ function row(id: string) {
     occurredAt: new Date('2026-12-04T10:00:00Z'),
     dispatchedAt: null,
     deliverAt: null as Date | null,
+    history: false,
   };
 }
 
@@ -193,6 +210,19 @@ describe('DomainEventRelay', () => {
     expect(boss.publish.mock.calls[0][2]).toMatchObject({
       startAfter: deliverAt,
     });
+  });
+
+  it('an event of a history import waits behind the live ones', async () => {
+    const { relay, boss } = relayWith([
+      row('live'),
+      { ...row('past'), history: true },
+    ]);
+    await relay.dispatchBatch();
+    const [live, past] = boss.publish.mock.calls;
+    expect(live[1]).not.toHaveProperty('history');
+    expect(live[2]).not.toHaveProperty('priority');
+    expect(past[1]).toMatchObject({ history: true });
+    expect(past[2].priority).toBeLessThan(0);
   });
 
   it('runs once more when woken during a run, and only once', async () => {
@@ -583,6 +613,44 @@ describe('DomainEventSubscribers.onApplicationBootstrap', () => {
     expect(boss.work).not.toHaveBeenCalled();
     expect(metrics.watchDeadLetter).not.toHaveBeenCalled();
     expect(deadLetters.replayAll).not.toHaveBeenCalled();
+  });
+
+  it('an event of a history import is handled on its own clock, or not at all', async () => {
+    const seen: { now: Date; inHistory: boolean }[] = [];
+    class CountingSubscriber {
+      @OnDomainEvent(Happened)
+      onHappened() {
+        seen.push({ now: actionNow(), inHistory: isInHistory() });
+        return Promise.resolve();
+      }
+    }
+    @DomainEventSubscriber('counts.events')
+    class Counts extends CountingSubscriber {}
+    @DomainEventSubscriber('notices.events', { skipsHistory: true })
+    class Notices extends CountingSubscriber {}
+    const subscribers = new DomainEventSubscribers(
+      {} as never,
+      {} as never,
+      { get: () => ({ role: 'api' }) } as never,
+      {} as never,
+      {} as never,
+    );
+    const live = {
+      type: 'test.happened',
+      version: 1,
+      occurredAt: '2026-06-10T09:00:00.000Z',
+    } as DomainEventMessage;
+    const past = { ...live, history: true as const };
+
+    await subscribers.dispatch(domainEventRoutesOf(new Notices())!, past);
+    expect(seen).toEqual([]);
+    await subscribers.dispatch(domainEventRoutesOf(new Notices())!, live);
+    await subscribers.dispatch(domainEventRoutesOf(new Counts())!, past);
+    expect(seen.map((call) => call.inHistory)).toEqual([false, true]);
+    expect(Date.now() - seen[0].now.getTime()).toBeLessThan(5_000);
+    expect(
+      seen[1].now.getTime() - Date.parse(past.occurredAt),
+    ).toBeLessThan(5_000);
   });
 
   it('routes are read from the decorators of the instance', () => {

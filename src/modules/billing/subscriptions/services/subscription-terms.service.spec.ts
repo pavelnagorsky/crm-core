@@ -1,5 +1,6 @@
 import { AiFeature, SubscriptionEventType } from '@prisma/client';
 import { BillingActors } from '../../constants/billing-actors.js';
+import { SubscriptionTrialExtended } from '../../events/billing.events.js';
 import {
   minsk,
   recordedEvents,
@@ -16,60 +17,64 @@ describe('SubscriptionTermsService', () => {
   const cache = { invalidate: vi.fn() };
   let tx: SubscriptionClientMock;
   let service: SubscriptionTermsService;
+  let db: SubscriptionClientMock;
+  const publisher = { publish: vi.fn() };
 
   const events = () => recordedEvents(tx);
 
   beforeEach(() => {
     vi.clearAllMocks();
-    const { db, tx: clientTx } = subscriptionClients();
-    tx = clientTx;
+    ({ db, tx } = subscriptionClients());
     tx.$queryRaw.mockResolvedValue([{ id: 'sub-1' }]);
     service = new SubscriptionTermsService(
       db as never,
       new SubscriptionService(db as never, cache as never),
       new SubscriptionEventService(db as never),
+      publisher as never,
     );
   });
 
-  describe('extendTrial', () => {
-    it('extendTrial extends an ended trial from today', async () => {
-      tx.subscription.findUnique.mockResolvedValue(subscription());
-      const now = new Date('2026-12-10T09:00:00Z');
+  describe('extendTrials', () => {
+    const NOW_ENDS = minsk('2026-12-01');
+    const given = (row = subscription({ trialEndsAt: NOW_ENDS })) => {
+      db.subscription.findMany.mockResolvedValue([row]);
+      tx.subscription.findUnique.mockResolvedValue(row);
+    };
+    const extend = (until: string, dryRun = false) =>
+      service.extendTrials(until, 'сбой', dryRun, actor);
 
-      await service.extendTrial('brand-1', 5, 'promo', actor, now);
-
+    it('moves the trials that end before and tells about each', async () => {
+      given();
+      expect(await extend('2026-12-15')).toBe(1);
       expect(tx.subscription.update.mock.calls[0][0].data).toMatchObject({
         trialEndsAt: minsk('2026-12-15'),
-        accessEndsAt: minsk('2026-12-15'),
-        graceExtendedUntil: null,
       });
-      expect(events()[0]).toMatchObject({
-        type: SubscriptionEventType.TRIAL_EXTENDED,
-        payload: { days: 5, reason: 'promo' },
-      });
-      expect(cache.invalidate).toHaveBeenCalledTimes(1);
-    });
-
-    it('extendTrial adds to a running trial and keeps a later paidUntil', async () => {
-      tx.subscription.findUnique.mockResolvedValue(
-        subscription({
-          paidUntil: minsk('2027-01-01'),
-          accessEndsAt: minsk('2027-01-01'),
+      expect(publisher.publish).toHaveBeenCalledWith(
+        tx,
+        SubscriptionTrialExtended,
+        expect.objectContaining({
+          brandId: 'brand-1',
+          data: {
+            subscriptionId: 'sub-1',
+            trialEndsAt: minsk('2026-12-15').toISOString(),
+          },
         }),
       );
+    });
 
-      await service.extendTrial(
-        'brand-1',
-        5,
-        'promo',
-        actor,
-        minsk('2026-11-20'),
+    it('only counts in a dry run, and leaves the ones that end later', async () => {
+      given();
+      expect(await extend('2026-12-15', true)).toBe(1);
+      expect(await extend('2026-11-15')).toBe(0);
+      expect(tx.subscription.update).not.toHaveBeenCalled();
+    });
+
+    it('a business that paid while the job was running stays', async () => {
+      given();
+      tx.subscription.findUnique.mockResolvedValue(
+        subscription({ paidUntil: minsk('2027-01-01') }),
       );
-
-      expect(tx.subscription.update.mock.calls[0][0].data).toEqual({
-        trialEndsAt: minsk('2026-12-06'),
-        accessEndsAt: minsk('2027-01-01'),
-      });
+      expect(await extend('2026-12-15')).toBe(0);
     });
   });
 

@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { actionNow } from '../../../../shared/time/action-clock.js';
 import { ReferralInvalidReason } from '../../../clients/enums/referral-invalid-reason.enum.js';
 import { BookingVisibility, Location, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
@@ -131,7 +132,9 @@ export class BookingCreatePreparation {
     // The guest (or the administrator, who sends the total of the dialog) agreed to a total;
     // a price edited meanwhile or another staff member must be confirmed again.
     const checksTotal =
-      (!internal && !input.waitlist) || manual?.expectedTotal != null;
+      !input.isDraft &&
+      !input.trusted?.acceptsAnyTotal &&
+      ((!internal && !input.waitlist) || manual?.expectedTotal != null);
     const checkTeam = this.teamCheck(input, checksTotal);
     checkTeam(scheduled);
     const envelope = this.envelope(scheduled.items);
@@ -201,7 +204,7 @@ export class BookingCreatePreparation {
     startAt: Date,
   ): void {
     const requestedStatus = manual?.status;
-    if (requestedStatus && !canHaveStatus(requestedStatus, startAt, new Date()))
+    if (requestedStatus && !canHaveStatus(requestedStatus, startAt, actionNow()))
       throw new AppException(
         ErrorCode.BOOKING_STATUS_BEFORE_START,
         HttpStatus.BAD_REQUEST,
@@ -241,14 +244,18 @@ export class BookingCreatePreparation {
       ? !anonymous
       : input.waitlist
         ? input.waitlist.entry.byAbonement
-        : await this.abonements.phoneTokenMatches(input.phoneToken, dto.phone);
+        : input.trusted !== undefined ||
+          (await this.abonements.phoneTokenMatches(
+            input.phoneToken,
+            dto.phone,
+          ));
     // The booking fixes its prices, so they are read fresh, never from a stale cache. The
     // limits of the promotions they use are re-checked under their lock in the transaction.
     return this.pricing.open(locationId, PricingMode.STORE, {
       kind: QuoteSubjectKind.VISIT,
       channel: internal ? PromotionChannel.ADMIN : PromotionChannel.ONLINE,
       visitStartAt: startAt,
-      clientId: manual?.clientId ?? null,
+      clientId: this.pickedClientId(input, manual),
       phone: anonymous ? null : (dto.phone ?? null),
       promoCode: dto.promoCode ?? null,
       choice: internal ? discountChoices(dto) : undefined,
@@ -316,8 +323,9 @@ export class BookingCreatePreparation {
     return (team) => {
       if (checksTotal)
         this.assertExpectedTotal(dto, team.items, team.promoCode);
-      // The booking dialog saves the staff it showed: another one is confirmed again too.
-      if (internal) this.assertPreferredStaff(dto, team.items, team.promoCode);
+      // The booking dialog and the bot save the staff they showed: another one is confirmed again too.
+      if (internal || (input.trusted && !input.isDraft))
+        this.assertPreferredStaff(dto, team.items, team.promoCode);
       if (
         input.ownStaffId &&
         !team.items.some((item) => item.staffId === input.ownStaffId)
@@ -345,7 +353,7 @@ export class BookingCreatePreparation {
         isCustomTime,
         envelope.endAt,
         location.isBookingConfirmationRequired && !internal,
-        new Date(),
+        actionNow(),
       );
     // Paying a visit that has started completes it, as on an existing booking.
     return paymentPlan?.payment &&
@@ -474,14 +482,19 @@ export class BookingCreatePreparation {
                   unverified: input.waitlist!.entry.phoneUnverified,
                   requestIp: input.waitlist!.entry.requestIp,
                 })
-            : (tx) =>
-                this.phoneGuard.admit(
-                  tx,
-                  locationId,
-                  dto.phone.trim(),
-                  (dto as PublicCreateBookingDto).phoneVerificationId,
-                  input.ip,
-                ),
+            : input.trusted
+              ? async (tx) => {
+                  await input.trusted!.admitVisit(tx);
+                  return { unverified: false, requestIp: null };
+                }
+              : (tx) =>
+                  this.phoneGuard.admit(
+                    tx,
+                    locationId,
+                    dto.phone.trim(),
+                    (dto as PublicCreateBookingDto).phoneVerificationId,
+                    input.ip,
+                  ),
     };
   }
 
@@ -553,13 +566,26 @@ export class BookingCreatePreparation {
       );
   }
 
+  /** The client named by a card, not by a phone: staff picked it or linked the guest to it. */
+  private pickedClientId(
+    input: BookingCreateInput,
+    manual: ManualCreateBookingDto | null,
+  ): string | null {
+    return manual?.clientId ?? input.trusted?.clientId ?? null;
+  }
+
   /** A banned guest is refused before anything is priced; the transaction checks it again. */
   private async admittedClient(
     brandId: string,
     input: BookingCreateInput,
     manual: ManualCreateBookingDto | null,
   ): Promise<BookingClientDraft> {
-    const client = await this.clientDraft(brandId, input.dto, manual);
+    const client = await this.clientDraft(
+      brandId,
+      input.dto,
+      this.pickedClientId(input, manual),
+      manual?.anonymous === true,
+    );
     if (isSelfBookingBlocked(input.attribution.channel, client.known.bannedAt))
       throw new AppException(ErrorCode.CLIENT_BANNED, HttpStatus.FORBIDDEN);
     return client;
@@ -567,20 +593,18 @@ export class BookingCreatePreparation {
 
   /**
    * The booking's client before the transaction: none for an anonymous booking, the one picked
-   * by clientId on a manual booking, or the one known by phone (a new phone gets its client in
+   * by clientId (a manual booking, a linked guest of the bot), or the one known by phone (a new phone gets its client in
    * the booking transaction).
    */
   private async clientDraft(
     brandId: string,
     dto: CreateBookingDto,
-    manual: ManualCreateBookingDto | null,
+    clientId: string | null,
+    anonymous: boolean,
   ): Promise<BookingClientDraft> {
     // createManual has already rejected clientId together with anonymous.
-    if (manual?.clientId) {
-      const picked = await this.clients.findForBooking(
-        brandId,
-        manual.clientId,
-      );
+    if (clientId) {
+      const picked = await this.clients.findForBooking(brandId, clientId);
       if (!picked)
         throw new AppException(
           ErrorCode.BOOKING_CLIENT_NOT_FOUND,
@@ -588,7 +612,7 @@ export class BookingCreatePreparation {
         );
       return { known: bookingClient(picked), picked, byPhone: null };
     }
-    if (manual?.anonymous === true)
+    if (anonymous)
       return {
         known: {
           id: null,

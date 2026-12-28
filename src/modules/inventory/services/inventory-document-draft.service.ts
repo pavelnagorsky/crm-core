@@ -4,6 +4,7 @@ import {
   InventoryDocumentType,
   Prisma,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -34,7 +35,7 @@ export class InventoryDocumentDraftService {
     existingItems: InventoryDocumentItem[] = [],
     tx?: Prisma.TransactionClient,
   ): Promise<InventoryDocumentDraft> {
-    if (new Date(dto.occurredAt).getTime() > Date.now()) {
+    if (new Date(dto.occurredAt).getTime() > actionNow().getTime()) {
       throw new AppException(
         ErrorCode.INVENTORY_FUTURE_DATE,
         HttpStatus.BAD_REQUEST,

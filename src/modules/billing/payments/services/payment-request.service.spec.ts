@@ -163,7 +163,10 @@ describe('PaymentRequestService', () => {
       expect(
         m.tx.subscriptionPayment.updateMany.mock.calls[0][0],
       ).toMatchObject({
-        where: { id: 'pay-1', status: SubscriptionPaymentStatus.PENDING },
+        where: {
+          id: 'pay-1',
+          status: { in: [SubscriptionPaymentStatus.PENDING] },
+        },
         data: {
           status: SubscriptionPaymentStatus.CANCELED,
           failureReason: 'canceled_by_owner',
@@ -184,6 +187,24 @@ describe('PaymentRequestService', () => {
       });
     });
 
+    it('«Закрыть без оплаты»: an admin closes an expired request too', async () => {
+      m.db.subscriptionPayment.findUnique.mockResolvedValue(
+        pendingPayment({ status: SubscriptionPaymentStatus.EXPIRED }),
+      );
+      await service.cancel('pay-1', admin);
+      expect(
+        m.tx.subscriptionPayment.updateMany.mock.calls[0][0].where,
+      ).toEqual({
+        id: 'pay-1',
+        status: {
+          in: [
+            SubscriptionPaymentStatus.PENDING,
+            SubscriptionPaymentStatus.EXPIRED,
+          ],
+        },
+      });
+    });
+
     it('a payment that is no longer PENDING cannot be canceled', async () => {
       m.db.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
       m.tx.subscriptionPayment.updateMany.mockResolvedValue({ count: 0 });
@@ -195,6 +216,36 @@ describe('PaymentRequestService', () => {
         payload: { status: SubscriptionPaymentStatus.PAID },
       });
       expect(m.events.record).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('markDetailsSent', () => {
+    it('keeps the first date', async () => {
+      m.db.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
+      m.tx.subscriptionPayment.findUnique.mockResolvedValueOnce(
+        pendingPayment(),
+      );
+      const sent = await service.markDetailsSent('pay-1', admin, now);
+      expect(sent.detailsSentAt).toEqual(now);
+      expect(m.eventTypes()).toEqual([
+        SubscriptionEventType.PAYMENT_DETAILS_SENT,
+      ]);
+
+      m.tx.subscriptionPayment.findUnique.mockResolvedValueOnce(sent);
+      const again = await service.markDetailsSent('pay-1', admin, new Date());
+      expect(again.detailsSentAt).toEqual(now);
+      expect(m.tx.subscriptionPayment.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('is only for an open request', async () => {
+      const paid = pendingPayment({ status: SubscriptionPaymentStatus.PAID });
+      m.db.subscriptionPayment.findUnique.mockResolvedValue(paid);
+      m.tx.subscriptionPayment.findUnique.mockResolvedValue(paid);
+      await expect(
+        service.markDetailsSent('pay-1', admin, now),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.SUBSCRIPTION_PAYMENT_NOT_OPEN.code,
+      });
     });
   });
 

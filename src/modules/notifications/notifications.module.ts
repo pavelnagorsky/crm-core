@@ -32,6 +32,6 @@ import { NotificationsService } from './services/notifications.service.js';
     EmailChannel,
     EmailRenderer,
   ],
-  exports: [NotificationsService],
+  exports: [EmailLogService, NotificationsService],
 })
 export class NotificationsModule {}

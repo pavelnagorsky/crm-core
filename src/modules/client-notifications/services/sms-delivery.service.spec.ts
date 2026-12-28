@@ -124,6 +124,7 @@ function setup({
       .mockResolvedValue(new Set(reviewed ? ['b1'] : [])),
   };
   const failures = { publish: vi.fn().mockResolvedValue(undefined) };
+  const reach = { markReached: vi.fn(), markNotReached: vi.fn() };
   const mailings = {
     clientTakesMailings: vi.fn().mockResolvedValue(takesMailings),
     hasFutureBooking: vi.fn().mockResolvedValue(futureBooking),
@@ -136,11 +137,13 @@ function setup({
     reviews as unknown as ReviewsFacade,
     failures as unknown as SmsFailureService,
     mailings as unknown as SmsMailingReader,
+    reach as never,
     new ConfigService({
       notificationsConfig: { clientNotificationsEnabled: enabled },
     }),
   );
   return {
+    reach,
     service,
     messages,
     gateway,
@@ -164,6 +167,12 @@ describe('SmsDeliveryService', () => {
     });
     expect(messages.markSent).toHaveBeenCalledWith('m1', 'p1');
     expect(connections.serviceWorks).toHaveBeenCalledWith('l1');
+  });
+
+  it('a sent SMS about a booking says that the client is reached', async () => {
+    const { service, reach } = setup();
+    await service.process('m1', JOB);
+    expect(reach.markReached).toHaveBeenCalledWith('b1');
   });
 
   it('ignores a finished message', async () => {
@@ -222,12 +231,28 @@ describe('SmsDeliveryService', () => {
       'NO_SENDER',
       tx,
     );
+    // No channel is left for the client, whatever the reason.
+    expect(auth.reach.markNotReached).toHaveBeenCalledWith('b1', tx);
     // A broken connection fails every queued message: staff are not told per message.
     expect(auth.failures.publish).not.toHaveBeenCalled();
     expect(noSender.failures.publish).not.toHaveBeenCalled();
     // Connected without a sender on purpose, or broken already: no new breakdown to tell.
     expect(auth.connections.serviceFailed).not.toHaveBeenCalled();
     expect(noSender.connections.serviceFailed).not.toHaveBeenCalled();
+  });
+
+  it('a review request that failed says nothing of a visit that is over', async () => {
+    const { service, reach, messages } = setup({
+      row: message({ kind: SmsMessageKind.REVIEW_REQUEST }),
+      booking: {
+        status: BookingStatus.COMPLETED,
+        startAt: new Date(Date.now() - 1000),
+      },
+      connection: { status: SmsConnectionStatus.ACTIVE, sender: null },
+    });
+    await service.process('m1', JOB);
+    expect(messages.finish).toHaveBeenCalled();
+    expect(reach.markNotReached).not.toHaveBeenCalled();
   });
 
   it('deletes the message when the visit started, the booking is gone or changed state', async () => {
@@ -417,7 +442,10 @@ describe('SmsDeliveryService', () => {
       });
       await service.process('m1', JOB);
       expect(mailings.clientTakesMailings).toHaveBeenCalledWith('c1');
-      expect(mailings.hasFutureBooking).toHaveBeenCalledWith('c1', expect.any(Date));
+      expect(mailings.hasFutureBooking).toHaveBeenCalledWith(
+        'c1',
+        expect.any(Date),
+      );
       expect(gateway.send).toHaveBeenCalled();
     });
 
@@ -456,7 +484,9 @@ describe('SmsDeliveryService', () => {
       expect(optedOut.messages.discard).toHaveBeenCalledWith('m1');
       expect(optedOut.gateway.send).not.toHaveBeenCalled();
 
-      const deleted = setup({ row: mailing(SmsMessageKind.MAILING_LAPSED, null) });
+      const deleted = setup({
+        row: mailing(SmsMessageKind.MAILING_LAPSED, null),
+      });
       await deleted.service.process('m1', JOB);
       expect(deleted.messages.discard).toHaveBeenCalledWith('m1');
       expect(deleted.mailings.clientTakesMailings).not.toHaveBeenCalled();

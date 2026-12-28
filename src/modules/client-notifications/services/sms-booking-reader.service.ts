@@ -18,6 +18,7 @@ const SMS_BOOKING_SELECT = {
   status: true,
   startAt: true,
   createdAt: true,
+  clientId: true,
   clientPhone: true,
   clientFirstName: true,
   clientLastName: true,
@@ -52,6 +53,7 @@ const NOTICE_BOOKING_SELECT = {
       startAt: true,
       serviceDuration: true,
       people: true,
+      abonementAccountId: true,
       ...BOOKING_ITEM_HOURLY_SELECT,
     },
     orderBy: { sortOrder: 'asc' },
@@ -102,6 +104,9 @@ export class SmsBookingReader {
       createdByUserId: row.createdByUserId,
       sessionCancelled:
         row.groupSession?.status === GroupSessionStatus.CANCELLED,
+      byAbonement: row.items.some(({ abonementAccountId }) =>
+        Boolean(abonementAccountId),
+      ),
       items: row.items.map((item) => ({
         staffId: item.staffId,
         staffName: item.staffName,
@@ -147,7 +152,6 @@ export class SmsBookingReader {
         OR: [
           {
             status: { in: [...SMS_REMINDED_STATUSES] },
-            clientPhone: { not: null },
             startAt: { gt: now },
           },
           { reminder: { isNot: null } },
@@ -168,6 +172,7 @@ function toSmsBooking(row: SmsBookingRow): SmsBooking {
     status: row.status,
     startAt: row.startAt,
     createdAt: row.createdAt,
+    clientId: row.clientId,
     clientPhone: row.clientPhone,
     clientFirstName: row.clientFirstName,
     clientLastName: row.clientLastName,

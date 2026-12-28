@@ -5,6 +5,7 @@ import {
   OrderStatus,
   Prisma,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -86,7 +87,7 @@ export class OrderProductPricingService {
       ...base,
       visit: null,
       sale: {
-        at: sale.at ?? new Date(),
+        at: sale.at ?? actionNow(),
         clientId: sale.clientId === undefined ? order.clientId : sale.clientId,
         promoCode:
           sale.promoCode === undefined ? order.promoCode : sale.promoCode,

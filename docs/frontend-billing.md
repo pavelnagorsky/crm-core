@@ -17,7 +17,7 @@
 | Смена тарифа с пересчётом остатка в дни | Раздел «Подписка» |
 | Лимиты сотрудников и филиалов, мягкое превышение | Обработка `409` при создании сотрудника и филиала |
 | Онлайн-запись закрывается для заблокированного бренда | Публичная запись |
-| Письма владельцу и админу (напоминания, заявка, оплата) | Ссылки ведут в `/app/brands/:brandId/billing` и `/admin/billing/payments?search=KL-…` |
+| Письма владельцу и админу (напоминания, заявка, оплата) | Ссылки ведут в `/app/brands/:brandId/billing` и `/admin/payments?search=KL-…` |
 | Новый claim `billing` (только OWNER), `PERMISSIONS_VERSION = 3` | Видимость раздела «Подписка» |
 
 **Биллинг включён всегда.** Отдельного запуска нет: каждый новый бренд получает подписку с триалом при создании. На stage у брендов, существовавших на 2026-11-15, триал до 2026-12-15. Бренд без подписки (например, созданный сидом) — в состоянии `FREE`: баннеров, лимитов и блокировок нет, в `subscription-states` его нет. Фронтенд должен корректно показывать и такой бренд.
@@ -67,7 +67,8 @@
       },
       upcomingPrices: [{ billingPeriod: 'MONTH', amount: '35.00', effectiveFrom: '2027-01-01T...' }],
     },
-    { code: 'network', name: 'Сеть', position: 3, pricingMode: 'CUSTOM',
+    // team, network-8, network-15, network-45: у «Сети до N» locationLimit = null
+    { code: 'network', name: 'Сеть', position: 6, pricingMode: 'CUSTOM',
       staffLimit: null, locationLimit: null, prices: null, upcomingPrices: [] },
   ],
 }
@@ -320,7 +321,10 @@ responseValue: {
 | `SUBSCRIPTION_NOT_STARTED` | 409 | Действие в `FREE` (у бренда нет подписки) | — |
 | `SUBSCRIPTION_NO_PAID_PERIOD` | 409 | Смена тарифа без оплаченного остатка | — |
 | `SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT` | 409 | Владелец меняет тариф `CUSTOM` | — |
-| `SUBSCRIPTION_PAYMENT_NOT_CANCELABLE` | 409 | Заявка уже не `PENDING` | `{ status }` |
+| `SUBSCRIPTION_PAYMENT_NOT_CANCELABLE` | 409 | Заявка уже не `PENDING` (админ закрывает и `EXPIRED`) | `{ status }` |
+| `SUBSCRIPTION_PAYMENT_PENDING` | 409 | Админ: «Записать оплату», а за то же есть открытая заявка. Предложить подтвердить её или повторить с `replacePending: true`. `status: PAID` - заявку только что оплатили | `{ paymentId, displayNumber, status, amount, currency }` |
+| `SUBSCRIPTION_PAYMENT_NOT_OPEN` | 409 | Админ: «Реквизиты отправлены» у закрытой заявки | `{ status }` |
+| `AI_PACK_IN_USE` | 409 | Админ: удаление пакета ИИ с оплаченным месяцем или заявкой | `{ dialogs: number[] }` |
 | `ONLINE_BOOKING_UNAVAILABLE` | 403 | Публичная запись заблокированного бренда | — |
 | `BILLING_PLAN_CODE_EXISTS` | 409 | Админ: дубликат `code` | — |
 | `BILLING_PLAN_LAST_PUBLIC` | 409 | Админ: архивация последнего публичного стандартного тарифа | — |
@@ -333,7 +337,7 @@ responseValue: {
 | `SUBSCRIPTION_PLAN_REQUIRED` | 409 | Админ: продление без тарифа у подписки | — |
 | `SUBSCRIPTION_ALREADY_EXISTS` | 409 | Админ: старт подписки для бренда, у которого она уже есть | — |
 
-Не найдено — обычный `404`. Ошибки валидации — стандартный `400`; так же, без отдельного кода, отвечают «сумма должна быть больше 0» (`…/payments` админа), «ровно одно из `days` и `until`» (`…/extend`) и «`trialEndsOn` в прошлом» (`…/start`).
+Не найдено — обычный `404`. Ошибки валидации — стандартный `400`; так же, без отдельного кода, отвечают «сумма должна быть больше 0» (`…/payments` админа), «ровно одно из `days` и `until`» (`…/prolong`) и «`trialEndsOn` в прошлом» (`…/start`).
 
 ## 10. Админка платформы
 
@@ -343,7 +347,7 @@ responseValue: {
 
 | Метод | Путь | Тело / query | Ответ |
 | --- | --- | --- | --- |
-| GET | `/admin/billing/plans` | — | `[{ id, code, name, position, status, isPublic, pricingMode, staffLimit, locationLimit, subscriptions, currentPrices[], upcomingPrices[], createdAt, updatedAt }]` |
+| GET | `/admin/billing/plans` | — | `[{ id, code, name, position, status, isPublic, pricingMode, staffLimit, locationLimit, subscriptions, payingCount, currentPrices[], upcomingPrices[], createdAt, updatedAt }]` |
 | POST | `/admin/billing/plans` | `{ code, name, position, isPublic, pricingMode, staffLimit, locationLimit }` | тариф |
 | PATCH | `/admin/billing/plans/:id` | `{ name?, position?, isPublic?, staffLimit?, locationLimit? }` | тариф + `overLimitSubscriptions` — сколько подписок окажутся в превышении |
 | POST | `/admin/billing/plans/:id/archive` | — | тариф |
@@ -363,29 +367,33 @@ responseValue: {
 
 `PUT` принимает все поля настроек целиком (не частично), кроме `updatedAt`. По умолчанию: `trialDays` 30, `graceDays` 3, `reminderDaysBefore` `[7, 3, 1]`, `paymentRequestTtlDays` 14, `pendingRequestGraceDays` 3, `enforcementEnabled` `false`.
 
+`GET /admin/billing/settings/enforcement-preview` → `{ accessClosed, overLimit }`: числа для окна «Включить блокировку».
+
 ### 10.3 «Подписки»
 
 | Метод | Путь | Тело | Ответ |
 | --- | --- | --- | --- |
-| GET | `/admin/billing/subscriptions` | query: `state[]`, `planCode[]`, `countryCode[]`, `accessEndsBefore`, `accessEndsAfter`, `hasPendingPayment`, `overLimit`, `needsCustomPlan`, `search` (бренд или email владельца), `orderBy`: `accessEndsAt` / `createdAt` | страница `AdminSubscriptionItem` |
+| GET | `/admin/billing/subscriptions` | query: `state[]`, `planCode[]`, `countryCode[]`, `accessEndsBefore`, `accessEndsAfter`, `hasPendingPayment`, `overLimit`, `needsCustomPlan`, `search` (до 100 символов: название, юрлицо, УНП, имя, почта, телефон владельца), `orderBy`: `accessEndsAt` / `createdAt`; без него - сначала ближайший конец доступа, затем закончившиеся | страница `AdminSubscriptionItem` |
+| GET | `/admin/billing/subscriptions/without` | query: `search`, `page`, `pageSize` | страница `{ brandId, brandName, createdAt, owners[] }`: бизнесы без подписки |
 | POST | `/admin/billing/subscriptions/extend-trials` | `{ until, reason, dryRun? }` | `{ count, dryRun }` — сначала вызвать с `dryRun: true` и показать подтверждение «Будет продлено N брендов» |
 | GET | `/admin/billing/subscriptions/:brandId` | — | карточка (ниже) |
 | POST | `…/:brandId/start` | `{ trialEndsOn: 'YYYY-MM-DD' }` | карточка; старт подписки бренду без неё (`FREE`) |
-| POST | `…/:brandId/extend-trial` | `{ days, reason }` | карточка |
-| POST | `…/:brandId/extend` | `{ days \| until, reason }` | карточка; подарить дни (`COMPLIMENTARY`) |
-| POST | `…/:brandId/payments` | `{ planCode, billingPeriod, amount, currency, paidAt, method, reference?, adminNote? }` | карточка; зачесть оплату без заявки |
+| POST | `…/:brandId/prolong` | `{ days \| until, reason, dryRun? }` | `{ dryRun, isTrial, accessEndsAt, lastAccessDate }`; `isTrial: false` - подаренные дни (`COMPLIMENTARY`) |
+| POST | `…/:brandId/payments` | `{ planCode, billingPeriod, amount, currency, paidAt, method, reference?, adminNote?, replacePending? }` | карточка; зачесть оплату без заявки |
+| POST | `…/:brandId/payments/preview` | `{ purpose, planCode? (тариф), kind?, dialogs? (ИИ), billingPeriod, paidAt }` | `{ accessUntil, lastAccessDate, periodStart, periodEnd }`, ничего не пишет |
+| POST | `…/:brandId/custom-plan/close` | `{ reason }` | карточка; закрыть заявку на «Сеть» |
 | PUT | `…/:brandId/plan` | `{ planCode, billingPeriod?, customStaffLimit?, customLocationLimit?, customCurrency?, customMonthlyPrice?, customYearlyPrice?, convertRemaining, reason }` | карточка |
 | PUT | `…/:brandId/country` | `{ countryCode, reason }` | карточка |
 | POST | `…/:brandId/suspend` | `{ reason }` | карточка |
 | POST | `…/:brandId/resume` | — | карточка |
 
-**Даты в формах админа.** `until` (`extend-trials`, `…/extend`) и `trialEndsOn` (`…/start`) — календарные даты `YYYY-MM-DD` в часовом поясе бренда, и это **первый день без доступа** (исключающая граница, как `accessEndsAt`). Если в форме админ выбирает «доступ по 31 декабря включительно», отправлять `2027-01-01`. Подписать поле так, чтобы это было понятно, или прибавлять день на фронтенде. `paidAt` — ISO-дата-время, не в будущем и не раньше дня создания заявки.
+**Даты в формах админа.** `until` (`extend-trials`, `…/prolong`) и `trialEndsOn` (`…/start`) — календарные даты `YYYY-MM-DD` в часовом поясе бренда, и это **первый день без доступа** (исключающая граница, как `accessEndsAt`). Если в форме админ выбирает «доступ по 31 декабря включительно», отправлять `2027-01-01`. Подписать поле так, чтобы это было понятно, или прибавлять день на фронтенде. `paidAt` — ISO-дата-время, не в будущем и не раньше дня создания заявки.
 
-`extend-trial` и `extend`: `days` — целое число дней; в `extend` передаётся ровно одно из `days` и `until`, иначе `400`.
+`prolong`: ровно одно из `days` (целое) и `until`, иначе `400`. С `dryRun: true` ничего не пишет: показать дату до нажатия.
 
-`AdminSubscriptionItem`: `id, brandId, brandName, brandDeleted, ownerEmails[], state, isBlocked, plan, billingPeriod, countryCode, timezone, trialEndsAt, paidUntil, accessEndsAt, lastAccessDate, graceEndsAt, daysLeft, suspendedAt, suspendReason, customStaffLimit, customLocationLimit, customCurrency, customMonthlyPrice, customYearlyPrice, limits, usage, overLimit, needsCustomPlan, hasPendingPayment, createdAt`.
+`AdminSubscriptionItem`: `id, brandId, brandName, brandDeleted, owners[] (`{ id, name, email, phone }`), state, isBlocked, plan, billingPeriod, countryCode, timezone, trialEndsAt, paidUntil, accessEndsAt, lastAccessDate, graceEndsAt, daysLeft, suspendedAt, suspendReason, customStaffLimit, customLocationLimit, customCurrency, customMonthlyPrice, customYearlyPrice, limits, usage, overLimit, needsCustomPlan, hasPendingPayment, createdAt`.
 
-Карточка — то же плюс `pricingCountry, currency, trialUserId, graceExtendedUntil, payments[]` (с `adminNote`, `providerData`) и `events[]` (с `actorId`). У `PERIOD_EXTENDED` (подарок дней через `…/extend`) причина лежит в `payload.adminNote`: её видит только админ, владельцу она не отдаётся.
+Карточка — то же плюс `pricingCountry, currency, trialUserId, graceExtendedUntil, payments[]` (с `adminNote`, `providerData`) и `events[]` (с `actorId`). У `PERIOD_EXTENDED` (подарок дней через `…/prolong`) причина лежит в `payload.adminNote`: её видит только админ, владельцу она не отдаётся.
 
 Полезные пресеты фильтров: «Заканчиваются в ближайшие 7 дней» (`state=ACTIVE&state=TRIAL&accessEndsBefore=…`), «Просрочены» (`state=PAST_DUE&state=EXPIRED`), «Нужен тариф Сеть» (`needsCustomPlan=true`), «Превышение» (`overLimit=true`).
 
@@ -395,15 +403,19 @@ responseValue: {
 
 | Метод | Путь | Тело / query | Ответ |
 | --- | --- | --- | --- |
-| GET | `/admin/billing/payments` | `status[]`, `provider[]`, `brandId`, `createdFrom`, `createdTo`, `search` (`KL-000123`, `KL123`, `123`), `orderBy`: `createdAt` / `number` / `paidAt` | страница платежей админа (ниже) |
+| GET | `/admin/billing/payments` | `status[]`, `provider[]`, `purpose`, `brandId`, `from`, `to` (ISO, `to` не входит; оплаченные - по `paidAt`, остальные - по `createdAt`), `search` (`KL-000123`, `KL123`, `123`, название, юрлицо, УНП), `orderBy`: `createdAt` / `number` / `paidAt` | страница платежей админа (ниже) |
+| GET | `/admin/billing/payments/summary` | `from`, `to` | `{ previousFrom, previousTo, currencies: [{ currency, received: { total, plans, ai, count }, previous: { … }, openAmount, openCount }] }` |
+| GET | `/admin/billing/payments/export` | фильтры списка | файл xlsx |
+| POST | `/admin/billing/payments/:id/details-sent` | — | платёж с `detailsSentAt` |
+| POST | `/admin/billing/payments/:id/preview` | `{ paidAt }` | `{ accessUntil, lastAccessDate, periodStart, periodEnd }` |
 | POST | `/admin/billing/payments/:id/confirm` | `{ paidAt, method, reference?, adminNote? }` | платёж; кнопка «Оплачено» |
-| POST | `/admin/billing/payments/:id/cancel` | `{ adminNote? }` | платёж |
+| POST | `/admin/billing/payments/:id/cancel` | `{ adminNote? }` | платёж; `PENDING` и `EXPIRED` |
 
-Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, externalId, adminNote, confirmedAt, createdById, confirmedById, providerData`.
+Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, externalId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById, providerData`.
 
-`search` ищет только по номеру платежа: текст, который не похож на номер, вернёт пустую страницу. Для поиска по бренду использовать фильтр `brandId` (бренд выбрать в «Подписках»).
+`search` ищет и по номеру платежа, и по бизнесу.
 
-Экран по умолчанию — очередь «Ожидают оплаты» (`status=PENDING`). Сумма в заявке зафиксирована: подтверждение не меняет её. В письме админу о новой заявке ссылка ведёт на `/admin/billing/payments?search=KL-000123`.
+Экран по умолчанию — очередь «Ожидают оплаты» (`status=PENDING`). Сумма в заявке зафиксирована: подтверждение не меняет её. В письме админу о новой заявке ссылка ведёт на `/admin/payments?search=KL-000123`.
 
 ## 11. Чеклист интеграции
 

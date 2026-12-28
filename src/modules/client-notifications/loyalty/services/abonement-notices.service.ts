@@ -43,7 +43,7 @@ type Expiring = DomainEventData<typeof AbonementExpiring>;
  * together, so a redelivered event sends nothing twice.
  */
 @Injectable()
-@DomainEventSubscriber(ABONEMENT_NOTICES_QUEUE)
+@DomainEventSubscriber(ABONEMENT_NOTICES_QUEUE, { skipsHistory: true })
 export class AbonementNoticesService {
   private readonly logger = new Logger(AbonementNoticesService.name);
   private readonly host: string;

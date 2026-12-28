@@ -1,35 +1,31 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   BillingActorRole,
-  BillingPlanPricingMode,
   SubscriptionEventType,
   SubscriptionPayment,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
-import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { BillingPeriodCalculator } from '../../compute/billing-period.calculator.js';
 import { EventPayload } from '../../compute/event-payload.js';
 import { PaymentReference } from '../../compute/payment-reference.js';
-import { PAYMENT_DATE_FUTURE_TOLERANCE_MS } from '../../constants/payment-date-tolerance.js';
+import { PaymentTermsResolver } from '../../compute/payment-terms.resolver.js';
 import { ConfirmPaymentInput } from '../../interfaces/confirm-payment-input.interface.js';
 import { ConfirmPaymentResult } from '../../interfaces/confirm-payment-result.interface.js';
 import { PaymentToApply } from '../../interfaces/payment-to-apply.interface.js';
+import {
+  assertPaidAfterRequest,
+  assertRequestPlanAgreed,
+  CONFIRMABLE_STATUSES,
+  notConfirmable,
+} from '../../rules/payment-acceptance.rules.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { PaymentProviderRegistry } from '../payment-provider.registry.js';
+import { AiPaymentApplicationService } from './ai-payment-application.service.js';
 import { PaymentApplicationService } from './payment-application.service.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
-
-/** A payment in one of these may still become PAID (plan section 4.2). */
-const CONFIRMABLE_STATUSES: SubscriptionPaymentStatus[] = [
-  SubscriptionPaymentStatus.PENDING,
-  SubscriptionPaymentStatus.CANCELED,
-  SubscriptionPaymentStatus.EXPIRED,
-  SubscriptionPaymentStatus.FAILED,
-];
 
 /**
  * The single entry point that turns a payment into PAID and applies it: the admin
@@ -46,6 +42,7 @@ export class PaymentConfirmationService {
     private readonly events: SubscriptionEventService,
     private readonly application: PaymentApplicationService,
     private readonly providers: PaymentProviderRegistry,
+    private readonly aiApplication: AiPaymentApplicationService,
   ) {}
 
   async confirm(
@@ -55,20 +52,14 @@ export class PaymentConfirmationService {
   ): Promise<ConfirmPaymentResult> {
     const payment = await this.payments.findById(id);
     const byAdmin = input.actor.role === BillingActorRole.ADMIN;
-    if (payment.status === SubscriptionPaymentStatus.PAID) {
-      if (byAdmin) throw this.notConfirmable(payment);
+    if (byAdmin) this.assertAdminConfirmable(payment);
+    else if (payment.status === SubscriptionPaymentStatus.PAID)
       return { payment, applied: false };
-    }
-    if (
-      byAdmin &&
-      !this.providers.find(payment.provider)?.capabilities.adminConfirmable
-    )
-      throw this.notConfirmable(payment);
 
     const subscription = await this.subscriptions.findByBrandOrThrow(
       payment.brandId,
     );
-    this.assertPaidAt(
+    assertPaidAfterRequest(
       input.paidAt,
       payment.createdAt,
       subscription.timezone,
@@ -85,24 +76,18 @@ export class PaymentConfirmationService {
 
     return this.subscriptions.withLock(payment.brandId, async (locked, tx) => {
       // Read again under the lock: a concurrent confirmation may have applied it already.
-      const current = await tx.subscriptionPayment.findUniqueOrThrow({
-        where: { id },
-        include: { plan: { select: { pricingMode: true } } },
-      });
+      const current = await this.payments.findWithPlan(id, tx);
       if (!CONFIRMABLE_STATUSES.includes(current.status))
         return { payment: current, applied: false };
-      // The terms of «Сеть» are agreed by hand: an old request must neither erase them nor bring the plan back without them.
-      if (
-        byAdmin &&
-        current.planId !== locked.planId &&
-        [current.plan, locked.plan].some(
-          (plan) => plan?.pricingMode === BillingPlanPricingMode.CUSTOM,
+      if (byAdmin) {
+        // Closed while waiting for the lock, most likely by the same money recorded by hand.
+        if (
+          current.status === SubscriptionPaymentStatus.CANCELED &&
+          payment.status !== SubscriptionPaymentStatus.CANCELED
         )
-      )
-        throw new AppException(
-          ErrorCode.BILLING_PLAN_NOT_AVAILABLE,
-          HttpStatus.CONFLICT,
-        );
+          throw notConfirmable(current);
+        assertRequestPlanAgreed(current, locked);
+      }
       const persist: PaymentToApply['persist'] = (period) =>
         tx.subscriptionPayment.update({
           where: { id, status: { in: CONFIRMABLE_STATUSES } },
@@ -120,22 +105,39 @@ export class PaymentConfirmationService {
             failureReason: null,
           },
         });
-      const applied = await this.application.apply(
-        locked,
-        {
-          terms: {
-            planId: current.planId,
-            billingPeriod: current.billingPeriod,
-            paidAt: input.paidAt,
-          },
-          persist,
-        },
-        input.actor,
-        tx,
-        now,
-      );
+      const applied =
+        current.purpose === SubscriptionPaymentPurpose.PLAN
+          ? await this.application.apply(
+              locked,
+              {
+                terms: PaymentTermsResolver.ofPlan(current, input.paidAt),
+                persist,
+              },
+              input.actor,
+              tx,
+              now,
+            )
+          : await this.aiApplication.apply(
+              locked,
+              {
+                terms: PaymentTermsResolver.ofAi(current, input.paidAt),
+                persist,
+              },
+              input.actor,
+              tx,
+              now,
+            );
       return { payment: applied, applied: true };
     });
+  }
+
+  /** Its status and provider let an administrator say «Оплачено». */
+  assertAdminConfirmable(payment: SubscriptionPayment): void {
+    if (
+      !CONFIRMABLE_STATUSES.includes(payment.status) ||
+      !this.providers.find(payment.provider)?.capabilities.adminConfirmable
+    )
+      throw notConfirmable(payment);
   }
 
   /** The provider reported another amount: nothing is applied, support sorts it out. */
@@ -159,30 +161,5 @@ export class PaymentConfirmationService {
       },
       this.db,
     );
-  }
-
-  private notConfirmable(payment: SubscriptionPayment): AppException {
-    return new AppException(
-      ErrorCode.SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE,
-      HttpStatus.CONFLICT,
-      { status: payment.status, provider: payment.provider },
-    );
-  }
-
-  private assertPaidAt(
-    paidAt: Date,
-    createdAt: Date,
-    timezone: string,
-    now: Date,
-  ): void {
-    const earliest = BillingPeriodCalculator.dayStart(createdAt, timezone);
-    if (
-      paidAt.getTime() > now.getTime() + PAYMENT_DATE_FUTURE_TOLERANCE_MS ||
-      paidAt < earliest
-    )
-      throw new AppException(
-        ErrorCode.SUBSCRIPTION_PAYMENT_DATE_INVALID,
-        HttpStatus.BAD_REQUEST,
-      );
   }
 }

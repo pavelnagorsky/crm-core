@@ -9,6 +9,7 @@ import { PayrollModule } from '../payroll/payroll.module.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { PayrollCorrectionPreviewController } from './controllers/payroll-correction-preview.controller.js';
 import { PayrollSyncFailuresController } from './controllers/payroll-sync-failures.controller.js';
+import { PayrollConvergenceService } from './services/payroll-convergence.service.js';
 import { PayrollCorrectionPreviewService } from './services/payroll-correction-preview.service.js';
 import { PayrollSourceSyncService } from './services/payroll-source-sync.service.js';
 import { PayrollSyncFailuresService } from './services/payroll-sync-failures.service.js';
@@ -40,6 +41,8 @@ import { PayrollEarningsSubscriber } from './subscribers/payroll-earnings.subscr
     PayrollEarningsSubscriber,
     PayrollCorrectionPreviewService,
     PayrollSyncFailuresService,
+    PayrollConvergenceService,
   ],
+  exports: [PayrollConvergenceService],
 })
 export class PayrollSyncModule {}

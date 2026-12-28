@@ -26,6 +26,7 @@ import {
   OPERATIONS_TOOL_IMPORTS,
   OPERATIONS_TOOLS,
 } from './tools/operations/operations-tools.js';
+import { AiToolUsageService } from './services/ai-tool-usage.service.js';
 
 const TOOLS = [
   ...OPERATIONS_TOOLS,
@@ -61,7 +62,8 @@ const TOOLS = [
       useFactory: (...tools: AssistantTool[]) => tools,
       inject: TOOLS,
     },
+    AiToolUsageService,
   ],
-  exports: [ToolExecutor, AiUsageService],
+  exports: [ToolExecutor, AiUsageService, AiToolUsageService],
 })
 export class AssistantToolsModule {}

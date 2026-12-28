@@ -18,6 +18,7 @@ import { StaffService } from '../../../staff/services/staff.service.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
+import { ClientActionOptions } from '../../interfaces/client-action-options.interface.js';
 import { BookingMove } from '../../interfaces/booking-move.interface.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
 import { StaffDayLock } from '../../../calendar/services/availability/staff-day-lock.service.js';
@@ -65,6 +66,7 @@ export class BookingRescheduleService {
     startAt: string,
     expectedTotal: string,
     actor: AuditActor,
+    { viaBot }: ClientActionOptions = {},
   ): Promise<BookingWithItems> {
     const move = await this.planMove(old, { startAt }, true);
     if (move.startAt.getTime() === old.startAt.getTime()) return old;
@@ -87,7 +89,15 @@ export class BookingRescheduleService {
             include: bookingWithItemsInclude,
           });
           if (status) await this.statusSteps.write(tx, old.id, status, actor);
-          await this.events.edited(tx, old, updated, actor, null);
+          await this.events.edited(
+            tx,
+            old,
+            updated,
+            actor,
+            null,
+            undefined,
+            viaBot,
+          );
           // Draft products are priced at the new visit start.
           await this.orders.repriceBookingDrafts(updated, tx);
           return updated;

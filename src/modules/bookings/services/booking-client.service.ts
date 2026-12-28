@@ -7,6 +7,7 @@ import { SubmitReviewDto } from '../../reviews/dto/submit-review.dto.js';
 import { CancelBookingDto } from '../dto/cancel-booking.dto.js';
 import { ClientBookingSlotsRequestDto } from '../dto/client-booking-slots-request.dto.js';
 import { RescheduleClientBookingDto } from '../dto/reschedule-client-booking.dto.js';
+import { ClientActionOptions } from '../interfaces/client-action-options.interface.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { PricedSlotsDay } from '../interfaces/priced-slots-day.interface.js';
 import { PublicGroupSessionsDay } from '../interfaces/public-group-sessions-day.interface.js';
@@ -76,6 +77,7 @@ export class BookingClientService {
   async rescheduleByClient(
     booking: BookingWithItems,
     dto: RescheduleClientBookingDto,
+    options: ClientActionOptions = {},
   ): Promise<BookingWithItems> {
     const actor = {
       name: `${booking.clientFirstName} ${booking.clientLastName}`.trim(),
@@ -88,6 +90,7 @@ export class BookingClientService {
           groupSessionId: dto.groupSessionId,
           allowOverbook: false,
           expectedTotal: dto.expectedTotal,
+          ...options,
         },
         actor,
       );
@@ -98,6 +101,7 @@ export class BookingClientService {
       dto.startAt!,
       dto.expectedTotal,
       actor,
+      options,
     );
   }
 }

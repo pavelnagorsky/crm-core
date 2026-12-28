@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { EmailEventType, EmailStatus, Prisma } from '@prisma/client';
+import { EmailStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { emailHealth } from '../calculators/email-health.calculator.js';
 import { EmailOverviewPeriod } from '../enums/email-overview-period.enum.js';
 import { EmailSeriesBucket } from '../enums/email-series-bucket.enum.js';
 import { EmailOverview } from '../interfaces/email-overview.interface.js';
+import { EmailLogService } from './email-log.service.js';
 
 const PERIOD_BUCKETS: Record<
   EmailOverviewPeriod,
@@ -15,7 +15,6 @@ const PERIOD_BUCKETS: Record<
   [EmailOverviewPeriod.MONTH]: { bucket: EmailSeriesBucket.DAY, count: 30 },
 };
 const HEALTH_WINDOW_MS = 24 * 60 * 60_000;
-const HEALTH_SAMPLE = 20;
 const TOP_ERRORS = 5;
 const ERROR_GROUP_LENGTH = 300;
 const OPEN: EmailStatus[] = [
@@ -27,7 +26,10 @@ const OPEN: EmailStatus[] = [
 /** Read-only reports over the delivery log for the admin overview. */
 @Injectable()
 export class EmailStatsService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly log: EmailLogService,
+  ) {}
 
   /** The period ends now and starts at a bucket boundary in `timezone`, so the chart has full buckets. */
   async overview(
@@ -49,7 +51,7 @@ export class EmailStatsService {
       series,
       templates,
       errors,
-      outcomes,
+      health,
     ] = await Promise.all([
       this.db.emailMessage.groupBy({
         by: ['status'],
@@ -93,38 +95,17 @@ export class EmailStatsService {
         ORDER BY "count" DESC, "lastAt" DESC
         LIMIT ${TOP_ERRORS}
       `,
-      // SMTP evidence only: a broken template or a deleted business says nothing about the server.
-      this.db.emailMessageEvent.findMany({
-        where: {
-          OR: [
-            { type: EmailEventType.SENT },
-            {
-              type: {
-                in: [EmailEventType.ATTEMPT_FAILED, EmailEventType.FAILED],
-              },
-              smtpError: true,
-            },
-          ],
-          occurredAt: { gte: new Date(now.getTime() - HEALTH_WINDOW_MS) },
-        },
-        orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-        take: HEALTH_SAMPLE,
-        select: { type: true, occurredAt: true, error: true },
-      }),
+      this.log.smtpHealth(
+        new Date(now.getTime() - HEALTH_WINDOW_MS),
+        queueReady,
+        now,
+      ),
     ]);
     const [deliverySeconds] = delivery;
     return {
       from,
       bucket,
-      health: emailHealth(
-        outcomes.map((event) => ({
-          sent: event.type === EmailEventType.SENT,
-          occurredAt: event.occurredAt,
-          error: event.error,
-        })),
-        queueReady,
-        now,
-      ),
+      health,
       statusCounts: new Map(
         statusRows.map((row) => [row.status, row._count._all]),
       ),

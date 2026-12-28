@@ -8,6 +8,16 @@ export class UpdateSmsEventNotificationDto {
   enabled: boolean;
 
   @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'Absent: stays as it is. Ignored by an event without the switch',
+  })
+  @IsOptional()
+  @IsBoolean()
+  telegram?: boolean;
+
+  @ApiProperty({
     type: String,
     nullable: true,
     description:

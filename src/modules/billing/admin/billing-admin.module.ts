@@ -1,11 +1,16 @@
 import { Module } from '@nestjs/common';
+import { ExportModule } from '../../../shared/export/export.module.js';
+import { I18nModule } from '../../../shared/i18n/i18n.module.js';
 import { AccessModule } from '../../access/access.module.js';
+import { BrandDirectoryModule } from '../../brand/directory/brand-directory.module.js';
 import { BrandModule } from '../../brand/brand.module.js';
+import { LocationDirectoryModule } from '../../location/directory/location-directory.module.js';
 import { LocationModule } from '../../location/location.module.js';
-import { UserModule } from '../../user/user.module.js';
+import { UserDirectoryModule } from '../../user/directory/user-directory.module.js';
 import { BillingCoreModule } from '../billing-core.module.js';
 import { BillingMailModule } from '../mail/billing-mail.module.js';
 import { BillingUsageModule } from '../usage/billing-usage.module.js';
+import { AdminAiPacksController } from './controllers/admin-ai-packs.controller.js';
 import { AdminBillingPlansController } from './controllers/admin-billing-plans.controller.js';
 import { AdminBillingSettingsController } from './controllers/admin-billing-settings.controller.js';
 import { AdminSubscriptionPaymentsController } from './controllers/admin-subscription-payments.controller.js';
@@ -17,6 +22,9 @@ import { AdminSubscriptionFilter } from './services/admin-subscription-filter.se
 import { AdminSubscriptionLifecycleService } from './services/admin-subscription-lifecycle.service.js';
 import { AdminSubscriptionPaymentsService } from './services/admin-subscription-payments.service.js';
 import { AdminSubscriptionsQueryService } from './services/admin-subscriptions-query.service.js';
+import { BrandsWithoutSubscriptionService } from './services/brands-without-subscription.service.js';
+import { EnforcementPreviewService } from './services/enforcement-preview.service.js';
+import { PaymentsExportService } from './services/payments-export.service.js';
 
 /** Platform admin side of billing (plan section 8.3). */
 @Module({
@@ -25,11 +33,16 @@ import { AdminSubscriptionsQueryService } from './services/admin-subscriptions-q
     BillingUsageModule,
     BillingMailModule,
     BrandModule,
+    BrandDirectoryModule,
     AccessModule,
-    UserModule,
+    UserDirectoryModule,
     LocationModule,
+    LocationDirectoryModule,
+    ExportModule,
+    I18nModule,
   ],
   controllers: [
+    AdminAiPacksController,
     AdminBillingPlansController,
     AdminBillingSettingsController,
     AdminSubscriptionsController,
@@ -43,6 +56,9 @@ import { AdminSubscriptionsQueryService } from './services/admin-subscriptions-q
     AdminSubscriptionLifecycleService,
     AdminSubscriptionBillingService,
     AdminSubscriptionPaymentsService,
+    BrandsWithoutSubscriptionService,
+    EnforcementPreviewService,
+    PaymentsExportService,
   ],
 })
 export class BillingAdminModule {}

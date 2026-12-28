@@ -42,6 +42,7 @@ export class BillingSettingsService {
         pendingRequestGraceDays: dto.pendingRequestGraceDays,
         enforcementEnabled: dto.enforcementEnabled,
         aiDailySpendingLimit: dto.aiDailySpendingLimit,
+        aiClientDailySpendingLimit: dto.aiClientDailySpendingLimit,
         updatedById: actorId,
       },
     });

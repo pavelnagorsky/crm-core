@@ -11,4 +11,6 @@ export interface ClientNotificationsView {
   lengthContext: SmsLengthContext;
   /** The location collects reviews: the review request row is active. */
   reviewsEnabled: boolean;
+  /** The Telegram bot of the business opened to clients; null: none. */
+  clientBot: { sendsNow: boolean } | null;
 }

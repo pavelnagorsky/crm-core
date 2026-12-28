@@ -26,12 +26,16 @@
     "db:push": "prisma db push",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
+    "business": "tsx scripts/business/cli.ts",
     "template:reviews-import": "tsx scripts/build-reviews-import-template.ts",
     "locations:geocode": "tsx scripts/locations-geocode.ts",
     "events:replay": "tsx scripts/replay-domain-event.ts",
     "payroll:convergence": "tsx scripts/payroll-convergence.ts",
     "ledger:convergence": "tsx scripts/ledger-convergence.ts",
+    "booking-reminders:resync": "tsx scripts/booking-reminders-resync.ts",
     "client-activity:backfill": "tsx scripts/client-activity-backfill.ts",
+    "platform-activity:backfill": "tsx scripts/backfill-platform-activity.ts",
+    "client-waiting-topic:add": "tsx scripts/client-waiting-topic.ts",
     "loyalty-purchases:backfill": "tsx scripts/loyalty-purchases-backfill.ts"
   },
   "dependencies": {

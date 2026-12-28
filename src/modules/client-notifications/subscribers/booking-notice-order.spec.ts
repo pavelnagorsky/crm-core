@@ -14,6 +14,7 @@ import {
 } from '../../bookings/events/booking.events.js';
 import { BookingEventOrigin } from '../../bookings/enums/booking-event-origin.enum.js';
 import { expectOrderIndependent } from '../../domain-events/testing/expect-order-independent.js';
+import { ClientNoticeChannel } from '../enums/client-notice-channel.enum.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
 import { fakeNoticeStore, knownRow } from '../testing/fake-notice-store.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
@@ -40,12 +41,12 @@ type Step = {
   staffId?: string;
 };
 
-function message(step: Step) {
+function message(step: Step, from = T0) {
   return {
     id: step.id,
     type: step.type.type,
     version: step.type.version,
-    occurredAt: new Date(T0.getTime() + step.minute * 60_000).toISOString(),
+    occurredAt: new Date(from.getTime() + step.minute * 60_000).toISOString(),
     brandId: 'br1',
     locationId: 'l1',
     actor: { name: 'A', role: step.role ?? AuditActorRole.STAFF },
@@ -84,6 +85,7 @@ function booking(
     version,
     channel,
     createdAt: T0,
+    clientId: 'c1',
     clientPhone: '+375291112233',
     clientEmail: 'anna@example.com',
     clientFirstName: 'Анна',
@@ -96,6 +98,7 @@ function booking(
     sessionCancelled: false,
     serviceTitle: 'Стрижка',
     staffNames: ['Ольга'],
+    byAbonement: false,
     items: [
       {
         serviceTitle: 'Стрижка',
@@ -123,37 +126,62 @@ function scenario(options: {
   steps: Step[];
   current: NoticeBooking;
   initial?: ReturnType<typeof knownRow>;
+  /** The client is in the bot of the salon. */
+  inBot?: boolean;
+  /** When the events happen and when the delayed queue looks for the last time. */
+  from?: Date;
+  now?: Date;
 }) {
+  const now = options.now ?? NOW;
+  const channel = options.inBot
+    ? ClientNoticeChannel.TELEGRAM
+    : ClientNoticeChannel.SMS;
   const store = fakeNoticeStore();
+  const locations = {
+    profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+  };
+  const bookings = {
+    findForNotice: vi.fn().mockResolvedValue(options.current),
+  };
   const scheduler = new BookingNoticeScheduler(
     store.db as never,
     store.inbox as never,
     store.notices,
+    locations as never,
+    bookings as never,
     {
-      profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+      ofBooking: vi.fn(async () => (options.inBot ? { id: 'ch1' } : null)),
     } as never,
   );
   const emails = { queueCreated: vi.fn(), queueStatus: vi.fn() };
-  const sms = { queueEvent: vi.fn() };
+  const messenger = {
+    queueEvent: vi.fn(async (..._args: unknown[]) => ({
+      channel,
+      messageId: null,
+    })),
+    channel: vi.fn(async () => channel),
+  };
   const sender = new BookingNoticeSender(
     store.db as never,
     store.inbox as never,
-    { findForNotice: vi.fn().mockResolvedValue(options.current) } as never,
+    bookings as never,
     store.notices,
     emails as never,
-    sms as never,
+    messenger as never,
     {
       get: vi.fn().mockResolvedValue(defaultClientNotifications('l1')),
     } as never,
+    locations as never,
+    { deliver: vi.fn() } as never,
   );
 
   return {
-    events: options.steps.map(message),
+    events: options.steps.map((step) => message(step, options.from)),
     arrange: () => {
       store.reset();
       emails.queueCreated.mockClear();
       emails.queueStatus.mockClear();
-      sms.queueEvent.mockClear();
+      messenger.queueEvent.mockClear();
       if (options.initial) store.seed(options.initial);
       return Promise.resolve();
     },
@@ -170,7 +198,9 @@ function scenario(options: {
           ...emails.queueStatus.mock.calls.map(
             (call) => `email:${String(call[2])}`,
           ),
-          ...sms.queueEvent.mock.calls.map((call) => `sms:${String(call[2])}`),
+          ...messenger.queueEvent.mock.calls.map(
+            (call) => `message:${String(call[2])}`,
+          ),
         ].sort(),
         known: row && {
           status: row.knownStatus,
@@ -190,7 +220,7 @@ function scenario(options: {
         id: `due-${index}`,
         type: BookingNoticeDue.type,
         version: BookingNoticeDue.version,
-        occurredAt: NOW.toISOString(),
+        occurredAt: now.toISOString(),
         brandId: 'br1',
         locationId: 'l1',
         actor: { name: 'S', role: AuditActorRole.SYSTEM },
@@ -202,7 +232,7 @@ function scenario(options: {
       const key = `notice-due:${due.id}:${due.data.sendAt}`;
       if (store.handled.has(key)) continue;
       try {
-        await sender.onDue(due, NOW);
+        await sender.onDue(due, now);
         store.handled.add(key);
       } catch {
         // The creation event of an online booking is not recorded yet.
@@ -387,7 +417,7 @@ describe('client notices do not depend on the order of events', () => {
     await expectOrderIndependent(run);
     expect((await run.read()).sent).toEqual([
       'email:RESCHEDULED',
-      'sms:STAFF_RESCHEDULED',
+      'message:STAFF_RESCHEDULED',
     ]);
   });
 
@@ -449,7 +479,58 @@ describe('client notices do not depend on the order of events', () => {
     await expectOrderIndependent(run);
     expect((await run.read()).sent).toEqual([
       'email:RESCHEDULED',
-      'sms:STAFF_RESCHEDULED',
+      'message:STAFF_RESCHEDULED',
     ]);
+  });
+
+  describe('at night', () => {
+    // 22:00 in Minsk.
+    const NIGHT = new Date('2026-12-04T19:00:00Z');
+    const steps: Step[] = [
+      {
+        id: 'move',
+        type: BookingRescheduled,
+        version: 2,
+        status: BookingStatus.CONFIRMED,
+        startAt: MOVED,
+        minute: 1,
+      },
+      {
+        id: 'move-again',
+        type: BookingRescheduled,
+        version: 3,
+        status: BookingStatus.CONFIRMED,
+        startAt: MOVED_AGAIN,
+        minute: 5,
+      },
+    ];
+    const night = (inBot: boolean, now: Date) =>
+      scenario({
+        steps,
+        current: booking(BookingStatus.CONFIRMED, MOVED_AGAIN, 3),
+        initial: knownRow(START, 1),
+        inBot,
+        from: NIGHT,
+        now,
+      });
+
+    it('the bot tells the last time before the morning', async () => {
+      const run = night(true, new Date('2026-12-04T19:10:00Z'));
+      await expectOrderIndependent(run);
+      expect(await run.read()).toMatchObject({
+        sent: ['email:RESCHEDULED', 'message:STAFF_RESCHEDULED'],
+        known: { version: 3, dueAt: null },
+      });
+    });
+
+    it('without the bot the changes meet in one message at 9:00', async () => {
+      const morning = new Date('2026-12-05T06:00:00Z');
+      const run = night(false, morning);
+      await expectOrderIndependent(run);
+      expect(await run.read()).toMatchObject({
+        sent: ['email:RESCHEDULED', 'message:STAFF_RESCHEDULED'],
+        known: { version: 3, dueAt: null },
+      });
+    });
   });
 });

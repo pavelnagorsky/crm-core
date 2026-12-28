@@ -17,7 +17,7 @@ export interface KnownMark extends KnownBooking {
 
 /**
  * Owns `BookingClientNotice`: what the client knows of a booking (`known*`, moved only forward by
- * version) and when to check and tell them more (`dueAt`, moved only forward in time). Each new
+ * version) and when to check and tell them more (`dueAt`, moved forward in time, see `planDue`). Each new
  * `dueAt` publishes a delayed `BookingNoticeDue`; an event whose time is no longer `dueAt` sends
  * nothing. Callers hold the subject lock of the booking.
  */
@@ -49,14 +49,24 @@ export class BookingNoticeService {
    * A change of the booking wants the client checked not before `dueAt`. The time only moves
    * forward, so a series of changes in the window ends in one check after the last of them.
    * Publishes the delayed event when the time moved.
+   *
+   * `insteadOf`: the morning this check would wait for without the bot. A check planned for that morning moves back to
+   * the night: the client has opened the bot since.
    */
   async planDue(
     tx: Db,
     booking: { id: string; locationId: string },
     dueAt: Date,
+    { insteadOf }: { insteadOf?: Date } = {},
   ): Promise<void> {
     const row = await this.find(booking.id, tx);
-    if (row?.dueAt && row.dueAt.getTime() >= dueAt.getTime()) return;
+    const planned = row?.dueAt?.getTime();
+    if (
+      planned !== undefined &&
+      planned >= dueAt.getTime() &&
+      planned !== insteadOf?.getTime()
+    )
+      return;
     await tx.bookingClientNotice.upsert({
       where: { bookingId: booking.id },
       create: { bookingId: booking.id, dueAt },

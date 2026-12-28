@@ -16,3 +16,10 @@ templates:
       Что проверить: {{ .Annotations.check }}
       {{ end }}
       {{- end }}
+
+      {{ define "klendo.details" -}}
+      {{ range .Alerts }}
+      {{ .Annotations.summary }}
+      Что проверить: {{ .Annotations.check }}
+      {{ end }}
+      {{- end }}

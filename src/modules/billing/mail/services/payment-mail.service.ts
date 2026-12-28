@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import {
+  AiAddonPaymentKind,
   SubscriptionPayment,
   SubscriptionPaymentProvider,
+  SubscriptionPaymentPurpose,
 } from '@prisma/client';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { AdminSubscriptionPaymentRequestedNotification } from '../../../notifications/messages/admin-subscription-payment-requested.notification.js';
@@ -49,7 +51,7 @@ export class PaymentMailService {
       payment,
       brandName,
       subscription.timezone,
-      this.links.billing(payment.brandId),
+      this.links.ofPayment(payment),
     );
     const emails: BillingEmail[] = [];
     if (nextAction.type === PaymentNextActionType.INSTRUCTIONS)
@@ -96,9 +98,17 @@ export class PaymentMailService {
           payment,
           brandName,
           subscription.timezone,
-          this.links.billing(payment.brandId),
+          this.links.ofPayment(payment),
         ),
-        lastDay: BillingEmailFormat.lastMoment(subscription.accessEndsAt),
+        // The term of the plan and of the AI are apart.
+        lastDay: BillingEmailFormat.lastMoment(
+          payment.purpose === SubscriptionPaymentPurpose.PLAN
+            ? subscription.accessEndsAt
+            : payment.periodEnd!,
+        ),
+        ...(payment.addonKind === AiAddonPaymentKind.UPGRADE && {
+          variant: 'AI_UPGRADE',
+        }),
       },
       (to, d) => new SubscriptionPaymentReceivedNotification(to, d),
     );

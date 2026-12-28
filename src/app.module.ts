@@ -27,8 +27,7 @@ import { FilesModule } from './modules/files/files.module.js';
 import { BillingAdminModule } from './modules/billing/admin/billing-admin.module.js';
 import { BillingOwnerModule } from './modules/billing/owner/billing-owner.module.js';
 import { BillingJobsModule } from './modules/billing/jobs/billing-jobs.module.js';
-import { FeedbackModule } from './modules/feedback/feedback.module.js';
-import { SupportModule } from './modules/support/support.module.js';
+import { HistoryImportModule } from './modules/history-import/history-import.module.js';
 import { GroupSessionsModule } from './modules/group-sessions/group-sessions.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
@@ -65,10 +64,24 @@ import { ThrottlerStorageModule } from './shared/throttling/throttler-storage.mo
 import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.js';
 import { LocationSetupModule } from './modules/location-setup/location-setup.module.js';
 import { AiNoticesModule } from './modules/ai-allowance/ai-notices.module.js';
+import { ClientAiModule } from './modules/ai-allowance/client-ai.module.js';
 import { AiSpendingReportModule } from './modules/ai-allowance/ai-spending-report.module.js';
 import { AssistantChatModule } from './modules/assistant-chat/assistant-chat.module.js';
 import { McpModule } from './modules/mcp/mcp.module.js';
+import { ClientBotModule } from './modules/client-bot/client-bot.module.js';
+import { ClientBotBookingModule } from './modules/client-bot-booking/client-bot-booking.module.js';
+import { ClientBotConversationsModule } from './modules/client-bot-conversations/client-bot-conversations.module.js';
+import { ClientBotDialogsModule } from './modules/client-bot-dialogs/client-bot-dialogs.module.js';
 import { TelegramModule } from './modules/telegram/telegram.module.js';
+import { PlatformNotesModule } from './modules/platform-notes/platform-notes.module.js';
+import { PlatformRequestsModule } from './modules/platform-requests/platform-requests.module.js';
+import { PlatformSmsModule } from './modules/platform-sms/platform-sms.module.js';
+import { PlatformUsersModule } from './modules/platform-users/platform-users.module.js';
+import { PlatformAnalyticsModule } from './modules/platform-analytics/platform-analytics.module.js';
+import { PlatformActivityModule } from './modules/platform-activity/platform-activity.module.js';
+import { PlatformBusinessesModule } from './modules/platform-businesses/platform-businesses.module.js';
+import { PlatformHealthModule } from './modules/platform-health/platform-health.module.js';
+import { PlatformOverviewModule } from './modules/platform-overview/platform-overview.module.js';
 
 @Module({
   imports: [
@@ -119,12 +132,11 @@ import { TelegramModule } from './modules/telegram/telegram.module.js';
     BookingsAnalyticsModule,
     AuditModule,
     HealthModule,
+    HistoryImportModule,
     FilesModule,
-    FeedbackModule,
     BillingOwnerModule,
     BillingAdminModule,
     BillingJobsModule,
-    SupportModule,
     ReviewImportModule,
     DashboardModule,
     PayrollModule,
@@ -146,9 +158,23 @@ import { TelegramModule } from './modules/telegram/telegram.module.js';
     CertificateLookupModule,
     LoyaltyPublicModule,
     TelegramModule,
+    ClientBotModule,
+    ClientBotBookingModule,
+    ClientBotConversationsModule,
+    ClientBotDialogsModule,
     AiNoticesModule,
     AiSpendingReportModule,
+    ClientAiModule,
     AssistantChatModule,
+    PlatformNotesModule,
+    PlatformRequestsModule,
+    PlatformSmsModule,
+    PlatformUsersModule,
+    PlatformActivityModule,
+    PlatformAnalyticsModule,
+    PlatformBusinessesModule,
+    PlatformHealthModule,
+    PlatformOverviewModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

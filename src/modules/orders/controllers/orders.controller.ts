@@ -22,6 +22,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { AcceptsHistoryDate } from '../../../shared/time/accepts-history-date.decorator.js';
 import { Claim } from '../../access/enums/claim.enum.js';
 import { Read, Write } from '../../access/utils/permission.js';
 import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
@@ -87,6 +88,7 @@ export class OrdersController {
       'ORDER_IDEMPOTENCY_CONFLICT: the sale key has a different or unknown original request. responseValue.orderId identifies the existing order. INVENTORY_INSUFFICIENT_STOCK: a tracked product lacks stock (see adjustMissingStock); responseValue { lines: [{ productId, productName, unit, missingQuantity }] }. With payment: PAYMENT_TRACKING_DISABLED (nothing is created) and the errors of PUT orders/:orderId/payment.',
   })
   @Permissions(Write(Claim.ORDER))
+  @AcceptsHistoryDate()
   @Post()
   async create(
     @Param('locationId', ParseUUIDPipe) locationId: string,
@@ -309,6 +311,7 @@ export class OrdersController {
       'Order item cannot be returned.',
   })
   @Permissions(Write(Claim.ORDER_RETURN))
+  @AcceptsHistoryDate()
   @Post(':orderId/returns')
   async createReturn(
     @Param('locationId', ParseUUIDPipe) locationId: string,

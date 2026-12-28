@@ -1,6 +1,7 @@
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import {
+  minsk,
   subscription,
   SubscriptionClientMock,
   subscriptionClients,
@@ -41,5 +42,49 @@ describe('SubscriptionService', () => {
       );
       expect(tx.$queryRaw.mock.calls[0][1]).toBe('brand-1');
     });
+  });
+
+  it('searchByUrgency: the nearest end, then the ended ones from the latest, on every page', async () => {
+    const now = minsk('2026-12-10');
+    const rows = ['2026-12-20', '2026-12-05', '2026-12-10', '2026-12-12'].map(
+      (date) => ({ id: date, accessEndsAt: minsk(date) }),
+    );
+    type Args = {
+      where: { AND: [unknown, { accessEndsAt: { gt?: Date } }] };
+      skip?: number;
+      take?: number;
+    };
+    const matching = ({ where }: Pick<Args, 'where'>) => {
+      const isAhead = !!where.AND[1].accessEndsAt.gt;
+      return rows
+        .filter(({ accessEndsAt }) => accessEndsAt > now === isAhead)
+        .sort(
+          (a, b) =>
+            (a.accessEndsAt.getTime() - b.accessEndsAt.getTime()) *
+            (isAhead ? 1 : -1),
+        );
+    };
+    const db = {
+      $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+      subscription: {
+        findMany: async (args: Args) =>
+          matching(args).slice(
+            args.skip,
+            args.take === undefined ? undefined : args.skip! + args.take,
+          ),
+        count: async (args: Args) => matching(args).length,
+      },
+    };
+    const paged = new SubscriptionService(db as never, cache as never);
+    const ids = async (skip?: number, take?: number) => {
+      const page = await paged.searchByUrgency({}, now, { skip, take });
+      expect(page.totalItems).toBe(4);
+      return page.items.map(({ id }) => id);
+    };
+    const all = ['2026-12-12', '2026-12-20', '2026-12-10', '2026-12-05'];
+    expect(await ids(0)).toEqual(all);
+    for (const take of [1, 2, 3])
+      for (const skip of [0, 1, 2, 3, 4])
+        expect(await ids(skip, take)).toEqual(all.slice(skip, skip + take));
   });
 });

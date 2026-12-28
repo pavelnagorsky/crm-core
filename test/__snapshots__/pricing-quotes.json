@@ -848,6 +848,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -857,6 +858,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -866,6 +868,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -875,6 +878,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -884,6 +888,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -893,6 +898,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -902,6 +908,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -911,6 +918,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -920,6 +928,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -929,6 +938,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -938,6 +948,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -947,6 +958,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -956,6 +968,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -965,6 +978,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -974,6 +988,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -983,6 +998,7 @@
           "price": "31",
           "listPrice": "35",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -992,6 +1008,7 @@
           "price": "35",
           "listPrice": "39",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -1001,6 +1018,7 @@
           "price": "35",
           "listPrice": "39",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -1010,6 +1028,7 @@
           "price": "35",
           "listPrice": "39",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -1019,6 +1038,7 @@
           "price": "35",
           "listPrice": "39",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -1028,6 +1048,7 @@
           "price": "35",
           "listPrice": "39",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера"
           ]
@@ -2208,6 +2229,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2218,6 +2240,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2228,6 +2251,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2238,6 +2262,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2248,6 +2273,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2258,6 +2284,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2268,6 +2295,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2278,6 +2306,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2288,6 +2317,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2298,6 +2328,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2308,6 +2339,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2318,6 +2350,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2328,6 +2361,7 @@
           "price": "121",
           "listPrice": "135",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2338,6 +2372,7 @@
           "price": "134",
           "listPrice": "149",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2348,6 +2383,7 @@
           "price": "134",
           "listPrice": "149",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"
@@ -2358,6 +2394,7 @@
           "price": "134",
           "listPrice": "149",
           "promotionId": "rule:limited",
+          "hourPrice": null,
           "staffIds": [
             "staff:Вера",
             "staff:Борис"

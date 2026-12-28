@@ -2,6 +2,7 @@ import { BookingClientNoticeType, BookingStatus } from '@prisma/client';
 import { HttpStatus } from '@nestjs/common';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { ClientNoticeChannel } from '../../../client-notifications/enums/client-notice-channel.enum.js';
 import { CreateBookingRefusals } from './create-booking-refusals.js';
 import { CreateBookingTool } from './create-booking.tool.js';
 import { FreeStarts } from './free-starts.js';
@@ -35,6 +36,8 @@ function setup(booking = visit(), created = true) {
     expectedNotice: vi.fn(async () => ({
       type: BookingClientNoticeType.CREATED,
       sendAt: new Date('2026-12-22T12:02:00Z'),
+      channel: ClientNoticeChannel.TELEGRAM,
+      email: false,
     })),
   };
   const bookings = { versionOf: vi.fn(async () => 1) };
@@ -86,7 +89,7 @@ describe('CreateBookingTool', () => {
     expect(lines[1]).toContain('[booking_id=');
     expect(lines[1]).toContain('version=1');
     expect(lines[2]).toBe(
-      'Клиент получит уведомление о записи через пару минут: письмо или SMS, как настроено в филиале.',
+      'Клиент получит уведомление о записи через пару минут: в Telegram-боте салона.',
     );
     expect(result.targetId).toBeDefined();
   });

@@ -13,6 +13,7 @@ import {
 } from '../auth/guards/permission.guard.js';
 import { PlatformAdminGuard } from '../auth/guards/platform-admin.guard.js';
 import { SessionGuard } from '../auth/guards/session.guard.js';
+import { AdminAiPacksController } from './admin/controllers/admin-ai-packs.controller.js';
 import { AdminBillingPlansController } from './admin/controllers/admin-billing-plans.controller.js';
 import { AdminBillingSettingsController } from './admin/controllers/admin-billing-settings.controller.js';
 import { AdminSubscriptionPaymentsController } from './admin/controllers/admin-subscription-payments.controller.js';
@@ -44,6 +45,7 @@ function cacheControl(handler: Handler): string | undefined {
 }
 
 const ADMIN_CONTROLLERS: Type[] = [
+  AdminAiPacksController,
   AdminBillingPlansController,
   AdminBillingSettingsController,
   AdminSubscriptionsController,

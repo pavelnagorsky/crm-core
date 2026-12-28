@@ -47,16 +47,6 @@ export class UserService {
     });
   }
 
-  /** Ids of users whose email contains the text, for admin searches. */
-  async findIdsByEmail(search: string, take = 500): Promise<string[]> {
-    const rows = await this.db.user.findMany({
-      where: { email: { contains: search, mode: 'insensitive' } },
-      select: { id: true },
-      take,
-    });
-    return rows.map((row) => row.id);
-  }
-
   create(data: Prisma.UserCreateInput): Promise<User> {
     return this.db.user.create({ data });
   }
@@ -67,6 +57,15 @@ export class UserService {
     tx: Prisma.TransactionClient = this.db,
   ): Promise<User> {
     return tx.user.update({ where: { id }, data });
+  }
+
+  /** The person opened the cabinet: signed in or the session was refreshed. */
+  async markSeen(
+    id: string,
+    now = new Date(),
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<void> {
+    await tx.user.updateMany({ where: { id }, data: { lastSeenAt: now } });
   }
 
   async confirmEmail(

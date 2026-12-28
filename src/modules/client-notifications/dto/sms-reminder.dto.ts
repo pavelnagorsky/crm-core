@@ -8,13 +8,23 @@ export class SmsReminderDto {
   @ApiProperty({ type: Number, description: '1..3, screen order' })
   position: number;
 
-  @ApiProperty({ type: Boolean })
+  @ApiProperty({ type: Boolean, description: 'By SMS' })
   enabled: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description: 'By the bot of the salon, in place of the SMS',
+  })
+  telegram: boolean;
 
   @ApiProperty({ enum: SmsReminderKind, enumName: 'SmsReminderKind' })
   kind: SmsReminderKind;
 
-  @ApiProperty({ type: Number, nullable: true, description: 'DAYS_AT_TIME: 1..3' })
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'DAYS_AT_TIME: 1..3',
+  })
   days: number | null;
 
   @ApiProperty({
@@ -37,6 +47,7 @@ export class SmsReminderDto {
       id: reminder.id,
       position: reminder.position,
       enabled: reminder.enabled,
+      telegram: reminder.telegram,
       kind: reminder.kind,
       days: reminder.days,
       time: reminder.time,

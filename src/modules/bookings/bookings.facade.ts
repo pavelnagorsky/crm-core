@@ -394,6 +394,16 @@ export class BookingsFacade {
     return this.priceAnalytics.items(locationId, query);
   }
 
+  /** Whether the brand has ever had a visit, a deleted one too. */
+  hasAny(brandId: string, tx: Prisma.TransactionClient): Promise<boolean> {
+    return this.read.hasAny(brandId, tx);
+  }
+
+  /** Visits of the brand that took place or were completed once: the ones that may carry commissions. */
+  idsOfHappened(brandId: string): Promise<string[]> {
+    return this.read.idsOfHappened(brandId);
+  }
+
   /** How many booking items the report loader would select (before the reasons are computed). */
   countPriceAnalyticsCandidates(
     locationId: string,

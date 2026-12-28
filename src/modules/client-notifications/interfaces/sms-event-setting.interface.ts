@@ -28,5 +28,7 @@ export interface SmsEventSetting {
     | 'levelExpiring';
   kind: SmsTextKind;
   toggle: keyof ClientNotificationsFormRow & `sms${string}`;
+  /** The switch of the bot of the salon; null - the bot does not tell this, or tells it always. */
+  telegram: (keyof ClientNotificationsFormRow & `telegram${string}`) | null;
   text: keyof ClientNotificationsFormRow & `text${string}`;
 }

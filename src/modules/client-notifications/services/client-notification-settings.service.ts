@@ -4,6 +4,7 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { ClientNotificationsFormRow } from '../interfaces/client-notifications-form-row.interface.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
+import { DEFAULT_REMINDERS } from '../constants/default-reminders.constants.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
 import { SmsReminderRule } from '../interfaces/sms-reminder-rule.interface.js';
 
@@ -36,7 +37,7 @@ export class ClientNotificationSettingsService {
   async save(
     locationId: string,
     row: ClientNotificationsFormRow,
-    reminders: (SmsReminderRule & { enabled: boolean })[],
+    reminders: (SmsReminderRule & { enabled: boolean; telegram: boolean })[],
   ): Promise<void> {
     await this.db.$transaction(async (tx) => {
       await tx.locationClientNotifications.upsert({
@@ -51,6 +52,7 @@ export class ClientNotificationSettingsService {
             locationId,
             position: index + 1,
             enabled: reminder.enabled,
+            telegram: reminder.telegram,
             kind: reminder.kind,
             days: reminder.days,
             time: reminder.time,
@@ -60,7 +62,17 @@ export class ClientNotificationSettingsService {
     });
   }
 
-  /** The enabled reminders of an active location, in screen order. */
+  /** Once in the life of a location: one that has any keeps them. */
+  async createDefaultReminders(locationId: string): Promise<void> {
+    if (await this.db.locationSmsReminder.count({ where: { locationId } }))
+      return;
+    await this.db.locationSmsReminder.createMany({
+      data: DEFAULT_REMINDERS.map((reminder) => ({ ...reminder, locationId })),
+      skipDuplicates: true,
+    });
+  }
+
+  /** The reminders of an active location that go by SMS or by the bot, in screen order. */
   async enabledRules(
     locationId: string,
     db: Prisma.TransactionClient = this.db,
@@ -68,7 +80,7 @@ export class ClientNotificationSettingsService {
     return db.locationSmsReminder.findMany({
       where: {
         locationId,
-        enabled: true,
+        OR: [{ enabled: true }, { telegram: true }],
         location: ACTIVE_LOCATION_WHERE,
       },
       orderBy: { position: 'asc' },

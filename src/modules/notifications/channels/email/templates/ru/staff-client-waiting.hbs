@@ -1,0 +1,8 @@
+{{> greeting name=recipientFirstName body=(tv "body")}}
+{{#if locationName}}
+<p style="margin: -16px 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-client-waiting" "location"}}: <strong style="font-weight: 600; color: #1C252E;">{{locationName}}</strong></p>
+{{/if}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-client-waiting" "client"}}: <strong style="font-weight: 600; color: #1C252E;">{{clientName}}</strong></p>
+<p style="margin: 0 0 28px; font-size: 14px; line-height: 22px; color: #1C252E;">{{#if messageText}}«{{messageText}}»{{else}}{{t "email" "staff-client-waiting" "photo"}}{{/if}}</p>
+{{> button href=dialogUrl label=(tv "action") last=true}}
+{{> linkFallback href=dialogUrl}}

@@ -1,0 +1,11 @@
+      - uid: klendo-telegram
+        type: telegram
+        disableResolveMessage: false
+        settings:
+          bottoken: $ALERT_TELEGRAM_BOT_TOKEN
+          chatid: '$ALERT_TELEGRAM_CHAT_ID'
+          # Plain text: the alert texts may hold < and >, which break the HTML of Telegram.
+          parse_mode: None
+          message: |
+            [$ALERT_HOST] {{ template "klendo.subject" . }}
+            {{ template "klendo.details" . }}

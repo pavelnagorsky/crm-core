@@ -28,6 +28,10 @@ export function staffNotificationPath(
       return `${link.locationId ? location(link.locationId) : brand}/access`;
     case StaffNotificationLinkType.BILLING:
       return `${brand}/billing`;
+    case StaffNotificationLinkType.CLIENT_DIALOG:
+      return `${location(link.locationId)}/client-dialogs?chat=${link.chatId}`;
+    case StaffNotificationLinkType.CLIENT_BOT:
+      return `${brand}/client-bot`;
     case StaffNotificationLinkType.CERTIFICATES_EXPIRING:
       return `${brand}/loyalty?status=EXPIRING`;
     case StaffNotificationLinkType.ABONEMENTS_EXPIRING:

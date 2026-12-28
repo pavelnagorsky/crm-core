@@ -15,6 +15,7 @@ export function bookingRequestHash(
         channel: attribution.channel,
         bookingPageId: attribution.bookingPageId,
         bookingWidgetId: attribution.bookingWidgetId,
+        clientBotId: attribution.clientBotId,
         bundleId: dto.bundleId ?? null,
         partySize: dto.partySize ?? 1,
         serviceIds: dto.items?.length

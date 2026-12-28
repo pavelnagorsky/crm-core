@@ -1,7 +1,7 @@
 import { AssistantAction, AssistantRequest } from '@prisma/client';
-import { AiMessage } from '../interfaces/ai-model.interface.js';
+import { AiMessage } from '../../ai-model/interfaces/ai-model.interface.js';
 import { actionForModel } from './action-view.js';
-import { hideContacts } from './hide-contacts.js';
+import { hideContacts } from '../../ai-model/rules/hide-contacts.js';
 import { OFFER_CHOICES } from './offer-choices.js';
 
 export type HistoryRow = Pick<

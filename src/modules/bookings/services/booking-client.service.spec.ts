@@ -174,7 +174,19 @@ describe('Client booking changes', () => {
       expect.objectContaining({ startAt: new Date('2026-10-29T11:00:00Z') }),
       expect.objectContaining({ role: AuditActorRole.CLIENT }),
       null,
+      undefined,
+      undefined,
     );
+  });
+
+  it('a move in the bot of the salon says so in its event', async () => {
+    const { service, old, events } = setup();
+    await service.rescheduleByClient(
+      old,
+      { startAt: '2026-10-29T14:00:00', expectedTotal: '42.00' },
+      { viaBot: true },
+    );
+    expect(events.edited.mock.calls[0].at(-1)).toBe(true);
   });
 
   it('takes a confirmed visit back to a request when the location confirms online bookings by hand', async () => {

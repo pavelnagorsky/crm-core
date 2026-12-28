@@ -48,7 +48,8 @@
 - Модель повторяет то, что видела: `version` записи, сотрудников и итог. Другая версия - ничего не меняем и отдаём
   запись как есть сейчас; другая цена или сотрудник при записи - отказ со свежими данными (`create-booking-refusals.ts`).
 - Каждый ответ говорит, уйдёт ли клиенту уведомление: создание, перенос и отмена - из `expectedNotice`, как
-  `clientNotice` ответа маршрута (`format/client-notice-text.ts`), подтверждение - из `confirmationIsTold`.
+  `clientNotice` ответа маршрута (`format/client-notice-text.ts`), подтверждение - из
+  `confirmationIsTold`; канал (бот салона, SMS или только письмо) - из `channel` и `confirmationChannel`.
 - Закрытое время дня читает `ClosedTime` (`services/closed-time.service.ts`): повторы дня и разовые закрытия поверх
   него, и начатые раньше. `get_day` показывает его с `block_id` и `date` для `unblock_time`, закрытие на несколько
   дней - с датами начала и конца.

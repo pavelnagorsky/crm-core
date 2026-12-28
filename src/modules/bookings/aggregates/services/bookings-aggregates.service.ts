@@ -52,6 +52,18 @@ export class BookingsAggregatesService {
     });
   }
 
+  /** Bookings clients of a business have made in its Telegram bot since then, whatever became of them. */
+  countCreatedInBot(brandId: string, since: Date): Promise<number> {
+    return this.db.booking.count({
+      where: {
+        deletedAt: null,
+        createdAt: { gte: since },
+        clientBot: { brandId },
+        location: ACTIVE_LOCATION_WHERE,
+      },
+    });
+  }
+
   /**
    * Returns count and revenue grouped by BookingStatus for the given range in a single query.
    * The caller filters/sums the relevant statuses; this avoids issuing separate count/revenue
@@ -588,5 +600,4 @@ export class BookingsAggregatesService {
     );
     return MoneyUtils.decimal(rows[0]?.total);
   }
-
 }

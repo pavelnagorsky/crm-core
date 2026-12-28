@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Subscription } from '@prisma/client';
+import { Subscription, SubscriptionNoticeKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
@@ -9,6 +9,14 @@ import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
 import { SubscriptionNoticeDue as SubscriptionNoticeDueEvent } from '../../events/billing.events.js';
 import { SubscriptionNoticeDue } from '../../interfaces/subscription-notice-due.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
+
+/** The anchor of ACCESS_ENDED is the end of the grace days, later than the end of access. */
+const ACCESS_NOTICES = [
+  SubscriptionNoticeKind.TRIAL_ENDING,
+  SubscriptionNoticeKind.PERIOD_ENDING,
+  SubscriptionNoticeKind.ACCESS_LIMITED,
+  SubscriptionNoticeKind.ACCESS_ENDED,
+];
 
 /** Owns SubscriptionNotice: which reminders were already sent (plan section 9.2). */
 @Injectable()
@@ -28,6 +36,30 @@ export class SubscriptionNoticeService {
       },
       include: SUBSCRIPTION_WITH_PLAN_INCLUDE,
     });
+  }
+
+  /** By brand: the last reminder about the present end of access. Reminders about earlier ends are left out. */
+  async lastAboutPresentEnd(brandIds: string[]): Promise<Map<string, Date>> {
+    if (!brandIds.length) return new Map();
+    const notices = await this.db.subscriptionNotice.findMany({
+      where: {
+        subscription: { brandId: { in: brandIds } },
+        kind: { in: ACCESS_NOTICES },
+      },
+      select: {
+        anchorAt: true,
+        sentAt: true,
+        subscription: { select: { brandId: true, accessEndsAt: true } },
+      },
+      orderBy: { sentAt: 'asc' },
+    });
+    return new Map(
+      notices
+        .filter(
+          ({ anchorAt, subscription }) => anchorAt >= subscription.accessEndsAt,
+        )
+        .map(({ sentAt, subscription }) => [subscription.brandId, sentAt]),
+    );
   }
 
   /**

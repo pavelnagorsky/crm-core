@@ -68,4 +68,11 @@ export class StaffNotificationBookingDataDto {
       'BOOKING_CHANGED by a client: the location confirms online bookings by hand, so the new time waits for staff',
   })
   awaitsConfirmation?: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description: 'The client made the booking in the Telegram bot',
+  })
+  viaBot?: boolean;
 }

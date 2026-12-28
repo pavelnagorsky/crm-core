@@ -78,7 +78,7 @@ export class BookingsReportSection implements ReportSectionReader {
       ),
       `Кто отменял: клиент - ${countText(cancellations.byClient)}, салон - ${countText(cancellations.bySalon)}. Позже чем за сутки до визита - ${countText(cancellations.lateCount)}.`,
       channelLine.length > 0 &&
-        `Как записываются: ${channelLine.join(', ')}. Сами через страницу и виджет - ${percentText(channels.selfBookedPct)}.`,
+        `Как записываются: ${channelLine.join(', ')}. Записались сами - ${percentText(channels.selfBookedPct)}.`,
       leadLine.length > 0 &&
         `За сколько дней записываются: в среднем за ${daysText(leadTime.avgDays)}; ${leadLine.join(', ')}.`,
       ...report.noShowClients.map(

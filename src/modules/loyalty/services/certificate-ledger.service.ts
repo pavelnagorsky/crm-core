@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BrandCounterKind, Prisma } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { CERTIFICATE_UNIQUE_ATTEMPTS } from '../constants/loyalty.constants.js';
@@ -82,6 +83,7 @@ export class CertificateLedgerService implements AccountLedgerPart {
         orderItemId: input.orderItemId,
         sellerStaffId: input.sellerStaffId,
         issuedAt: input.issuedAt,
+        createdAt: actionNow(),
         locations: terms.allLocations
           ? undefined
           : {

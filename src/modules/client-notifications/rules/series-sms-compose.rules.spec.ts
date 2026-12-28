@@ -13,6 +13,7 @@ function text(
 ): string {
   return composeSeriesSms({
     notice: {
+      seriesId: 'g1',
       kind,
       locationId: 'l1',
       serviceTitle: 'Хатха-йога',

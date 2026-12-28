@@ -26,6 +26,7 @@ describe('bookingChannels', () => {
     expect(channels.rows.map((r) => r.channel)).toEqual([
       BookingReportChannel.PUBLIC_PAGE,
       BookingReportChannel.WIDGET,
+      BookingReportChannel.BOT,
       BookingReportChannel.ADMIN,
       BookingReportChannel.STAFF,
     ]);
@@ -44,7 +45,7 @@ describe('bookingChannels', () => {
       sharePct: 50,
       cancelPct: 30,
     });
-    expect(channels.rows[3].count).toBe(2);
+    expect(channels.rows[4].count).toBe(2);
   });
 
   it('counts the self-booked share of all and the off-hours share of online only', () => {

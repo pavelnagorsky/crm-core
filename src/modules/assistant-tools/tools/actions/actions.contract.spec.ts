@@ -8,6 +8,7 @@ import { BookingsController } from '../../../bookings/controllers/bookings.contr
 import { CalendarController } from '../../../calendar/api/controllers/calendar.controller.js';
 import { ReviewsController } from '../../../reviews/controllers/reviews.controller.js';
 import { ReviewsFacade } from '../../../reviews/reviews.facade.js';
+import { ClientNoticeChannel } from '../../../client-notifications/enums/client-notice-channel.enum.js';
 import { clientNoticeText } from '../../format/client-notice-text.js';
 import { testLinks } from '../../testing/test-links.js';
 import { BlockTimeTool } from './block-time.tool.js';
@@ -47,6 +48,8 @@ const REVIEW_ID = '00000000-0000-4000-8000-0000000000f1';
 const NOTICE = {
   type: BookingClientNoticeType.RESCHEDULED,
   sendAt: new Date('2026-12-22T12:02:00Z'),
+  channel: ClientNoticeChannel.TELEGRAM,
+  email: false,
 };
 
 function bookingSetup(current = visit()) {
@@ -75,6 +78,7 @@ function bookingSetup(current = visit()) {
     knownBooking: vi.fn(async () => ({ status: BookingStatus.CONFIRMED })),
     expectedNotice: vi.fn(async () => NOTICE),
     confirmationIsTold: vi.fn(confirmationIsTold),
+    confirmationChannel: vi.fn(async () => ClientNoticeChannel.SMS),
   };
   const access = bookingAccess();
   const support = actionSupport(facade);
@@ -243,9 +247,7 @@ describe('actions: route and tool contract', () => {
       expect.objectContaining({ status: BookingStatus.CONFIRMED }),
       NOW,
     );
-    expect(text).toContain(
-      'Клиент получит подтверждение: письмо или SMS, как настроено в филиале.',
-    );
+    expect(text).toContain('Клиент получит подтверждение по SMS.');
   });
 
   it('cancel_booking = POST bookings/:id/cancel', async () => {

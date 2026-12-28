@@ -1,10 +1,12 @@
 import { AiFeature, AiNoticeKind } from '@prisma/client';
 import { AiStoppedVariant } from '../../notifications/enums/ai-stopped-variant.enum.js';
+import { AiCeilingStep } from '../enums/ai-ceiling-step.enum.js';
 import { AiNoticeMailSubscriber } from './ai-notice-mail.subscriber.js';
 
-const feature = AiFeature.TEAM_ASSISTANT;
-
-function setup({ claimed = true } = {}) {
+function setup({
+  claimed = true,
+  feature = AiFeature.TEAM_ASSISTANT as AiFeature,
+} = {}) {
   const notifications = { enqueue: vi.fn() };
   const subscriber = new AiNoticeMailSubscriber(
     { $transaction: (run: Function) => run({}) } as never,
@@ -16,6 +18,7 @@ function setup({ claimed = true } = {}) {
     } as never,
     {
       billing: (id: string) => `https://k/${id}`,
+      clientBot: (id: string) => `https://k/${id}/client-bot`,
       adminSettings: () => 'https://k/settings',
     } as never,
     { findName: async () => 'Локон' } as never,
@@ -35,7 +38,12 @@ function setup({ claimed = true } = {}) {
       await subscriber.onPaused({
         id: 'e',
         brandId: null,
-        data: { feature, day: '2026-12-25', limit: 10 },
+        data: {
+          feature,
+          step: AiCeilingStep.PAUSED,
+          day: '2026-12-25',
+          limit: 10,
+        },
       } as never);
       return sent();
     },
@@ -62,6 +70,18 @@ it.each([
   ]);
 });
 
+it.each([
+  [null, AiStoppedVariant.CLIENT_TRIAL],
+  ['2027-01-14', AiStoppedVariant.CLIENT_PACK],
+])('the dialogues of clients ran out, until %s', async (renewsOn, variant) => {
+  const { notice } = setup({ feature: AiFeature.CLIENT_BOOKING });
+  await expect(
+    notice(AiNoticeKind.REQUESTS_OVER, renewsOn),
+  ).resolves.toMatchObject([
+    { data: { variant, actionLink: 'https://k/b/client-bot' } },
+  ]);
+});
+
 it('no email while some are left', async () => {
   await expect(setup().notice(AiNoticeKind.REQUESTS_LOW)).resolves.toEqual([]);
 });
@@ -70,7 +90,12 @@ it('a paused feature: an email to Klendo', async () => {
   await expect(setup().paused()).resolves.toEqual([
     {
       to: 'a@k.by',
-      data: { feature, limit: 10, actionLink: 'https://k/settings' },
+      data: {
+        feature: AiFeature.TEAM_ASSISTANT,
+        variant: AiCeilingStep.PAUSED,
+        limit: 10,
+        actionLink: 'https://k/settings',
+      },
     },
   ]);
 });

@@ -102,6 +102,17 @@ export class CreateInventoryDocumentDto {
   @IsBoolean()
   post?: boolean;
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    description:
+      'One key per document: a repeat answers with the document it made and changes nothing.',
+  })
+  @IsOptional()
+  @IsUUID()
+  idempotencyKey?: string;
+
   @ApiProperty({ type: () => InventoryDocumentItemDto, isArray: true })
   @IsArray()
   @ArrayMinSize(1)

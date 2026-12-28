@@ -42,6 +42,24 @@ export function noticeCardDraft(input: {
   now: Date;
 }): TelegramCardDraft {
   const { row, data, linkId, timezone, inBell, now } = input;
+  const common = {
+    linkId,
+    dedupeKey: `${linkId}:${row.id}`,
+    brandId: row.brandId,
+    locationId: row.locationId,
+    silent: isQuietHour(now, timezone),
+    sendAt: now,
+    expiresAt: addHours(now, CARD_LIFETIME_HOURS),
+  };
+  // Drawn by `client-bot-conversations` from the state of the conversation.
+  if (data.kind === StaffNotificationKind.CLIENT_WAITING)
+    return {
+      ...common,
+      kind: TelegramCardKind.CLIENT_QUESTION,
+      bookingId: null,
+      sourceId: data.conversationId,
+      payload: {},
+    };
   const payload: StaffNoticeCardPayload = {
     notificationId: inBell ? row.id : null,
     onRequest: false,
@@ -52,16 +70,10 @@ export function noticeCardDraft(input: {
     reviewId: row.reviewId,
   };
   return {
-    linkId,
+    ...common,
     kind: TelegramCardKind.NOTICE,
-    dedupeKey: `${linkId}:${row.id}`,
-    brandId: row.brandId,
-    locationId: row.locationId,
     bookingId: followsBooking(data.kind) ? row.bookingId : null,
     sourceId: row.id,
     payload: payload as unknown as TelegramCardDraft['payload'],
-    silent: isQuietHour(now, timezone),
-    sendAt: now,
-    expiresAt: addHours(now, CARD_LIFETIME_HOURS),
   };
 }

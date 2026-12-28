@@ -18,6 +18,7 @@ import {
   DOMAIN_EVENT_NOTIFY_DEBOUNCE_MS,
   DOMAIN_EVENT_RELAY_BATCH,
   DOMAIN_EVENT_RELAY_POLL_MS,
+  HISTORY_EVENT_PRIORITY,
 } from '../constants/domain-events.constants.js';
 import { DomainEventMessage } from '../interfaces/domain-event-message.interface.js';
 import { DomainEventListener } from './domain-event-listener.js';
@@ -109,7 +110,7 @@ export class DomainEventRelay
         const rows = await tx.$queryRaw<DomainEvent[]>(Prisma.sql`
           SELECT * FROM "DomainEvent"
           WHERE "dispatchedAt" IS NULL
-          ORDER BY "occurredAt", "id"
+          ORDER BY "history", "occurredAt", "id"
           LIMIT ${DOMAIN_EVENT_RELAY_BATCH}
           FOR UPDATE SKIP LOCKED
         `);
@@ -159,9 +160,16 @@ export class DomainEventRelay
   }
 }
 
-/** A delayed event becomes a job that may not start before `deliverAt`. */
+/**
+ * A delayed event becomes a job that may not start before `deliverAt`. Events of a history import wait
+ * behind the live ones: filling one salon must not hold up the others.
+ */
 function jobOptions(row: DomainEvent, db: SendOptions['db']): SendOptions {
-  return row.deliverAt ? { db, startAfter: row.deliverAt } : { db };
+  return {
+    db,
+    ...(row.deliverAt && { startAfter: row.deliverAt }),
+    ...(row.history && { priority: HISTORY_EVENT_PRIORITY }),
+  };
 }
 
 export function toMessage(row: DomainEvent): DomainEventMessage {
@@ -187,6 +195,7 @@ export function toMessage(row: DomainEvent): DomainEventMessage {
               : { version: row.subjectVersion }),
           }
         : null,
+    ...(row.history && { history: true as const }),
     data: row.data,
   };
 }

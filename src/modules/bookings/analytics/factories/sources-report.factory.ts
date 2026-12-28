@@ -24,7 +24,8 @@ const sumViews = (period: SourcesPeriodData) =>
   period.views.reduce((sum, row) => sum + row.views, 0);
 
 /** A share that cannot pass 100%: the parts come from different anchors (booking date and visit date). */
-const capped = (part: number, whole: number) => Math.min(sharePct(part, whole), 100);
+const capped = (part: number, whole: number) =>
+  Math.min(sharePct(part, whole), 100);
 
 @Injectable()
 export class SourcesReportFactory {
@@ -42,7 +43,9 @@ export class SourcesReportFactory {
       tiles: this.tiles(current, previous),
       funnel: this.funnel(data),
       funnelStepsSince: data.funnelStepsSince?.toISOString() ?? null,
-      sources: sourceReportRows(current.traffic, current.views).map((row) => ({ ...row })),
+      sources: sourceReportRows(current.traffic, current.views).map((row) => ({
+        ...row,
+      })),
       totals: this.totals(current),
       untaggedBookings: untaggedBookings(current.traffic),
     };
@@ -71,14 +74,14 @@ export class SourcesReportFactory {
     const now = funnelSteps(
       sumViews(current),
       periodSelects(current.views, range.to, since),
-      current.online,
+      current.online.viaPages,
     );
     const before =
       previous &&
       funnelSteps(
         sumViews(previous),
         periodSelects(previous.views, range.previousTo, since),
-        previous.online,
+        previous.online.viaPages,
       );
     const first = now[0].count ?? 0;
     return now.map((step, index) => ({
@@ -115,9 +118,21 @@ export class SourcesReportFactory {
     const revenue = current.revenue.toNumber();
     return {
       views: kpi(MetricUnit.COUNT, sumViews),
-      onlineBookings: tile(MetricUnit.COUNT, (period) => period.online.bookings, views > 0 ? capped(online.bookings, views) : null),
-      came: tile(MetricUnit.COUNT, (period) => period.online.came, online.bookings > 0 ? capped(online.came, online.bookings) : null),
-      newClients: tile(MetricUnit.COUNT, (period) => period.online.newClients, online.bookings > 0 ? capped(online.newClients, online.bookings) : null),
+      onlineBookings: tile(
+        MetricUnit.COUNT,
+        (period) => period.online.bookings,
+        views > 0 ? capped(online.viaPages.bookings, views) : null,
+      ),
+      came: tile(
+        MetricUnit.COUNT,
+        (period) => period.online.came,
+        online.bookings > 0 ? capped(online.came, online.bookings) : null,
+      ),
+      newClients: tile(
+        MetricUnit.COUNT,
+        (period) => period.online.newClients,
+        online.bookings > 0 ? capped(online.newClients, online.bookings) : null,
+      ),
       onlineRevenue: tile(
         MetricUnit.CURRENCY,
         (period) => period.online.revenue.toNumber(),

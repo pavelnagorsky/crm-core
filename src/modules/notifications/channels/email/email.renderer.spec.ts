@@ -46,6 +46,18 @@ describe('EmailRenderer', () => {
     expect(email.html).toContain('15:00 - 16:00');
   });
 
+  it.each(['CREATED_IN_BOT', 'REQUESTED_IN_BOT'])(
+    'tells that the booking came from the bot: %s',
+    (variant) => {
+      const email = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
+        ...visit,
+        variant,
+      });
+      expect(email.subject).toContain('сб, 14 ноября в 15:00');
+      expect(email.html).toContain('Telegram');
+    },
+  );
+
   it('gives the inbox a preview line of its own, not the heading again', () => {
     const preview = (html: string) =>
       /mso-hide: all;">(.*?)&#847;/.exec(html)?.[1];
@@ -136,8 +148,20 @@ describe('EmailRenderer', () => {
         analyticsUrl: null,
         revenues: [{ ...week.revenues[0], change: null }],
         locations: [
-          { name: 'Центр', url: 'https://k.by/c', revenue: '10,00 BYN', visits: 1, load: 64 },
-          { name: 'Север', url: 'https://k.by/n', revenue: '0,00 BYN', visits: 0, load: null },
+          {
+            name: 'Центр',
+            url: 'https://k.by/c',
+            revenue: '10,00 BYN',
+            visits: 1,
+            load: 64,
+          },
+          {
+            name: 'Север',
+            url: 'https://k.by/n',
+            revenue: '0,00 BYN',
+            visits: 0,
+            load: null,
+          },
         ],
       });
       const body = text(email.html);
@@ -187,6 +211,22 @@ describe('EmailRenderer', () => {
     });
     expect(unassigned.html).toContain('line-through;">15:00 - 16:00');
     expect(unassigned.html).toContain('Центр');
+  });
+
+  it('tells the team what a client of the bot wrote, without markup of the client', () => {
+    const email = renderer.render(EmailTemplate.STAFF_CLIENT_WAITING, {
+      brandName: 'STUDIO 12',
+      recipientFirstName: 'Ирина',
+      locationId: 'loc',
+      locationName: 'Центр',
+      clientName: 'Анна',
+      messageText: 'Можно <b>с собакой</b>?',
+      dialogUrl:
+        'https://app.example.test/app/locations/loc/client-dialogs?chat=chat',
+    });
+    expect(email.subject).toBe('Клиент ждёт ответа');
+    expect(email.html).toContain('Можно &lt;b&gt;с собакой&lt;/b&gt;?');
+    expect(email.html).toContain('client-dialogs?chat');
   });
 
   it('tells the managers which SMS service stopped and why, with a link to its settings', () => {
@@ -723,12 +763,43 @@ describe('EmailRenderer', () => {
       const email = renderer.render(EmailTemplate.AI_PAUSED, {
         feature: 'TEAM_ASSISTANT',
         limit: 10,
-        actionLink: 'https://klendo.by/admin/billing/settings',
+        actionLink: 'https://klendo.by/admin/settings',
       });
       expect(email.subject).toContain('ИИ на паузе до полуночи');
       expect(email.html).toContain('ИИ в боте для команды');
       expect(email.html).toContain('$10');
       expect(email.html).toContain('>Открыть настройки</a>');
+    });
+
+    it('the ceiling of the AI for clients: what stops and what goes on', () => {
+      const email = renderer.render(EmailTemplate.AI_PAUSED, {
+        feature: 'CLIENT_BOOKING',
+        variant: 'TRIALS_PAUSED',
+        limit: 20,
+        actionLink: 'https://klendo.by/admin/settings',
+      });
+      expect(email.subject).toContain('половина дневного лимита');
+      expect(email.html).toContain('ИИ для клиентов');
+      expect(email.html).toContain('$20');
+      expect(email.html).toContain('платные работают как обычно');
+    });
+
+    it('a request for the AI for clients shows the pack, not a plan', () => {
+      const email = renderer.render(
+        EmailTemplate.SUBSCRIPTION_PAYMENT_REQUESTED,
+        {
+          ...billing,
+          variant: 'AI',
+          paymentNumber: 'KL-000124',
+          planName: null,
+          dialogs: 150,
+          billingPeriod: 'MONTH',
+          amount: '29.00 BYN',
+        },
+      );
+      expect(email.subject).toBe('Заявка KL-000124 на ИИ для клиентов');
+      expect(email.html).toContain('Диалогов в месяц');
+      expect(email.html).not.toContain('Тариф');
     });
 
     it('confirms a payment request with the fixed amount', () => {
@@ -782,8 +853,7 @@ describe('EmailRenderer', () => {
         {
           ...billing,
           recipientFirstName: null,
-          actionLink:
-            'https://klendo.by/admin/billing/payments?search=KL-000123',
+          actionLink: 'https://klendo.by/admin/payments?search=KL-000123',
           paymentNumber: 'KL-000123',
           ownerEmail: 'owner@example.test',
           comment: 'Позвоните после 18:00',
@@ -798,7 +868,7 @@ describe('EmailRenderer', () => {
     const customPlan = {
       ...billing,
       recipientFirstName: null,
-      actionLink: 'https://klendo.by/admin/billing/subscriptions/b1',
+      actionLink: 'https://klendo.by/admin/businesses/b1?tab=subscription',
       ownerName: 'Анна Петрова',
       ownerEmail: 'anna@example.test',
       ownerPhone: '+375291234567',

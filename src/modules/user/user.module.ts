@@ -1,8 +1,11 @@
 import { Module } from '@nestjs/common';
+import { BookingTrafficModule } from '../booking-traffic/booking-traffic.module.js';
+import { SignUpSourceService } from './services/sign-up-source.service.js';
 import { UserService } from './services/user.service.js';
 
 @Module({
-  providers: [UserService],
-  exports: [UserService],
+  imports: [BookingTrafficModule],
+  providers: [UserService, SignUpSourceService],
+  exports: [UserService, SignUpSourceService],
 })
 export class UserModule {}

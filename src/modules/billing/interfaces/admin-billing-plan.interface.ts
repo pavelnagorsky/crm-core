@@ -4,6 +4,8 @@ import { BillingPlan, BillingPlanPrice } from '@prisma/client';
 export interface AdminBillingPlan {
   plan: BillingPlan;
   subscriptions: number;
+  /** Businesses on it that pay with money now. */
+  payingCount: number;
   currentPrices: BillingPlanPrice[];
   upcomingPrices: BillingPlanPrice[];
 }

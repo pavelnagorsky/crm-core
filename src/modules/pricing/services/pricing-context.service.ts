@@ -8,6 +8,7 @@ import {
   Prisma,
   PromotionLimitPeriod,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -70,7 +71,7 @@ export class PricingContextService {
     const now =
       subject.kind === QuoteSubjectKind.SALE
         ? subject.at
-        : (subject.now ?? new Date());
+        : (subject.now ?? actionNow());
     const db = options.tx ?? this.db;
     const edited = visit?.bookingId
       ? await this.editedBooking(visit.bookingId, locationId, db)

@@ -14,7 +14,7 @@ export class PaymentNextActionService {
 
   forPayment(payment: SubscriptionPayment): Promise<PaymentNextAction> {
     return this.providers.nextAction(payment, {
-      returnUrl: this.links.billing(payment.brandId),
+      returnUrl: this.links.ofPayment(payment),
     });
   }
 }

@@ -35,6 +35,8 @@ describe('Google sign-in (HTTP)', () => {
         sub: 'google-user-1',
         email: 'anna@gmail.com',
         email_verified: true,
+        given_name: ' Анна ',
+        family_name: 'Волкова',
         iat: now,
         exp: now + 3600,
         ...overrides,
@@ -114,6 +116,23 @@ describe('Google sign-in (HTTP)', () => {
     expect(auth.handleOAuth).not.toHaveBeenCalled();
   });
 
+  it('leaves the name empty when Google sends none and cuts a long one', async () => {
+    await request(app.getHttpServer())
+      .post('/auth/google')
+      .send({
+        type: 'one-tap',
+        oneTapCode: credential({
+          given_name: 'А'.repeat(150),
+          family_name: ' ',
+        }),
+      })
+      .expect(201);
+    expect(auth.handleOAuth.mock.calls[0][0]).toMatchObject({
+      firstName: 'А'.repeat(100),
+      lastName: undefined,
+    });
+  });
+
   it.each(['oauth', 'one-tap', undefined])(
     'creates an application session through the Google guard: %s',
     async (type) => {
@@ -132,6 +151,9 @@ describe('Google sign-in (HTTP)', () => {
           providerId: 'google-user-1',
           providerType: OAuthProviderEnum.Google,
           email: 'anna@gmail.com',
+          firstName: 'Анна',
+          lastName: 'Волкова',
+          signUpMethod: type === 'one-tap' ? 'GOOGLE_ONE_TAP' : undefined,
         },
         'test-browser',
       );

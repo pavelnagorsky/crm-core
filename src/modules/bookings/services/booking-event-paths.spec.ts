@@ -184,6 +184,7 @@ describe('Every bookings path publishes an event', () => {
           data: {
             bookingId: created.id,
             status,
+            at: expect.any(Date),
             actorName: actor.name,
             actorRole: actor.role,
             automatic: false,

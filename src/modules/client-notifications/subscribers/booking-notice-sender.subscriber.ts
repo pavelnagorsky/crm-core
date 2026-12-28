@@ -1,12 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import {
-  BookingClientNotice,
-  BookingClientNoticeType,
-  Prisma,
-  SmsMessageKind,
-} from '@prisma/client';
+import { BookingClientNoticeType, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
+import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
 import {
   DomainEventSubscriber,
   OnDomainEvent,
@@ -16,20 +12,27 @@ import type { DomainEventMessage } from '../../domain-events/interfaces/domain-e
 import { DomainEventInbox } from '../../domain-events/services/domain-event-inbox.service.js';
 import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
 import { CLIENT_BOOKING_NOTICE_DUE_QUEUE } from '../constants/client-notification-events.constants.js';
+import { ClientNoticeChannel } from '../enums/client-notice-channel.enum.js';
 import { BookingNoticeDue } from '../events/client-notifications.events.js';
 import { KnownBooking } from '../interfaces/known-booking.interface.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
+import { NoticeCause } from '../interfaces/notice-cause.interface.js';
+import { ToldNotice } from '../interfaces/told-notice.interface.js';
 import { noticeFor } from '../rules/booking-notice.rules.js';
 import {
   awaitsClientCreation,
   knownFrom,
   knownOf,
 } from '../rules/known-booking.rules.js';
+import { noticeEmailIsOn } from '../rules/notice-email.rules.js';
+import { noticeSmsKind } from '../rules/notice-sms-kind.rules.js';
+import { eventSendAt, isNight } from '../rules/sms-night.rules.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
+import { BookingMessengerService } from '../services/booking-messenger.service.js';
 import { BookingNoticeService } from '../services/booking-notice.service.js';
-import { BookingSmsService } from '../services/booking-sms.service.js';
 import { ClientNotificationSettingsService } from '../services/client-notification-settings.service.js';
 import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
+import { SmsLocationService } from '../services/sms-location.service.js';
 
 /**
  * Tells the client what changed once the undo window of a staff change passed (docs/
@@ -40,7 +43,7 @@ import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
  * does nothing.
  */
 @Injectable()
-@DomainEventSubscriber(CLIENT_BOOKING_NOTICE_DUE_QUEUE)
+@DomainEventSubscriber(CLIENT_BOOKING_NOTICE_DUE_QUEUE, { skipsHistory: true })
 export class BookingNoticeSender {
   constructor(
     private readonly db: DatabaseService,
@@ -48,8 +51,10 @@ export class BookingNoticeSender {
     private readonly bookings: SmsBookingReader,
     private readonly notices: BookingNoticeService,
     private readonly emails: BookingEmailService,
-    private readonly sms: BookingSmsService,
+    private readonly messenger: BookingMessengerService,
     private readonly settings: ClientNotificationSettingsService,
+    private readonly locations: SmsLocationService,
+    private readonly bot: ClientBotMessages,
   ) {}
 
   @OnDomainEvent(BookingNoticeDue)
@@ -58,16 +63,18 @@ export class BookingNoticeSender {
     now = new Date(),
   ): Promise<void> {
     const { bookingId, sendAt } = event.data;
-    await this.db.$transaction(async (tx) => {
+    const messageId = await this.db.$transaction(async (tx) => {
       if (!(await this.inbox.claim(tx, event, CLIENT_BOOKING_NOTICE_DUE_QUEUE)))
-        return;
+        return null;
       await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
       const row = await this.notices.find(bookingId, tx);
-      if (!row?.dueAt || row.dueAt.toISOString() !== sendAt) return;
+      if (!row?.dueAt || row.dueAt.toISOString() !== sendAt) return null;
+      // The event may come a moment before the clock of this host reaches the time.
+      const at = now < row.dueAt ? row.dueAt : now;
       const booking = await this.bookings.findForNotice(bookingId, tx);
       if (!booking) {
         await this.notices.remove(tx, bookingId);
-        return;
+        return null;
       }
       // The creation event of an online booking says what the client saw; it is not handled yet.
       // The queue tries again.
@@ -76,75 +83,95 @@ export class BookingNoticeSender {
           `The client's view of booking ${bookingId} is not recorded yet`,
         );
       const known = knownOf(row);
-      const type = noticeFor(known, booking, now);
-      if (type) await this.send(tx, booking, row, known, type);
+      const type = noticeFor(known, booking, at);
+      const morning =
+        type && (await this.postponedTo(tx, booking, type, known, at));
+      if (morning) {
+        await this.notices.planDue(tx, booking, morning);
+        return null;
+      }
+      const told =
+        type &&
+        (await this.send(tx, booking, type, { eventId: event.id, known }, at));
       await this.notices.advanceKnown(tx, bookingId, knownFrom(booking));
       await this.notices.clearDue(tx, bookingId);
+      return told?.messageId ?? null;
     });
+    if (messageId) await this.bot.deliver(messageId);
   }
 
+  /** The message and the email: which of them are on is decided by the settings of the location. */
   private async send(
     tx: Prisma.TransactionClient,
     booking: NoticeBooking,
-    row: BookingClientNotice,
-    known: KnownBooking | null,
     type: BookingClientNoticeType,
-  ): Promise<void> {
+    cause: NoticeCause,
+    at: Date,
+  ): Promise<ToldNotice> {
+    const told = await this.messenger.queueEvent(
+      tx,
+      booking,
+      noticeSmsKind(type, booking.sessionCancelled),
+      cause,
+      at,
+    );
     const settings = await this.settings.get(booking.locationId, tx);
+    if (noticeEmailIsOn(type, settings, told.channel))
+      await this.queueEmail(tx, booking, type, cause.known ?? null);
+    return told;
+  }
+
+  private async queueEmail(
+    tx: Prisma.TransactionClient,
+    booking: NoticeBooking,
+    type: BookingClientNoticeType,
+    known: KnownBooking | null,
+  ): Promise<void> {
     switch (type) {
       case BookingClientNoticeType.CREATED:
-        if (settings.emailStaffCreated)
-          await this.emails.queueCreated(tx, booking);
-        await this.sms.queueEvent(tx, booking, SmsMessageKind.STAFF_CREATED);
-        return;
+        return this.emails.queueCreated(tx, booking);
       case BookingClientNoticeType.RESCHEDULED:
-        if (settings.emailStaffRescheduled)
-          await this.emails.queueStatus(tx, booking, 'RESCHEDULED', {
-            previousStartAt: known?.startAt ?? null,
-            previousServicesTotal: known?.total.toFixed(2) ?? null,
-          });
-        await this.sms.queueEvent(
-          tx,
-          booking,
-          SmsMessageKind.STAFF_RESCHEDULED,
-        );
-        return;
+        return this.emails.queueStatus(tx, booking, 'RESCHEDULED', {
+          previousStartAt: known?.startAt ?? null,
+          previousServicesTotal: known?.total.toFixed(2) ?? null,
+        });
       case BookingClientNoticeType.CANCELLED:
-        if (settings.emailStaffCancelled)
-          await this.emails.queueStatus(
-            tx,
-            booking,
-            booking.sessionCancelled ? 'SESSION_CANCELLED' : 'CANCELLED',
-            { cancellationReason: booking.cancellationReason },
-          );
-        await this.sms.queueEvent(
+        return this.emails.queueStatus(
           tx,
           booking,
-          booking.sessionCancelled
-            ? SmsMessageKind.SESSION_CANCELLED
-            : SmsMessageKind.STAFF_CANCELLED,
+          booking.sessionCancelled ? 'SESSION_CANCELLED' : 'CANCELLED',
+          { cancellationReason: booking.cancellationReason },
         );
-        return;
       case BookingClientNoticeType.STAFF_CHANGED:
-        if (settings.emailStaffRescheduled)
-          await this.emails.queueStatus(tx, booking, 'STAFF_CHANGED');
-        await this.sms.queueEvent(
-          tx,
-          booking,
-          SmsMessageKind.SESSION_STAFF_CHANGED,
-        );
-        return;
+        return this.emails.queueStatus(tx, booking, 'STAFF_CHANGED');
       case BookingClientNoticeType.WAITLIST_ENROLLED:
-        // SMS first: it is read sooner. Without it the email, without both the status by the link.
-        if (
-          !(await this.sms.queueEvent(
-            tx,
-            booking,
-            SmsMessageKind.WAITLIST_ENROLLED,
-          ))
-        )
-          await this.emails.queueStatus(tx, booking, 'WAITLIST_ENROLLED');
-        return;
+        return this.emails.queueStatus(tx, booking, 'WAITLIST_ENROLLED');
     }
+  }
+
+  /**
+   * At night only the bot tells a change, without a sound. The chat was there when the check was planned; without it now
+   * the client hears in the morning. A seat from the waitlist does not wait: the session is soon.
+   */
+  private async postponedTo(
+    tx: Prisma.TransactionClient,
+    booking: NoticeBooking,
+    type: BookingClientNoticeType,
+    known: KnownBooking | null,
+    at: Date,
+  ): Promise<Date | null> {
+    if (type === BookingClientNoticeType.WAITLIST_ENROLLED) return null;
+    const { timezone } = await this.locations.profile(booking.locationId, tx);
+    if (!isNight(at, timezone)) return null;
+    const channel = await this.messenger.channel(
+      booking,
+      noticeSmsKind(type, booking.sessionCancelled),
+      known,
+      at,
+      tx,
+    );
+    return channel === ClientNoticeChannel.TELEGRAM
+      ? null
+      : eventSendAt(at, timezone);
   }
 }

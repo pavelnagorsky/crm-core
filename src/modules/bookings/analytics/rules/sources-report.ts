@@ -26,7 +26,10 @@ export interface FunnelStepValue {
  * Conversion is the share of views that turned into a booking through a page or widget. A booking made through a
  * direct link has no view, so with fewer views than bookings the share would pass 100%: it is left out.
  */
-export function conversionPct(views: number | null, channelBookings: number): number | null {
+export function conversionPct(
+  views: number | null,
+  channelBookings: number,
+): number | null {
   if (views === null || views <= 0 || channelBookings > views) return null;
   return sharePct(channelBookings, views);
 }
@@ -81,20 +84,20 @@ export function periodSelects(
 }
 
 /**
- * The way to a visit: views, a service picked, a time picked, online bookings, completed ones.
+ * The way to a visit: views, a service picked, a time picked, bookings through a page or widget, completed ones.
  * `selects` is null for a period before the pages counted the select steps.
  */
 export function funnelSteps(
   views: number,
   selects: { service: number; slot: number } | null,
-  online: { bookings: number; came: number },
+  viaPages: { bookings: number; came: number },
 ): FunnelStepValue[] {
   return [
     { step: SourcesFunnelStep.PAGE_VIEW, count: views },
     { step: SourcesFunnelStep.SERVICE_SELECT, count: selects?.service ?? null },
     { step: SourcesFunnelStep.SLOT_SELECT, count: selects?.slot ?? null },
-    { step: SourcesFunnelStep.BOOKED, count: online.bookings },
-    { step: SourcesFunnelStep.CAME, count: online.came },
+    { step: SourcesFunnelStep.BOOKED, count: viaPages.bookings },
+    { step: SourcesFunnelStep.CAME, count: viaPages.came },
   ];
 }
 

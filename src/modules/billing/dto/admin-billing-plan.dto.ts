@@ -46,6 +46,12 @@ export class AdminBillingPlanDto {
   subscriptions: number;
 
   @ApiProperty({
+    description:
+      'Businesses on this plan that pay with money now, without the gifted days',
+  })
+  payingCount: number;
+
+  @ApiProperty({
     type: () => BillingPlanPriceDto,
     isArray: true,
     description: 'Versions in force now, one per country and period',
@@ -89,6 +95,7 @@ export class AdminBillingPlanDto {
         plan,
       ),
       subscriptions: value.subscriptions,
+      payingCount: value.payingCount,
       currentPrices: value.currentPrices.map(BillingPlanPriceDto.fromEntity),
       upcomingPrices: value.upcomingPrices.map(BillingPlanPriceDto.fromEntity),
       createdAt: plan.createdAt,

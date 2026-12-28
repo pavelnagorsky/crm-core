@@ -1,3 +1,4 @@
+import { ClientQuestionCard } from './client-question-card.interface.js';
 import { TelegramActionView } from './telegram-action-view.interface.js';
 import { TelegramCardText } from './telegram-card-text.interface.js';
 import { TelegramDayBooking } from './telegram-day-booking.interface.js';
@@ -17,6 +18,8 @@ export type TelegramScreen =
         /** «Написать нам»: only the card that asks for it. */
         supportUrl: string | null;
         freed: { location: string; day: string } | null;
+        /** Buttons in one row instead of «Открыть в Klendo». */
+        links: { label: string; url: string }[];
       };
     }
   | {
@@ -58,4 +61,5 @@ export type TelegramScreen =
   | { kind: 'action'; data: TelegramActionView }
   | { kind: 'answerStopped'; data: Record<string, never> }
   | { kind: 'answerFailed'; data: { request: string } }
+  | { kind: 'clientQuestion'; data: ClientQuestionCard }
   | { kind: 'replaced'; data: { account: string; url: string } };

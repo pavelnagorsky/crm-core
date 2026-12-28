@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { auditActorFromToken } from '../../../audit/utils/audit-actor-from-token.js';
 import { BookingsFacade } from '../../../bookings/bookings.facade.js';
 import { StaffUpdateBookingStatusDto } from '../../../bookings/dto/staff-booking-versioned.dto.js';
+import { NO_NOTICE, channelText } from '../../format/client-notice-text.js';
 import { BookingStatus } from '@prisma/client';
 import { BookingWithItems } from '../../../bookings/interfaces/booking-with-items.interface.js';
 import { atShownVersion } from '../../../bookings/rules/at-shown-version.rules.js';
@@ -74,7 +75,7 @@ export class ConfirmBookingTool implements AssistantTool<Input> {
         ...this.support.facts(current, location, ctx.now),
         changes: [],
         quote: null,
-        notice: this.told(current.status, confirmed, ctx.now),
+        notice: await this.told(current.status, confirmed, ctx.now),
         confirm: [{ label: 'Подтвердить', danger: false }],
         drop: 'Не сейчас',
         other: null,
@@ -103,7 +104,7 @@ export class ConfirmBookingTool implements AssistantTool<Input> {
       booking,
       location,
       ctx.now,
-      this.told(current.status, booking, ctx.now),
+      await this.told(current.status, booking, ctx.now),
     );
   }
 
@@ -144,13 +145,15 @@ export class ConfirmBookingTool implements AssistantTool<Input> {
     return { location, current, dto };
   }
 
-  private told(
+  private async told(
     before: BookingStatus,
     booking: BookingWithItems,
     now: Date,
-  ): string {
-    return this.notices.confirmationIsTold(before, booking, now)
-      ? 'Клиент получит подтверждение: письмо или SMS, как настроено в филиале.'
-      : 'Клиенту уведомление не уйдёт.';
+  ): Promise<string> {
+    if (!this.notices.confirmationIsTold(before, booking, now))
+      return NO_NOTICE;
+    const channel = await this.notices.confirmationChannel(booking, now);
+    if (!channel && !booking.clientEmail) return NO_NOTICE;
+    return `Клиент получит подтверждение ${channelText(channel)}.`;
   }
 }

@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { BillingPlanStatus, BillingSettings } from '@prisma/client';
+import {
+  BillingPlanStatus,
+  BillingSettings,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { SUBSCRIPTION_STATE_CACHE } from '../../cache/subscription-state.cache.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
@@ -35,7 +39,10 @@ export class SubscriptionAccessService {
       async () => {
         const [subscription, pendingPayment] = await Promise.all([
           this.subscriptions.findByBrand(brandId),
-          this.payments.findPendingByBrand(brandId),
+          this.payments.findPendingByBrand(
+            brandId,
+            SubscriptionPaymentPurpose.PLAN,
+          ),
         ]);
         return { subscription, pendingPayment };
       },

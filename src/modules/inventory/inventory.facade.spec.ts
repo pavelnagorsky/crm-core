@@ -42,6 +42,7 @@ function document(status: InventoryDocumentStatus): InventoryDocumentWithItems {
     type: InventoryDocumentType.WRITE_OFF,
     status,
     occurredAt: now,
+    idempotencyKey: null,
     reference: null,
     supplierName: null,
     reason: 'Damaged',

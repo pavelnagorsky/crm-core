@@ -2,6 +2,8 @@
 export interface StaffNotificationAccess {
   /** `booking` read: every booking; `booking.own` read: their own; null: no bookings. */
   bookings: 'ALL' | 'OWN' | null;
+  /** `booking` write: leads every booking of the location, answers its clients. */
+  manageBookings: boolean;
   /** `location.settings` write: can fix the location's SMS connection. */
   manageSettings: boolean;
   /** `inventory` read: sees the stock of the location. */

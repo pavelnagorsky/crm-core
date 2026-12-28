@@ -1,0 +1,160 @@
+{
+  "slug": "color-bar-minsk",
+  "name": "COLOR BAR",
+  "logo": "logo.png",
+  "cover": "cover.jpg",
+  "source": "https://colorbar.minsk.by/",
+  "invented": [
+    "длительность услуг и описания",
+    "имена, описания, график и проценты мастеров",
+    "цены топ-мастера на волосы и ногти",
+    "комплексы, товары, поставщики",
+    "сертификат, абонемент, бонусы, промокод и вечерняя акция",
+    "фото услуг и обложка (свободные картинки, на сайте подходящих нет)",
+    "клиенты, записи, продажи, отзывы, зарплата"
+  ],
+  "location": {
+    "name": "COLOR BAR на Богдановича",
+    "countryCode": "BY",
+    "currency": "BYN",
+    "timezone": "Europe/Minsk",
+    "businessType": "BEAUTY_SALON",
+    "city": "Минск",
+    "addressLine": "ул. М. Богдановича, 132, ТЦ ProStore, 2 этаж",
+    "slotIntervalMinutes": 15,
+    "advanceBookingWindowDays": 30,
+    "minimumBookingNoticeMinutes": 60,
+    "reviewsEnabled": true
+  },
+  "hours": [
+    { "weekday": 1, "open": "10:00", "close": "21:00" },
+    { "weekday": 2, "open": "10:00", "close": "21:00" },
+    { "weekday": 3, "open": "10:00", "close": "21:00" },
+    { "weekday": 4, "open": "10:00", "close": "21:00" },
+    { "weekday": 5, "open": "10:00", "close": "21:00" },
+    { "weekday": 6, "open": "10:00", "close": "21:00" },
+    { "weekday": 7, "open": "10:00", "close": "19:00" }
+  ],
+  "priceLevels": ["Мастер", "Топ-мастер"],
+  "serviceCategories": ["Стрижки и укладки", "Окрашивание", "Уход за волосами", "Маникюр", "Педикюр", "Брови и ресницы"],
+  "services": [
+    { "key": "cut-short", "title": "Стрижка женская, короткий волос", "category": "Стрижки и укладки", "description": "Консультация, мытьё головы, стрижка и сушка по форме.", "price": "60.00", "levelPrices": { "Топ-мастер": "70.00" }, "duration": 60, "weight": 8, "gender": "FEMALE", "image": "cut.jpg" },
+    { "key": "cut-medium", "title": "Стрижка женская, средний волос", "category": "Стрижки и укладки", "description": "Консультация, мытьё головы, стрижка и сушка по форме.", "price": "70.00", "levelPrices": { "Топ-мастер": "80.00" }, "duration": 60, "weight": 14, "gender": "FEMALE" },
+    { "key": "cut-long", "title": "Стрижка женская, длинный волос", "category": "Стрижки и укладки", "description": "Консультация, мытьё головы, стрижка и сушка по форме.", "price": "80.00", "levelPrices": { "Топ-мастер": "90.00" }, "duration": 75, "weight": 8, "gender": "FEMALE" },
+    { "key": "cut-male", "title": "Стрижка мужская", "category": "Стрижки и укладки", "description": "Стрижка машинкой и ножницами, мытьё головы и укладка.", "price": "50.00", "duration": 45, "weight": 16, "gender": "MALE", "image": "cut-male.jpg" },
+    { "key": "cut-kid", "title": "Стрижка детская до 7 лет", "category": "Стрижки и укладки", "description": "Спокойно и без спешки, для мальчиков и девочек.", "price": "40.00", "duration": 30, "weight": 3 },
+    { "key": "styling-medium", "title": "Укладка простая, средний волос", "category": "Стрижки и укладки", "description": "Мытьё головы и укладка феном.", "price": "80.00", "duration": 45, "weight": 4, "gender": "FEMALE", "image": "styling.jpg" },
+    { "key": "styling-evening", "title": "Укладка вечерняя на Dyson, средний волос", "category": "Стрижки и укладки", "description": "Локоны или выпрямление, держится весь вечер.", "price": "150.00", "duration": 75, "weight": 3, "gender": "FEMALE" },
+    { "key": "roots", "title": "Окрашивание корней Shot", "category": "Окрашивание", "description": "Закрашиваем отросшие корни в тон длины.", "price": "150.00", "levelPrices": { "Топ-мастер": "170.00" }, "duration": 90, "weight": 9, "gender": "FEMALE" },
+    { "key": "toning", "title": "Тонирование Shot, средний волос", "category": "Окрашивание", "description": "Освежает цвет и добавляет блеск.", "price": "160.00", "levelPrices": { "Топ-мастер": "180.00" }, "duration": 90, "weight": 5, "gender": "FEMALE" },
+    { "key": "solid", "title": "Однотонное окрашивание Shot, средний волос", "category": "Окрашивание", "description": "Ровный цвет от корней до кончиков.", "price": "200.00", "levelPrices": { "Топ-мастер": "225.00" }, "duration": 120, "weight": 5, "gender": "FEMALE" },
+    { "key": "air-touch", "title": "Air Touch Shot, средний волос", "category": "Окрашивание", "description": "Мягкие переходы без резкой границы отросших корней.", "price": "450.00", "levelPrices": { "Топ-мастер": "490.00" }, "duration": 240, "weight": 2, "gender": "FEMALE", "image": "colour.jpg" },
+    { "key": "keratin", "title": "Восстановление Keratin Pro Shot, средний волос", "category": "Уход за волосами", "description": "Волосы гладкие и плотные уже после первой процедуры.", "price": "150.00", "duration": 60, "weight": 4, "gender": "FEMALE" },
+    { "key": "cold", "title": "Холодное восстановление Limba, средний волос", "category": "Уход за волосами", "description": "Уход для сухих и осветлённых волос.", "price": "160.00", "duration": 75, "weight": 3, "gender": "FEMALE" },
+    { "key": "mani", "title": "Маникюр женский", "category": "Маникюр", "description": "Обработка кутикулы, форма и крем для рук.", "price": "55.00", "duration": 45, "weight": 4, "gender": "FEMALE" },
+    { "key": "mani-gel", "title": "Комплекс: снятие + обработка + долговременное покрытие", "category": "Маникюр", "description": "Снимаем прежнее покрытие, делаем маникюр и красим в выбранный цвет.", "price": "80.00", "levelPrices": { "Топ-мастер": "90.00" }, "duration": 90, "weight": 22, "gender": "FEMALE", "image": "nails.jpg" },
+    { "key": "mani-strong", "title": "Комплекс: снятие + обработка + укрепление гелем + покрытие", "category": "Маникюр", "description": "Для тонких и ломких ногтей.", "price": "90.00", "levelPrices": { "Топ-мастер": "100.00" }, "duration": 105, "weight": 12, "gender": "FEMALE", "image": "nails-care.jpg" },
+    { "key": "mani-male", "title": "Маникюр мужской", "category": "Маникюр", "description": "Аккуратная форма и обработка кутикулы, без покрытия.", "price": "55.00", "duration": 45, "weight": 3, "gender": "MALE" },
+    { "key": "pedi", "title": "Педикюр женский", "category": "Педикюр", "description": "Обработка стоп и ногтей.", "price": "65.00", "duration": 60, "weight": 3, "gender": "FEMALE" },
+    { "key": "pedi-gel", "title": "Педикюр женский с долговременным покрытием", "category": "Педикюр", "description": "Обработка стоп и ногтей, покрытие держится до месяца.", "price": "85.00", "levelPrices": { "Топ-мастер": "95.00" }, "duration": 90, "weight": 9, "gender": "FEMALE" },
+    { "key": "brows", "title": "Коррекция + окрашивание бровей", "category": "Брови и ресницы", "description": "Подбираем форму и оттенок под лицо.", "price": "50.00", "duration": 45, "weight": 14, "gender": "FEMALE" },
+    { "key": "lami", "title": "Ламинирование ресниц", "category": "Брови и ресницы", "description": "Изгиб и цвет своих ресниц на 5-6 недель.", "price": "60.00", "duration": 60, "weight": 9, "gender": "FEMALE" },
+    { "key": "lash-classic", "title": "Классическое наращивание ресниц", "category": "Брови и ресницы", "description": "Одна ресница на одну свою, естественный вид.", "price": "70.00", "levelPrices": { "Топ-мастер": "100.00" }, "duration": 105, "weight": 6, "gender": "FEMALE" },
+    { "key": "lash-2d", "title": "Наращивание ресниц 2D", "category": "Брови и ресницы", "description": "Густые ресницы без тяжести.", "price": "80.00", "levelPrices": { "Топ-мастер": "120.00" }, "duration": 120, "weight": 7, "gender": "FEMALE" }
+  ],
+  "bundles": [
+    { "key": "cut-roots", "title": "Окрашивание корней + стрижка", "category": "Окрашивание", "description": "Освежаем цвет и форму за один визит.", "services": ["roots", "cut-medium"], "price": "205.00", "weight": 5, "gender": "FEMALE" },
+    { "key": "mani-pedi", "title": "Маникюр + педикюр с покрытием", "category": "Маникюр", "description": "Руки и ноги за один визит.", "services": ["mani-gel", "pedi-gel"], "price": "155.00", "weight": 6, "gender": "FEMALE" },
+    { "key": "brows-lami", "title": "Брови + ламинирование ресниц", "category": "Брови и ресницы", "description": "Взгляд готов за один визит.", "services": ["brows", "lami"], "price": "100.00", "weight": 7, "gender": "FEMALE" }
+  ],
+  "staff": [
+    { "key": "alina", "name": "Алина", "roleTitle": "Топ-стилист, колорист", "level": "Топ-мастер", "description": "Сложные окрашивания и мягкие переходы цвета.", "categories": ["Стрижки и укладки", "Окрашивание", "Уход за волосами"], "serviceCommissionPercent": "45.00", "load": 0.7, "rota": { "on": 2, "off": 2, "offset": 0 } },
+    { "key": "diana", "name": "Диана", "roleTitle": "Парикмахер-стилист", "level": "Мастер", "description": "Женские и мужские стрижки, окрашивание в один тон.", "categories": ["Стрижки и укладки", "Окрашивание", "Уход за волосами"], "load": 0.6, "rota": { "on": 2, "off": 2, "offset": 2 } },
+    { "key": "karina", "name": "Карина", "roleTitle": "Топ-мастер ногтевого сервиса", "level": "Топ-мастер", "description": "Ровное покрытие под кутикулу и сложный дизайн.", "categories": ["Маникюр", "Педикюр"], "serviceCommissionPercent": "45.00", "load": 0.74, "rota": { "on": 2, "off": 2, "offset": 1 } },
+    { "key": "polina", "name": "Полина", "roleTitle": "Мастер маникюра и педикюра", "level": "Мастер", "description": "Укрепляет тонкие ногти, работает быстро и аккуратно.", "categories": ["Маникюр", "Педикюр"], "payoutMethod": "BANK_TRANSFER", "load": 0.62, "rota": { "on": 2, "off": 2, "offset": 3 } },
+    { "key": "yana", "name": "Яна", "roleTitle": "Топ-мастер бровей и ресниц", "level": "Топ-мастер", "description": "Наращивание, ламинирование и форма бровей.", "categories": ["Брови и ресницы"], "serviceCommissionPercent": "45.00", "load": 0.6, "rota": { "weekdays": [2, 4, 5, 6, 7] } }
+  ],
+  "suppliers": [
+    { "name": "Бьюти Опт", "productCategories": ["Уход за волосами", "Стайлинг"] },
+    { "name": "Нейл Снаб", "productCategories": ["Руки и ногти"] }
+  ],
+  "productCategories": ["Уход за волосами", "Стайлинг", "Руки и ногти"],
+  "products": [
+    { "sku": "CB-SHAMPOO-250", "name": "Шампунь для окрашенных волос, 250 мл", "category": "Уход за волосами", "description": "Мягко моет и держит цвет.", "price": "46.00", "cost": "22.50", "box": 12, "weight": 9 },
+    { "sku": "CB-MASK-200", "name": "Маска для сухих волос, 200 мл", "category": "Уход за волосами", "description": "Питает длину, раз в неделю после шампуня.", "price": "54.00", "cost": "26.80", "box": 8, "weight": 7 },
+    { "sku": "CB-OIL-50", "name": "Масло для кончиков, 50 мл", "category": "Уход за волосами", "description": "Убирает пушистость, не утяжеляет.", "price": "42.00", "cost": "19.40", "box": 12, "weight": 8 },
+    { "sku": "CB-HEAT-150", "name": "Термозащитный спрей, 150 мл", "category": "Стайлинг", "description": "Защищает волосы от фена и утюжка.", "price": "44.00", "cost": "20.70", "box": 12, "weight": 6 },
+    { "sku": "CB-SPRAY-300", "name": "Лак сильной фиксации, 300 мл", "category": "Стайлинг", "description": "Держит укладку, легко вычёсывается.", "price": "38.00", "cost": "17.30", "box": 12, "weight": 4 },
+    { "sku": "CB-CUTICLE-15", "name": "Масло для кутикулы, 15 мл", "category": "Руки и ногти", "description": "С витамином Е, на каждый день.", "price": "16.00", "cost": "6.20", "box": 20, "weight": 10 },
+    { "sku": "CB-CREAM-75", "name": "Крем для рук, 75 мл", "category": "Руки и ногти", "description": "Быстро впитывается, без липкости.", "price": "22.00", "cost": "9.10", "box": 12, "weight": 6 },
+    { "sku": "CB-FILE", "name": "Пилка для ногтей", "category": "Руки и ногти", "description": "Для своих ногтей, 240 грит.", "price": "8.00", "cost": "2.60", "box": 30, "weight": 4 }
+  ],
+  "promotions": [
+    { "kind": "PROMOTION", "scenario": "NEW_CLIENTS", "scheduleType": "WEEKLY", "name": "Первый визит", "publicName": "Первый визит", "publicDescription": "Скидка 10% на первое посещение студии.", "channels": ["ONLINE", "ADMIN"], "clientFilter": "NEW", "valueType": "PERCENT", "value": "10", "appliesToAllServices": true, "enabled": true },
+    { "kind": "PROMOTION", "scenario": "HAPPY_HOURS", "scheduleType": "WEEKLY", "name": "Утро буднего дня", "publicName": "Утро буднего дня", "publicDescription": "Скидка 10% на утренние визиты с понедельника по четверг.", "channels": ["ONLINE", "ADMIN"], "valueType": "PERCENT", "value": "10", "weekdays": [1, 2, 3, 4], "intervals": [{ "start": "10:00", "end": "13:00" }], "appliesToAllServices": true, "enabled": true },
+    { "kind": "PROMOTION", "scenario": "PROMO_CODE", "scheduleType": "WEEKLY", "name": "Промокод COLOR", "publicName": "Скидка по промокоду", "channels": ["ONLINE", "ADMIN"], "promoCode": "COLOR", "valueType": "PERCENT", "value": "10", "appliesToAllServices": true, "enabled": true },
+    { "kind": "PROMOTION", "scenario": "CUSTOM", "scheduleType": "WEEKLY", "name": "Осенний уход", "publicName": "Осенний уход", "publicDescription": "Скидка 15% на восстановление волос.", "channels": ["ONLINE", "ADMIN"], "valueType": "PERCENT", "value": "15", "appliesToAllServices": false, "services": ["keratin", "cold"], "enabled": true, "months": { "from": 3, "to": 4 } }
+  ],
+  "certificates": [
+    { "name": "Подарок подруге", "amountType": "FIXED", "amount": "150", "validityValue": 3, "validityUnit": "MONTH", "forServices": true, "forProducts": true, "allLocations": true, "locationIds": [], "terms": "Действует на все услуги и товары.", "onSale": true }
+  ],
+  "abonements": [
+    { "name": "4 маникюра", "price": "290", "counterMode": "SHARED", "visits": 4, "service": "mani-gel", "everyDays": 21, "validityValue": 100, "validityUnit": "DAY", "startMode": "ON_SALE", "freezeMaxTimes": 1, "freezeMaxDays": 14, "onSale": true }
+  ],
+  "bonusProgram": {
+    "enabled": true, "maxPaymentPercent": 30, "bonusSpendScope": "SERVICES", "earnOnPrepaidSales": false, "expiryDays": 180,
+    "welcomeBonus": 0, "referralBonus": 0, "referralMonthlyLimit": 1,
+    "levels": [
+      { "name": "Гостья", "threshold": "0", "rewardType": "BONUS", "servicesPercent": "3", "productsPercent": "3" },
+      { "name": "Своя", "threshold": "400", "rewardType": "BONUS", "servicesPercent": "5", "productsPercent": "5" },
+      { "name": "Любимая", "threshold": "1000", "rewardType": "BONUS", "servicesPercent": "7", "productsPercent": "7" }
+    ]
+  },
+  "profile": {
+    "clientsBefore": 420,
+    "promoCode": "COLOR",
+    "femaleShare": 0.9,
+    "onlineShare": 0.58,
+    "notes": ["Как в прошлый раз", "Хочу нюдовый оттенок", "Могу опоздать минут на пять", "Нужен дизайн на двух ногтях", "Есть аллергия на резкие запахи", "Хочу обсудить цвет до начала"]
+  },
+  "page": {
+    "slug": "color-bar-minsk",
+    "title": "COLOR BAR",
+    "heading": "Студия красоты COLOR BAR",
+    "tagline": "Волосы, ногти, брови и ресницы в одном месте",
+    "metaTitle": "COLOR BAR в Минске - запись онлайн",
+    "metaDescription": "Окрашивание, стрижки, маникюр, педикюр, брови и ресницы. Выберите мастера и время онлайн.",
+    "paletteId": "SAND",
+    "headline": "Запишитесь онлайн",
+    "caption": "Выберите услугу, мастера и удобное время"
+  },
+  "reviews": {
+    "share": 0.025,
+    "texts": {
+      "5": [
+        "Результат отличный! {name} всё объяснила и сделала именно так, как мне хотелось.",
+        "Хожу сюда уже несколько месяцев. Всегда аккуратно и в приятной обстановке.",
+        "Первый визит, и теперь это моё место. Спасибо, {name}!",
+        "Онлайн-запись поздно вечером, а утром уже у мастера. Очень удобно.",
+        "Приняли точно по времени, угостили кофе. Результат выше ожиданий.",
+        "{name} - золотые руки. Подсказала, как ухаживать дома.",
+        "Всё чисто, красиво и без спешки. Рекомендую.",
+        "Место посоветовали друзья, и не зря. Следующий визит уже в календаре.",
+        "Удобно, что всё в одном месте: за один день можно успеть всё.",
+        "{name}, спасибо за терпение и вкус! Дома заметили сразу.",
+        "Цены понятные, никаких сюрпризов в конце. И делают на совесть."
+      ],
+      "4": [
+        "Результат отличный, но пришлось подождать минут десять.",
+        "Всё понравилось, только на выходные трудно найти время.",
+        "{name} - прекрасный мастер. В зале было немного шумно."
+      ],
+      "3": ["Сделали нормально, но дольше, чем обещали.", "Результат неплохой, хотелось немного другого."]
+    },
+    "replies": {
+      "5": ["Спасибо за тёплые слова! Ждём вас снова.", "Спасибо! Передадим мастеру, будет приятно.", "Рады, что вам понравилось!"],
+      "4": ["Спасибо за отзыв! Учтём замечание.", "Спасибо! Постараемся, чтобы ждать не приходилось."],
+      "3": ["Нам жаль, что так вышло. Напишите нам, бесплатно поправим."]
+    }
+  }
+}

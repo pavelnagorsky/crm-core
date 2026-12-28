@@ -56,7 +56,7 @@ export class BookingResponseDto {
     enum: BookingChannel,
     enumName: 'BookingChannel',
     description:
-      'Where the booking was made: public booking page, site widget or staff journal',
+      'Where the booking was made: public booking page, site widget, Telegram bot of the business or staff journal',
   })
   channel: BookingChannel;
 
@@ -168,8 +168,7 @@ export class BookingResponseDto {
   @ApiProperty({
     type: () => BookingClientNoticeDto,
     nullable: true,
-    description:
-      'A notice to the client (email and SMS) still waiting to go out',
+    description: 'A notice to the client still waiting to go out',
   })
   clientNotice: BookingClientNoticeDto | null;
 

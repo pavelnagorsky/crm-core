@@ -18,8 +18,10 @@ import { DomainEventInbox } from '../../domain-events/services/domain-event-inbo
 import { subjectVersionOf } from '../../domain-events/subject-version.js';
 import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
 import { CLIENT_BOOKING_NOTICE_QUEUE } from '../constants/client-notification-events.constants.js';
-import { noticeSendAt } from '../rules/booking-notice.rules.js';
+import { noticeCheckAt, noticeSendAt } from '../rules/booking-notice.rules.js';
 import { BookingNoticeService } from '../services/booking-notice.service.js';
+import { NoticeChats } from '../services/notice-chats.service.js';
+import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
 import { SmsLocationService } from '../services/sms-location.service.js';
 
 type Message = DomainEventMessage<{
@@ -39,7 +41,8 @@ const TOLD_BY_SERIES: readonly (BookingEventOrigin | undefined)[] = [
  * 4.4). It decides nothing about what to say: a change by staff only plans a check after the undo
  * window, and what the client is told is worked out then, from what they know and the booking as it
  * is (`BookingNoticeSender`). A change by the client tells us what they saw, which is what they
- * know now; so does a change that came with a whole series. Both are monotone, so the events may come in any order and more than once.
+ * know now; so does a change that came with a whole series, and a visit of an
+ * imported history: the client has lived through it, and a later change is compared with it. All are monotone, so the events may come in any order and more than once.
  */
 @Injectable()
 @DomainEventSubscriber(CLIENT_BOOKING_NOTICE_QUEUE)
@@ -49,6 +52,8 @@ export class BookingNoticeScheduler {
     private readonly inbox: DomainEventInbox,
     private readonly notices: BookingNoticeService,
     private readonly locations: SmsLocationService,
+    private readonly bookings: SmsBookingReader,
+    private readonly chats: NoticeChats,
   ) {}
 
   @OnDomainEvent(...BOOKING_STATE_EVENTS)
@@ -67,6 +72,7 @@ export class BookingNoticeScheduler {
         return;
       }
       if (
+        event.history ||
         event.actor.role === AuditActorRole.CLIENT ||
         TOLD_BY_SERIES.includes(origin)
       ) {
@@ -81,14 +87,26 @@ export class BookingNoticeScheduler {
       }
       if (!event.locationId || !timezone) return;
       const at = new Date(event.occurredAt);
-      await this.notices.planDue(
-        tx,
-        { id: bookingId, locationId: event.locationId },
-        // Nobody undoes the system's booking from the waitlist, and the session is soon.
-        origin === BookingEventOrigin.WAITLIST
-          ? at
-          : noticeSendAt(at, timezone),
-      );
+      const subject = { id: bookingId, locationId: event.locationId };
+      // Nobody undoes the system's booking from the waitlist, and the session is soon.
+      if (origin === BookingEventOrigin.WAITLIST)
+        return this.notices.planDue(tx, subject, at);
+      const soon = noticeCheckAt(at);
+      const morning = noticeSendAt(at, timezone);
+      return soon < morning && (await this.readsBot(tx, bookingId))
+        ? this.notices.planDue(tx, subject, soon, { insteadOf: morning })
+        : this.notices.planDue(tx, subject, morning);
     });
+  }
+
+  /** The bot of the salon wakes nobody: with its chat the client hears at night too. */
+  private async readsBot(
+    tx: Prisma.TransactionClient,
+    bookingId: string,
+  ): Promise<boolean> {
+    const booking = await this.bookings.findForNotice(bookingId, tx);
+    return (
+      booking !== null && (await this.chats.ofBooking(booking, tx)) !== null
+    );
   }
 }

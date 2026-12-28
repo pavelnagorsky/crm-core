@@ -1,6 +1,9 @@
 const regularExpressions = {
   // Telegram user id in the X-Bot-User header
   telegramUserId: /^\d{1,20}$/,
+  // <id of the bot>:<secret>
+  telegramBotToken: /^\d{5,20}:[\w-]{30,100}$/,
+  // A moment in a button of a bot, UTC to the minute, e.g. 202701021530
   requestId: /^[\w.-]{1,64}$/,
   slugPattern: /^[a-z0-9-]*$/,
   password: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[a-zA-Z\d]{8,}$/,
@@ -138,6 +141,9 @@ const regularExpressions = {
   openApiPathParam: /\{([^}]+)\}/g,
   // PKCE code_challenge and code_verifier (RFC 7636): 43-128 unreserved characters
   pkceValue: /^[A-Za-z0-9._~-]{43,128}$/,
+  // 32 bytes of a secret key as hex and as base64
+  secretKeyHex: /^[0-9a-fA-F]{64}$/,
+  secretKeyBase64: /^[A-Za-z0-9+/]{43}=?$/,
   // Trailing slashes of a URL or a domain
   trailingSlashes: /\/+$/,
   // A run of characters that are not letters or digits: splits text into words

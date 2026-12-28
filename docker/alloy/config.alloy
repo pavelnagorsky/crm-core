@@ -99,7 +99,11 @@ loki.write "default" {
 // "<domain>.access.log" (nginx "combined" format) and "<domain>.error.log". Never add a wider glob: the other
 // files belong to other projects.
 local.file_match "nginx_host" {
-  path_targets = [{ "__path__" = "/var/log/host-nginx/*klendo.by.*.log" }]
+  // Grafana's own domains are left out: its 502 must not raise «Сайт не работает».
+  path_targets = [{
+    "__path__"         = "/var/log/host-nginx/*klendo.by.*.log",
+    "__path_exclude__" = "/var/log/host-nginx/{grafana,stage-grafana}.klendo.by.*.log",
+  }]
 }
 
 // Labels: service, domain and log_type (access/error) from the file name. No path, no IP, no URL.

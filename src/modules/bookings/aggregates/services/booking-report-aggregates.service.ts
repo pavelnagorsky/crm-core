@@ -14,6 +14,8 @@ import { itemTotalsJoin, whereClause } from '../rules/booking-aggregate-sql.js';
 /** Days after which a lead time stops mattering: the report has an "over a week" bucket. */
 const LEAD_DAYS_CAP = 8;
 
+const VIA_PAGE = Prisma.sql`(b."bookingPageId" IS NOT NULL OR b."bookingWidgetId" IS NOT NULL)`;
+
 /** Bookings the report reads that no other aggregate answers: who made them, how early, and who cancels. */
 @Injectable()
 export class BookingReportAggregatesService {
@@ -23,7 +25,9 @@ export class BookingReportAggregatesService {
    * Bookings made in [from, to), by channel. Anchored on createdAt, like the traffic sources: a booking
    * counts when it was made, whatever its visit date.
    */
-  async createdByChannel(range: BookingReportRange): Promise<BookingChannelRow[]> {
+  async createdByChannel(
+    range: BookingReportRange,
+  ): Promise<BookingChannelRow[]> {
     const made = this.localTime('createdAt', range.timezone);
     const rows = await this.db.$queryRaw<
       Array<{
@@ -57,7 +61,7 @@ export class BookingReportAggregatesService {
     }));
   }
 
-  /** Bookings made in [from, to) through a booking page or widget, and what came of them. */
+  /** Bookings clients made themselves in [from, to), and what came of them. */
   async onlineTotals(range: BookingReportRange): Promise<OnlineBookingTotals> {
     const rows = await this.db.$queryRaw<
       Array<{
@@ -65,6 +69,8 @@ export class BookingReportAggregatesService {
         came: bigint;
         newClients: bigint;
         revenue: string;
+        pageBookings: bigint;
+        pageCame: bigint;
       }>
     >(
       Prisma.sql`
@@ -74,12 +80,14 @@ export class BookingReportAggregatesService {
                COALESCE(
                  SUM(item_totals.revenue) FILTER (WHERE b."status"::text = ${BookingStatus.COMPLETED}),
                  0
-               )::text AS revenue
+               )::text AS revenue,
+               COUNT(*) FILTER (WHERE ${VIA_PAGE})::bigint AS "pageBookings",
+               COUNT(*) FILTER (WHERE ${VIA_PAGE} AND b."status"::text = ${BookingStatus.COMPLETED})::bigint AS "pageCame"
         FROM "Booking" b
         LEFT JOIN "Client" c ON c."acquisitionBookingId" = b."id"
         ${itemTotalsJoin(range)}
         WHERE ${whereClause(range, undefined, 'createdAt')}
-          AND (b."bookingPageId" IS NOT NULL OR b."bookingWidgetId" IS NOT NULL)
+          AND (${VIA_PAGE} OR b."channel"::text = ${BookingChannel.BOT})
       `,
     );
     const row = rows[0];
@@ -88,6 +96,10 @@ export class BookingReportAggregatesService {
       came: Number(row?.came ?? 0),
       newClients: Number(row?.newClients ?? 0),
       revenue: MoneyUtils.decimal(row?.revenue ?? 0),
+      viaPages: {
+        bookings: Number(row?.pageBookings ?? 0),
+        came: Number(row?.pageCame ?? 0),
+      },
     };
   }
 
@@ -100,7 +112,12 @@ export class BookingReportAggregatesService {
     const made = this.localTime('createdAt', range.timezone);
     const days = Prisma.sql`GREATEST((${visit})::date - (${made})::date, 0)`;
     const rows = await this.db.$queryRaw<
-      Array<{ days: number; count: bigint; cancelled: bigint; totalDays: bigint }>
+      Array<{
+        days: number;
+        count: bigint;
+        cancelled: bigint;
+        totalDays: bigint;
+      }>
     >(
       Prisma.sql`
         SELECT LEAST(${days}, ${LEAD_DAYS_CAP})::int AS days,
@@ -121,7 +138,9 @@ export class BookingReportAggregatesService {
   }
 
   /** Who cancelled the visits starting in [from, to), and how many were cancelled late. */
-  async cancellations(range: BookingReportRange): Promise<BookingCancellationTotals> {
+  async cancellations(
+    range: BookingReportRange,
+  ): Promise<BookingCancellationTotals> {
     const rows = await this.db.$queryRaw<
       Array<{ byClient: bigint; bySalon: bigint; late: bigint }>
     >(
@@ -192,7 +211,10 @@ export class BookingReportAggregatesService {
   }
 
   /** `startAt` or `createdAt` (naive UTC `timestamp`) as the wall clock of the location. */
-  private localTime(column: 'startAt' | 'createdAt', timezone: string): Prisma.Sql {
+  private localTime(
+    column: 'startAt' | 'createdAt',
+    timezone: string,
+  ): Prisma.Sql {
     return Prisma.sql`((b.${Prisma.raw(`"${column}"`)} AT TIME ZONE 'UTC') AT TIME ZONE ${timezone})`;
   }
 }

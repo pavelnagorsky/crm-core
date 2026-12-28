@@ -39,7 +39,7 @@ import { StaffNotificationService } from '../services/staff-notification.service
  * pg-boss retries the event.
  */
 @Injectable()
-@DomainEventSubscriber(STAFF_NOTIFICATION_EVENTS_QUEUE)
+@DomainEventSubscriber(STAFF_NOTIFICATION_EVENTS_QUEUE, { skipsHistory: true })
 export class StaffNotificationsSubscriber implements OnModuleInit {
   private readonly logger = new Logger(StaffNotificationsSubscriber.name);
 

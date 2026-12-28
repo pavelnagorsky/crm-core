@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { actionNow } from '../../../../shared/time/action-clock.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { Prisma } from '@prisma/client';
@@ -92,7 +93,7 @@ export class BookingPaymentService {
         HttpStatus.BAD_REQUEST,
         { field: 'expectedProductTotal' },
       );
-    const now = new Date();
+    const now = actionNow();
     const { timezone } = await this.locations.getLocale(locationId);
     const payment = input.payment
       ? await this.planPayment(locationId, input.payment, timezone, now)

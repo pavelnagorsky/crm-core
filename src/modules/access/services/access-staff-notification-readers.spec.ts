@@ -112,6 +112,7 @@ describe('AccessService staff notification access', () => {
 
   const nothing = {
     bookings: null,
+    manageBookings: false,
     manageSettings: false,
     inventory: false,
     loyalty: false,
@@ -130,6 +131,7 @@ describe('AccessService staff notification access', () => {
     expect(Object.fromEntries(readers)).toEqual({
       owner: {
         bookings: 'ALL',
+        manageBookings: true,
         manageSettings: true,
         inventory: true,
         loyalty: true,

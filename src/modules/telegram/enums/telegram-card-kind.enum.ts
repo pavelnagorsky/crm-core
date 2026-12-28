@@ -8,4 +8,6 @@ export enum TelegramCardKind {
   DAY_SUMMARY = 'day-summary',
   /** The end of a request to the AI. */
   ASSISTANT = 'assistant',
+  /** A client of the salon's bot waits for a person: `sourceId` is the conversation. */
+  CLIENT_QUESTION = 'client-question',
 }

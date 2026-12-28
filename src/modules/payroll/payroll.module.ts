@@ -21,6 +21,7 @@ import { StaffPayrollSummaryService } from './periods/services/staff-payroll-sum
 import { PayrollSyncStatusService } from './periods/services/payroll-sync-status.service.js';
 import { PayrollFacade } from './payroll.facade.js';
 import { PayrollReportService } from './report/services/payroll-report.service.js';
+import { PayrollUsageService } from './periods/services/payroll-usage.service.js';
 
 @Module({
   imports: [StaffModule, LocationModule, ServiceCatalogModule, I18nModule],
@@ -45,7 +46,8 @@ import { PayrollReportService } from './report/services/payroll-report.service.j
     StaffPayrollSummaryService,
     PayrollReportService,
     PayrollFacade,
+    PayrollUsageService,
   ],
-  exports: [PayrollFacade],
+  exports: [PayrollFacade, PayrollUsageService],
 })
 export class PayrollModule {}

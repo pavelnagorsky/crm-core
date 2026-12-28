@@ -9,22 +9,27 @@ export const LEAD_TIME_BUCKETS: readonly LeadTimeBucket[] = [
   LeadTimeBucket.OVER_7,
 ];
 
+/** What the report calls a channel of guests; null - made in the cabinet. */
+const ONLINE_CHANNELS: Record<BookingChannel, BookingReportChannel | null> = {
+  [BookingChannel.PUBLIC_PAGE]: BookingReportChannel.PUBLIC_PAGE,
+  [BookingChannel.WIDGET]: BookingReportChannel.WIDGET,
+  [BookingChannel.BOT]: BookingReportChannel.BOT,
+  [BookingChannel.MANUAL]: null,
+};
+
 /** A cabinet booking is the master's own when the maker works on the visit, the administrator's otherwise. */
 export function reportChannel(
   channel: BookingChannel,
   byOwnStaff: boolean,
 ): BookingReportChannel {
-  if (channel === BookingChannel.PUBLIC_PAGE)
-    return BookingReportChannel.PUBLIC_PAGE;
-  if (channel === BookingChannel.WIDGET) return BookingReportChannel.WIDGET;
-  return byOwnStaff ? BookingReportChannel.STAFF : BookingReportChannel.ADMIN;
+  return (
+    ONLINE_CHANNELS[channel] ??
+    (byOwnStaff ? BookingReportChannel.STAFF : BookingReportChannel.ADMIN)
+  );
 }
 
 export function isOnline(channel: BookingReportChannel): boolean {
-  return (
-    channel === BookingReportChannel.PUBLIC_PAGE ||
-    channel === BookingReportChannel.WIDGET
-  );
+  return Object.values(ONLINE_CHANNELS).includes(channel);
 }
 
 export function leadTimeBucket(days: number): LeadTimeBucket {

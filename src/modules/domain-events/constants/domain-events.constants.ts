@@ -41,3 +41,7 @@ export const DOMAIN_EVENT_WORKER_POLLING_SECONDS = 0.5;
 
 export const ON_DOMAIN_EVENT = 'domain-events:on';
 export const DOMAIN_EVENT_SUBSCRIBER = 'domain-events:subscriber';
+export const DOMAIN_EVENT_SKIPS_HISTORY = 'domain-events:skips-history';
+
+/** Below the default 0: a subscriber queue takes live events first. */
+export const HISTORY_EVENT_PRIORITY = -1;

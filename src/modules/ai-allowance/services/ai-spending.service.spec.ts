@@ -1,4 +1,5 @@
-import { AiFeature, Prisma } from '@prisma/client';
+import { AiFeature, BillingSettings, Prisma } from '@prisma/client';
+import { AiCeilingStep } from '../enums/ai-ceiling-step.enum.js';
 import { AiSpendingService } from './ai-spending.service.js';
 
 const scope = { brandId: 'b', feature: AiFeature.TEAM_ASSISTANT };
@@ -19,7 +20,12 @@ function setup({ sum = null as string | null, first = true, limit = 10 } = {}) {
   const tryAcquire = vi.fn().mockResolvedValue(first);
   const service = new AiSpendingService(
     db as never,
-    { get: async () => ({ aiDailySpendingLimit: limit }) } as never,
+    {
+      get: async () => ({
+        aiDailySpendingLimit: limit,
+        aiClientDailySpendingLimit: 20,
+      }),
+    } as never,
     { publish } as never,
     { tryAcquire },
   );
@@ -77,4 +83,45 @@ describe('AiSpendingService', () => {
       });
     },
   );
+
+  describe('the AI for clients', () => {
+    const client = { brandId: 'b', feature: AiFeature.CLIENT_BOOKING };
+
+    it.each([
+      ['9.99', false, false],
+      ['10', false, true],
+      ['39.99', true, false],
+      ['40', true, true],
+    ])('spent %s of 20, paid %s: paused %s', async (sum, hasPaid, over) => {
+      const { service, db } = setup({ sum });
+      await expect(
+        service.isOver(client.feature, { hasPaid }, db as never, NOW),
+      ).resolves.toBe(over);
+    });
+
+    it('inside a transaction the limit is of its settings', async () => {
+      const { service, db } = setup({ sum: '10' });
+      const settings = { aiClientDailySpendingLimit: 5 } as BillingSettings;
+      await expect(
+        service.isOver(
+          client.feature,
+          { hasPaid: true, settings },
+          db as never,
+          NOW,
+        ),
+      ).resolves.toBe(true);
+    });
+
+    it.each([
+      ['9.99', []],
+      ['10', [AiCeilingStep.TRIALS_PAUSED]],
+      ['20', [AiCeilingStep.TRIALS_PAUSED, AiCeilingStep.LIMIT_REACHED]],
+    ])('spent %s: Klendo is told %j', async (sum, steps) => {
+      const { service, publish } = setup({ sum });
+      await service.record(client, spent, NOW);
+      expect(publish.mock.calls.map(([, , { data }]) => data.step)).toEqual(
+        steps,
+      );
+    });
+  });
 });

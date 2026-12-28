@@ -1,4 +1,6 @@
 import { BookingStatus, SmsReminderKind } from '@prisma/client';
+import { BookingReminderMoment } from '../interfaces/booking-reminder-moment.interface.js';
+import { ReminderChannelRule } from '../interfaces/reminder-channel-rule.interface.js';
 import { SmsReminderDue } from '../interfaces/sms-reminder-due.interface.js';
 import { SmsReminderRule } from '../interfaces/sms-reminder-rule.interface.js';
 import { reminderSendAt, wallTimeOnDay } from './sms-night.rules.js';
@@ -30,7 +32,12 @@ export function reminderDue(
 ): Date {
   if (rule.kind === SmsReminderKind.HOURS_BEFORE)
     return new Date(startAt.getTime() - (rule.hours ?? 0) * HOUR_MS);
-  return wallTimeOnDay(startAt, -(rule.days ?? 0), rule.time ?? '00:00', timezone);
+  return wallTimeOnDay(
+    startAt,
+    -(rule.days ?? 0),
+    rule.time ?? '00:00',
+    timezone,
+  );
 }
 
 /** One reminder per moment of a visit: a moved visit gets new keys, a repeated run does not. */
@@ -78,8 +85,20 @@ export function dueReminders(
 }
 
 /**
- * The next reminder still to send: the earliest of the schedule whose key is not in `skip` (keys of
- * this booking already sent or given up). A moment already past comes out too: it goes at once.
+ * Of the due ones, those from the planned reminder on. A moment that was past before anything was planned (the visit
+ * was moved closer, the salon added a reminder) is not made up for. An unknown key: the plan is out of date.
+ */
+export function fromPlanned(
+  due: SmsReminderDue[],
+  plannedKey: string,
+): SmsReminderDue[] {
+  const first = due.findIndex(({ reminderKey: key }) => key === plannedKey);
+  return first < 0 ? [] : due.slice(first);
+}
+
+/**
+ * The next reminder to plan: the earliest one ahead whose key is not in `skip` (keys of this booking already sent or
+ * given up).
  */
 export function nextReminder(
   booking: { startAt: Date; createdAt: Date },
@@ -91,9 +110,25 @@ export function nextReminder(
   if (booking.startAt <= now) return null;
   return (
     reminderSchedule(booking, rules, timezone).find(
-      (reminder) => !skip.has(reminder.reminderKey),
+      (reminder) => reminder.sendAt > now && !skip.has(reminder.reminderKey),
     ) ?? null
   );
+}
+
+/** The channels a reminder goes by: those of every rule that falls on its moment. */
+export function withChannels(
+  reminder: SmsReminderDue,
+  booking: { startAt: Date; createdAt: Date },
+  rules: ReminderChannelRule[],
+  timezone: string,
+): BookingReminderMoment {
+  const isOn = (channel: 'enabled' | 'telegram') =>
+    reminderSchedule(
+      booking,
+      rules.filter((rule) => rule[channel]),
+      timezone,
+    ).some(({ reminderKey: key }) => key === reminder.reminderKey);
+  return { ...reminder, sms: isOn('enabled'), telegram: isOn('telegram') };
 }
 
 /** Two rules that remind at the same moment. */

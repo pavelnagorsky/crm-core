@@ -12,6 +12,8 @@ export interface StaffNotificationAudience<TSource, TEvent> {
   toAll?: boolean;
   /** Everyone whose access passes, whatever their scope. */
   byAccess?: (access: StaffNotificationAccess) => boolean;
+  /** Nobody of them wants the topic: the owners of the brand get it whatever their settings. */
+  ownersWhenNobody?: boolean;
   /** People the event names; any access where the row is shown. */
   named?: StaffNotificationNamedAudience<TSource, TEvent>;
 }

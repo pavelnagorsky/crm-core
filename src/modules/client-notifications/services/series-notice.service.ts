@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, SmsMessageKind } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
 import { capitalizeTerm } from '../../location/terms/rules/location-terms.rules.js';
 import { GroupSeriesNotification } from '../../notifications/messages/group-series.notification.js';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
@@ -12,8 +13,11 @@ import { SeriesNotice } from '../interfaces/series-notice.interface.js';
 import { SmsSeriesKind } from '../interfaces/sms-series-kind.interface.js';
 import { seriesDaysLong } from '../rules/series-schedule.rules.js';
 import { composeSeriesSms } from '../rules/series-sms-compose.rules.js';
-import { eventSendAt } from '../rules/sms-night.rules.js';
+import { SERIES_MESSAGE_KINDS } from '../telegram/constants/series-message-kinds.constants.js';
+import { SeriesMessagePayload } from '../telegram/interfaces/series-message-payload.interface.js';
+import { eventSendAt, isNight } from '../rules/sms-night.rules.js';
 import { ClientNotificationSettingsService } from './client-notification-settings.service.js';
+import { NoticeChats } from './notice-chats.service.js';
 import { SmsLocationService } from './sms-location.service.js';
 import { SmsOutboxService } from './sms-outbox.service.js';
 import { SmsReadyConnectionService } from './sms-ready-connection.service.js';
@@ -26,7 +30,7 @@ const EMAIL_TOGGLES = {
   [SmsMessageKind.SERIES_LEFT]: 'emailStaffCancelled',
 } as const satisfies Record<SmsSeriesKind, keyof ClientNotificationsRow>;
 
-/** The SMS and the email about a series to one client, queued in the transaction of the event. */
+/** The message (the bot of the salon, else SMS) and the email about a series to one client, queued in the transaction of the event. */
 @Injectable()
 export class SeriesNoticeService {
   constructor(
@@ -35,33 +39,78 @@ export class SeriesNoticeService {
     private readonly locations: SmsLocationService,
     private readonly outbox: SmsOutboxService,
     private readonly notifications: NotificationsService,
+    private readonly chats: NoticeChats,
+    private readonly bot: ClientBotMessages,
   ) {}
 
+  /** `cause` names the event once for a client. The job of the message delivers it. */
   async queue(
+    tx: Prisma.TransactionClient,
+    notice: SeriesNotice,
+    client: SeriesNoticeClient,
+    cause: string,
+  ): Promise<void> {
+    const settings = await this.settings.get(notice.locationId, tx);
+    if (client.email && settings[EMAIL_TOGGLES[notice.kind]]) {
+      const { email } = await this.locations.bookingPage(notice.locationId, tx);
+      await this.queueEmail(tx, notice, client, client.email, email);
+    }
+    const { telegram } = smsEventSetting(notice.kind);
+    const chat =
+      telegram && settings[telegram]
+        ? await this.chats.ofClient(notice.locationId, client, tx)
+        : null;
+    if (chat) await this.queueToBot(tx, notice, client, chat.id, cause);
+    else await this.queueSms(tx, notice, client);
+  }
+
+  private async queueToBot(
+    tx: Prisma.TransactionClient,
+    notice: SeriesNotice,
+    client: SeriesNoticeClient,
+    chatId: string,
+    cause: string,
+  ): Promise<void> {
+    const now = new Date();
+    const { timezone } = await this.locations.profile(notice.locationId, tx);
+    const kind = SERIES_MESSAGE_KINDS[notice.kind];
+    await this.bot.queue(
+      {
+        chatId,
+        kind,
+        payload: {
+          seriesId: notice.seriesId,
+          clientId: client.id,
+          fromStartAt: notice.fromStartAt.toISOString(),
+          reason: notice.reason,
+        } satisfies SeriesMessagePayload,
+        dedupeKey: `${cause}:${kind}:${client.id}`,
+        silent: isNight(now, timezone),
+      },
+      tx,
+      now,
+    );
+  }
+
+  /** The SMS alone, when it is on. A night one waits for 9:00. */
+  async queueSms(
     tx: Prisma.TransactionClient,
     notice: SeriesNotice,
     client: SeriesNoticeClient,
   ): Promise<void> {
     const settings = await this.settings.get(notice.locationId, tx);
-    const link = await this.locations.bookingPage(notice.locationId, tx);
-    if (settings[smsEventSetting(notice.kind).toggle])
-      await this.queueSms(tx, notice, client, settings, link.sms);
-    if (client.email && settings[EMAIL_TOGGLES[notice.kind]])
-      await this.queueEmail(tx, notice, client, client.email, link.email);
-  }
-
-  /** A night SMS waits for 9:00. */
-  private async queueSms(
-    tx: Prisma.TransactionClient,
-    notice: SeriesNotice,
-    client: SeriesNoticeClient,
-    settings: ClientNotificationsRow,
-    link: string,
-  ): Promise<void> {
+    if (!settings[smsEventSetting(notice.kind).toggle]) return;
+    const { sms: link } = await this.locations.bookingPage(
+      notice.locationId,
+      tx,
+    );
     const phone = client.phone?.trim();
     const connection = await this.connections.find(notice.locationId, tx);
     if (!phone || !connection) return;
-    const { salon, timezone } = await this.locations.profile(notice.locationId, tx);
+    const { salon, timezone } = await this.locations.profile(
+      notice.locationId,
+      tx,
+    );
     const setting = smsEventSetting(notice.kind);
     await this.outbox.enqueue(
       composeSeriesSms({
@@ -87,7 +136,10 @@ export class SeriesNoticeService {
     to: string,
     link: string | null,
   ): Promise<void> {
-    const { terms, timezone } = await this.locations.profile(notice.locationId, tx);
+    const { terms, timezone } = await this.locations.profile(
+      notice.locationId,
+      tx,
+    );
     await this.notifications.enqueue(
       new GroupSeriesNotification(to, {
         variant: notice.kind,

@@ -1,4 +1,8 @@
-import { Prisma, SubscriptionPayment } from '@prisma/client';
+import {
+  Prisma,
+  SubscriptionPayment,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { SubscriptionEmailData } from '../../notifications/interfaces/subscription-email-data.interface.js';
 import { PaymentReference } from '../compute/payment-reference.js';
@@ -20,7 +24,10 @@ export class BillingEmailFormat {
       timezone,
       actionLink,
       paymentNumber: PaymentReference.format(payment.number),
+      variant:
+        payment.purpose === SubscriptionPaymentPurpose.PLAN ? undefined : 'AI',
       planName: payment.planName,
+      dialogs: payment.addonDialogs,
       billingPeriod: payment.billingPeriod,
       amount: BillingEmailFormat.money(payment.amount, payment.currency),
     };

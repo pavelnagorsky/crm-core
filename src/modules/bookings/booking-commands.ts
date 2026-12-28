@@ -22,6 +22,7 @@ import { BookingCreationRequest } from './interfaces/booking-creation-request.in
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
 import { ManualCreateOptions } from './interfaces/manual-create-options.interface.js';
 import { MemberSeat } from './interfaces/member-seat.interface.js';
+import { TrustedBookingGuest } from './interfaces/trusted-booking-guest.interface.js';
 import { WaitlistSeat } from './interfaces/waitlist-seat.interface.js';
 import { WaitlistStaffEnrollment } from './interfaces/waitlist-staff-enrollment.interface.js';
 import { PreparedBookingCreate } from './interfaces/prepared-booking-create.interface.js';
@@ -75,7 +76,8 @@ export class BookingCommands {
         HttpStatus.BAD_REQUEST,
       );
     await this.assertOnlineBookingOpen(locationId);
-    await this.rateLimiter.assertAllowed(dto.phone, context.ip);
+    if (!context.trusted)
+      await this.rateLimiter.assertAllowed(dto.phone, context.ip);
     const request: BookingCreationRequest = {
       idempotencyKey: dto.idempotencyKey.toLowerCase(),
       creationRequestHash: bookingRequestHash(locationId, dto, attribution),
@@ -85,16 +87,7 @@ export class BookingCommands {
     if (replay) return replay;
     const { booking, created } = await this.prepareAndWrite(
       locationId,
-      {
-        attribution,
-        traffic,
-        actor: null,
-        dto,
-        paymentPlan: null,
-        canOverridePrice: false,
-        ip: context.ip,
-        phoneToken: context.phoneToken,
-      },
+      this.publicInput(dto, attribution, traffic, context),
       request,
     );
     if (created)
@@ -102,6 +95,27 @@ export class BookingCommands {
         `booking created (public): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} startAt=${booking.startAt.toISOString()}`,
       );
     return booking;
+  }
+
+  /**
+   * What `createPublic` would write for a guest of the bot now, or the error it would throw. The total is what they
+   * will agree to, so `expectedTotal` is not looked at. The limits of a person are checked only by the booking.
+   */
+  async draftPublic(
+    locationId: string,
+    dto: PublicCreateBookingDto,
+    attribution: ResolvedBookingChannel,
+    traffic: ClassifiedTraffic,
+    trusted: TrustedBookingGuest,
+  ): Promise<BookingCreateDraft> {
+    await this.assertOnlineBookingOpen(locationId);
+    return this.draft(locationId, {
+      ...this.publicInput(dto, attribution, traffic, {
+        ip: 'unknown',
+        trusted,
+      }),
+      isDraft: true,
+    });
   }
 
   /** A booking from the cabinet; the idempotency key is optional. */
@@ -178,20 +192,24 @@ export class BookingCommands {
    * What `createManual` would write now, in memory, or the error it would throw: the same preparation and the checks of
    * the transaction without its locks. Nothing is written. Payment and products are not looked at.
    */
-  async draftManual(
+  draftManual(
     locationId: string,
     dto: ManualCreateBookingDto,
     actor: AuditActor,
     options: ManualCreateOptions,
   ): Promise<BookingCreateDraft> {
-    const prepared = await this.preparation.prepare(
-      locationId,
-      this.manualInput(dto, actor, options, null),
-    );
+    return this.draft(locationId, this.manualInput(dto, actor, options, null));
+  }
+
+  private async draft(
+    locationId: string,
+    input: BookingCreateInput,
+  ): Promise<BookingCreateDraft> {
+    const prepared = await this.preparation.prepare(locationId, input);
     await this.guards.checkSeats(this.db, prepared);
     const { startAt, endAt, status, notifyClient, session } = prepared;
     const client = prepared.client.known;
-    const { items } = prepared.scheduled;
+    const { items, promoCode } = prepared.scheduled;
     return {
       locationId,
       client,
@@ -201,11 +219,31 @@ export class BookingCommands {
       endAt,
       status,
       notifyClient,
-      createdByUserId: actor.id ?? null,
+      createdByUserId: input.actor?.id ?? null,
       fromWaitlist: false,
       groupSessionId: session?.id ?? null,
       items,
       total: recountedServices(null, items, null).total,
+      promoCode,
+    };
+  }
+
+  private publicInput(
+    dto: PublicCreateBookingDto,
+    attribution: ResolvedBookingChannel,
+    traffic: ClassifiedTraffic,
+    context: PublicBookingRequestContext,
+  ): BookingCreateInput {
+    return {
+      attribution,
+      traffic,
+      actor: null,
+      dto,
+      paymentPlan: null,
+      canOverridePrice: false,
+      ip: context.ip,
+      phoneToken: context.phoneToken,
+      trusted: context.trusted,
     };
   }
 

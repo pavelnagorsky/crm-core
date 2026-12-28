@@ -10,10 +10,10 @@ Workflow: `.github/workflows/deploy.yml`.
 
 ## Как работает
 
-1. `checks` и `image` идут параллельно. `checks`: `prisma validate`, lint, typecheck, тесты, сборка.
+1. `checks`, `tests` и `image` идут параллельно. `checks`: `prisma validate`, lint, typecheck, сборка. `tests`: юнит-тесты, четыре части на своих машинах.
    `image`: собирает образы и кладёт в GHCR: `ghcr.io/pavelnagorsky/crm-core:<sha>` (runtime) и
    `:<sha>-migrate` (Prisma CLI для миграций).
-2. `deploy` (после обоих): rsync копирует на сервер `compose.yaml`, `docker/` и `scripts/deploy/`,
+2. `deploy` (после всех): rsync копирует на сервер `compose.yaml`, `docker/` и `scripts/deploy/`,
    затем по SSH запускает `scripts/deploy/deploy.sh`. Сервер ничего не собирает, только скачивает образы.
 3. `deploy.sh`: скачивает образы (вход в GHCR токеном этого запуска, во временный docker config),
    применяет миграции, поднимает инфраструктуру, перечитывает конфиг `lb`, без простоя заменяет
@@ -40,10 +40,10 @@ IMAGE_TAG=<sha> bash scripts/deploy/deploy.sh
 | Сервис | Назначение |
 | --- | --- |
 | `api` | HTTP API (`APP_ROLE=api`, без кронов). Число реплик - `API_REPLICAS` в `.env` сервера (стейдж - 1, прод - 2-3). `lb` находит все реплики по DNS-имени `api` |
-| `worker` | Кроны (`APP_ROLE=worker`), тот же образ |
+| `worker` | Кроны (`APP_ROLE=worker`), тот же образ. Историю активности бизнесов для админки заполняет сам при первом запуске |
 | `lb` | nginx, балансировщик на `127.0.0.1:${APP_PORT:-3000}`; лимиты по IP; хостовый nginx (TLS) проксирует на него |
 | `redis` | Кэш, счётчики rate limit, блокировки кронов |
-| `loki`, `alloy`, `grafana`, `prometheus`, экспортеры | Логи, метрики и алерты (Grafana на `127.0.0.1:3200`, только через SSH-туннель; письма-алерты - `ALERT_EMAIL`). `alloy` читает и логи хостового nginx из `/var/www/httpd-logs` ([логи](logging.md)) |
+| `loki`, `alloy`, `grafana`, `prometheus`, экспортеры | Логи, метрики и алерты (Grafana на `127.0.0.1:3200`; снаружи - SSH-туннель или поддомен на хостовом nginx, [логи](logging.md); письма-алерты - `ALERT_EMAIL`). `alloy` читает и логи хостового nginx из `/var/www/httpd-logs` ([логи](logging.md)) |
 | `node-exporter`, `cadvisor` | Диск, память сервера и контейнеров для алертов (профиль `host-metrics`): [метрики](metrics.md) |
 | `migrate` | Одноразовый: применяет миграции |
 | `postgres` | Только локально (профиль `local`); на сервере БД снаружи, адрес в `DOCKER_DATABASE_URL` |
@@ -61,7 +61,10 @@ IMAGE_TAG=<sha> bash scripts/deploy/deploy.sh
 Telegram-бот команды (репозиторий `klendo-bots`) работает рядом своим compose-проектом. Общая с ним сеть - `BOTS_NETWORK` из
 `.env` (`klendo-bots-stage`), в ней только `api` (имя `klendo-api`), `worker` и бот. Redis и остальное боту не видны. Сеть
 создаёт этот `compose.yaml`, поэтому ядро выкатывается первым. Переменные `TELEGRAM_BOT_KEY`, `BOT_OUTBOX_KEY`,
-`BOT_OUTBOX_URL`, `TELEGRAM_BOT_USERNAME` - все четыре или ни одной, иначе приложение не стартует. Выкладка бота:
+`BOT_OUTBOX_URL`, `TELEGRAM_BOT_USERNAME` - все четыре или ни одной, иначе приложение не стартует. Боты салонов для клиентов -
+второй процесс того же репозитория, `client-bot`: `CLIENT_BOT_KEY`, `CLIENT_BOT_OUTBOX_KEY`, `CLIENT_BOT_OUTBOX_URL`,
+`CLIENT_BOT_TOKENS_KEY`, `TEAM_BOT_MANAGED_URL` - все пять или ни одной, и только вместе с ботом команды. Без них раздела
+«Telegram-бот» в кабинете нет. `CLIENT_BOT_TOKENS_KEY` не менять: каждому владельцу придётся подключать бота заново. Выкладка:
 `klendo-bots/docs/deployment.md`.
 
 ## Сервер стейджа
@@ -113,7 +116,10 @@ Compose читает только `.env` в каталоге проекта. К�
 
 | Переменная | Назначение |
 | --- | --- |
-| `ALERT_EMAIL` | адрес писем-алертов Grafana (несколько - через `;`); пустая - письма не уходят. SMTP тот же, что у приложения |
+| `ALERT_EMAIL` | адрес писем-алертов Grafana (несколько - через `;`); пустая - писем нет. SMTP тот же, что у приложения |
+| `ALERT_TELEGRAM_BOT_TOKEN`, `ALERT_TELEGRAM_CHAT_ID` | бот и чат для тех же алертов ([метрики](metrics.md)); пустые - в Telegram не уходят |
+| `GRAFANA_PUBLIC_URL` | адрес Grafana на поддомене; пустой - открыта только через SSH-туннель ([логи](logging.md)) |
+| `GRAFANA_API_TOKEN` | токен Viewer для страницы «Состояние системы»; без него она показывает «Нет данных» ([логи](logging.md)) |
 | `DOMAIN` | уже есть; его хост (`stage.klendo.by`) открывает тему каждого письма-алерта |
 | `COMPOSE_PROFILES` | профили через запятую: `backup` (бэкапы), `host-metrics` (`node-exporter`, `cadvisor`; алерты диска и памяти). Пример: `backup,host-metrics` |
 

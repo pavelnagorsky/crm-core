@@ -6,6 +6,7 @@ import {
   Prisma,
   ProductUnit,
 } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
@@ -46,8 +47,8 @@ export class OrderDraftService {
     const location = await this.locations.findById(locationId, tx);
     const occurredAt = dto.occurredAt
       ? new Date(dto.occurredAt)
-      : (existing?.occurredAt ?? new Date());
-    if (occurredAt.getTime() > Date.now()) {
+      : (existing?.occurredAt ?? actionNow());
+    if (occurredAt.getTime() > actionNow().getTime()) {
       throw new AppException(
         ErrorCode.ORDER_FUTURE_DATE,
         HttpStatus.BAD_REQUEST,

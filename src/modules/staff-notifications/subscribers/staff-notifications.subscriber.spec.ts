@@ -25,6 +25,7 @@ function booking(staffUserId: string | null): StaffNoticeBooking {
     locationId: 'loc',
     status: BookingStatus.CONFIRMED,
     deleted: false,
+    viaBot: false,
     startAt: START,
     endAt: END,
     clientFirstName: 'Анна',
@@ -86,6 +87,7 @@ function access(
 ): StaffNotificationAccess {
   return {
     bookings: null,
+    manageBookings: false,
     manageSettings: false,
     inventory: false,
     loyalty: false,
@@ -104,6 +106,7 @@ const READERS = new Map([
     'irina',
     access({
       bookings: 'ALL',
+      manageBookings: true,
       manageSettings: true,
       inventory: true,
       loyalty: true,
@@ -116,6 +119,7 @@ const READERS = new Map([
     'maria',
     access({
       bookings: 'ALL',
+      manageBookings: true,
       manageSettings: true,
       inventory: true,
       manageTeam: true,

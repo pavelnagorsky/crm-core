@@ -1,13 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { BookingStatus, Prisma, SmsMessageKind } from '@prisma/client';
-import {
-  SMS_CANCELLATION_KINDS,
-  SMS_DEFAULT_TEXTS,
-} from '../constants/sms-default-texts.js';
+import { SMS_DEFAULT_TEXTS } from '../constants/sms-default-texts.js';
 import { smsEventSetting } from '../constants/sms-event-settings.constants.js';
+import { BookingEventSmsKind } from '../interfaces/booking-event-sms-kind.type.js';
+import { MessageBooking } from '../interfaces/message-booking.interface.js';
 import { SmsBooking } from '../interfaces/sms-booking.interface.js';
-import { SmsSelfEventKind } from '../interfaces/sms-self-event-kind.interface.js';
-import { SmsStaffNoticeKind } from '../interfaces/sms-staff-notice-kind.interface.js';
+import {
+  isStillTrue,
+  smsStatuses,
+} from '../rules/booking-message-fit.rules.js';
 import { composeBookingSms } from '../rules/sms-compose.rules.js';
 import { usesLink } from '../rules/sms-link.rules.js';
 import { eventSendAt } from '../rules/sms-night.rules.js';
@@ -40,27 +41,13 @@ export class BookingSmsService {
   async queueEvent(
     tx: Prisma.TransactionClient,
     booking: SmsBooking,
-    kind: SmsSelfEventKind | SmsStaffNoticeKind,
+    kind: BookingEventSmsKind,
   ): Promise<boolean> {
-    const status = SMS_CANCELLATION_KINDS.includes(kind)
-      ? BookingStatus.CANCELLED
-      : BookingStatus.CONFIRMED;
-    const now = new Date();
-    if (
-      booking.status !== status ||
-      !booking.clientPhone?.trim() ||
-      booking.startAt <= now
-    )
-      return false;
-    const setting = smsEventSetting(kind);
-    const row = await this.settings.get(booking.locationId, tx);
-    if (!row[setting.toggle]) return false;
-    const connection = await this.connections.find(booking.locationId, tx);
-    if (!connection) return false;
-    const profile = await this.locations.profile(booking.locationId, tx);
+    const way = await this.wayOut(booking, kind, new Date(), tx);
+    if (!way) return false;
+    const { row, connection, profile, sendAt } = way;
     // A message still waiting for the morning tells an older state.
     await this.messages.deleteWaitingEvents(booking.id, tx);
-    const sendAt = eventSendAt(now, profile.timezone);
     // A night message for a visit before 9:00 is not sent.
     if (sendAt >= booking.startAt) {
       this.logger.log(
@@ -68,6 +55,7 @@ export class BookingSmsService {
       );
       return false;
     }
+    const setting = smsEventSetting(kind);
     const template = row[setting.text] ?? SMS_DEFAULT_TEXTS[setting.kind];
     await this.outbox.enqueue(
       composeBookingSms({
@@ -86,6 +74,41 @@ export class BookingSmsService {
       tx,
     );
     return true;
+  }
+
+  /** Whether `queueEvent` at `at` would queue an SMS. */
+  async canQueue(
+    booking: MessageBooking,
+    kind: BookingEventSmsKind,
+    at: Date,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const way = await this.wayOut(booking, kind, at, tx);
+    return way !== null && way.sendAt < booking.startAt;
+  }
+
+  private async wayOut(
+    booking: MessageBooking,
+    kind: BookingEventSmsKind,
+    now: Date,
+    tx?: Prisma.TransactionClient,
+  ) {
+    if (
+      !isStillTrue(booking, smsStatuses(kind), now) ||
+      !booking.clientPhone?.trim()
+    )
+      return null;
+    const row = await this.settings.get(booking.locationId, tx);
+    if (!row[smsEventSetting(kind).toggle]) return null;
+    const connection = await this.connections.find(booking.locationId, tx);
+    if (!connection) return null;
+    const profile = await this.locations.profile(booking.locationId, tx);
+    return {
+      row,
+      connection,
+      profile,
+      sendAt: eventSendAt(now, profile.timezone),
+    };
   }
 
   /**

@@ -112,11 +112,26 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   nextSmsReminderAt: Date | null;
 
   @ApiProperty({
+    type: Date,
+    nullable: true,
+    description:
+      'When the next reminder comes in the bot of the salon; nextSmsReminderAt is null then. Null when none will',
+  })
+  nextTelegramReminderAt: Date | null;
+
+  @ApiProperty({
     type: Boolean,
     description:
       'A pending booking: the SMS that the salon confirmed it will go out (SMS connected, the event on, the guest has a phone)',
   })
   confirmationSms: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'A pending booking: the bot of the salon will say that the salon confirmed it; confirmationSms is false then',
+  })
+  confirmationTelegram: boolean;
 
   @ApiProperty({
     type: String,
@@ -212,7 +227,9 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
       cancelledBy: booking.cancelledBy,
       ...context.channel,
       nextSmsReminderAt: context.sms.nextReminderAt,
+      nextTelegramReminderAt: context.sms.nextTelegramReminderAt,
       confirmationSms: context.sms.confirmationSms,
+      confirmationTelegram: context.sms.confirmationTelegram,
       shortUrl: context.shortUrl,
       accessExpiresAt: clientAccessExpiresAt(booking),
       cancellationReason: booking.cancellationReason,

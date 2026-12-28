@@ -13,6 +13,7 @@ export function linkRow(overrides: Partial<TelegramLink> = {}): TelegramLink {
     name: 'Ольга',
     currentBrandId: null,
     connectedAt: new Date('2026-12-20T10:00:00Z'),
+    lastUsedAt: null,
     ...overrides,
   };
 }

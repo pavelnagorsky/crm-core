@@ -26,6 +26,12 @@ const SALES: EmailSenderRule = {
   replyTo: null,
   footer: EmailFooter.SALES,
 };
+/** Sent by support, as helpdesks do: the reply joins the request. */
+const SUPPORT: EmailSenderRule = {
+  from: EmailMailbox.SUPPORT,
+  replyTo: null,
+  footer: EmailFooter.SUPPORT_REQUEST,
+};
 /** Forwarded to a Klendo mailbox: pressing Reply writes to the requester. */
 const NOREPLY_TO_REQUESTER: EmailSenderRule = {
   from: EmailMailbox.NOREPLY,
@@ -41,9 +47,11 @@ const NOREPLY_TO_REQUESTER: EmailSenderRule = {
 export const EMAIL_SENDER_RULES: Record<EmailTemplate, EmailSenderRule> = {
   [EmailTemplate.CONFIRM_EMAIL]: NOREPLY_TO_SUPPORT,
   [EmailTemplate.RESET_PASSWORD]: NOREPLY_TO_SUPPORT,
+  [EmailTemplate.PASSWORD_HELP]: NOREPLY_TO_SUPPORT,
   [EmailTemplate.ACCESS_INVITATION]: NOREPLY_TO_SUPPORT,
   [EmailTemplate.STAFF_BOOKING_EVENT]: NOREPLY_TO_SUPPORT,
   [EmailTemplate.STAFF_SMS_SERVICE_FAILED]: NOREPLY_TO_SUPPORT,
+  [EmailTemplate.STAFF_CLIENT_WAITING]: NOREPLY_TO_SUPPORT,
   [EmailTemplate.STAFF_LOW_STOCK]: NOREPLY_TO_SUPPORT,
   [EmailTemplate.STAFF_WEEK_SUMMARY]: NOREPLY_TO_SUPPORT,
   [EmailTemplate.STAFF_REQUESTS_UNANSWERED]: NOREPLY_TO_SUPPORT,
@@ -80,12 +88,9 @@ export const EMAIL_SENDER_RULES: Record<EmailTemplate, EmailSenderRule> = {
   /** To the admin who connected: a reply reaches support. */
   [EmailTemplate.AI_PLATFORM_CONNECTED]: NOREPLY_TO_SUPPORT,
   [EmailTemplate.TELEGRAM_CONNECTED]: NOREPLY_TO_SUPPORT,
-  /** Sent by support, as helpdesks do: the reply joins the request. */
-  [EmailTemplate.SUPPORT_REQUEST_RECEIVED]: {
-    from: EmailMailbox.SUPPORT,
-    replyTo: null,
-    footer: EmailFooter.SUPPORT_REQUEST,
-  },
+  [EmailTemplate.SUPPORT_REQUEST_RECEIVED]: SUPPORT,
+  [EmailTemplate.REQUEST_REPLY]: SUPPORT,
+  [EmailTemplate.LEAD_REPLY]: SALES,
   [EmailTemplate.SUPPORT_REQUEST_FORWARDED]: NOREPLY_TO_REQUESTER,
   [EmailTemplate.FEEDBACK_RECEIVED]: SALES,
   [EmailTemplate.FEEDBACK_FORWARDED]: NOREPLY_TO_REQUESTER,

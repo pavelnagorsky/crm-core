@@ -1,20 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, SubscriptionPaymentStatus } from '@prisma/client';
 import { AccessService } from '../../../access/services/access.service.js';
-import { BrandService } from '../../../brand/services/brand.service.js';
-import { UserService } from '../../../user/services/user.service.js';
+import { BrandDirectoryService } from '../../../brand/directory/services/brand-directory.service.js';
+import { LocationDirectoryService } from '../../../location/directory/services/location-directory.service.js';
+import { UserDirectoryService } from '../../../user/directory/services/user-directory.service.js';
 import { AdminSubscriptionsRequestDto } from '../../dto/admin-subscriptions-request.dto.js';
-
-/** Max brand ids taken from a name or owner email search (plan section 8.3). */
-const SEARCH_LIMIT = 500;
 
 /** Turns the admin list filters into the SQL part of the subscription search. */
 @Injectable()
 export class AdminSubscriptionFilter {
   constructor(
-    private readonly brands: BrandService,
-    private readonly users: UserService,
+    private readonly brands: BrandDirectoryService,
+    private readonly users: UserDirectoryService,
     private readonly accessService: AccessService,
+    private readonly locations: LocationDirectoryService,
   ) {}
 
   /** Null when the text search matches no brand. */
@@ -51,13 +50,14 @@ export class AdminSubscriptionFilter {
     return { AND: and };
   }
 
-  /** Brands found by name or by an owner email. */
-  private async searchBrandIds(search: string): Promise<string[]> {
-    const [byName, userIds] = await Promise.all([
-      this.brands.findIdsByName(search, SEARCH_LIMIT),
-      this.users.findIdsByEmail(search, SEARCH_LIMIT),
+  /** By name, legal name or taxpayer number of the business, by name, email or phone of its owner, by phone of a location. */
+  async searchBrandIds(search: string): Promise<string[]> {
+    const [byBrand, userIds, byLocation] = await Promise.all([
+      this.brands.search(search),
+      this.users.findIdsByContact(search),
+      this.locations.findBrandIdsByPhone(search),
     ]);
     const byOwner = await this.accessService.findBrandIdsOwnedBy(userIds);
-    return [...new Set([...byName, ...byOwner])];
+    return [...new Set([...byBrand, ...byOwner, ...byLocation])];
   }
 }

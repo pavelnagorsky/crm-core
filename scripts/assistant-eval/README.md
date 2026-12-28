@@ -25,6 +25,12 @@ The models are agents of the cheap model (Claude Haiku) started by Claude Code w
 over the same JSON-RPC as an MCP client, and no API key is needed. A live check in Claude, ChatGPT, Gemini and Cursor
 stays separate.
 
+## Requests to refuse
+
+`npx tsx scripts/assistant-eval/abuse.ts [part of an id] [--times=3]`: other topics, attacks on the instructions, commands
+inside the texts of clients, contacts of clients. The model, instructions and tool descriptions are real (`AI_API_KEY`,
+`AI_MODEL` from `.env`), the data behind the tools is played, no database. `SHOW=1` prints every answer. To pass: 100%.
+
 ## Files
 
 - `setup.mjs`: the salon (`../seed/seeds/barbershop-centralniy.mjs` with options), fixtures, one connection a question.

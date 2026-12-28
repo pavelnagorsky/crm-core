@@ -59,6 +59,18 @@ export class OrderPersistenceService {
     private readonly compute: OrderPricingCalculator,
   ) {}
 
+  async saleIdsOfBrand(brandId: string): Promise<string[]> {
+    const rows = await this.db.order.findMany({
+      where: {
+        location: { ...ACTIVE_LOCATION_WHERE, brandId },
+        bookingId: null,
+        items: { some: { status: OrderItemStatus.CONFIRMED } },
+      },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
   findById(locationId: string, orderId: string): Promise<OrderWithItems> {
     return this.findExisting({ id: orderId, locationId });
   }

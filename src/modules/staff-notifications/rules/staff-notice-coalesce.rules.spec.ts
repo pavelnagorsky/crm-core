@@ -129,6 +129,7 @@ describe('changeSnapshot and sameForStaff', () => {
     locationId: 'loc',
     status: BookingStatus.CONFIRMED,
     deleted: false,
+    viaBot: false,
     startAt: at('10:00'),
     endAt: at('11:00'),
     clientFirstName: 'Анна',

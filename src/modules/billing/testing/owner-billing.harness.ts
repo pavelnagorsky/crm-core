@@ -62,8 +62,9 @@ export function ownerBillingHarness(
   vi.spyOn(subscriptions, 'invalidate').mockResolvedValue(undefined);
 
   const links = {
-    billing: vi.fn(
-      (brandId: string) => `https://app/brands/${brandId}/billing`,
+    ofPayment: vi.fn(
+      ({ brandId }: { brandId: string }) =>
+        `https://app/brands/${brandId}/billing`,
     ),
   };
   const nextActions = new PaymentNextActionService(

@@ -2,6 +2,8 @@ import { StaffNotificationAiData } from './staff-notification-ai-data.interface.
 import { StaffNotificationBookingData } from './staff-notification-booking-data.interface.js';
 import { StaffNotificationAbonementsData } from './staff-notification-abonements-data.interface.js';
 import { StaffNotificationCertificatesData } from './staff-notification-certificates-data.interface.js';
+import { StaffNotificationClientBotData } from './staff-notification-client-bot-data.interface.js';
+import { StaffNotificationClientWaitingData } from './staff-notification-client-waiting-data.interface.js';
 import { StaffNotificationInvitationData } from './staff-notification-invitation-data.interface.js';
 import { StaffNotificationLowStockData } from './staff-notification-low-stock-data.interface.js';
 import { StaffNotificationReviewData } from './staff-notification-review-data.interface.js';
@@ -28,4 +30,6 @@ export type StaffNotificationData =
   | StaffNotificationTransferData
   | StaffNotificationInvitationData
   | StaffNotificationCertificatesData
-  | StaffNotificationAbonementsData;
+  | StaffNotificationAbonementsData
+  | StaffNotificationClientWaitingData
+  | StaffNotificationClientBotData;

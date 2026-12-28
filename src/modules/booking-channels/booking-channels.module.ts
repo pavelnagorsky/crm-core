@@ -85,6 +85,10 @@ import { MailingAvailabilityModule } from '../mailings/availability/mailing-avai
     ClientBookingChannelService,
     ClientBookingViewService,
   ],
-  exports: [BookingPagesService, LocationOpennessService],
+  exports: [
+    BookingChannelAttributionService,
+    BookingPagesService,
+    LocationOpennessService,
+  ],
 })
 export class BookingChannelsModule {}

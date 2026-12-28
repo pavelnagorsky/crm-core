@@ -37,8 +37,11 @@ export class GroupSeriesFacade {
   }
 
   /** The series with its service and staff names; null for an unknown one or one of a deleted location. */
-  async findForNotice(seriesId: string): Promise<SeriesForNotice | null> {
-    const row = await this.db.groupSeries.findFirst({
+  async findForNotice(
+    seriesId: string,
+    tx: Tx = this.db,
+  ): Promise<SeriesForNotice | null> {
+    const row = await tx.groupSeries.findFirst({
       where: { id: seriesId, location: ACTIVE_LOCATION_WHERE },
       select: {
         locationId: true,

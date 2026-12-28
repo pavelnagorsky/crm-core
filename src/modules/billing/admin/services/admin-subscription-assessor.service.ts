@@ -1,29 +1,23 @@
 import { Injectable } from '@nestjs/common';
-import { BillingPlan, BillingSettings } from '@prisma/client';
 import { AccessService } from '../../../access/services/access.service.js';
-import { BrandService } from '../../../brand/services/brand.service.js';
-import { UserService } from '../../../user/services/user.service.js';
-import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
-import { SubscriptionStateCalculator } from '../../compute/subscription-state.calculator.js';
+import { BrandDirectoryService } from '../../../brand/directory/services/brand-directory.service.js';
+import { UserDirectoryService } from '../../../user/directory/services/user-directory.service.js';
 import { AdminSubscriptionItem } from '../../interfaces/admin-subscription-item.interface.js';
-import { SubscriptionAssessment } from '../../interfaces/subscription-assessment.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
-import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service.js';
-import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
+import { SubscriptionAssessmentService } from '../../usage/services/subscription-assessment.service.js';
 
 /** What the admin sees about a subscription: brand, owners, state, limits and usage. */
 @Injectable()
 export class AdminSubscriptionAssessor {
   constructor(
-    private readonly access: SubscriptionAccessService,
     private readonly payments: SubscriptionPaymentService,
     private readonly settings: BillingSettingsService,
-    private readonly usage: BillingUsageService,
-    private readonly brands: BrandService,
+    private readonly assessment: SubscriptionAssessmentService,
+    private readonly brands: BrandDirectoryService,
     private readonly accessService: AccessService,
-    private readonly users: UserService,
+    private readonly users: UserDirectoryService,
   ) {}
 
   async items(
@@ -32,78 +26,33 @@ export class AdminSubscriptionAssessor {
   ): Promise<AdminSubscriptionItem[]> {
     if (!subscriptions.length) return [];
     const brandIds = subscriptions.map((s) => s.brandId);
-    const [names, active, owners, pending, settings] = await Promise.all([
-      this.brands.findNames(brandIds),
-      this.brands.findActiveIds(brandIds),
+    const [brands, owners, pending, settings] = await Promise.all([
+      this.brands.findMany(brandIds),
       this.accessService.findOwnerIdsByBrands(brandIds),
-      this.payments.findBrandIdsWithPending(brandIds),
+      this.payments.findPending(brandIds),
       this.settings.get(),
     ]);
     const [people, assessed] = await Promise.all([
-      this.users.findAccessParticipants([...owners.values()].flat()),
-      this.assess(subscriptions, settings, now),
+      this.users.contacts([...owners.values()].flat()),
+      this.assessment.assess(subscriptions, settings, now),
     ]);
-    const emails = new Map(people.map((u) => [u.id, u.email]));
+    const brandOf = new Map(brands.map((brand) => [brand.id, brand]));
+    const personOf = new Map(people.map((person) => [person.id, person]));
+    const withPending = new Set(pending.map(({ brandId }) => brandId));
 
-    return subscriptions.map((subscription) => ({
-      subscription,
-      brandName: names.get(subscription.brandId) ?? null,
-      brandDeleted: !active.has(subscription.brandId),
-      ownerEmails: (owners.get(subscription.brandId) ?? [])
-        .map((id) => emails.get(id))
-        .filter((email): email is string => !!email),
-      ...assessed.get(subscription.brandId)!,
-      hasPendingPayment: pending.has(subscription.brandId),
-    }));
-  }
-
-  /** State, limits, usage and the two limit flags of each subscription, by brand id. */
-  async assess(
-    subscriptions: SubscriptionWithPlan[],
-    settings: BillingSettings,
-    now: Date,
-  ): Promise<Map<string, SubscriptionAssessment>> {
-    const countries = [...new Set(subscriptions.map((s) => s.countryCode))];
-    const [usage, plansByCountry] = await Promise.all([
-      this.usage.usageByBrands(subscriptions.map((s) => s.brandId)),
-      Promise.all(
-        countries.map((code) => this.access.selfServePlans(code, now)),
-      ),
-    ]);
-    const selfServe = new Map<string, BillingPlan[]>(
-      countries.map((code, i) => [code, plansByCountry[i]]),
-    );
-    return new Map(
-      subscriptions.map((subscription) => {
-        const view = SubscriptionStateCalculator.view(
-          subscription,
-          settings,
-          now,
-        );
-        const limits = this.access.limits(
-          { subscription, pendingPayment: null },
-          settings,
-          view,
-        );
-        const brandUsage = usage.get(subscription.brandId)!;
-        return [
-          subscription.brandId,
-          {
-            view,
-            limits,
-            usage: brandUsage,
-            overLimit: EffectiveLimitsCalculator.isOverLimit(
-              limits,
-              brandUsage,
-            ),
-            needsCustomPlan: EffectiveLimitsCalculator.needsCustomPlan(
-              subscription.plan,
-              selfServe.get(subscription.countryCode)!,
-              brandUsage,
-            ),
-          },
-        ];
-      }),
-    );
+    return subscriptions.map((subscription) => {
+      const { brandId } = subscription;
+      const brand = brandOf.get(brandId);
+      return {
+        subscription,
+        brandName: brand?.name ?? null,
+        brandDeleted: !brand || brand.deletedAt !== null,
+        owners: (owners.get(brandId) ?? []).flatMap(
+          (id) => personOf.get(id) ?? [],
+        ),
+        ...assessed.get(brandId)!,
+        hasPendingPayment: withPending.has(brandId),
+      };
+    });
   }
 }

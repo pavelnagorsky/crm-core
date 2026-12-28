@@ -47,11 +47,10 @@ describe('PaymentConfirmationService', () => {
       m.events as never,
       m.application,
       m.providers,
+      {} as never,
     );
     m.db.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
-    m.tx.subscriptionPayment.findUniqueOrThrow.mockResolvedValue(
-      pendingPayment(),
-    );
+    m.tx.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
   });
 
   describe('confirm', () => {
@@ -129,7 +128,7 @@ describe('PaymentConfirmationService', () => {
       ['the brand is on «Сеть» now', START_PLAN, custom],
       ['the request was for «Сеть»', custom, START_PLAN],
     ])('an old request is refused when %s', async (_, requested, now_) => {
-      m.tx.subscriptionPayment.findUniqueOrThrow.mockResolvedValue({
+      m.tx.subscriptionPayment.findUnique.mockResolvedValue({
         ...pendingPayment({ planId: requested.id }),
         plan: requested,
       });
@@ -175,7 +174,7 @@ describe('PaymentConfirmationService', () => {
     });
 
     it('a concurrent confirmation does not apply the payment twice', async () => {
-      m.tx.subscriptionPayment.findUniqueOrThrow.mockResolvedValue(
+      m.tx.subscriptionPayment.findUnique.mockResolvedValue(
         pendingPayment({ status: SubscriptionPaymentStatus.PAID, paidAt }),
       );
       const result = await service.confirm('pay-1', input(), now);

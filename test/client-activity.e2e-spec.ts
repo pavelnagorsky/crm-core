@@ -385,7 +385,12 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
     await inRolledBackTransaction(async (tx) => {
       const { brand, activity, list, client, visit } = await world(tx);
       const regular = await client({ firstName: 'Regular' });
-      for (const day of ['2026-09-17', '2026-10-01', '2026-10-15', '2026-10-29'])
+      for (const day of [
+        '2026-09-17',
+        '2026-10-01',
+        '2026-10-15',
+        '2026-10-29',
+      ])
         await visit(regular.id, day);
       const fresh = await client({ firstName: 'Fresh' });
       await visit(fresh.id, '2026-11-10');

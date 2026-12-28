@@ -5,6 +5,7 @@ import { SMS_DEFAULT_TEXTS } from '../constants/sms-default-texts.js';
 import { SMS_EVENT_SETTINGS } from '../constants/sms-event-settings.constants.js';
 import { ClientNotificationsView } from '../interfaces/client-notifications-view.interface.js';
 import { ClientEmailNotificationsDto } from './client-email-notifications.dto.js';
+import { NoticeBotDto } from './notice-bot.dto.js';
 import { SmsDefaultTextsDto } from './sms-default-texts.dto.js';
 import { SmsEventNotificationsDto } from './sms-event-notifications.dto.js';
 import { SmsLengthContextDto } from './sms-length-context.dto.js';
@@ -26,6 +27,14 @@ export class ClientNotificationsDto {
       'The location collects reviews (location setting). False: the review request row is inactive and nothing is sent',
   })
   reviewsEnabled: boolean;
+
+  @ApiProperty({
+    type: () => NoticeBotDto,
+    nullable: true,
+    description:
+      'The Telegram bot of the business, for anyone who may read these settings. Null: no bot is open to clients, there is no Telegram column',
+  })
+  clientBot: NoticeBotDto | null;
 
   @ApiProperty({ type: () => ClientEmailNotificationsDto })
   email: ClientEmailNotificationsDto;
@@ -62,6 +71,7 @@ export class ClientNotificationsDto {
         setting.key,
         {
           enabled: row[setting.toggle],
+          telegram: setting.telegram && row[setting.telegram],
           text: row[setting.text] ?? SMS_DEFAULT_TEXTS[setting.kind],
           isDefault: row[setting.text] === null,
         },
@@ -70,6 +80,7 @@ export class ClientNotificationsDto {
     return {
       connection: view.connection,
       reviewsEnabled: view.reviewsEnabled,
+      clientBot: view.clientBot,
       email: {
         staffCreated: row.emailStaffCreated,
         staffRescheduled: row.emailStaffRescheduled,

@@ -11,6 +11,8 @@ export interface StaffNotificationReach {
    * the stock). Checked again at delivery.
    */
   byAccess: ((access: StaffNotificationAccess) => boolean) | null;
+  /** Nobody of them wants the topic: the owners of the brand get it whatever their settings. */
+  ownersWhenNobody: boolean;
   /** People the event names: whom «Мои» offers the topic to. */
   named: ((access: StaffNotificationAccess) => boolean) | null;
 }

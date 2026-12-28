@@ -3,6 +3,7 @@ import { SmsSeriesKind } from './sms-series-kind.interface.js';
 /** What a client is told about a series, the series as it is now. */
 export interface SeriesNotice {
   kind: SmsSeriesKind;
+  seriesId: string;
   locationId: string;
   serviceTitle: string;
   staffName: string;

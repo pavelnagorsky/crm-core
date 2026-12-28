@@ -14,6 +14,10 @@ import { ProductsService } from '../../products/services/products.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
+import { LocationLaunchFacts } from '../../booking-channels/interfaces/location-launch-facts.interface.js';
+import { ServiceMediaCounts } from '../../services/catalog/interfaces/service-media-counts.interface.js';
+import { StaffSetupFacts } from '../../staff/interfaces/staff-setup-facts.interface.js';
+import { LaunchStepsDto } from '../dto/launch-steps.dto.js';
 import { LocationSetupResponseDto } from '../dto/location-setup-response.dto.js';
 import { SetupRecommendationItemDto } from '../dto/setup-recommendation-item.dto.js';
 import { SetupRecommendationLevel } from '../enums/setup-recommendation-level.enum.js';
@@ -82,16 +86,7 @@ export class LocationSetupService {
       includeSms ? this.sms.health(locationId) : Promise.resolve(null),
     ]);
     const page = setupPage?.page ?? null;
-    const steps = {
-      servicesCount: services.activeCount,
-      staffCount: staff.people.activeCount,
-      staffWithServicesCount: staff.people.withServicesCount,
-      scheduleUntil: staff.people.lastShiftDate,
-      resourceCount: staff.resources.activeCount,
-      resourcesWithServicesCount: staff.resources.withServicesCount,
-      hasHours: openness?.hasHours ?? false,
-      hasUpcomingSessions: openness?.hasUpcomingSessions ?? false,
-    };
+    const steps = this.launchSteps(staff, services, openness);
     const done: Partial<Record<SetupRecommendation, boolean>> = {
       ...(sms
         ? {
@@ -162,6 +157,24 @@ export class LocationSetupService {
         servicesWithMediaCount: services.withMediaCount,
       }),
       recommendations,
+    };
+  }
+
+  /** The steps of «Запуск филиала» from the facts of the domains. */
+  launchSteps(
+    staff: StaffSetupFacts,
+    services: ServiceMediaCounts,
+    openness: LocationLaunchFacts | null,
+  ): LaunchStepsDto {
+    return {
+      servicesCount: services.activeCount,
+      staffCount: staff.people.activeCount,
+      staffWithServicesCount: staff.people.withServicesCount,
+      scheduleUntil: staff.people.lastShiftDate,
+      resourceCount: staff.resources.activeCount,
+      resourcesWithServicesCount: staff.resources.withServicesCount,
+      hasHours: openness?.hasHours ?? false,
+      hasUpcomingSessions: openness?.hasUpcomingSessions ?? false,
     };
   }
 

@@ -97,8 +97,9 @@ export class StaffNotificationDeliveryService {
     if (!mayReceive(definition.reach, access))
       return this.drop(row, 'no access');
     const link = (await this.cards.liveLinks([row.userId])).get(row.userId);
-    if (!wantsTopic(preferences, spec.topic, !!link))
-      return this.drop(row, 'switched off');
+    const isWanted = wantsTopic(preferences, spec.topic, !!link);
+    const isLast = definition.reach.ownersWhenNobody && access.owner;
+    if (!isWanted && !isLast) return this.drop(row, 'switched off');
     const email =
       // Brand rows have no email (checked at start).
       spec.email && row.locationId && wantsEmail(preferences, spec.topic)
@@ -111,9 +112,10 @@ export class StaffNotificationDeliveryService {
             access,
           )
         : null;
-    const inApp = wantsInApp(preferences, spec.topic);
+    // An owner nobody else answers for: the bell and Telegram, whatever is switched off.
+    const inApp = !isWanted || wantsInApp(preferences, spec.topic);
     const card =
-      link && wantsTelegram(preferences, spec.topic)
+      link && (!isWanted || wantsTelegram(preferences, spec.topic))
         ? await this.card(row, data, link, inApp, now)
         : null;
     const delivered = await this.rows.transaction(async (tx) => {

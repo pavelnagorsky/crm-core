@@ -3,7 +3,6 @@ import {
   SmsConnection,
   SmsConnectionStatus,
   SmsProviderKind,
-  SmsReminderKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -31,18 +30,15 @@ describe('SmsConnectionService', () => {
     balance: vi.fn(),
   };
   const updateMany = vi.fn();
-  const tx = {
-    smsConnection: { upsert: vi.fn(), updateMany },
-    locationSmsReminder: { count: vi.fn(), createMany: vi.fn() },
-  };
   const db = {
     smsConnection: {
       findUnique: vi.fn(),
       deleteMany: vi.fn(),
       updateMany,
       count: vi.fn(),
+      upsert: vi.fn(),
     },
-    $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
+    $transaction: vi.fn(async (run: (client: unknown) => unknown) => run(db)),
   };
   const cipher = {
     encrypt: vi.fn((plain: string) => `enc(${plain})`),
@@ -111,10 +107,9 @@ describe('SmsConnectionService', () => {
       money: '5.00',
       credits: '5.00',
     });
-    tx.smsConnection.upsert.mockImplementation(
+    db.smsConnection.upsert.mockImplementation(
       async ({ create }: { create: Partial<SmsConnection> }) => stored(create),
     );
-    tx.locationSmsReminder.count.mockResolvedValue(0);
     db.smsConnection.findUnique.mockResolvedValue(null);
     db.smsConnection.updateMany.mockResolvedValue({ count: 1 });
   });
@@ -172,10 +167,10 @@ describe('SmsConnectionService', () => {
   });
 
   describe('connect', () => {
-    it('stores the encrypted secret and creates the default reminders on the first connection', async () => {
+    it('stores the encrypted secret and answers with the balance', async () => {
       const result = await service.connect(LOCATION, input, 'user-1', NOW);
 
-      expect(tx.smsConnection.upsert).toHaveBeenCalledWith({
+      expect(db.smsConnection.upsert).toHaveBeenCalledWith({
         where: { locationId: LOCATION },
         create: expect.objectContaining({
           locationId: LOCATION,
@@ -191,37 +186,11 @@ describe('SmsConnectionService', () => {
           failureNotifiedAt: null,
         }),
       });
-      expect(tx.locationSmsReminder.createMany).toHaveBeenCalledWith({
-        data: [
-          {
-            locationId: LOCATION,
-            position: 1,
-            enabled: false,
-            kind: SmsReminderKind.DAYS_AT_TIME,
-            days: 1,
-            time: '12:00',
-          },
-          {
-            locationId: LOCATION,
-            position: 2,
-            enabled: false,
-            kind: SmsReminderKind.HOURS_BEFORE,
-            hours: 1,
-          },
-        ],
-        skipDuplicates: true,
-      });
       expect(result.balance).toEqual({
         sms: 100,
         money: '5.00',
         credits: '5.00',
       });
-    });
-
-    it('keeps the reminders a location already has', async () => {
-      tx.locationSmsReminder.count.mockResolvedValue(2);
-      await service.connect(LOCATION, input, 'user-1', NOW);
-      expect(tx.locationSmsReminder.createMany).not.toHaveBeenCalled();
     });
 
     it('allows no sender name yet', async () => {
@@ -231,7 +200,7 @@ describe('SmsConnectionService', () => {
         'user-1',
         NOW,
       );
-      expect(tx.smsConnection.upsert).toHaveBeenCalled();
+      expect(db.smsConnection.upsert).toHaveBeenCalled();
     });
 
     it.each(['NEW', 'OTHER'])(
@@ -240,7 +209,7 @@ describe('SmsConnectionService', () => {
         await expect(
           service.connect(LOCATION, { ...input, sender }, 'user-1', NOW),
         ).rejects.toMatchObject({ errorCode: 'SMS_SENDER_NOT_AVAILABLE' });
-        expect(db.$transaction).not.toHaveBeenCalled();
+        expect(db.smsConnection.upsert).not.toHaveBeenCalled();
       },
     );
 
@@ -252,7 +221,7 @@ describe('SmsConnectionService', () => {
       await expect(
         service.connect(LOCATION, input, 'user-1', NOW),
       ).rejects.toBeInstanceOf(AppException);
-      expect(db.$transaction).not.toHaveBeenCalled();
+      expect(db.smsConnection.upsert).not.toHaveBeenCalled();
     });
 
     it('keeps the stored secret for the same provider and login', async () => {

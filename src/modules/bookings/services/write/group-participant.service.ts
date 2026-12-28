@@ -185,7 +185,15 @@ export class GroupParticipantService {
             include: bookingWithItemsInclude,
           });
           if (status) await this.statusSteps.write(tx, old.id, status, actor);
-          await this.events.edited(tx, old, updated, actor);
+          await this.events.edited(
+            tx,
+            old,
+            updated,
+            actor,
+            null,
+            undefined,
+            move.viaBot,
+          );
           if (old.status === BookingStatus.COMPLETED)
             await this.orders.syncForBooking(tx, updated, actor);
           await this.orders.repriceBookingDrafts(updated, tx);

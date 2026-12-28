@@ -10,68 +10,11 @@
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { stockLedgerChecks } from '../src/modules/inventory/queries/stock-ledger-checks.js';
+import { loyaltyLedgerChecks } from '../src/modules/loyalty/queries/loyalty-ledger-checks.js';
+import { LedgerDifferenceRow } from '../src/shared/integrity/interfaces/ledger-difference-row.interface.js';
 
-interface Difference {
-  id: string;
-  kept: string;
-  journal: string;
-}
-
-const CHECKS: { name: string; sql: string }[] = [
-  {
-    name: 'Stock on hand (InventoryBalance.quantityOnHand = SUM(quantityDelta))',
-    sql: `
-      SELECT b."productLocationId" AS id, b."quantityOnHand"::text AS kept,
-             COALESCE(SUM(m."quantityDelta"), 0)::text AS journal
-      FROM "InventoryBalance" b
-      LEFT JOIN "InventoryMovement" m ON m."productLocationId" = b."productLocationId"
-      GROUP BY b."productLocationId", b."quantityOnHand"
-      HAVING b."quantityOnHand" <> COALESCE(SUM(m."quantityDelta"), 0)`,
-  },
-  {
-    name: 'Stock value (InventoryBalance.stockValue = stockValueAfter of the last movement)',
-    sql: `
-      SELECT b."productLocationId" AS id, b."stockValue"::text AS kept,
-             COALESCE(last."stockValueAfter", 0)::text AS journal
-      FROM "InventoryBalance" b
-      LEFT JOIN LATERAL (
-        SELECT m."stockValueAfter" FROM "InventoryMovement" m
-        WHERE m."productLocationId" = b."productLocationId"
-        ORDER BY m."sequence" DESC LIMIT 1
-      ) last ON true
-      WHERE b."stockValue" <> COALESCE(last."stockValueAfter", 0)`,
-  },
-  {
-    name: 'Account balance (LoyaltyAccount.balance = SUM(amount))',
-    sql: `
-      SELECT a."id", a."balance"::text AS kept,
-             COALESCE(SUM(e."amount"), 0)::text AS journal
-      FROM "LoyaltyAccount" a
-      LEFT JOIN "LoyaltyEntry" e ON e."accountId" = a."id"
-      GROUP BY a."id", a."balance"
-      HAVING a."balance" <> COALESCE(SUM(e."amount"), 0)`,
-  },
-  {
-    name: 'Abonement counter visits (balance = initialVisits + SUM(amount))',
-    sql: `
-      SELECT c."id", c."balance"::text AS kept,
-             (c."initialVisits" + COALESCE(SUM(e."amount"), 0))::text AS journal
-      FROM "AbonementCounter" c
-      LEFT JOIN "LoyaltyEntry" e ON e."counterId" = c."id"
-      GROUP BY c."id", c."balance", c."initialVisits"
-      HAVING c."balance" <> c."initialVisits" + COALESCE(SUM(e."amount"), 0)`,
-  },
-  {
-    name: 'Abonement money left (AbonementDetails.valueLeft = SUM(value))',
-    sql: `
-      SELECT d."accountId" AS id, d."valueLeft"::text AS kept,
-             COALESCE(SUM(e."value"), 0)::text AS journal
-      FROM "AbonementDetails" d
-      LEFT JOIN "LoyaltyEntry" e ON e."accountId" = d."accountId"
-      GROUP BY d."accountId", d."valueLeft"
-      HAVING d."valueLeft" <> COALESCE(SUM(e."value"), 0)`,
-  },
-];
+const CHECKS = [...stockLedgerChecks(), ...loyaltyLedgerChecks()];
 
 async function main(): Promise<void> {
   const url = process.env.DATABASE_URL;
@@ -87,7 +30,7 @@ async function main(): Promise<void> {
   try {
     let total = 0;
     for (const check of CHECKS) {
-      const rows = await db.$queryRawUnsafe<Difference[]>(check.sql);
+      const rows = await db.$queryRaw<LedgerDifferenceRow[]>(check.sql);
       total += rows.length;
       console.log(`${check.name}: ${rows.length}`);
       for (const row of rows.slice(0, limit))

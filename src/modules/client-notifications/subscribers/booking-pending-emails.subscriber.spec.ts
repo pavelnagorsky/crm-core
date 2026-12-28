@@ -15,7 +15,9 @@ describe('BookingPendingEmailsSubscriber', () => {
       data: { bookingId: 'b1' },
     } as never);
 
-    expect(notifications.cancelPendingForBooking).toHaveBeenCalledExactlyOnceWith(
+    expect(
+      notifications.cancelPendingForBooking,
+    ).toHaveBeenCalledExactlyOnceWith(
       'b1',
       new Date('2026-12-05T10:00:00.000Z'),
       tx,

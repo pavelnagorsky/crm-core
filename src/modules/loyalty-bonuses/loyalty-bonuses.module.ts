@@ -36,7 +36,7 @@ import { BonusEventsSubscriber } from './subscribers/bonus-events.subscriber.js'
  * Bonuses and levels (docs/loyalty-stage2-api.md): the program save, purchases of visits and
  * sales, level recount, setup hints, daily expiry and notices, manual operations, cabinet reads. The program tables belong to BonusProgramModule; bonus
  * accounts and their journal to LoyaltyModule. A top module: it reads visits, orders and payments
- * through their facades, and nothing imports it.
+ * through their facades. Only the history import takes its daily work.
  */
 @Module({
   imports: [
@@ -77,5 +77,6 @@ import { BonusEventsSubscriber } from './subscribers/bonus-events.subscriber.js'
     BonusReadService,
     BonusExportService,
   ],
+  exports: [BonusDailyService],
 })
 export class LoyaltyBonusesModule {}

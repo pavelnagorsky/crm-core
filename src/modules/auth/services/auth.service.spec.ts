@@ -48,8 +48,10 @@ describe('AuthService refresh token storage', () => {
     create: vi.fn(),
     findByEmail: vi.fn().mockResolvedValue(user),
     findById: vi.fn().mockResolvedValue(user),
+    markSeen: vi.fn().mockResolvedValue(undefined),
     confirmEmailByProvider: vi.fn().mockResolvedValue(true),
   };
+  const signIns = { record: vi.fn().mockResolvedValue(undefined) };
   const jwt = {
     signAsync: vi.fn(
       async (payload: Record<string, unknown>, options: { secret: string }) =>
@@ -82,6 +84,7 @@ describe('AuthService refresh token storage', () => {
       {} as never,
     ),
     {} as never,
+    signIns as never,
   );
 
   beforeEach(() => {
@@ -117,6 +120,65 @@ describe('AuthService refresh token storage', () => {
       );
     },
   );
+
+  it.each([
+    [OAuthProviderEnum.Google, 'GOOGLE'],
+    [OAuthProviderEnum.VK, 'VK'],
+    [OAuthProviderEnum.Yandex, 'YANDEX'],
+  ])(
+    'keeps the method of a new %s account and of its sign-in',
+    async (providerType, method) => {
+      users.findByEmail.mockResolvedValueOnce(null);
+      users.create.mockResolvedValueOnce(user);
+
+      const result = await service.handleOAuth(
+        { email: user.email!, providerType } as never,
+        'browser',
+      );
+
+      expect(result.isNewUser).toBe(true);
+      expect(users.create).toHaveBeenCalledWith(
+        expect.objectContaining({ signUpMethod: method }),
+      );
+      expect(signIns.record).toHaveBeenCalledExactlyOnceWith(
+        user.id,
+        method,
+        'browser',
+      );
+    },
+  );
+
+  it('tells a One Tap registration from the button, but not in the sign-ins', async () => {
+    users.findByEmail.mockResolvedValueOnce(null);
+    users.create.mockResolvedValueOnce(user);
+
+    await service.handleOAuth(
+      {
+        email: user.email!,
+        providerType: OAuthProviderEnum.Google,
+        signUpMethod: 'GOOGLE_ONE_TAP',
+      } as never,
+      'browser',
+    );
+
+    expect(users.create).toHaveBeenCalledWith(
+      expect.objectContaining({ signUpMethod: 'GOOGLE_ONE_TAP' }),
+    );
+    expect(signIns.record).toHaveBeenCalledExactlyOnceWith(
+      user.id,
+      'GOOGLE',
+      'browser',
+    );
+  });
+
+  it('counts a refresh as a visit, not as a sign-in', async () => {
+    db.refreshToken.deleteMany.mockResolvedValueOnce({ count: 1 });
+
+    await service.refresh(user.id, 'token', 'browser');
+
+    expect(users.markSeen).toHaveBeenCalledExactlyOnceWith(user.id);
+    expect(signIns.record).not.toHaveBeenCalled();
+  });
 
   it('stores only a SHA-256 hash and gives every refresh JWT a jti', async () => {
     const tokens = await service.handleOAuth(
@@ -202,12 +264,21 @@ describe('AuthService refresh token storage', () => {
     users.findByEmail.mockResolvedValueOnce(null);
     users.create.mockResolvedValueOnce(user);
     await service.handleOAuth(
-      { email: 'Anna@Example.COM', providerType: 'GOOGLE' } as never,
+      {
+        email: 'Anna@Example.COM',
+        providerType: 'GOOGLE',
+        firstName: 'Anna',
+        lastName: 'Volkova',
+      } as never,
       'browser',
     );
     expect(users.findByEmail).toHaveBeenCalledWith('anna@example.com');
     expect(users.create).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'anna@example.com' }),
+      expect.objectContaining({
+        email: 'anna@example.com',
+        firstName: 'Anna',
+        lastName: 'Volkova',
+      }),
     );
   });
 
@@ -371,6 +442,7 @@ describe('AuthService email confirmation', () => {
         refreshTokenSecret: 'refresh-secret',
       }),
     };
+    const signIns = { record: vi.fn().mockResolvedValue(undefined) };
     const service = new AuthService(
       db as never,
       users,
@@ -379,8 +451,9 @@ describe('AuthService email confirmation', () => {
       config as never,
       access as never,
       {} as never,
+      signIns as never,
     );
-    return { service, db, tx, jwt, access };
+    return { service, db, tx, jwt, access, signIns };
   }
 
   it('confirms the user and saves a session in the same transaction', async () => {
@@ -496,6 +569,7 @@ describe('AuthService confirmation email resend', () => {
     { signAsync: vi.fn().mockResolvedValue('email-token') } as never,
     notifications as unknown as NotificationsService,
     config as unknown as ConfigService,
+    {} as never,
     {} as never,
     {} as never,
   );

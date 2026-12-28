@@ -70,6 +70,14 @@ export default () => {
       outboxUrl: process.env['BOT_OUTBOX_URL']?.trim() || undefined,
       botUsername: process.env['TELEGRAM_BOT_USERNAME']?.trim() || undefined,
     },
+    // Bots of salons for their clients (docs/client-bot-api.md). None set: the feature is off; only some set: the app does not start.
+    clientBot: {
+      key: process.env['CLIENT_BOT_KEY']?.trim() || undefined,
+      outboxKey: process.env['CLIENT_BOT_OUTBOX_KEY']?.trim() || undefined,
+      outboxUrl: process.env['CLIENT_BOT_OUTBOX_URL']?.trim() || undefined,
+      tokensKey: process.env['CLIENT_BOT_TOKENS_KEY']?.trim() || undefined,
+      managedUrl: process.env['TEAM_BOT_MANAGED_URL']?.trim() || undefined,
+    },
     // The AI of Klendo (docs/telegram-bot-api.md): any service with OpenAI Chat Completions. No key or model: it is off.
     ai: {
       baseUrl:
@@ -105,6 +113,16 @@ export default () => {
     // Locations' own SMS services: the key that encrypts their passwords, checked at startup.
     smsConnections: {
       credentialsKey: process.env['SMS_CREDENTIALS_KEY'],
+    },
+    // The «Состояние системы» page of the admin panel. All optional.
+    monitoring: {
+      grafanaUrl: process.env['GRAFANA_INTERNAL_URL']?.trim() || undefined,
+      grafanaToken: process.env['GRAFANA_API_TOKEN']?.trim() || undefined,
+      grafanaPublicUrl: process.env['GRAFANA_PUBLIC_URL']?.trim() || undefined,
+      // compose.yaml puts a mark here when an alert email or a Telegram chat is set.
+      alertsConfigured: !['', 'false'].includes(
+        process.env['ALERTS_CONFIGURED']?.trim() ?? '',
+      ),
     },
     app: {
       locale: process.env['APP_LOCALE'] ?? 'ru',

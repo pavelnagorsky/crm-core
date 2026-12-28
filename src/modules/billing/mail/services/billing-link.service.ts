@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SubscriptionPayment } from '@prisma/client';
+import {
+  SubscriptionPayment,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { IFrontendConfig } from '../../../../config/interfaces/frontend-config.interface.js';
 import { PaymentReference } from '../../compute/payment-reference.js';
 
@@ -24,19 +27,34 @@ export class BillingLinkService {
     return url.toString();
   }
 
+  /** «Бот для клиентов», the AI is paid for there. */
+  clientBot(brandId: string): string {
+    return new URL(`/app/brands/${brandId}/client-bot`, this.domain).toString();
+  }
+
+  /** The page a payment is made from. */
+  ofPayment({
+    brandId,
+    purpose,
+  }: Pick<SubscriptionPayment, 'brandId' | 'purpose'>): string {
+    return purpose === SubscriptionPaymentPurpose.PLAN
+      ? this.billing(brandId)
+      : this.clientBot(brandId);
+  }
+
   adminSettings(): string {
-    return new URL('/admin/billing/settings', this.domain).toString();
+    return new URL('/admin/settings', this.domain).toString();
   }
 
   adminSubscription(brandId: string): string {
     return new URL(
-      `/admin/billing/subscriptions/${brandId}`,
+      `/admin/businesses/${brandId}?tab=subscription`,
       this.domain,
     ).toString();
   }
 
   adminPayment(payment: Pick<SubscriptionPayment, 'number'>): string {
-    const url = new URL('/admin/billing/payments', this.domain);
+    const url = new URL('/admin/payments', this.domain);
     url.searchParams.set('search', PaymentReference.format(payment.number));
     return url.toString();
   }

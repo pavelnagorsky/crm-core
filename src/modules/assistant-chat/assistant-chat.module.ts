@@ -14,8 +14,7 @@ import { AiUsageController } from './controllers/ai-usage.controller.js';
 import { AssistantActionsController } from './controllers/assistant-actions.controller.js';
 import { AssistantChatController } from './controllers/assistant-chat.controller.js';
 import { AssistantChatCron } from './jobs/assistant-chat.cron.js';
-import { AiModel } from './model/ai-model.js';
-import { OpenAiChatModel } from './model/openai-chat.model.js';
+import { AiModelModule } from '../ai-model/ai-model.module.js';
 import { AssistantActionsService } from './services/assistant-actions.service.js';
 import { AssistantAskService } from './services/assistant-ask.service.js';
 import { AssistantContextService } from './services/assistant-context.service.js';
@@ -27,6 +26,7 @@ import { AssistantUsageService } from './services/assistant-usage.service.js';
 import { AssistantWorkerService } from './services/assistant-worker.service.js';
 import { AssistantCardBuilder } from './telegram/assistant-card.builder.js';
 import { AssistantTelegramService } from './telegram/assistant-telegram.service.js';
+import { AssistantRequestUsageService } from './services/assistant-request-usage.service.js';
 
 /**
  * The AI of Klendo that answers people of the team in Telegram: questions, the model behind an abstraction, tools with
@@ -36,6 +36,7 @@ import { AssistantTelegramService } from './telegram/assistant-telegram.service.
   imports: [
     AccessModule,
     AiAllowanceModule,
+    AiModelModule,
     BillingCoreModule,
     AssistantToolsModule,
     BrandModule,
@@ -52,7 +53,6 @@ import { AssistantTelegramService } from './telegram/assistant-telegram.service.
     AiUsageController,
   ],
   providers: [
-    { provide: AiModel, useClass: OpenAiChatModel },
     AssistantActionsService,
     AssistantAskService,
     AssistantContextService,
@@ -65,6 +65,8 @@ import { AssistantTelegramService } from './telegram/assistant-telegram.service.
     AssistantCardBuilder,
     AssistantTelegramService,
     AssistantChatCron,
+    AssistantRequestUsageService,
   ],
+  exports: [AssistantRequestUsageService],
 })
 export class AssistantChatModule {}

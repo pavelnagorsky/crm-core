@@ -32,6 +32,8 @@
         "src/modules/mcp/**",
         "src/modules/oauth-server/**",
         "src/app.module.ts",
+        "src/modules/platform-*/**",
+        "scripts/backfill-platform-activity.ts",
         "test/**"
       ],
       "rules": {

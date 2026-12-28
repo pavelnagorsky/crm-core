@@ -5,4 +5,6 @@ export interface ParticipantMove {
   allowOverbook: boolean;
   /** The guest moves the booking by the link: the price they saw. Null - staff move it. */
   expectedTotal: string | null;
+  /** The guest moves it in the bot of the salon. */
+  viaBot?: boolean;
 }

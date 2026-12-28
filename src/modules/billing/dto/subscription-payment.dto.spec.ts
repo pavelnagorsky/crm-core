@@ -7,6 +7,7 @@ import {
   SubscriptionPayment,
   SubscriptionPaymentMethod,
   SubscriptionPaymentProvider,
+  SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { AdminSubscriptionPaymentDto } from './admin-subscription-payment.dto.js';
@@ -21,6 +22,10 @@ const PAYMENT: SubscriptionPayment = {
   number: 123,
   subscriptionId: 'sub-1',
   brandId: 'brand-1',
+  purpose: SubscriptionPaymentPurpose.PLAN,
+  addonKind: null,
+  addonDialogs: null,
+  addonPeriodIds: [],
   planId: 'plan-solo',
   planName: 'Solo',
   billingPeriod: BillingPeriod.MONTH,
@@ -44,6 +49,7 @@ const PAYMENT: SubscriptionPayment = {
   createdByRole: BillingActorRole.OWNER,
   confirmedById: 'admin-1',
   adminNote: 'checked the bank statement',
+  detailsSentAt: null,
   createdAt: NOW,
   updatedAt: NOW,
 };

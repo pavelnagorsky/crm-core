@@ -110,6 +110,7 @@
 | `access-invitation` | приглашённый | Приглашение в команду |
 | `confirm-email` | аккаунт | Подтверждение email |
 | `reset-password` | аккаунт | Код сброса пароля |
+| `password-help` | аккаунт | Администратор платформы прислал ссылку на восстановление пароля, кода в письме нет |
 | `subscription-trial-ending` | владелец | Заканчивается пробный период |
 | `subscription-period-ending` | владелец | Заканчивается оплаченный период |
 | `subscription-access-ended` | владелец | Доступ закончился |
@@ -119,9 +120,11 @@
 | `admin-subscription-payment-requested` | админ | Новая заявка на оплату |
 | `smtp-test` | админ | Проверка отправки |
 | `support-request-received` | автор обращения | Обращение в поддержку получено |
-| `support-request-forwarded` | ящик поддержки | Новое обращение, ссылка на `/admin/support/<id>/` |
-| `feedback-received` | автор заявки на демо (если оставил email) | Заявка получена |
-| `feedback-forwarded` | ящик продаж | Новая заявка на демо, ссылка на `/admin/feedback/<id>/` |
+| `support-request-forwarded` | ящик поддержки | Новое обращение, ссылка на `/admin/requests/<id>/` |
+| `feedback-received` | автор заявки на демо или переезд (если оставил email) | Заявка получена |
+| `feedback-forwarded` | ящик продаж | Новая заявка на демо или переезд, ссылка на `/admin/requests/<id>/` |
+| `request-reply` | автор вопроса | Ответ команды из админки |
+| `lead-reply` | автор заявки с сайта | Ответ команды из админки |
 
 Письма поддержки и заявок на демо идут с `audience = ACCOUNT`: адрес человек оставил сам, письма
 уходят и на stage.
@@ -135,7 +138,7 @@
 | Письма | From | Reply-To | Строка в подвале |
 | --- | --- | --- | --- |
 | `subscription-*`, `feedback-received` | sales | - | Ответ получит менеджер |
-| `confirm-email`, `reset-password`, `access-invitation`, `staff-booking-event` | noreply | support | Отвечать не нужно |
+| `confirm-email`, `reset-password`, `password-help`, `access-invitation`, `staff-booking-event` | noreply | support | Отвечать не нужно |
 | `support-request-received` | noreply | support | Ответьте, чтобы дополнить обращение |
 | `support-request-forwarded`, `feedback-forwarded` | noreply | автор (из данных письма) | Ответ уйдёт клиенту |
 | Письма клиентам бизнеса, `admin-subscription-payment-requested`, `smtp-test` | noreply | - | Отвечать не нужно |

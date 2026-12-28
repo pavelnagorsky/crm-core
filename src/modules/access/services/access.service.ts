@@ -508,6 +508,7 @@ function accessFlags(
       : any(Read(Claim.BOOKING_OWN))
         ? 'OWN'
         : null,
+    manageBookings: any(Write(Claim.BOOKING)),
     manageSettings: any(Write(Claim.LOCATION_SETTINGS)),
     inventory: any(Read(Claim.INVENTORY)),
     loyalty: shared ? hasGrant(shared, Read(Claim.LOYALTY)) : false,

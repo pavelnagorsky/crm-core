@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InventoryDocument, InventoryMovement, Prisma } from '@prisma/client';
+import { actionNow } from '../../shared/time/action-clock.js';
 import { PaginatedResult } from '../../shared/interfaces/paginated-result.interface.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { CreateInventoryDocumentDto } from './dto/create-inventory-document.dto.js';
@@ -201,7 +202,7 @@ export class InventoryFacade {
     tx: Prisma.TransactionClient,
     orderId: string,
     lines?: readonly InventoryReverseLine[],
-    occurredAt = new Date(),
+    occurredAt = actionNow(),
   ): Promise<void> {
     return this.saleReversals.reverse(tx, orderId, lines, occurredAt);
   }

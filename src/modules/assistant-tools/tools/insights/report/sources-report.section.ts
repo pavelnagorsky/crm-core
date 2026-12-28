@@ -51,7 +51,7 @@ export class SourcesReportSection implements ReportSectionReader {
           tiles.onlineBookings.kpi.value,
           tiles.onlineBookings.kpi.previous,
         ),
-        'Записи через страницу и виджет',
+        'Записи через страницу, виджет и бота в Telegram',
       ),
       defined(
         countLine('Пришли', tiles.came.kpi.value, tiles.came.kpi.previous),

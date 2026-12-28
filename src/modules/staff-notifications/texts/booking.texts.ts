@@ -14,10 +14,20 @@ type Data = StaffNotificationBookingData;
 type Context = StaffNotificationTextContext;
 
 export const bookingCreatedText = (data: Data, context: Context) =>
-  visitText('good', 'Новая запись', data, context);
+  visitText(
+    'good',
+    data.viaBot ? 'Новая запись из Telegram' : 'Новая запись',
+    data,
+    context,
+  );
 
 export const bookingRequestedText = (data: Data, context: Context) =>
-  visitText('wait', 'Ждёт подтверждения', data, context);
+  visitText(
+    'wait',
+    data.viaBot ? 'Из Telegram, ждёт подтверждения' : 'Ждёт подтверждения',
+    data,
+    context,
+  );
 
 /** The time of a request passed and nobody answered. */
 export const bookingExpiredText = (data: Data, context: Context) =>

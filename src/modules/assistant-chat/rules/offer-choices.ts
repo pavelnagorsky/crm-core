@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { AiToolSpec } from '../interfaces/ai-model.interface.js';
+import { AiToolSpec } from '../../ai-model/interfaces/ai-model.interface.js';
 import { AssistantAnswer } from '../interfaces/assistant-answer.interface.js';
-import { toolSpec } from './tool-spec.js';
+import { toolSpec } from '../../ai-model/rules/tool-spec.js';
 
 export const MAX_CHOICES = 6;
 const CHOICE_LENGTH = 40;

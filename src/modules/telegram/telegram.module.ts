@@ -23,6 +23,7 @@ import { TelegramLinksService } from './services/telegram-links.service.js';
 import { TelegramOutboxClient } from './services/telegram-outbox.client.js';
 import { TelegramSessionService } from './services/telegram-session.service.js';
 import { TelegramSettings } from './services/telegram-settings.service.js';
+import { TelegramCardUsageService } from './services/telegram-card-usage.service.js';
 import { TelegramSupportService } from './services/telegram-support.service.js';
 
 /**
@@ -60,7 +61,16 @@ import { TelegramSupportService } from './services/telegram-support.service.js';
     TelegramCardQueueService,
     TelegramCardsService,
     TelegramCleanupCron,
+    TelegramCardUsageService,
   ],
-  exports: [TelegramCardsService, TelegramCabinetLinks],
+  exports: [
+    TelegramCardsService,
+    TelegramCabinetLinks,
+    // The bots of salons are created in this bot (docs/client-bot-api.md).
+    TelegramSettings,
+    TelegramLinksService,
+    TelegramConnectService,
+    TelegramCardUsageService,
+  ],
 })
 export class TelegramModule {}

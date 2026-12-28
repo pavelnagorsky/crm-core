@@ -101,6 +101,7 @@ function setup(options: {
     {} as never,
     {} as never,
     access as never,
+    {} as never,
   );
   const count = (used: number) =>
     vi.fn().mockImplementation(async () => {
@@ -293,6 +294,7 @@ describe('BillingFacade.isBrandBlocked', () => {
       {} as never,
       {} as never,
       access as never,
+      {} as never,
     );
     return facade.isBrandBlocked('brand-1', NOW);
   }
@@ -346,6 +348,7 @@ describe('BillingFacade.closedReason', () => {
       {} as never,
       {} as never,
       access as never,
+      {} as never,
     ).closedReason('brand-1', NOW);
   }
   const expired = subscription({
@@ -392,6 +395,7 @@ describe('BillingFacade.aiAccess', () => {
           snapshot: { subscription: current },
         }),
       } as never,
+      {} as never,
     );
     const access = await facade.aiAccess(
       'brand-1',

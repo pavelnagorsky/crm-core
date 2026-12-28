@@ -48,6 +48,7 @@ export class TelegramSessionService {
   ): Promise<TelegramSession> {
     const link = await this.links.findByTelegram(contact.telegramUserId);
     if (!link) notConnected();
+    await this.links.markUsed(link, now);
     return this.build(await this.links.updateContact(link, contact), now);
   }
 

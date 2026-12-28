@@ -29,6 +29,7 @@ import { SubscriptionPeriodService } from '../subscriptions/services/subscriptio
 import { SubscriptionService } from '../subscriptions/services/subscription.service.js';
 import { OfflinePaymentProvider } from './offline/offline-payment.provider.js';
 import { PaymentProviderRegistry } from './payment-provider.registry.js';
+import { memoryBillingDb } from '../testing/memory-billing-db.js';
 
 /**
  * Plan section 15: an online provider plugs in through PaymentProvider alone. The
@@ -151,135 +152,6 @@ function initialSubscription(
   };
 }
 
-type Where = Record<string, unknown>;
-
-/** Just enough of Prisma for the payment flow, with row state kept between calls. */
-function memoryDb(subscription: Subscription, clock: { now: Date }) {
-  const subscriptions = new Map([[subscription.brandId, { ...subscription }]]);
-  const payments = new Map<string, SubscriptionPayment>();
-  const events: {
-    type: SubscriptionEventType;
-    actorRole: BillingActorRole;
-    payload: unknown;
-  }[] = [];
-  let lastNumber = 0;
-
-  const matches = (row: Record<string, unknown>, where: Where) =>
-    Object.entries(where).every(([key, condition]) => {
-      if (condition && typeof condition === 'object' && 'in' in condition)
-        return (condition.in as unknown[]).includes(row[key]);
-      if (condition && typeof condition === 'object' && 'lt' in condition)
-        return (row[key] as Date) < (condition.lt as Date);
-      return row[key] === condition;
-    });
-  const withPlan = (s: Subscription) => ({
-    ...s,
-    plan: s.planId === START.id ? START_PLAN : null,
-  });
-  const updatePayment = (id: string, data: Partial<SubscriptionPayment>) => {
-    const defined = Object.fromEntries(
-      Object.entries(data).filter(([, v]) => v !== undefined),
-    );
-    const updated = { ...payments.get(id)!, ...defined, updatedAt: clock.now };
-    payments.set(id, updated);
-    return { ...updated };
-  };
-
-  const db = {
-    $queryRaw: async (_sql: TemplateStringsArray, brandId: string) => {
-      const s = subscriptions.get(brandId);
-      return s ? [{ id: s.id }] : [];
-    },
-    $transaction: async (cb: (tx: unknown) => unknown) => cb(db),
-    subscription: {
-      findUnique: async ({ where }: { where: { brandId: string } }) => {
-        const s = subscriptions.get(where.brandId);
-        return s ? withPlan(s) : null;
-      },
-      update: async ({
-        where,
-        data,
-      }: {
-        where: { id: string };
-        data: Partial<Subscription>;
-      }) => {
-        const s = [...subscriptions.values()].find((x) => x.id === where.id)!;
-        Object.assign(s, data);
-        return { ...s };
-      },
-    },
-    subscriptionPayment: {
-      findUnique: async ({ where }: { where: { id: string } }) => {
-        const p = payments.get(where.id);
-        return p ? { ...p } : null;
-      },
-      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
-        const p = payments.get(where.id);
-        if (!p) throw new Error('not found');
-        return { ...p };
-      },
-      findFirst: async ({ where }: { where: Where }) => {
-        const p = [...payments.values()].find((x) => matches(x, where));
-        return p ? { ...p } : null;
-      },
-      create: async ({ data }: { data: Partial<SubscriptionPayment> }) => {
-        lastNumber += 1;
-        const p = {
-          status: SubscriptionPaymentStatus.PENDING,
-          method: null,
-          externalId: null,
-          providerData: null,
-          reference: null,
-          failureReason: null,
-          ownerComment: null,
-          expiresAt: null,
-          paidAt: null,
-          confirmedAt: null,
-          periodStart: null,
-          periodEnd: null,
-          createdById: null,
-          confirmedById: null,
-          adminNote: null,
-          ...data,
-          id: `pay-${lastNumber}`,
-          number: lastNumber,
-          createdAt: clock.now,
-          updatedAt: clock.now,
-        } as SubscriptionPayment;
-        payments.set(p.id, p);
-        return { ...p };
-      },
-      update: async ({
-        where,
-        data,
-      }: {
-        where: { id: string };
-        data: Partial<SubscriptionPayment>;
-      }) => updatePayment(where.id, data),
-      updateMany: async ({
-        where,
-        data,
-      }: {
-        where: Where;
-        data: Partial<SubscriptionPayment>;
-      }) => {
-        const ids = [...payments.values()]
-          .filter((p) => matches(p, where))
-          .map((p) => p.id);
-        for (const id of ids) updatePayment(id, data);
-        return { count: ids.length };
-      },
-    },
-    subscriptionEvent: {
-      create: async ({ data }: { data: (typeof events)[number] }) => {
-        events.push(data);
-        return data;
-      },
-    },
-  };
-  return { db, subscriptions, payments, events };
-}
-
 describe('Fake REDIRECT provider through the shared payment flow', () => {
   const provider = new FakeRedirectProvider();
   const registry = new PaymentProviderRegistry([
@@ -296,6 +168,7 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
     pendingRequestGraceDays: 3,
     enforcementEnabled: true,
     aiDailySpendingLimit: 10,
+    aiClientDailySpendingLimit: 20,
     updatedAt: new Date('2026-10-01T00:00:00Z'),
     updatedById: null,
   };
@@ -304,13 +177,13 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
   };
 
   let clock: { now: Date };
-  let store: ReturnType<typeof memoryDb>;
+  let store: ReturnType<typeof memoryBillingDb>;
   let subscriptions: SubscriptionService;
   let requests: PaymentRequestService;
   let confirmation: PaymentConfirmationService;
 
   const setup = (subscription: Subscription) => {
-    store = memoryDb(subscription, clock);
+    store = memoryBillingDb(subscription, clock, [START_PLAN]);
     const settings = {
       read: async () => billingSettings,
       get: async () => billingSettings,
@@ -345,6 +218,7 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
       events,
       new PaymentApplicationService(periods, requests, publisher as never),
       registry,
+      {} as never,
     );
   };
 

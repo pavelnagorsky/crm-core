@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { Booking, Location } from '@prisma/client';
+import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
@@ -58,7 +59,7 @@ function isClientChangeableState(
 export function clientChangesUntil(
   booking: Pick<Booking, 'status' | 'startAt'>,
   policy: ClientChangePolicy,
-  now = new Date(),
+  now = actionNow(),
 ): Date | null {
   if (!policy.clientChangesEnabled || !isClientChangeableState(booking, now))
     return null;
@@ -70,7 +71,7 @@ export function clientChangesUntil(
 export function canClientManageBooking(
   booking: Pick<Booking, 'status' | 'startAt'>,
   policy: ClientChangePolicy,
-  now = new Date(),
+  now = actionNow(),
 ): boolean {
   const until = clientChangesUntil(booking, policy, now);
   return until !== null && until > now;
@@ -80,7 +81,7 @@ export function canClientManageBooking(
 export function assertClientCanManageBooking(
   booking: Pick<Booking, 'status' | 'startAt'>,
   policy: ClientChangePolicy,
-  now = new Date(),
+  now = actionNow(),
 ): void {
   if (!isClientChangeableState(booking, now))
     throw new AppException(
@@ -97,7 +98,7 @@ export function assertClientCanManageBooking(
 export function assertClientRescheduleTime(
   startAt: Date,
   location: ClientBookingWindow,
-  now = new Date(),
+  now = actionNow(),
 ): void {
   const date = TimeUtils.zonedDateStr(startAt, location.timezone);
   const last = TimeUtils.addDaysStr(

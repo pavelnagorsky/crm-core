@@ -128,10 +128,11 @@ export class BookingSelectionService {
     // token of the phone.
     const guestVerified =
       !access.cabinet &&
-      (await this.abonements.phoneTokenMatches(
-        access.phoneToken,
-        dto.clientPhone,
-      ));
+      (access.trusted !== undefined ||
+        (await this.abonements.phoneTokenMatches(
+          access.phoneToken,
+          dto.clientPhone,
+        )));
     const withAbonements =
       selection !== null && (access.cabinet || guestVerified);
     const stored =
@@ -146,8 +147,9 @@ export class BookingSelectionService {
         ? PromotionChannel.ADMIN
         : PromotionChannel.ONLINE,
       visitStartAt: startAt,
-      clientId: access.cabinet ? (dto.clientId ?? null) : null,
-      phone: dto.clientPhone ?? null,
+      clientId:
+        (access.cabinet ? dto.clientId : access.trusted?.clientId) ?? null,
+      phone: access.trusted?.phone ?? dto.clientPhone ?? null,
       promoCode: dto.promoCode ?? null,
       choice:
         selection && access.cabinet

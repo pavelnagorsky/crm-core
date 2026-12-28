@@ -7,7 +7,7 @@ import { clientText } from '../../assistant-tools/format/client-text.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
-import { hideContacts } from '../rules/hide-contacts.js';
+import { hideContacts } from '../../ai-model/rules/hide-contacts.js';
 import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 
 interface ReadyQuestion {

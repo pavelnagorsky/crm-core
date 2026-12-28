@@ -1018,7 +1018,7 @@
       }
     },
     "booking-channel": {
-      "scope": "L",
+      "scope": "B/L",
       "group": "Онлайн-запись",
       "actions": {
         "read": {

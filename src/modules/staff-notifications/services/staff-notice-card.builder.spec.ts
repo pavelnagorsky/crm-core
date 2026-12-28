@@ -109,6 +109,7 @@ function setup(
       return person
         ? {
             bookings: person.bookings,
+            manageBookings: false,
             manageSettings: false,
             inventory: false,
             loyalty: false,
@@ -211,6 +212,7 @@ describe('StaffNoticeCardBuilder', () => {
         url: 'https://app.example.com/app/locations/loc/bookings/b1?notification=n1',
         supportUrl: null,
         freed: null,
+        links: [],
       },
     });
   });

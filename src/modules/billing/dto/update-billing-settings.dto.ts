@@ -78,7 +78,7 @@ export class UpdateBillingSettingsDto {
     maximum: 1000,
     example: 10,
     description:
-      'US dollars a day the model may cost in each feature of the AI; over it the feature pauses until midnight, 0 pauses it now. Left out: stays',
+      'US dollars a day the model may cost in the AI of the team; over it the AI pauses until midnight, 0 pauses it now. Left out: stays',
   })
   @IsOptional()
   @Type(() => Number)
@@ -86,4 +86,18 @@ export class UpdateBillingSettingsDto {
   @Min(0)
   @Max(1000)
   aiDailySpendingLimit?: number;
+
+  @ApiPropertyOptional({
+    minimum: 0,
+    maximum: 1000,
+    example: 20,
+    description:
+      'US dollars a day the model may cost in the AI for clients: trials pause at a half, paid brands at the double, 0 pauses everybody now. Left out: stays',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  aiClientDailySpendingLimit?: number;
 }
