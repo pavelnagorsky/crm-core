@@ -4,12 +4,11 @@ import {
   BillingPeriod,
   Prisma,
   SubscriptionEventType,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
-import { PaymentNextActionType } from '../../enums/payment-next-action-type.enum.js';
 import {
   createPaymentRequestService,
   minsk,
@@ -93,7 +92,7 @@ describe('PaymentRequestService', () => {
         billingPeriod: BillingPeriod.MONTH,
         countryCode: 'BY',
         currency: 'BYN',
-        provider: SubscriptionPaymentProvider.OFFLINE,
+        source: PaymentSource.MANUAL,
         ownerComment: 'please',
         expiresAt: minsk('2026-12-04'),
         createdById: 'owner-1',
@@ -102,7 +101,7 @@ describe('PaymentRequestService', () => {
       expect(data.amount.toFixed(2)).toBe('29.00');
     });
 
-    it('an admin-confirmable provider grants the request grace', async () => {
+    it('a request for a manager gets the grace days', async () => {
       m.tx.subscriptionPayment.findFirst.mockResolvedValue(null);
       const sub = paidSubscription();
       await service.create(sub, input, m.tx as never, now);
@@ -112,27 +111,6 @@ describe('PaymentRequestService', () => {
         m.tx,
         now,
       );
-    });
-
-    it('OFFLINE next action carries the payment number and amount', async () => {
-      const action = await m.providers.nextAction(pendingPayment(), {
-        returnUrl: 'https://app/billing',
-      });
-      expect(action).toEqual({
-        type: PaymentNextActionType.INSTRUCTIONS,
-        reference: 'KL-000042',
-        amount: '29.00',
-        currency: 'BYN',
-        expiresAt: minsk('2026-12-04'),
-      });
-      await expect(
-        m.providers.nextAction(
-          pendingPayment({ status: SubscriptionPaymentStatus.PAID }),
-          {
-            returnUrl: '',
-          },
-        ),
-      ).resolves.toEqual({ type: PaymentNextActionType.NONE });
     });
   });
 
@@ -287,17 +265,21 @@ describe('PaymentRequestService', () => {
     it('does nothing in FREE', async () => {
       m.subscriptions.lock.mockResolvedValue(null);
       await service.cancelOpenPayments('brand-1', m.tx as never);
-      expect(m.tx.subscriptionPayment.findFirst).not.toHaveBeenCalled();
+      expect(m.tx.subscriptionPayment.findMany).not.toHaveBeenCalled();
     });
 
-    it('cancels the open request when the brand is deleted', async () => {
+    it('cancels every open request when the brand is deleted', async () => {
       m.subscriptions.lock.mockResolvedValue(paidSubscription());
-      m.tx.subscriptionPayment.findFirst.mockResolvedValue(pendingPayment());
+      m.tx.subscriptionPayment.findMany.mockResolvedValue([
+        pendingPayment(),
+        pendingPayment({ id: 'pay-2' }),
+      ]);
       await service.cancelOpenPayments('brand-1', m.tx as never);
       expect(m.tx.subscriptionPayment.update.mock.calls[0][0].data).toEqual({
         status: SubscriptionPaymentStatus.CANCELED,
         failureReason: 'brand_deleted',
       });
+      expect(m.tx.subscriptionPayment.update).toHaveBeenCalledTimes(2);
       expect(m.events.record.mock.calls[0][2]).toEqual(BillingActors.system());
     });
   });

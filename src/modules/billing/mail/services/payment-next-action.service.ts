@@ -1,20 +1,29 @@
 import { Injectable } from '@nestjs/common';
-import { SubscriptionPayment } from '@prisma/client';
+import {
+  PaymentSource,
+  SubscriptionPayment,
+  SubscriptionPaymentStatus,
+} from '@prisma/client';
+import { MoneyUtils } from '../../../../shared/money/money.utils.js';
+import { PaymentReference } from '../../compute/payment-reference.js';
+import { PaymentNextActionType } from '../../enums/payment-next-action-type.enum.js';
 import { PaymentNextAction } from '../../interfaces/payment-next-action.type.js';
-import { BillingLinkService } from './billing-link.service.js';
-import { PaymentProviderRegistry } from '../../payments/payment-provider.registry.js';
 
 /** What the owner does next with a payment: wait for a manager, follow a redirect, nothing. */
 @Injectable()
 export class PaymentNextActionService {
-  constructor(
-    private readonly providers: PaymentProviderRegistry,
-    private readonly links: BillingLinkService,
-  ) {}
-
-  forPayment(payment: SubscriptionPayment): Promise<PaymentNextAction> {
-    return this.providers.nextAction(payment, {
-      returnUrl: this.links.ofPayment(payment),
-    });
+  async forPayment(payment: SubscriptionPayment): Promise<PaymentNextAction> {
+    if (
+      payment.status !== SubscriptionPaymentStatus.PENDING ||
+      payment.source !== PaymentSource.MANUAL
+    )
+      return { type: PaymentNextActionType.NONE };
+    return {
+      type: PaymentNextActionType.INSTRUCTIONS,
+      reference: PaymentReference.format(payment.number),
+      amount: MoneyUtils.format(payment.amount),
+      currency: payment.currency,
+      expiresAt: payment.expiresAt,
+    };
   }
 }

@@ -133,8 +133,5 @@ function monthlyDifference(
 }
 
 function notAvailable(): AppException {
-  return new AppException(
-    ErrorCode.AI_PACK_NOT_AVAILABLE,
-    HttpStatus.CONFLICT,
-  );
+  return new AppException(ErrorCode.AI_PACK_NOT_AVAILABLE, HttpStatus.CONFLICT);
 }

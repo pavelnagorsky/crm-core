@@ -7,6 +7,13 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { SubscriptionEmailData } from '../../notifications/interfaces/subscription-email-data.interface.js';
 import { PaymentReference } from '../compute/payment-reference.js';
 
+/** Texts of an email by what is paid; the plan is the main one. */
+const VARIANTS: Record<SubscriptionPaymentPurpose, string | undefined> = {
+  PLAN: undefined,
+  AI_CLIENT_BOOKING: 'AI',
+  OTHER: 'OTHER',
+};
+
 /** How billing values look in emails. */
 export class BillingEmailFormat {
   private constructor() {}
@@ -24,8 +31,8 @@ export class BillingEmailFormat {
       timezone,
       actionLink,
       paymentNumber: PaymentReference.format(payment.number),
-      variant:
-        payment.purpose === SubscriptionPaymentPurpose.PLAN ? undefined : 'AI',
+      variant: VARIANTS[payment.purpose],
+      title: payment.title,
       planName: payment.planName,
       dialogs: payment.addonDialogs,
       billingPeriod: payment.billingPeriod,

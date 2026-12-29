@@ -129,7 +129,7 @@ export class AdminSubscriptionPaymentsService {
 
   private async filterOf({
     status,
-    provider,
+    source,
     purpose,
     brandId,
     from,
@@ -138,7 +138,7 @@ export class AdminSubscriptionPaymentsService {
   }: AdminSubscriptionPaymentsRequestDto): Promise<PaymentFilter> {
     return {
       status,
-      provider,
+      source,
       purpose,
       brandId,
       from: from ? new Date(from) : undefined,

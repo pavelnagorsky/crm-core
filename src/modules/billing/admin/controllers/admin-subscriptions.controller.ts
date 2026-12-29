@@ -165,7 +165,7 @@ export class AdminSubscriptionsController {
   @ApiOperation({
     summary: 'Prolong the access without a payment',
     description:
-      'By days or until a date. The trial gets longer while nothing was paid or given, afterwards free days follow the paid period (a COMPLIMENTARY payment). dryRun only counts the new end.',
+      'By days or until a date. The trial gets longer while nothing was paid or given, afterwards free days follow the paid period (a GIFT payment). dryRun only counts the new end.',
   })
   @ApiOkResponse({ type: ApiResponse(ProlongSubscriptionResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription not found (dryRun)' })

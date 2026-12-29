@@ -5,7 +5,7 @@ import {
   BillingPeriod,
   SubscriptionPayment,
   SubscriptionPaymentMethod,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
@@ -13,7 +13,7 @@ import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { PaymentReference } from '../compute/payment-reference.js';
 
-/** A payment as the brand owner sees it: no admin note, no provider data. */
+/** A payment as the brand owner sees it: no admin note. */
 export class SubscriptionPaymentDto {
   @ApiProperty({ format: 'uuid' })
   id: string;
@@ -30,7 +30,8 @@ export class SubscriptionPaymentDto {
   @ApiProperty({
     enum: SubscriptionPaymentPurpose,
     enumName: 'SubscriptionPaymentPurpose',
-    description: 'What it pays for: the plan or the AI for clients',
+    description:
+      'What it pays for: the plan, the AI for clients or a service of ours',
   })
   purpose: SubscriptionPaymentPurpose;
 
@@ -76,10 +77,17 @@ export class SubscriptionPaymentDto {
   amount: string;
 
   @ApiProperty({
-    enum: SubscriptionPaymentProvider,
-    enumName: 'SubscriptionPaymentProvider',
+    type: String,
+    nullable: true,
+    description: 'OTHER: what it is for',
   })
-  provider: SubscriptionPaymentProvider;
+  title: string | null;
+
+  @ApiProperty({
+    enum: PaymentSource,
+    enumName: 'PaymentSource',
+  })
+  source: PaymentSource;
 
   @ApiProperty({
     enum: SubscriptionPaymentStatus,
@@ -157,10 +165,11 @@ export class SubscriptionPaymentDto {
       billingPeriod: payment.billingPeriod,
       addonKind: payment.addonKind,
       addonDialogs: payment.addonDialogs,
+      title: payment.title,
       countryCode: payment.countryCode,
       currency: payment.currency,
       amount: MoneyUtils.format(payment.amount),
-      provider: payment.provider,
+      source: payment.source,
       status: payment.status,
       method: payment.method,
       reference: payment.reference,

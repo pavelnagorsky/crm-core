@@ -4077,10 +4077,13 @@ enum SubscriptionPaymentStatus {
   EXPIRED
 }
 
-// New providers: ALTER TYPE ... ADD VALUE.
-enum SubscriptionPaymentProvider {
-  OFFLINE
-  COMPLIMENTARY
+/// Where a payment comes from; which company took it online is `providerCode`.
+enum PaymentSource {
+  ONLINE
+  /// An administrator confirms or records it.
+  MANUAL
+  /// Free days, amount 0.
+  GIFT
 }
 
 enum SubscriptionPaymentMethod {
@@ -4133,6 +4136,8 @@ enum SubscriptionNoticeKind {
 enum SubscriptionPaymentPurpose {
   PLAN
   AI_CLIENT_BOOKING
+  /// A service of ours named in `title`: it moves no term.
+  OTHER
 }
 
 enum AiAddonPaymentKind {
@@ -4282,7 +4287,7 @@ model SubscriptionNotice {
   @@unique([subscriptionId, kind, anchorAt, daysBefore])
 }
 
-// Shared by all providers. Provider-specific data: externalId and providerData only.
+// Money and requests for it, whoever takes it. The rows are never deleted: the brand cannot be erased while it has them.
 model SubscriptionPayment {
   id             String @id @default(uuid())
   number         Int    @unique @default(autoincrement())
@@ -4304,12 +4309,17 @@ model SubscriptionPayment {
   /// UPGRADE: the months the bigger pack is for.
   addonPeriodIds String[]
 
-  provider SubscriptionPaymentProvider
-  status   SubscriptionPaymentStatus   @default(PENDING)
-  method   SubscriptionPaymentMethod?
+  /// OTHER: what it is for, as the client sees it.
+  title String? @db.VarChar(200)
 
-  externalId    String? @db.VarChar(255)
-  providerData  Json?
+  source PaymentSource
+  status SubscriptionPaymentStatus  @default(PENDING)
+  method SubscriptionPaymentMethod?
+
+  /// ONLINE only: who takes the money and in which shop, for refunds later.
+  providerCode    String? @db.VarChar(32)
+  providerAccount String? @db.VarChar(64)
+
   reference     String? @db.VarChar(255)
   failureReason String? @db.VarChar(500)
   ownerComment  String? @db.VarChar(1000)
@@ -4329,12 +4339,11 @@ model SubscriptionPayment {
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
-  subscription Subscription    @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  subscription Subscription    @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   plan         BillingPlan?    @relation(fields: [planId], references: [id], onDelete: Restrict)
   addonPeriods AiAddonPeriod[]
 
-  // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING'.
-  @@unique([provider, externalId])
+  // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING', except OTHER.
   @@index([brandId, createdAt, id])
   @@index([status, createdAt, id])
   @@index([status, expiresAt])
@@ -5812,7 +5821,7 @@ model AiAddonPeriod {
   paymentId String?
 
   brand   Brand                @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  payment SubscriptionPayment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  payment SubscriptionPayment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@unique([brandId, feature, startsAt])
   @@index([paymentId])

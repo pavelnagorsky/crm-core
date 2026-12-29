@@ -6,7 +6,7 @@ import {
   BillingPlanPricingMode,
   Prisma,
   SubscriptionPaymentMethod,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -56,13 +56,13 @@ describe('ManualPaymentService', () => {
       ...overrides,
     });
 
-    it('creates a PAID OFFLINE payment and applies it', async () => {
+    it('creates a PAID MANUAL payment and applies it', async () => {
       const result = await service.recordPayment('brand-1', input(), now);
 
       expect(
         m.tx.subscriptionPayment.create.mock.calls[0][0].data,
       ).toMatchObject({
-        provider: SubscriptionPaymentProvider.OFFLINE,
+        source: PaymentSource.MANUAL,
         status: SubscriptionPaymentStatus.PAID,
         currency: 'BYN',
         countryCode: 'BY',

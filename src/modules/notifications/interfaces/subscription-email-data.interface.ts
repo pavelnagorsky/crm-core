@@ -14,6 +14,8 @@ export interface SubscriptionEmailData {
   planName?: string | null;
   /** The plan is a suggestion for the trial end, not the current one. */
   suggestedPlan?: boolean;
+  /** A service of ours paid apart: what it is called. */
+  title?: string | null;
   /** AI for clients: dialogues a month. */
   dialogs?: number | null;
   billingPeriod?: BillingPeriod | null;

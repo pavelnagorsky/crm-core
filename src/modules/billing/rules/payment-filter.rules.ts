@@ -7,7 +7,7 @@ import { PaymentSort } from '../interfaces/payment-sort.interface.js';
 
 export function paymentWhere({
   status,
-  provider,
+  source,
   purpose,
   brandId,
   from,
@@ -36,7 +36,7 @@ export function paymentWhere({
     });
   return {
     status: status?.length ? { in: status } : undefined,
-    provider: provider?.length ? { in: provider } : undefined,
+    source: source?.length ? { in: source } : undefined,
     purpose,
     brandId,
     AND: and,

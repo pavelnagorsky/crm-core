@@ -2,8 +2,6 @@ import { BillingSettings } from '@prisma/client';
 import { vi } from 'vitest';
 import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.interface.js';
 import { PaymentNextActionService } from '../mail/services/payment-next-action.service.js';
-import { OfflinePaymentProvider } from '../payments/offline/offline-payment.provider.js';
-import { PaymentProviderRegistry } from '../payments/payment-provider.registry.js';
 import { SubscriptionAccessService } from '../subscriptions/services/subscription-access.service.js';
 import { SubscriptionService } from '../subscriptions/services/subscription.service.js';
 import { BillingUsageService } from '../usage/services/billing-usage.service.js';
@@ -61,16 +59,7 @@ export function ownerBillingHarness(
   );
   vi.spyOn(subscriptions, 'invalidate').mockResolvedValue(undefined);
 
-  const links = {
-    ofPayment: vi.fn(
-      ({ brandId }: { brandId: string }) =>
-        `https://app/brands/${brandId}/billing`,
-    ),
-  };
-  const nextActions = new PaymentNextActionService(
-    new PaymentProviderRegistry([new OfflinePaymentProvider()]),
-    links as never,
-  );
+  const nextActions = new PaymentNextActionService();
 
   return {
     settings,

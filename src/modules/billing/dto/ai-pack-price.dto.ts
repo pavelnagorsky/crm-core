@@ -17,7 +17,10 @@ export class AiPackPriceDto {
   @IsEnum(BillingPeriod)
   billingPeriod: BillingPeriod;
 
-  @ApiProperty({ example: 'BYN', description: 'One for all packs of a country' })
+  @ApiProperty({
+    example: 'BYN',
+    description: 'One for all packs of a country',
+  })
   @TrimString()
   @Matches(regularExpressions.currencyCode)
   currency: string;

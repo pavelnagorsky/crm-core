@@ -7,6 +7,7 @@ import {
 import {
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   Matches,
   Max,
@@ -17,6 +18,12 @@ import {
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { TrimString } from '../../../shared/transforms/trim-string.transform.js';
 
+/** A service of ours has no term to show. */
+const WITH_TERM = [
+  SubscriptionPaymentPurpose.PLAN,
+  SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
+];
+
 const forPlan = ({ purpose }: PreviewRecordedPaymentDto) =>
   purpose === SubscriptionPaymentPurpose.PLAN;
 const forAi = (dto: PreviewRecordedPaymentDto) => !forPlan(dto);
@@ -24,10 +31,9 @@ const forAi = (dto: PreviewRecordedPaymentDto) => !forPlan(dto);
 /** The fields of «Записать оплату» that the new end depends on. */
 export class PreviewRecordedPaymentDto {
   @ApiProperty({
-    enum: SubscriptionPaymentPurpose,
-    enumName: 'SubscriptionPaymentPurpose',
+    enum: WITH_TERM,
   })
-  @IsEnum(SubscriptionPaymentPurpose)
+  @IsIn(WITH_TERM)
   purpose: SubscriptionPaymentPurpose;
 
   @ApiPropertyOptional({

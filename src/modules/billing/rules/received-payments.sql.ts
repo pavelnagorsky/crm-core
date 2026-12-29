@@ -4,7 +4,7 @@ import { ReceivedScope } from '../interfaces/received-scope.interface.js';
 
 /** `RECEIVED_PAYMENT_WHERE` for raw queries over `"SubscriptionPayment"`. */
 export const moneySql = (payment: Prisma.Sql = Prisma.sql`p`): Prisma.Sql =>
-  Prisma.sql`(${payment}."status" = 'PAID' AND ${payment}."provider" <> 'COMPLIMENTARY')`;
+  Prisma.sql`(${payment}."status" = 'PAID' AND ${payment}."source" <> 'GIFT')`;
 
 /** The one condition of the received money: its totals and the list behind them. */
 export function receivedSql({

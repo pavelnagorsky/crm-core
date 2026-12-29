@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   BillingActorRole,
+  PaymentSource,
   SubscriptionEventType,
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
@@ -22,7 +23,6 @@ import {
 } from '../../rules/payment-acceptance.rules.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
-import { PaymentProviderRegistry } from '../payment-provider.registry.js';
 import { AiPaymentApplicationService } from './ai-payment-application.service.js';
 import { PaymentApplicationService } from './payment-application.service.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
@@ -41,7 +41,6 @@ export class PaymentConfirmationService {
     private readonly subscriptions: SubscriptionService,
     private readonly events: SubscriptionEventService,
     private readonly application: PaymentApplicationService,
-    private readonly providers: PaymentProviderRegistry,
     private readonly aiApplication: AiPaymentApplicationService,
   ) {}
 
@@ -97,10 +96,8 @@ export class PaymentConfirmationService {
             paidAt: input.paidAt,
             confirmedAt: now,
             method: input.method,
-            externalId: input.externalId ?? undefined,
             reference: input.reference ?? undefined,
             adminNote: input.adminNote ?? undefined,
-            providerData: input.providerData,
             confirmedById: input.actor.id,
             failureReason: null,
           },
@@ -131,11 +128,11 @@ export class PaymentConfirmationService {
     });
   }
 
-  /** Its status and provider let an administrator say «Оплачено». */
+  /** Its status and source let an administrator say «Оплачено». */
   assertAdminConfirmable(payment: SubscriptionPayment): void {
     if (
       !CONFIRMABLE_STATUSES.includes(payment.status) ||
-      !this.providers.find(payment.provider)?.capabilities.adminConfirmable
+      payment.source !== PaymentSource.MANUAL
     )
       throw notConfirmable(payment);
   }
@@ -157,7 +154,6 @@ export class PaymentConfirmationService {
         ...EventPayload.payment(payment),
         receivedAmount: amount,
         receivedCurrency: input.currency.toUpperCase(),
-        externalId: input.externalId,
       },
       this.db,
     );

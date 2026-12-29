@@ -51,9 +51,7 @@ describe('AiPackQuoteCalculator', () => {
     });
 
     it('the same or a smaller pack goes after the paid months', () => {
-      const months = [
-        aiMonth('2027-01-10', '2027-02-10', { dialogs: 500 }),
-      ];
+      const months = [aiMonth('2027-01-10', '2027-02-10', { dialogs: 500 })];
       for (const dialogs of [500, 150])
         expect(quote({ months }, dialogs)).toMatchObject({
           kind: AiAddonPaymentKind.PERIOD,

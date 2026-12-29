@@ -3,7 +3,7 @@ import {
   BillingPlanPricingMode,
   SubscriptionEventType,
   SubscriptionPaymentMethod,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -46,7 +46,6 @@ describe('PaymentConfirmationService', () => {
       m.subscriptions as never,
       m.events as never,
       m.application,
-      m.providers,
       {} as never,
     );
     m.db.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
@@ -153,7 +152,7 @@ describe('PaymentConfirmationService', () => {
         errorCode: ErrorCode.SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE.code,
         payload: {
           status: SubscriptionPaymentStatus.PAID,
-          provider: SubscriptionPaymentProvider.OFFLINE,
+          source: PaymentSource.MANUAL,
         },
       });
       expect(m.periods.applyPayment).not.toHaveBeenCalled();
@@ -185,9 +184,9 @@ describe('PaymentConfirmationService', () => {
       expect(m.publisher.publish).not.toHaveBeenCalled();
     });
 
-    it('an admin cannot confirm a COMPLIMENTARY payment', async () => {
+    it('an admin cannot confirm a gift', async () => {
       m.db.subscriptionPayment.findUnique.mockResolvedValue(
-        pendingPayment({ provider: SubscriptionPaymentProvider.COMPLIMENTARY }),
+        pendingPayment({ source: PaymentSource.GIFT }),
       );
       await expect(
         service.confirm('pay-1', input(), now),

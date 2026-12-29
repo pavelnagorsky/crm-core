@@ -4,7 +4,7 @@ import {
   Prisma,
   SubscriptionEventType,
   SubscriptionPayment,
-  SubscriptionPaymentProvider,
+  PaymentSource,
 } from '@prisma/client';
 import { ComplimentaryLength } from '../../interfaces/complimentary-length.type.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
@@ -245,7 +245,7 @@ describe('SubscriptionPeriodService', () => {
       const result = await applyPaid(
         subscription({ planId: START.id, plan: withoutPrices(START) }),
         payment({
-          provider: SubscriptionPaymentProvider.COMPLIMENTARY,
+          source: PaymentSource.GIFT,
           amount: new Prisma.Decimal(0),
           adminNote: 'goodwill',
           paidAt: now,

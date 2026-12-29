@@ -4,7 +4,7 @@ import {
   Prisma,
   SubscriptionPayment,
   SubscriptionPaymentMethod,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
@@ -30,11 +30,12 @@ function payment(
     addonPeriodIds: [],
     currency: 'BYN',
     amount: new Prisma.Decimal('25'),
-    provider: SubscriptionPaymentProvider.OFFLINE,
+    source: PaymentSource.MANUAL,
+    providerCode: null,
+    providerAccount: null,
+    title: null,
     status: SubscriptionPaymentStatus.PENDING,
     method: null,
-    externalId: null,
-    providerData: null,
     reference: null,
     failureReason: null,
     ownerComment: null,
@@ -170,11 +171,23 @@ describe('AdminSubscriptionPaymentsService', () => {
       new Date('2026-01-31T21:00:00Z'),
       new Date('2026-02-28T21:00:00Z'),
     ]);
-    const nothing = { total: '0.00', plans: '0.00', ai: '0.00', count: 0 };
+    const nothing = {
+      total: '0.00',
+      plans: '0.00',
+      ai: '0.00',
+      other: '0.00',
+      count: 0,
+    };
     expect(summary.currencies).toEqual([
       {
         currency: 'BYN',
-        received: { total: '88.10', plans: '59.10', ai: '29.00', count: 4 },
+        received: {
+          total: '88.10',
+          plans: '59.10',
+          ai: '29.00',
+          other: '0.00',
+          count: 4,
+        },
         previous: nothing,
         openAmount: '29.00',
         openCount: 1,
@@ -185,6 +198,7 @@ describe('AdminSubscriptionPaymentsService', () => {
           total: '9000.00',
           plans: '9000.00',
           ai: '0.00',
+          other: '0.00',
           count: 2,
         },
         previous: nothing,

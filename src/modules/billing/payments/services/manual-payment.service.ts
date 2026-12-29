@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   Prisma,
   SubscriptionPayment,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
@@ -37,7 +37,7 @@ export class ManualPaymentService {
     private readonly payments: SubscriptionPaymentService,
   ) {}
 
-  /** «Записать оплату»: an OFFLINE payment created PAID and applied at once. */
+  /** «Записать оплату»: an MANUAL payment created PAID and applied at once. */
   async recordPayment(
     brandId: string,
     input: AdminPaymentInput,
@@ -197,7 +197,7 @@ function paidAmount(
   return amount;
 }
 
-/** The columns of an OFFLINE payment that is PAID from the start. */
+/** The columns of an MANUAL payment that is PAID from the start. */
 function recordedByHand(
   {
     operationId,
@@ -213,7 +213,7 @@ function recordedByHand(
   return {
     id: operationId,
     currency: currency.toUpperCase(),
-    provider: SubscriptionPaymentProvider.OFFLINE,
+    source: PaymentSource.MANUAL,
     status: SubscriptionPaymentStatus.PAID,
     method,
     reference,

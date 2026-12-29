@@ -89,7 +89,7 @@ describe('BrandPaymentRequestService', () => {
       expect(input.price.amount.toString()).toBe('5000');
     });
 
-    it('returns INSTRUCTIONS for an OFFLINE request', async () => {
+    it('returns INSTRUCTIONS for an MANUAL request', async () => {
       const { service, subscriptions } = setup();
 
       const result = await service.request('brand-1', dto, 'user-1', NOW);

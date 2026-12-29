@@ -37,9 +37,9 @@ export class BillingLinkService {
     brandId,
     purpose,
   }: Pick<SubscriptionPayment, 'brandId' | 'purpose'>): string {
-    return purpose === SubscriptionPaymentPurpose.PLAN
-      ? this.billing(brandId)
-      : this.clientBot(brandId);
+    return purpose === SubscriptionPaymentPurpose.AI_CLIENT_BOOKING
+      ? this.clientBot(brandId)
+      : this.billing(brandId);
   }
 
   adminSettings(): string {

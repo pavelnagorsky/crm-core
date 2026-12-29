@@ -5,7 +5,7 @@ import {
   Prisma,
   SubscriptionPayment,
   SubscriptionPaymentMethod,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
@@ -121,7 +121,7 @@ export class SubscriptionProlongService {
     );
   }
 
-  /** A COMPLIMENTARY payment of 0, event PERIOD_EXTENDED. */
+  /** A GIFT payment of 0, event PERIOD_EXTENDED. */
   private async giveDays(
     subscription: SubscriptionWithPlan,
     length: ComplimentaryLength,
@@ -159,7 +159,7 @@ export class SubscriptionProlongService {
                 subscription.customCurrency ??
                 PricingCountryResolver.currency(plans, countryCode),
               amount: MoneyUtils.decimal(0),
-              provider: SubscriptionPaymentProvider.COMPLIMENTARY,
+              source: PaymentSource.GIFT,
               status: SubscriptionPaymentStatus.PAID,
               method: SubscriptionPaymentMethod.NONE,
               adminNote: reason,

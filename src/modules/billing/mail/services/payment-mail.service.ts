@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import {
   AiAddonPaymentKind,
+  Subscription,
   SubscriptionPayment,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
 import { BrandService } from '../../../brand/services/brand.service.js';
@@ -83,8 +84,7 @@ export class PaymentMailService {
 
   /** A payment was applied; a complimentary extension sends nothing. */
   async received(payment: SubscriptionPayment): Promise<BillingEmail[]> {
-    if (payment.provider === SubscriptionPaymentProvider.COMPLIMENTARY)
-      return [];
+    if (payment.source === PaymentSource.GIFT) return [];
     const [recipients, brandName, subscription] = await Promise.all([
       this.sender.owners(payment.brandId),
       this.brands.findName(payment.brandId),
@@ -100,12 +100,7 @@ export class PaymentMailService {
           subscription.timezone,
           this.links.ofPayment(payment),
         ),
-        // The term of the plan and of the AI are apart.
-        lastDay: BillingEmailFormat.lastMoment(
-          payment.purpose === SubscriptionPaymentPurpose.PLAN
-            ? subscription.accessEndsAt
-            : payment.periodEnd!,
-        ),
+        lastDay: lastDayOf(payment, subscription),
         ...(payment.addonKind === AiAddonPaymentKind.UPGRADE && {
           variant: 'AI_UPGRADE',
         }),
@@ -113,4 +108,14 @@ export class PaymentMailService {
       (to, d) => new SubscriptionPaymentReceivedNotification(to, d),
     );
   }
+}
+
+/** The terms of the plan and of the AI are apart; a service of ours has none. */
+function lastDayOf(
+  { purpose, periodEnd }: SubscriptionPayment,
+  { accessEndsAt }: Subscription,
+): Date | null {
+  const end =
+    purpose === SubscriptionPaymentPurpose.PLAN ? accessEndsAt : periodEnd;
+  return end && BillingEmailFormat.lastMoment(end);
 }

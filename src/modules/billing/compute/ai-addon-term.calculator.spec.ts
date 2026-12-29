@@ -8,12 +8,20 @@ const at = (value: string) => new Date(`${value}:00+03:00`);
 describe('AiAddonTermCalculator', () => {
   describe('nextStart', () => {
     const trial = (endsOn: string) =>
-      aiAddon({ trialEndsAt: minsk(endsOn), trialStartedAt: minsk('2026-12-20') });
+      aiAddon({
+        trialEndsAt: minsk(endsOn),
+        trialStartedAt: minsk('2026-12-20'),
+      });
     const spent = aiAddon({ trialEndsAt: at('2027-01-05T14:00') });
     const month = aiMonth('2026-12-10', '2027-01-10');
 
     it.each([
-      ['nothing before: the day of the payment', {}, '2027-01-05', '2027-01-05'],
+      [
+        'nothing before: the day of the payment',
+        {},
+        '2027-01-05',
+        '2027-01-05',
+      ],
       [
         'a trial goes on: after it',
         { addon: trial('2027-01-12') },
@@ -52,7 +60,8 @@ describe('AiAddonTermCalculator', () => {
       ],
     ])('%s', (_, terms, paidOn, startsOn) => {
       const paidAt = at(`${paidOn}T10:00`);
-      const now = at('2027-01-05T18:00') > paidAt ? at('2027-01-05T18:00') : paidAt;
+      const now =
+        at('2027-01-05T18:00') > paidAt ? at('2027-01-05T18:00') : paidAt;
       expect(
         AiAddonTermCalculator.nextStart(aiTerms(terms), paidAt, now),
       ).toEqual(minsk(startsOn));
@@ -60,7 +69,11 @@ describe('AiAddonTermCalculator', () => {
   });
 
   describe('months', () => {
-    const ends = (start: string, count: number, months = [] as ReturnType<typeof aiMonth>[]) =>
+    const ends = (
+      start: string,
+      count: number,
+      months = [] as ReturnType<typeof aiMonth>[],
+    ) =>
       AiAddonTermCalculator.months(
         minsk(start),
         count,

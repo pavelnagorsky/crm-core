@@ -16,6 +16,9 @@ export class ReceivedMoneyDto {
   @ApiPrice()
   ai: string;
 
+  @ApiPrice()
+  other: string;
+
   @ApiProperty({ description: 'Number of payments' })
   count: number;
 
@@ -23,12 +26,13 @@ export class ReceivedMoneyDto {
   static of(totals: ReceivedTotal[]): ReceivedMoneyDto {
     const sum = (items: ReceivedTotal[]) =>
       MoneyUtils.format(sumByCurrency(items)[0]?.amount ?? 0);
-    const isPlan = ({ purpose }: ReceivedTotal) =>
-      purpose === SubscriptionPaymentPurpose.PLAN;
+    const of = (wanted: SubscriptionPaymentPurpose) =>
+      sum(totals.filter(({ purpose }) => purpose === wanted));
     return Object.assign(new ReceivedMoneyDto(), {
       total: sum(totals),
-      plans: sum(totals.filter(isPlan)),
-      ai: sum(totals.filter((item) => !isPlan(item))),
+      plans: of(SubscriptionPaymentPurpose.PLAN),
+      ai: of(SubscriptionPaymentPurpose.AI_CLIENT_BOOKING),
+      other: of(SubscriptionPaymentPurpose.OTHER),
       count: totals.reduce((count, item) => count + item.count, 0),
     });
   }

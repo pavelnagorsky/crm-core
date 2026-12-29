@@ -3,10 +3,6 @@ import { AppCacheModule } from '../../shared/cache/app-cache.module.js';
 import { AiAddonService } from './addons/services/ai-addon.service.js';
 import { AiPackService } from './addons/services/ai-pack.service.js';
 import { BillingFacade } from './billing.facade.js';
-import { PAYMENT_PROVIDERS } from './constants/payment-providers.token.js';
-import { ComplimentaryPaymentProvider } from './payments/complimentary/complimentary-payment.provider.js';
-import { OfflinePaymentProvider } from './payments/offline/offline-payment.provider.js';
-import { PaymentProviderRegistry } from './payments/payment-provider.registry.js';
 import { AiPaymentApplicationService } from './payments/services/ai-payment-application.service.js';
 import { ManualPaymentService } from './payments/services/manual-payment.service.js';
 import { PaymentPreviewService } from './payments/services/payment-preview.service.js';
@@ -36,17 +32,6 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
 @Module({
   imports: [AppCacheModule],
   providers: [
-    OfflinePaymentProvider,
-    ComplimentaryPaymentProvider,
-    {
-      provide: PAYMENT_PROVIDERS,
-      useFactory: (
-        offline: OfflinePaymentProvider,
-        complimentary: ComplimentaryPaymentProvider,
-      ) => [offline, complimentary],
-      inject: [OfflinePaymentProvider, ComplimentaryPaymentProvider],
-    },
-    PaymentProviderRegistry,
     BillingSettingsService,
     BillingPlanService,
     SubscriptionService,
@@ -77,7 +62,6 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     AiPackService,
     BillingSettingsService,
     BillingPlanService,
-    PaymentProviderRegistry,
     SubscriptionService,
     SubscriptionEventService,
     SubscriptionNoticeService,

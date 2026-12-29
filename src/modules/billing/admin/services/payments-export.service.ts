@@ -139,14 +139,19 @@ function rowOf(
 }
 
 function purposeOf(
-  { purpose, planName, addonKind, addonDialogs }: SubscriptionPayment,
+  { purpose, planName, addonKind, addonDialogs, title }: SubscriptionPayment,
   labels: Labels,
 ): string {
-  if (purpose === SubscriptionPaymentPurpose.PLAN)
-    return labels.plan.replace('{{name}}', planName ?? '');
-  const template =
-    addonKind === AiAddonPaymentKind.UPGRADE ? labels.aiUpgrade : labels.ai;
-  return template.replace('{{dialogs}}', String(addonDialogs ?? 0));
+  switch (purpose) {
+    case SubscriptionPaymentPurpose.PLAN:
+      return labels.plan.replace('{{name}}', planName ?? '');
+    case SubscriptionPaymentPurpose.AI_CLIENT_BOOKING:
+      return (
+        addonKind === AiAddonPaymentKind.UPGRADE ? labels.aiUpgrade : labels.ai
+      ).replace('{{dialogs}}', String(addonDialogs ?? 0));
+    case SubscriptionPaymentPurpose.OTHER:
+      return title ?? '';
+  }
 }
 
 function day(date: Date | null): string {

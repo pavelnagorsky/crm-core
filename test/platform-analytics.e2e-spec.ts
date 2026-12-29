@@ -180,7 +180,7 @@ describe('platform analytics', () => {
           countryCode: 'BY',
           currency,
           amount,
-          provider: 'OFFLINE',
+          source: 'MANUAL',
           status: 'PAID',
           paidAt: ago(1),
           confirmedAt: ago(1),
@@ -284,7 +284,7 @@ describe('platform analytics', () => {
     const paying = await business('paying', 'owner', 3, 20, true);
     await paying.payment(129, 'BYN');
     await paying.payment(1000, 'RUB');
-    await paying.payment(0, 'BYN', { provider: 'COMPLIMENTARY' });
+    await paying.payment(0, 'BYN', { source: 'GIFT' });
     await paying.payment(78, 'BYN', {
       status: 'PENDING',
       paidAt: null,
@@ -365,6 +365,7 @@ describe('platform analytics', () => {
       await db.domainEvent.deleteMany({ where: { brandId } });
       await db.booking.deleteMany({ where: { location: { brandId } } });
       await db.location.deleteMany({ where: { brandId } });
+      await db.subscriptionPayment.deleteMany({ where: { brandId } });
       await db.brand.deleteMany({ where: { id: brandId } });
       await db.user.deleteMany({ where: { id: { in: Object.values(users) } } });
     }
@@ -597,7 +598,7 @@ describe('platform analytics', () => {
     await pay(30, { billingPeriod: 'YEAR' });
     await pay(20);
     await pay(10);
-    await pay(5, { provider: 'COMPLIMENTARY', amount: 0 });
+    await pay(5, { source: 'GIFT', amount: 0 });
     await pay(4, { status: 'PENDING', paidAt: null });
     const counts = await app
       .get(BillingDirectoryService)

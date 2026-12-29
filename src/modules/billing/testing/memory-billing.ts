@@ -2,9 +2,6 @@ import { BillingPeriod, Prisma, Subscription } from '@prisma/client';
 import { vi } from 'vitest';
 import { AiAddonService } from '../addons/services/ai-addon.service.js';
 import { BillingActors } from '../constants/billing-actors.js';
-import { ComplimentaryPaymentProvider } from '../payments/complimentary/complimentary-payment.provider.js';
-import { OfflinePaymentProvider } from '../payments/offline/offline-payment.provider.js';
-import { PaymentProviderRegistry } from '../payments/payment-provider.registry.js';
 import { AiPaymentApplicationService } from '../payments/services/ai-payment-application.service.js';
 import { ManualPaymentService } from '../payments/services/manual-payment.service.js';
 import { PaymentApplicationService } from '../payments/services/payment-application.service.js';
@@ -38,10 +35,6 @@ export function memoryBilling(subscription: Subscription, now: Date) {
   } as never;
   const plans = { findAllCached: async () => [START, PRO] } as never;
   const publisher = { publish: vi.fn() };
-  const registry = new PaymentProviderRegistry([
-    new OfflinePaymentProvider(),
-    new ComplimentaryPaymentProvider(),
-  ]);
   const subscriptions = new SubscriptionService(db, {
     invalidate: vi.fn(),
   } as never);
@@ -55,7 +48,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     events,
     periods,
     settings,
-    registry,
+
     publisher as never,
   );
   const application = new PaymentApplicationService(
@@ -75,7 +68,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     subscriptions,
     events,
     application,
-    registry,
+
     aiApplication,
   );
   const request = () =>

@@ -2,7 +2,7 @@ import { SubscriptionPayment } from '@prisma/client';
 import { AiPaymentTerms } from '../interfaces/ai-payment-terms.interface.js';
 import { PaymentTerms } from '../interfaces/payment-terms.interface.js';
 
-/** What a stored payment buys. The database keeps the columns of its purpose filled (SubscriptionPayment_plan_ck). */
+/** What a stored payment buys. The database keeps the columns of its purpose filled (SubscriptionPayment_purpose_ck). */
 export class PaymentTermsResolver {
   private constructor() {}
 

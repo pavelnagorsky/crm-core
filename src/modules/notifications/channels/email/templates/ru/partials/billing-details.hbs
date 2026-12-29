@@ -6,6 +6,7 @@
         {{#if ownerEmail}}{{> billingRow label=(t "email" "billing" "owner") value=ownerEmail}}{{/if}}
         {{#if paymentNumber}}{{> billingRow label=(t "email" "billing" "payment") value=paymentNumber}}{{/if}}
         {{#if planName}}{{#if suggestedPlan}}{{> billingRow label=(t "email" "billing" "suggestedPlan") value=planName}}{{else}}{{> billingRow label=(t "email" "billing" "plan") value=planName}}{{/if}}{{/if}}
+        {{#if title}}{{> billingRow label=(t "email" "billing" "title") value=title}}{{/if}}
         {{#if dialogs}}{{> billingRow label=(t "email" "billing" "dialogs") value=dialogs}}{{/if}}
         {{#if billingPeriod}}{{> billingRow label=(t "email" "billing" "period") value=(t "email" "billing" "periods" billingPeriod)}}{{/if}}
         {{#if amount}}{{> billingRow label=(t "email" "billing" "amount") value=amount}}{{/if}}

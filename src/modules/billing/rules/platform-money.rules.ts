@@ -3,7 +3,7 @@ import {
   Prisma,
   SubscriptionEvent,
   SubscriptionEventType,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
@@ -22,10 +22,10 @@ import { SubscriptionPrice } from '../interfaces/subscription-price.interface.js
 /** A client is lost this many days after the end. */
 export const CHURN_DAYS = 14;
 
-/** Money that came: free days are recorded as paid too, by the COMPLIMENTARY provider. */
+/** Money that came: free days are recorded as paid too, as a GIFT. */
 export const RECEIVED_PAYMENT_WHERE = {
   status: SubscriptionPaymentStatus.PAID,
-  provider: { not: SubscriptionPaymentProvider.COMPLIMENTARY },
+  source: { not: PaymentSource.GIFT },
 } satisfies Prisma.SubscriptionPaymentWhereInput;
 
 /** Events that move the end of what is paid with money. Free days (PERIOD_EXTENDED) do not. */

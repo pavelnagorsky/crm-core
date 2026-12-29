@@ -6,7 +6,7 @@ import {
   SubscriptionEventType,
   SubscriptionPayment,
   SubscriptionPaymentMethod,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
@@ -32,11 +32,12 @@ const PAYMENT: SubscriptionPayment = {
   countryCode: 'BY',
   currency: 'BYN',
   amount: new Prisma.Decimal('25'),
-  provider: SubscriptionPaymentProvider.OFFLINE,
+  source: PaymentSource.MANUAL,
+  providerCode: 'some-bank',
+  providerAccount: '1000',
+  title: null,
   status: SubscriptionPaymentStatus.PAID,
   method: SubscriptionPaymentMethod.ERIP,
-  externalId: 'ext-1',
-  providerData: { raw: 'secret' },
   reference: 'ERIP-1',
   failureReason: null,
   ownerComment: 'please',
@@ -55,13 +56,13 @@ const PAYMENT: SubscriptionPayment = {
 };
 
 describe('SubscriptionPaymentDto', () => {
-  it('shows the owner no admin note, provider data or external id', () => {
+  it('shows the owner no admin note and no provider', () => {
     const dto = SubscriptionPaymentDto.fromEntity(PAYMENT);
 
     for (const key of [
       'adminNote',
-      'providerData',
-      'externalId',
+      'providerCode',
+      'providerAccount',
       'confirmedById',
       'createdById',
     ])

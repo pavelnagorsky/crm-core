@@ -72,12 +72,12 @@ export function assertRequestPlanAgreed(
 
 export function notConfirmable({
   status,
-  provider,
-}: Pick<SubscriptionPayment, 'status' | 'provider'>): AppException {
+  source,
+}: Pick<SubscriptionPayment, 'status' | 'source'>): AppException {
   return new AppException(
     ErrorCode.SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE,
     HttpStatus.CONFLICT,
-    { status, provider },
+    { status, source },
   );
 }
 

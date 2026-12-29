@@ -107,7 +107,7 @@ export class SubscriptionPaymentService {
           WHERE later."subscriptionId" = p."subscriptionId"
             AND later."purpose" = p."purpose"
             AND later."id" <> p."id"
-            AND later."provider" <> 'COMPLIMENTARY'
+            AND later."source" <> 'GIFT'
             AND (later."createdAt" > p."createdAt" OR later."confirmedAt" > p."createdAt")
         )
       )`;

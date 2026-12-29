@@ -146,7 +146,7 @@ describe('platform businesses and overview', () => {
         countryCode: 'BY',
         currency: 'BYN',
         amount: 69,
-        provider: 'OFFLINE',
+        source: 'MANUAL',
         createdByRole: 'OWNER',
         expiresAt: ago(-5),
       },
@@ -179,6 +179,7 @@ describe('platform businesses and overview', () => {
       await db.platformSnooze.deleteMany({ where: { subjectId: brandId } });
       await db.domainEvent.deleteMany({ where: { brandId } });
       await db.location.deleteMany({ where: { brandId } });
+      await db.subscriptionPayment.deleteMany({ where: { brandId } });
       await db.brand.deleteMany({ where: { id: brandId } });
       await db.user.deleteMany({ where: { id: { in: users } } });
     }

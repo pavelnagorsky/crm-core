@@ -5,16 +5,13 @@ import {
   BillingPlanStatus,
   Prisma,
   SubscriptionPayment,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { vi } from 'vitest';
 import { BillingPlanWithPrices } from '../interfaces/billing-plan-with-prices.interface.js';
 import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.interface.js';
-import { ComplimentaryPaymentProvider } from '../payments/complimentary/complimentary-payment.provider.js';
-import { OfflinePaymentProvider } from '../payments/offline/offline-payment.provider.js';
-import { PaymentProviderRegistry } from '../payments/payment-provider.registry.js';
 import { PaymentApplicationService } from '../payments/services/payment-application.service.js';
 import { PaymentRequestService } from '../payments/services/payment-request.service.js';
 import { SubscriptionPaymentService } from '../payments/services/subscription-payment.service.js';
@@ -110,7 +107,7 @@ export function paidSubscription(
   };
 }
 
-/** An open OFFLINE request #42 for START, month. */
+/** An open MANUAL request #42 for START, month. */
 export function pendingPayment(
   overrides: Partial<SubscriptionPayment> = {},
 ): SubscriptionPayment {
@@ -129,11 +126,12 @@ export function pendingPayment(
     addonDialogs: null,
     addonPeriodIds: [],
     amount: new Prisma.Decimal('29.00'),
-    provider: SubscriptionPaymentProvider.OFFLINE,
+    source: PaymentSource.MANUAL,
+    providerCode: null,
+    providerAccount: null,
+    title: null,
     status: SubscriptionPaymentStatus.PENDING,
     method: null,
-    externalId: null,
-    providerData: null,
     reference: null,
     failureReason: null,
     ownerComment: null,
@@ -217,10 +215,6 @@ export function paymentMocks() {
     get: vi.fn().mockResolvedValue({ ...PAYMENT_SETTINGS }),
   };
   const plans = { findAllCached: vi.fn().mockResolvedValue([START]) };
-  const providers = new PaymentProviderRegistry([
-    new OfflinePaymentProvider(),
-    new ComplimentaryPaymentProvider(),
-  ]);
 
   const publisher = { publish: vi.fn().mockResolvedValue(undefined) };
 
@@ -233,7 +227,7 @@ export function paymentMocks() {
     periods,
     settings,
     plans,
-    providers,
+
     payments,
     publisher,
   };
@@ -262,7 +256,7 @@ interface RequestMocks {
   events: unknown;
   periods: unknown;
   settings: unknown;
-  providers: PaymentProviderRegistry;
+
   publisher: unknown;
 }
 
@@ -276,7 +270,7 @@ export function createPaymentRequestService(
     m.events as never,
     m.periods as never,
     m.settings as never,
-    m.providers,
+
     m.publisher as never,
   );
 }

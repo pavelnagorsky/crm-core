@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   Prisma,
   SubscriptionPayment,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
@@ -49,7 +49,7 @@ export class PaymentApplicationService {
     const { periodStart, periodEnd } = projection.period;
     const payment = await pending.persist({ periodStart, periodEnd });
     // Money has come: an open payment left beside it would be taken a second time.
-    if (payment.provider !== SubscriptionPaymentProvider.COMPLIMENTARY)
+    if (payment.source !== PaymentSource.GIFT)
       await this.requests.cancelPending(
         subscription,
         SubscriptionPaymentPurpose.PLAN,
@@ -72,8 +72,7 @@ export class PaymentApplicationService {
       data: {
         subscriptionId: subscription.id,
         paymentId: payment.id,
-        complimentary:
-          payment.provider === SubscriptionPaymentProvider.COMPLIMENTARY,
+        complimentary: payment.source === PaymentSource.GIFT,
         purpose: SubscriptionPaymentPurpose.PLAN,
       },
     });

@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   BillingPeriod,
   SubscriptionEventType,
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { BillingActors } from '../../constants/billing-actors.js';
@@ -112,7 +112,7 @@ describe('SubscriptionProlongService', () => {
     );
     const gift = payments.find(({ id }) => id !== request.id)!;
     expect(gift).toMatchObject({
-      provider: SubscriptionPaymentProvider.COMPLIMENTARY,
+      source: PaymentSource.GIFT,
       status: SubscriptionPaymentStatus.PAID,
       currency: 'BYN',
       adminNote: 'сбой',

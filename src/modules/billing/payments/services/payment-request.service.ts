@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   BillingActorRole,
+  PaymentSource,
   Prisma,
   Subscription,
   SubscriptionEventType,
@@ -28,7 +29,6 @@ import { BillingSettingsService } from '../../settings/services/billing-settings
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionPeriodService } from '../../subscriptions/services/subscription-period.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
-import { PaymentProviderRegistry } from '../payment-provider.registry.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -43,7 +43,6 @@ export class PaymentRequestService {
     private readonly events: SubscriptionEventService,
     private readonly periods: SubscriptionPeriodService,
     private readonly settings: BillingSettingsService,
-    private readonly providers: PaymentProviderRegistry,
     private readonly publisher: DomainEventPublisher,
   ) {}
 
@@ -71,7 +70,7 @@ export class PaymentRequestService {
       tx,
       now,
     );
-    if (this.providers.find(payment.provider)?.capabilities.adminConfirmable)
+    if (payment.source === PaymentSource.MANUAL)
       await this.periods.extendGraceForRequest(
         subscription,
         input.actor,
@@ -120,22 +119,7 @@ export class PaymentRequestService {
         status: SubscriptionPaymentStatus.PENDING,
       },
     });
-    if (!pending) return null;
-    const canceled = await tx.subscriptionPayment.update({
-      where: { id: pending.id },
-      data: {
-        status: SubscriptionPaymentStatus.CANCELED,
-        failureReason: reason,
-      },
-    });
-    await this.events.record(
-      subscription,
-      SubscriptionEventType.PAYMENT_CANCELED,
-      actor,
-      { ...EventPayload.payment(canceled), reason },
-      tx,
-    );
-    return canceled;
+    return pending && this.closeUnpaid(pending, actor, reason, tx);
   }
 
   /** «Реквизиты отправлены»: the platform waits for the money from now on. A repeat keeps the first date. */
@@ -222,10 +206,15 @@ export class PaymentRequestService {
   async cancelOpenPayments(brandId: string, tx: Tx): Promise<void> {
     const subscription = await this.subscriptions.lock(brandId, tx);
     if (!subscription) return;
-    for (const purpose of Object.values(SubscriptionPaymentPurpose))
-      await this.cancelPending(
-        subscription,
-        purpose,
+    const open = await tx.subscriptionPayment.findMany({
+      where: {
+        subscriptionId: subscription.id,
+        status: SubscriptionPaymentStatus.PENDING,
+      },
+    });
+    for (const payment of open)
+      await this.closeUnpaid(
+        payment,
         BillingActors.system(),
         'brand_deleted',
         tx,
@@ -257,6 +246,29 @@ export class PaymentRequestService {
     return expired;
   }
 
+  private async closeUnpaid(
+    { id, subscriptionId, brandId }: SubscriptionPayment,
+    actor: BillingActor,
+    reason: string,
+    tx: Tx,
+  ): Promise<SubscriptionPayment> {
+    const canceled = await tx.subscriptionPayment.update({
+      where: { id },
+      data: {
+        status: SubscriptionPaymentStatus.CANCELED,
+        failureReason: reason,
+      },
+    });
+    await this.events.record(
+      { id: subscriptionId, brandId },
+      SubscriptionEventType.PAYMENT_CANCELED,
+      actor,
+      { ...EventPayload.payment(canceled), reason },
+      tx,
+    );
+    return canceled;
+  }
+
   /** A new PENDING request instead of the open one of the same purpose. */
   private async open(
     subscription: Subscription,
@@ -273,7 +285,6 @@ export class PaymentRequestService {
       settings.paymentRequestTtlDays,
       subscription.timezone,
     );
-    const provider = this.providers.forOwners();
     await this.cancelPending(subscription, what.purpose, actor, 'replaced', tx);
     const payment = await tx.subscriptionPayment.create({
       data: {
@@ -283,7 +294,7 @@ export class PaymentRequestService {
         countryCode: price.countryCode,
         currency: price.currency,
         amount: MoneyUtils.quantize(price.amount),
-        provider: provider.code,
+        source: PaymentSource.MANUAL,
         expiresAt: validUntil && validUntil < dueAt ? validUntil : dueAt,
         createdById: actor.id,
         createdByRole: actor.role,

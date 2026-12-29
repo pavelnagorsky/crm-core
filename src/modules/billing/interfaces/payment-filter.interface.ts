@@ -1,5 +1,5 @@
 import {
-  SubscriptionPaymentProvider,
+  PaymentSource,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
@@ -7,7 +7,7 @@ import {
 /** The admin payments: the same for the list and the export. */
 export interface PaymentFilter {
   status?: SubscriptionPaymentStatus[];
-  provider?: SubscriptionPaymentProvider[];
+  source?: PaymentSource[];
   purpose?: SubscriptionPaymentPurpose;
   brandId?: string;
   /** By `paidAt` of a paid payment and by `createdAt` of the others; `to` is exclusive. */

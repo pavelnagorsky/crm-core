@@ -95,8 +95,6 @@ export function memoryBillingDb(
         const p = {
           status: SubscriptionPaymentStatus.PENDING,
           method: null,
-          externalId: null,
-          providerData: null,
           reference: null,
           failureReason: null,
           ownerComment: null,
@@ -113,6 +111,9 @@ export function memoryBillingDb(
           addonKind: null,
           addonDialogs: null,
           addonPeriodIds: [],
+          title: null,
+          providerCode: null,
+          providerAccount: null,
           ...data,
           id: data.id ?? `pay-${lastNumber}`,
           number: lastNumber,
