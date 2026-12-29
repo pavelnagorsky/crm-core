@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import {
   ApiBadGatewayResponse,
@@ -18,6 +19,8 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { clientIp } from '../../../../shared/http/request-context.js';
+import type { Request } from 'express';
 import { ApiResponse } from '../../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../../shared/dto/base-response.dto.js';
 import { Claim } from '../../../access/enums/claim.enum.js';
@@ -32,6 +35,7 @@ import { CreateSubscriptionPaymentDto } from '../../dto/create-subscription-paym
 import { PaymentQuoteRequestDto } from '../../dto/payment-quote-request.dto.js';
 import { PaymentQuoteResponseDto } from '../../dto/payment-quote-response.dto.js';
 import { PlanChangeQuoteResponseDto } from '../../dto/plan-change-quote-response.dto.js';
+import { ChangePlanDto } from '../../dto/change-plan.dto.js';
 import { PlanChangeRequestDto } from '../../dto/plan-change-request.dto.js';
 import { SubscriptionEventDto } from '../../dto/subscription-event.dto.js';
 import { SubscriptionEventsRequestDto } from '../../dto/subscription-events-request.dto.js';
@@ -111,17 +115,23 @@ export class BrandSubscriptionController {
   })
   @ApiConflictResponse({
     description:
-      'SUBSCRIPTION_NOT_STARTED, BILLING_PLAN_NOT_AVAILABLE, BILLING_PLAN_PRICE_MISSING, PLAN_USAGE_EXCEEDS_LIMITS, SUBSCRIPTION_SUSPENDED. PAYMENT_QUOTE_CHANGED: the amount is not expectedAmount any more. ONLINE_PAYMENT_NOT_AVAILABLE. About the open payment: PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN',
+      'SUBSCRIPTION_NOT_STARTED, BILLING_PLAN_NOT_AVAILABLE, BILLING_PLAN_PRICE_MISSING, PLAN_USAGE_EXCEEDS_LIMITS, SUBSCRIPTION_SUSPENDED. PAYMENT_QUOTE_CHANGED: the amount or the next charge is not expectedAmount any more. RENEWAL_NOT_AVAILABLE. ONLINE_PAYMENT_NOT_AVAILABLE. About the open payment: PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN',
   })
   @ApiBadGatewayResponse({ description: 'PAYMENT_PAGE_FAILED' })
   async requestPayment(
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Body() dto: CreateSubscriptionPaymentDto,
     @TokenPayload() payload: TokenPayloadDto,
+    @Req() req: Request,
   ): Promise<BaseResponseDto<SubscriptionPaymentWithNextActionResponseDto>> {
     return BaseResponseDto.success(
       SubscriptionPaymentWithNextActionResponseDto.fromEntity(
-        await this.paymentRequests.request(brandId, dto, payload.sub),
+        await this.paymentRequests.request(
+          brandId,
+          dto,
+          payload.sub,
+          clientIp(req),
+        ),
       ),
     );
   }
@@ -273,16 +283,17 @@ export class BrandSubscriptionController {
   @ApiOkResponse({ type: ApiResponse(BrandSubscriptionResponseDto) })
   @ApiConflictResponse({
     description:
-      'SUBSCRIPTION_NOT_STARTED, SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT, SUBSCRIPTION_NO_PAID_PERIOD, BILLING_PLAN_NOT_AVAILABLE, BILLING_PLAN_PRICE_MISSING, PLAN_USAGE_EXCEEDS_LIMITS',
+      'SUBSCRIPTION_NOT_STARTED, SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT, SUBSCRIPTION_NO_PAID_PERIOD, BILLING_PLAN_NOT_AVAILABLE, BILLING_PLAN_PRICE_MISSING, PLAN_USAGE_EXCEEDS_LIMITS. With renewal: RENEWAL_NO_CARD, RENEWAL_NOT_AVAILABLE, PAYMENT_QUOTE_CHANGED',
   })
   async changePlan(
     @Param('brandId', ParseUUIDPipe) brandId: string,
-    @Body() dto: PlanChangeRequestDto,
+    @Body() dto: ChangePlanDto,
     @TokenPayload() payload: TokenPayloadDto,
+    @Req() req: Request,
   ): Promise<BaseResponseDto<BrandSubscriptionResponseDto>> {
     return BaseResponseDto.success(
       BrandSubscriptionResponseDto.fromEntity(
-        await this.planChanges.change(brandId, dto, payload.sub),
+        await this.planChanges.change(brandId, dto, payload.sub, clientIp(req)),
       ),
     );
   }

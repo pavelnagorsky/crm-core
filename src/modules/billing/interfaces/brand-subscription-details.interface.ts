@@ -1,3 +1,5 @@
+import { SavedCard } from '@prisma/client';
+import { AutoRenewalView } from '../renewals/interfaces/auto-renewal-view.interface.js';
 import { BillingUsage } from './billing-usage.interface.js';
 import { BrandBillingState } from './brand-billing-state.interface.js';
 
@@ -11,4 +13,7 @@ export interface BrandSubscriptionDetails extends BrandBillingState {
   overLimit: boolean;
   /** No standard plan fits the usage and no custom plan is assigned. */
   needsCustomPlan: boolean;
+  /** Of the plan. */
+  autoRenewal: AutoRenewalView | null;
+  card: SavedCard | null;
 }

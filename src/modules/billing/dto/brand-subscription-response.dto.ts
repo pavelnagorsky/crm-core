@@ -2,6 +2,8 @@ import { ApiProperty } from '@nestjs/swagger';
 import { BillingPeriod } from '@prisma/client';
 import { SubscriptionState } from '../enums/subscription-state.enum.js';
 import { BrandSubscriptionDetails } from '../interfaces/brand-subscription-details.interface.js';
+import { AutoRenewalDto } from './auto-renewal.dto.js';
+import { SavedCardDto } from './saved-card.dto.js';
 import { BillingLimitsDto } from './billing-limits.dto.js';
 import { BillingPlanSummaryDto } from './billing-plan-summary.dto.js';
 import { BillingUsageDto } from './billing-usage.dto.js';
@@ -113,6 +115,20 @@ export class BrandSubscriptionResponseDto {
   customPrices: SubscriptionCustomPricesDto | null;
 
   @ApiProperty({
+    type: () => AutoRenewalDto,
+    nullable: true,
+    description: 'null: it is off and there is no card to switch it on with',
+  })
+  autoRenewal: AutoRenewalDto | null;
+
+  @ApiProperty({
+    type: () => SavedCardDto,
+    nullable: true,
+    description: 'The one card of the business, for the plan and for the AI',
+  })
+  card: SavedCardDto | null;
+
+  @ApiProperty({
     description: 'Paid features are enforced (blocking and limits)',
   })
   enforcementEnabled: boolean;
@@ -152,6 +168,8 @@ export class BrandSubscriptionResponseDto {
       customPrices: subscription
         ? SubscriptionCustomPricesDto.fromEntity(subscription, details.currency)
         : null,
+      autoRenewal: AutoRenewalDto.of(details.autoRenewal),
+      card: SavedCardDto.of(details.card),
       enforcementEnabled: details.settings.enforcementEnabled,
     });
   }

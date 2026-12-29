@@ -36,7 +36,12 @@ describe('SubscriptionNoticesCron', () => {
     findCandidates: vi.fn(),
     record: vi.fn(),
   };
-  const cron = new SubscriptionNoticesCron(settings as never, notices as never);
+  const renewals = { findExpected: vi.fn() };
+  const cron = new SubscriptionNoticesCron(
+    settings as never,
+    notices as never,
+    renewals as never,
+  );
 
   /** Notice keys already in the "database". */
   let recorded: Set<string>;
@@ -45,6 +50,7 @@ describe('SubscriptionNoticesCron', () => {
     vi.clearAllMocks();
     recorded = new Set();
     settings.get.mockResolvedValue(billingSettings);
+    renewals.findExpected.mockResolvedValue(new Set());
     notices.findCandidates.mockResolvedValue([subscription('s1')]);
     notices.record.mockImplementation(
       async ({ id }: { id: string }, due: { kind: string; anchorAt: Date }) => {
@@ -95,6 +101,17 @@ describe('SubscriptionNoticesCron', () => {
 
     await expect(cron.sendNotices(now)).resolves.toBe(0);
     expect(notices.record).not.toHaveBeenCalled();
+  });
+
+  it('says nothing when the card will be charged by itself, except that the access is closed', async () => {
+    renewals.findExpected.mockResolvedValue(new Set(['brand-s1']));
+    await expect(cron.sendNotices(now)).resolves.toBe(0);
+    // 04.12.2026 11:00 in Minsk: the grace days are over.
+    const closed = new Date('2026-12-04T08:00:00Z');
+    await expect(cron.sendNotices(closed)).resolves.toBe(1);
+    expect(notices.record.mock.calls[0][1]).toMatchObject({
+      kind: SubscriptionNoticeKind.ACCESS_LIMITED,
+    });
   });
 
   it('a failed record does not stop the others and is not counted', async () => {

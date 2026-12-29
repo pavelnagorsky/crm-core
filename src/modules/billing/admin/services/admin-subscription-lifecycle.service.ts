@@ -12,6 +12,8 @@ import { StartSubscriptionDto } from '../../dto/start-subscription.dto.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
 import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
+import { AutoRenewalService } from '../../renewals/services/auto-renewal.service.js';
+import { RenewalPurpose } from '../../renewals/interfaces/renewal-purpose.type.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionCustomPlanService } from '../../subscriptions/services/subscription-custom-plan.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -39,7 +41,19 @@ export class AdminSubscriptionLifecycleService {
     private readonly subscriptions: SubscriptionService,
     private readonly requests: PaymentRequestService,
     private readonly checks: OnlinePaymentCheckService,
+    private readonly renewals: AutoRenewalService,
   ) {}
+
+  /** «Отключить автопродление» on the request of the client. */
+  async disableRenewal(
+    brandId: string,
+    purpose: RenewalPurpose,
+    reason: string,
+    actorId: string,
+  ): Promise<AdminSubscriptionDetails> {
+    await this.renewals.disableByAdmin(brandId, purpose, reason, actorId);
+    return this.query.findSubscription(brandId);
+  }
 
   /** A subscription for a brand that has none, e.g. one created by a seed (plan section 4.1). */
   async start(

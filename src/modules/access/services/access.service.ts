@@ -409,10 +409,11 @@ export class AccessService {
   /** Owners per brand, oldest membership first. Brands without owners are absent. */
   async findOwnerIdsByBrands(
     brandIds: string[],
+    tx: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, string[]>> {
     const result = new Map<string, string[]>();
     if (!brandIds.length) return result;
-    const rows = await this.db.brandMembership.findMany({
+    const rows = await tx.brandMembership.findMany({
       where: {
         brandId: { in: [...new Set(brandIds)] },
         role: BusinessRole.OWNER,

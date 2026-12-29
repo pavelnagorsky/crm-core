@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Subscription, SubscriptionNoticeKind } from '@prisma/client';
+import { Prisma, Subscription, SubscriptionNoticeKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
@@ -66,7 +66,7 @@ export class SubscriptionNoticeService {
    * At-most-once key: true when this notice was not sent before. The first record publishes
    * `billing.subscription-notice-due` in the same transaction.
    */
-  record(
+  async record(
     subscription: Pick<Subscription, 'id' | 'brandId'>,
     due: SubscriptionNoticeDue,
   ): Promise<boolean> {
@@ -82,19 +82,27 @@ export class SubscriptionNoticeService {
         ],
         skipDuplicates: true,
       });
-      if (!count) return false;
-      await this.publisher.publish(tx, SubscriptionNoticeDueEvent, {
-        brandId: subscription.brandId,
-        actor: SYSTEM_ACTOR,
-        subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
-        data: {
-          subscriptionId: subscription.id,
-          kind: due.kind,
-          endsAt: due.anchorAt.toISOString(),
-          daysBefore: due.daysBefore,
-        },
-      });
-      return true;
+      if (count) await this.announce(subscription, due, tx);
+      return count > 0;
+    });
+  }
+
+  /** For a caller who knows by themselves that it was not sent. */
+  async announce(
+    { id: subscriptionId, brandId }: Pick<Subscription, 'id' | 'brandId'>,
+    { kind, anchorAt, daysBefore }: SubscriptionNoticeDue,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    await this.publisher.publish(tx, SubscriptionNoticeDueEvent, {
+      brandId,
+      actor: SYSTEM_ACTOR,
+      subject: { type: SUBSCRIPTION_SUBJECT, id: subscriptionId },
+      data: {
+        subscriptionId,
+        kind,
+        endsAt: anchorAt.toISOString(),
+        daysBefore,
+      },
     });
   }
 }

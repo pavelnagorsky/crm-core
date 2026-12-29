@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { AiFeature, BillingPeriod, BillingSettings } from '@prisma/client';
+import {
+  AiFeature,
+  BillingPeriod,
+  BillingSettings,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
@@ -24,6 +29,7 @@ import { ReceivedScope } from '../../interfaces/received-scope.interface.js';
 import { SubscriptionPrice } from '../../interfaces/subscription-price.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { TroubledPayment } from '../../interfaces/troubled-payment.interface.js';
+import { RenewalConsentService } from '../../payments/renewals/services/renewal-consent.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import {
@@ -55,6 +61,7 @@ export class BillingDirectoryService {
     private readonly addons: AiAddonService,
     private readonly packs: AiPackService,
     private readonly notices: SubscriptionNoticeService,
+    private readonly renewals: RenewalConsentService,
   ) {}
 
   /** By brand id; a business without a subscription has no entry. Deleted businesses are included when asked for. */
@@ -67,10 +74,15 @@ export class BillingDirectoryService {
       this.subscriptions.findMany({ brandId: { in: brandIds } }),
       this.settings.get(),
     ]);
-    const [paidUntil, pending, assessed] = await Promise.all([
+    const [paidUntil, pending, assessed, renewed] = await Promise.all([
       this.paid.paidUntil(subscriptions),
       this.payments.findPending(brandIds),
       this.assessment.assess(subscriptions, settings, now),
+      this.renewals.findExpected(
+        brandIds,
+        SubscriptionPaymentPurpose.PLAN,
+        now,
+      ),
     ]);
     return new Map(
       subscriptions.map((subscription) => {
@@ -98,6 +110,7 @@ export class BillingDirectoryService {
             lastAccessDate: view.lastAccessDate!,
             graceEndsAt: view.graceEndsAt!,
             daysLeft: view.daysLeft,
+            isRenewalExpected: renewed.has(brandId),
             paidUntil: subscription.paidUntil,
             moneyPaidUntil,
             isPaying: isPaying(moneyPaidUntil, now),

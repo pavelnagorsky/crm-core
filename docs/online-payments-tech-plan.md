@@ -218,7 +218,7 @@
 
 - Согласие - это выбор кнопки, галочки нет: «Оплатить с автопродлением» и «Оплатить один раз». За месяц главная первая, за год - вторая. Под кнопкой сумма, дата следующего списания и «Отключить можно в любой момент».
 - Согласие пишем до перехода на оплату, с платежом и без карты. Действовать начинает, когда оплата применена, карта пришла, а человек под блокировкой всё ещё владелец. Иначе карту не сохраняем.
-- Карта уже есть - автопродление включается сразу, с новым согласием. Карты нет - при следующей оплате.
+- Карта у бизнеса уже есть - любой его владелец включает автопродление сразу, с новым согласием. Карты нет - при следующей оплате.
 - Новая карта заменяет прежнюю для всех согласий, об этом сказано под кнопкой. Выключены все согласия - карту удаляем.
 - Разовая оплата того же тарифа и периода автопродление не выключает, следующее списание сдвигается. Другой тариф или период - выключает.
 - Больший ИИ-пакет оплатили по ссылке - автопродление ИИ ждёт, пока владелец подтвердит новую сумму.
@@ -226,7 +226,7 @@
 
 ### Списание
 
-- За 3 дня (за год - за 14 и 3) письмо и уведомление: «12 февраля спишем 59,00 BYN за тариф «Команда»». Дату, сумму и конец периода пишем в согласие. Без письма об этом конце периода не списываем: пишем сразу, списываем не раньше чем через сутки.
+- За 3 дня (за год - за 14 и 3) письмо и уведомление: «12 февраля спишем 59,00 BYN за тариф «Команда»». Дату, сумму и конец периода пишем в согласие. Без письма об этом конце периода не списываем: пишем сразу, списываем не раньше чем через сутки. О смене суммы узнают из отдельного письма.
 - Списываем в 10:00 по времени бизнеса в последний оплаченный день. Повторы через 1 и 3 дня, только при `canRetry` и только до конца льготных дней. После блокировки не списываем никогда.
 - После первого же отказа письмо с кнопкой «Оплатить». Банк просит подтверждение - не повторяем, зовём оплатить на странице.
 - Сначала тариф, потом ИИ. ИИ списываем, только если доступ к кабинету открыт и тариф оплачен на день начала нового месяца ИИ.
@@ -237,7 +237,7 @@
 | Причина не списать | Что дальше |
 |---|---|
 | Временная: живая страница, оплата проводится, открытая заявка на счёт | Попытка не тратится, проверяем каждые 15 минут. По заявке пишем «Ждём оплату по счёту» |
-| Постоянная: архив, места, условия сменил админ | Одно письмо, автопродление ждёт решения владельца |
+| Постоянная: архив, места, условия сменил админ | Обычные напоминания снова идут и говорят, что автопродление не сработает. Ждём решения владельца |
 
 Исход неизвестен: повтор с тем же id, если платёжка час не знает операцию и не прошли 24 часа. Через 24 часа платёж `EXPIRED`, владелец может оплатить сам, админу строка в «Требует внимания», проверки ещё 7 дней.
 
@@ -333,19 +333,20 @@
 
 | Метод | Путь | Что |
 |---|---|---|
-| POST | `/brands/:id/subscription/payments` | `+ expectedAmount, way: ONLINE или MANUAL, autoRenew, consentVersion` |
+| POST | `/brands/:id/subscription/payments` | `+ expectedAmount, way: ONLINE или MANUAL, renewal?: { expectedAmount, consentVersion }` |
 | POST | `/brands/:id/client-bot/ai/...` (оплата ИИ) | те же поля |
 | POST | `/brands/:id/subscription/payments/:id/check` | Ответ как у GET |
 | GET | `/brands/:id/subscription/payments/:id/documents/:kind/:subjectId` | `{ url, expiresAt }`, на час |
 | GET | `/admin/billing/payments/:id/documents/:kind/:subjectId` | То же для админки |
-| PUT | `/brands/:id/subscription/auto-renewal/:purpose` | `{ enabled, expectedAmount, consentVersion }` |
+| PUT | `/brands/:id/subscription/auto-renewal/:purpose` | Включить: `{ expectedAmount, consentVersion }` |
+| DELETE | `/brands/:id/subscription/auto-renewal/:purpose` | Выключить |
 | DELETE | `/brands/:id/subscription/card` | Удалить карту |
 | POST | `/admin/billing/payments/:id/refunds/preview` | `{ reason, requestedOn }` → `{ paid, lines, refunded, amount, rest, currency, isByHand, outcomes }` |
 | POST | `/admin/billing/payments/:id/refunds` | `{ idempotencyKey, reason, requestedOn, access, amount, shownAmount, shownEndsAfter?, comment?, reference? }` |
 | POST | `/admin/billing/payments/:id/refunds/outside` | Записать возврат мимо нас: `{ idempotencyKey, access, amount, refundedOn, comment?, reference? }` |
 | GET | `/admin/billing/payments?unresolvedMoney=true` | Платежи с неразобранными деньгами |
 | POST | `/admin/billing/money/:id/refund`, `/apply`, `/record`, `/close` | Разобрать деньги |
-| DELETE | `/admin/billing/subscriptions/:brandId/auto-renewal/:purpose` | `{ reason }` |
+| POST | `/admin/billing/subscriptions/:brandId/auto-renewal/:purpose/disable` | `{ reason }` |
 | POST | `/admin/billing/payment-links/preview` | `{ brandId, purpose, planCode?, billingPeriod?, dialogs?, title?, amount? }` → условия, сумма, срок, `canPayOnline`, `active` (ссылка, которая работает сейчас). `amount` только у своей услуги |
 | POST | `/admin/billing/payment-links` | То же и `expectedAmount` → `{ id, url, state, expiresAt, … }` |
 | GET | `/admin/billing/payment-links?brandId=` | Постранично, `url` только у действующих |
@@ -361,8 +362,8 @@
 
 - Расчёт тарифа и ИИ: `canPayOnline`, с шага 7 `renewal: { amount, nextChargeAt } | null`. Нет `renewal` - нет кнопки автопродления.
 - Подписка и ИИ: `autoRenewal: { enabled, nextChargeAt, amount, currency, problem } | null`, `card: { brand, last4, expiresMonth, expiresYear } | null`.
-- Список состояний: `awaitsManager` вместо `hasPendingPayment`, `autoRenewalActive`.
-- Платёж: `source`, `planCode`, `title`, `failureReason` из наших причин, `refundedAmount`, `refunds`, `documents`, `isAutomatic`, `isApplied`. У админа ещё `actions` и `unresolvedMoney` со своими действиями. `providerData` убираем.
+- Список состояний: `awaitsManager` вместо `hasPendingPayment`, `isRenewalExpected`.
+- Платёж: `source`, `planCode`, `title`, `failureReason` из наших причин, `refundedAmount`, `refunds`, `documents`, `isApplied`. Списали сами: `source: ONLINE` и `createdByRole: SYSTEM`. У админа ещё `actions` и `unresolvedMoney` со своими действиями. `providerData` убираем.
 
 Права: деньги - запись в `billing`, просмотр - чтение. Каждый новый путь админки, GET тоже, добавляем в `blocked-operations.ts`. Предпросмотры ничего не меняют, они в `open-operations.ts`.
 
@@ -425,7 +426,7 @@
 | 4 | Отрезки срока, возвраты, разбор неприменённых денег | готово |
 | 5 | Документы | готово |
 | 6 | Ссылки и своя услуга | готово |
-| 7 | Автопродление | 3, 4 |
+| 7 | Автопродление | готово |
 | М | Макеты в Figma, рядом с шагами 2-4. Несколько ревью до готового вида, потом показать владельцу продукта | разделы 12-14 |
 | 8 | Кабинет, админка, публичная страница | М, 3-7 |
 | П | Проба на тестовом магазине: оплата, отказ, 3-D Secure, токен, списание, возврат, поиск по нашему id | ключи |

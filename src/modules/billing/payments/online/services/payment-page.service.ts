@@ -9,6 +9,7 @@ import { PaymentCloseReason } from '../../../enums/payment-close-reason.enum.js'
 import { AppException } from '../../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../../shared/validation/error-codes.enum.js';
 import { paymentDescription } from '../../../compute/payment-description.js';
+import { RenewalConsentService } from '../../renewals/services/renewal-consent.service.js';
 import { PaymentRequestService } from '../../services/payment-request.service.js';
 import { OpenedPage } from '../interfaces/opened-page.interface.js';
 import { PageOpening } from '../interfaces/page-opening.interface.js';
@@ -26,6 +27,7 @@ export class PaymentPageService {
     private readonly operations: ProviderOperationService,
     private readonly addresses: WebhookAddresses,
     private readonly requests: PaymentRequestService,
+    private readonly renewals: RenewalConsentService,
   ) {}
 
   /** A page opened before stays as it is. */
@@ -59,7 +61,7 @@ export class PaymentPageService {
     }
   }
 
-  private ask(
+  private async ask(
     { id, providerCode, providerAccount, expiresAt }: ProviderOperation,
     payment: SubscriptionPayment,
     { returnUrl, payerEmail }: PageOpening,
@@ -76,7 +78,7 @@ export class PaymentPageService {
       notifyUrl: this.addresses.notify(provider),
       preAuthorizeUrl: this.addresses.preAuthorize(provider),
       payerEmail,
-      saveCard: false,
+      saveCard: !!(await this.renewals.findAwaited(payment.id)),
     });
   }
 }

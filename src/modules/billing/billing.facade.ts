@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, SubscriptionPaymentPurpose } from '@prisma/client';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { AiAddonService } from './addons/services/ai-addon.service.js';
@@ -19,6 +19,7 @@ import { SubscriptionOrigin } from './interfaces/subscription-origin.interface.j
 import { BillingSettingsService } from './settings/services/billing-settings.service.js';
 import { awaitsManager } from './rules/awaits-manager.rules.js';
 import { SubscriptionAccessService } from './subscriptions/services/subscription-access.service.js';
+import { RenewalConsentService } from './payments/renewals/services/renewal-consent.service.js';
 import { PaymentRequestService } from './payments/services/payment-request.service.js';
 import { SubscriptionStartService } from './subscriptions/services/subscription-start.service.js';
 import { SubscriptionService } from './subscriptions/services/subscription.service.js';
@@ -38,8 +39,10 @@ export class BillingFacade {
     private readonly requests: PaymentRequestService,
     private readonly access: SubscriptionAccessService,
     private readonly addons: AiAddonService,
+    private readonly renewals: RenewalConsentService,
   ) {}
 
+  /** Null too when the card will be charged by itself. */
   async endingNotice(
     brandId: string,
     now = new Date(),
@@ -50,7 +53,13 @@ export class BillingFacade {
     ]);
     if (!subscription) return null;
     const due = SubscriptionNoticeCalculator.due(subscription, settings, now);
-    return due ? { endsAt: due.anchorAt } : null;
+    if (!due) return null;
+    const renewed = await this.renewals.findExpected(
+      [brandId],
+      SubscriptionPaymentPurpose.PLAN,
+      now,
+    );
+    return renewed.size ? null : { endsAt: due.anchorAt };
   }
 
   /** BrandService.create, inside its transaction. */

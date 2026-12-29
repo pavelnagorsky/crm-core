@@ -10,6 +10,7 @@ import { UserDirectoryModule } from '../../user/directory/user-directory.module.
 import { BillingCoreModule } from '../billing-core.module.js';
 import { BillingDocumentsModule } from '../documents/billing-documents.module.js';
 import { BillingMailModule } from '../mail/billing-mail.module.js';
+import { BillingRenewalsModule } from '../renewals/billing-renewals.module.js';
 import { BillingUsageModule } from '../usage/billing-usage.module.js';
 import { AdminAiPacksController } from './controllers/admin-ai-packs.controller.js';
 import { AdminBillingPlansController } from './controllers/admin-billing-plans.controller.js';
@@ -35,6 +36,7 @@ import { PaymentsExportService } from './services/payments-export.service.js';
   imports: [
     BillingCoreModule,
     BillingUsageModule,
+    BillingRenewalsModule,
     BillingMailModule,
     BillingDocumentsModule,
     BrandModule,

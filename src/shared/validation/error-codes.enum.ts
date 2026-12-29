@@ -1262,6 +1262,14 @@ export const ErrorCode = {
     code: 'PAYMENT_QUOTE_CHANGED',
     message: 'The amount has changed since it was shown',
   },
+  RENEWAL_NOT_AVAILABLE: {
+    code: 'RENEWAL_NOT_AVAILABLE',
+    message: 'This cannot be renewed automatically',
+  },
+  RENEWAL_NO_CARD: {
+    code: 'RENEWAL_NO_CARD',
+    message: 'There is no saved card: auto-renewal starts with a payment',
+  },
   ONLINE_PAYMENT_NOT_AVAILABLE: {
     code: 'ONLINE_PAYMENT_NOT_AVAILABLE',
     message: 'This cannot be paid online',

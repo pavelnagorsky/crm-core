@@ -16,6 +16,7 @@ function setup() {
     h.usage,
     h.nextActions,
     h.checks,
+    { view: async () => null, card: async () => null } as never,
   );
   return { ...h, service, payments };
 }

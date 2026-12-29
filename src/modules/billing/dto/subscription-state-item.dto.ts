@@ -47,6 +47,12 @@ export class SubscriptionStateItemDto {
   })
   awaitsManager: boolean;
 
+  @ApiProperty({
+    description:
+      'The saved card will be charged for the plan: do not remind to pay',
+  })
+  isRenewalExpected: boolean;
+
   @ApiProperty({ description: 'The user owns the brand and can pay' })
   isOwner: boolean;
 
@@ -61,6 +67,7 @@ export class SubscriptionStateItemDto {
       daysLeft: item.view.daysLeft,
       overLimit: item.overLimit,
       awaitsManager: item.awaitsManager,
+      isRenewalExpected: item.isRenewalExpected,
       isOwner: item.isOwner,
     });
   }

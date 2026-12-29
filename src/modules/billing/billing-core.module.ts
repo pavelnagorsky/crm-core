@@ -1,4 +1,10 @@
 import { Module } from '@nestjs/common';
+import { ChargeSettlementService } from './payments/renewals/services/charge-settlement.service.js';
+import { RenewalAttemptService } from './payments/renewals/services/renewal-attempt.service.js';
+import { RenewalConsentService } from './payments/renewals/services/renewal-consent.service.js';
+import { SavedCardCipher } from './payments/renewals/services/saved-card-cipher.service.js';
+import { SavedCardService } from './payments/renewals/services/saved-card.service.js';
+import { AccessModule } from '../access/access.module.js';
 import { AppCacheModule } from '../../shared/cache/app-cache.module.js';
 import { AiAddonService } from './addons/services/ai-addon.service.js';
 import { AiPackService } from './addons/services/ai-pack.service.js';
@@ -52,7 +58,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
  * explicitly (plan section 10.1). Period and application services stay internal.
  */
 @Module({
-  imports: [AppCacheModule, OnlineProvidersModule],
+  imports: [AccessModule, AppCacheModule, OnlineProvidersModule],
   providers: [
     BillingSettingsService,
     BillingPlanService,
@@ -93,6 +99,11 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     RefundLedgerService,
     RefundProjectionService,
     RefundSettlementService,
+    ChargeSettlementService,
+    RenewalAttemptService,
+    RenewalConsentService,
+    SavedCardCipher,
+    SavedCardService,
     ManualPaymentService,
     SubscriptionProlongService,
     PaymentPreviewService,
@@ -105,6 +116,10 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     OnlineProvidersModule,
     OnlinePaymentCheckService,
     PaymentPageService,
+    ChargeSettlementService,
+    RenewalAttemptService,
+    RenewalConsentService,
+    SavedCardService,
     PaymentRefundService,
     RefundLedgerService,
     ProviderOperationService,

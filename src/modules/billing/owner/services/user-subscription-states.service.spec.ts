@@ -26,13 +26,17 @@ function token(
 
 function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
   const h = ownerBillingHarness(options);
+  const renewals = {
+    findExpected: vi.fn().mockResolvedValue(new Set<string>()),
+  };
   const service = new UserSubscriptionStatesService(
     h.access,
     h.subscriptions,
     h.usage,
     {} as never,
+    renewals as never,
   );
-  return { ...h, service };
+  return { ...h, service, renewals };
 }
 
 /** Brand states composed from the given subscriptions; usage is 1 staff, 1 location. */

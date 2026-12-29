@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { BusinessRole } from '@prisma/client';
+import { BusinessRole, SubscriptionPaymentPurpose } from '@prisma/client';
 import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
 import { SubscriptionState } from '../../enums/subscription-state.enum.js';
 import { SubscriptionStateItem } from '../../interfaces/subscription-state-item.interface.js';
 import { TrialEligibility } from '../../interfaces/trial-eligibility.interface.js';
+import { RenewalConsentService } from '../../payments/renewals/services/renewal-consent.service.js';
 import { awaitsManager } from '../../rules/awaits-manager.rules.js';
 import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -19,6 +20,7 @@ export class UserSubscriptionStatesService {
     private readonly subscriptions: SubscriptionService,
     private readonly usage: BillingUsageService,
     private readonly brands: BrandService,
+    private readonly renewals: RenewalConsentService,
   ) {}
 
   /** A user gets one trial in their life (plan section 4.1). */
@@ -61,6 +63,11 @@ export class UserSubscriptionStatesService {
         state.limits.staff !== null || state.limits.locations !== null,
     );
     const usage = await this.usage.usageByBrands(limited.map((s) => s.brandId));
+    const renewed = await this.renewals.findExpected(
+      paid.map((s) => s.brandId),
+      SubscriptionPaymentPurpose.PLAN,
+      now,
+    );
     return paid.map(({ brandId, state }) => ({
       brandId,
       view: state.view,
@@ -71,6 +78,7 @@ export class UserSubscriptionStatesService {
           usage.get(brandId)!,
         ),
       awaitsManager: awaitsManager(state.snapshot.pendingPayment),
+      isRenewalExpected: renewed.has(brandId),
       isOwner: owned.has(brandId),
     }));
   }

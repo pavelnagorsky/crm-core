@@ -37,6 +37,11 @@ export class OnlineProviders {
     );
   }
 
+  /** At least one of them can charge a card again. */
+  keepCards(): boolean {
+    return this.providers.some(({ savedCards }) => !!savedCards);
+  }
+
   /** Every shop of a provider: they share one address for notifications. */
   ofCode(code: string): OnlinePaymentProvider[] {
     return this.providers.filter((provider) => provider.code === code);

@@ -18,6 +18,7 @@ import {
   SubscriptionPaymentRequested,
   SubscriptionPaymentReversed,
   SubscriptionPriceAgreed,
+  SubscriptionRenewalStopped,
 } from '../../events/billing.events.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import { ReceivedMoneyService } from '../../payments/online/services/received-money.service.js';
@@ -27,6 +28,7 @@ import { SubscriptionService } from '../../subscriptions/services/subscription.s
 import { CustomPlanMailService } from '../services/custom-plan-mail.service.js';
 import { OnlineMoneyMailService } from '../services/online-money-mail.service.js';
 import { PaymentMailService } from '../services/payment-mail.service.js';
+import { RenewalMailService } from '../services/renewal-mail.service.js';
 import { SubscriptionNoticeMailService } from '../services/subscription-notice-mail.service.js';
 
 type NoticeDue = DomainEventData<typeof SubscriptionNoticeDue>;
@@ -35,6 +37,7 @@ type PaymentReceived = DomainEventData<typeof SubscriptionPaymentReceived>;
 type PaymentNotApplied = DomainEventData<typeof SubscriptionPaymentNotApplied>;
 type PaymentRefunded = DomainEventData<typeof SubscriptionPaymentRefunded>;
 type PaymentReversed = DomainEventData<typeof SubscriptionPaymentReversed>;
+type RenewalStopped = DomainEventData<typeof SubscriptionRenewalStopped>;
 type CustomPlanRequested = DomainEventData<
   typeof SubscriptionCustomPlanRequested
 >;
@@ -61,6 +64,7 @@ export class BillingMailSubscriber {
     private readonly money: ReceivedMoneyService,
     private readonly moneyMail: OnlineMoneyMailService,
     private readonly refunds: RefundLedgerService,
+    private readonly renewalMail: RenewalMailService,
   ) {}
 
   /** The trial or the period is ending, access got limited or ended. */
@@ -177,6 +181,20 @@ export class BillingMailSubscriber {
       ? await this.customPlanMail.priceAgreed(subscription)
       : [];
     await this.queue(message, emails, 'price agreed');
+  }
+
+  /** Auto-renewal was switched off and not by the owner: they pay by themselves from now on. */
+  @OnDomainEvent(SubscriptionRenewalStopped)
+  async onRenewalStopped(
+    message: DomainEventMessage<RenewalStopped>,
+  ): Promise<void> {
+    const subscription = message.brandId
+      ? await this.subscriptions.findByBrand(message.brandId)
+      : null;
+    const emails = subscription
+      ? await this.renewalMail.stopped(subscription, message.data)
+      : [];
+    await this.queue(message, emails, 'auto-renewal stopped');
   }
 
   private paymentWithMoney({ paymentId, transactionId }: PaymentReversed) {

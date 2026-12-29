@@ -7,6 +7,8 @@ import {
   ProviderTransaction,
   ProviderTransactionKind,
   SubscriptionEventType,
+  RenewalStopReason,
+  SubscriptionPayment,
   SubscriptionPaymentMethod,
   SubscriptionPaymentStatus,
   TransactionDecision,
@@ -40,6 +42,7 @@ import { OnlineTransactionKind } from '../enums/online-transaction-kind.enum.js'
 import { OnlineTransaction } from '../interfaces/online-transaction.interface.js';
 import { OperationWithPayment } from '../interfaces/operation-with-payment.interface.js';
 import { RefundLedgerService } from '../../refunds/services/refund-ledger.service.js';
+import { RenewalConsentService } from '../../renewals/services/renewal-consent.service.js';
 import { MoneyAcceptanceService } from './money-acceptance.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -64,6 +67,7 @@ export class ReceivedMoneyService {
     private readonly events: SubscriptionEventService,
     private readonly publisher: DomainEventPublisher,
     private readonly ledger: RefundLedgerService,
+    private readonly renewals: RenewalConsentService,
   ) {}
 
   /** `money` has succeeded and belongs to the operation. Safe to repeat and to run side by side. */
@@ -73,7 +77,7 @@ export class ReceivedMoneyService {
   ): Promise<void> {
     const row = await this.write(operation, money);
     if (row.decision === TransactionDecision.PENDING)
-      await this.decide(operation, row);
+      await this.decide(operation, row, money);
   }
 
   findById(id: string): Promise<ProviderTransaction> {
@@ -134,7 +138,7 @@ export class ReceivedMoneyService {
         where: { providerCode_providerAccount_uid: key },
       });
       if (count && !isPayment && !(await this.isRecorded(row, tx)))
-        await this.tellReversed(operation, row, tx);
+        await this.tellReversed(operation, row, tx, new Date());
       return row;
     };
     // Money that went back may be written down by an administrator at the same moment: it must not count twice.
@@ -253,6 +257,7 @@ export class ReceivedMoneyService {
   private async decide(
     operation: OperationWithPayment,
     row: ProviderTransaction,
+    money: OnlineTransaction,
   ): Promise<void> {
     try {
       await this.underLock(row, async (subscription, tx, now) => {
@@ -264,7 +269,15 @@ export class ReceivedMoneyService {
           tx,
         );
         if (refusal) return this.reject(subscription, row, refusal, tx, now);
-        await this.apply(subscription, row, tx, now);
+        const payment = await this.apply(subscription, row, tx, now);
+        await this.renewals.afterPayment(
+          subscription,
+          payment,
+          operation,
+          money,
+          tx,
+          now,
+        );
       });
     } catch (error) {
       // A rule of ours refused halfway: everything is rolled back, the money is still there. Anything else is tried again.
@@ -307,7 +320,7 @@ export class ReceivedMoneyService {
     tx: Tx,
     now: Date,
     actor: BillingActor = BillingActors.provider(),
-  ): Promise<void> {
+  ): Promise<SubscriptionPayment> {
     const payment = await this.payments.findById(row.paymentId, tx);
     const paidAt = clamp(row.occurredAt, payment.createdAt, now);
     await this.completion.complete(
@@ -326,6 +339,7 @@ export class ReceivedMoneyService {
         decidedAt: now,
       },
     });
+    return payment;
   }
 
   private async reject(
@@ -376,9 +390,18 @@ export class ReceivedMoneyService {
     { payment }: OperationWithPayment,
     row: ProviderTransaction,
     tx: Tx,
+    now: Date,
   ): Promise<void> {
     const { subscriptionId, brandId } = payment;
     const actor = BillingActors.provider();
+    // The cardholder says they have not paid: the card must not be charged again.
+    if (row.kind === ProviderTransactionKind.CHARGEBACK)
+      await this.renewals.stop(
+        { id: subscriptionId, brandId },
+        { reason: RenewalStopReason.DISPUTE, actor },
+        tx,
+        now,
+      );
     await this.events.record(
       { id: subscriptionId, brandId },
       row.kind === ProviderTransactionKind.CHARGEBACK

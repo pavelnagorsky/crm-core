@@ -1,9 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AiFeature } from '@prisma/client';
+import { AiFeature, SubscriptionPaymentPurpose } from '@prisma/client';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { AiAddonService } from '../../billing/addons/services/ai-addon.service.js';
 import { BrandAiPurchaseService } from '../../billing/owner/services/brand-ai-purchase.service.js';
+import { AutoRenewalService } from '../../billing/renewals/services/auto-renewal.service.js';
 import { ClientAiStatus } from '../enums/client-ai-status.enum.js';
 import { ClientAiState } from '../interfaces/client-ai-state.interface.js';
 import { AiSettings } from './ai-settings.service.js';
@@ -19,6 +20,7 @@ export class ClientAiStateService {
     private readonly addons: AiAddonService,
     private readonly allowance: ClientAiAllowanceService,
     private readonly purchases: BrandAiPurchaseService,
+    private readonly renewals: AutoRenewalService,
   ) {}
 
   async state(
@@ -32,12 +34,20 @@ export class ClientAiStateService {
         ErrorCode.SUBSCRIPTION_NOT_STARTED,
         HttpStatus.CONFLICT,
       );
-    const [usage, offers, pendingPayment, hasTried] = await Promise.all([
-      this.allowance.usageOf(brandId, terms, now),
-      this.purchases.offers(terms),
-      this.purchases.pending(brandId),
-      this.addons.hasTried(userId, FEATURE),
-    ]);
+    const { subscription } = terms;
+    const [usage, offers, pendingPayment, hasTried, autoRenewal, card] =
+      await Promise.all([
+        this.allowance.usageOf(brandId, terms, now),
+        this.purchases.offers(terms),
+        this.purchases.pending(brandId),
+        this.addons.hasTried(userId, FEATURE),
+        this.renewals.view(
+          subscription,
+          SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
+          now,
+        ),
+        this.renewals.card(subscription),
+      ]);
     return {
       isAvailable: this.settings.enabled,
       terms,
@@ -45,6 +55,8 @@ export class ClientAiStateService {
       canTry: usage.status === ClientAiStatus.NEW && !hasTried,
       offers,
       pendingPayment,
+      autoRenewal,
+      card,
     };
   }
 

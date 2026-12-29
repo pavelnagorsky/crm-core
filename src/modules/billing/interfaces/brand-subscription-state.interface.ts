@@ -21,6 +21,8 @@ export interface BrandSubscriptionState extends SubscriptionEndFacts {
   graceEndsAt: Date;
   /** Calendar days until access ends (TRIAL, ACTIVE) or until grace ends (PAST_DUE). */
   daysLeft: number | null;
+  /** The saved card will be charged for the plan by itself. */
+  isRenewalExpected: boolean;
   /** «Платит»: the plan is paid with money ahead of now, during the trial too. */
   isPaying: boolean;
   /** «На подаренных днях»: has a paid period, but not one paid with money. */

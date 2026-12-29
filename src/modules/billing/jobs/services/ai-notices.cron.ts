@@ -1,11 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AiFeature } from '@prisma/client';
+import { AiFeature, SubscriptionPaymentPurpose } from '@prisma/client';
 import { ExclusiveCron } from '../../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import { AiAddonService } from '../../addons/services/ai-addon.service.js';
 import {
   AI_NOTICE_DAYS,
   AiNoticeCalculator,
 } from '../../compute/ai-notice.calculator.js';
+import { RenewalConsentService } from '../../payments/renewals/services/renewal-consent.service.js';
 import { SubscriptionNoticeService } from '../../subscriptions/services/subscription-notice.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -18,6 +19,7 @@ export class AiNoticesCron {
   constructor(
     private readonly addons: AiAddonService,
     private readonly notices: SubscriptionNoticeService,
+    private readonly renewals: RenewalConsentService,
   ) {}
 
   @ExclusiveCron('0 5/15 * * * *')
@@ -32,11 +34,17 @@ export class AiNoticesCron {
       },
       now,
     );
+    const renewed = await this.renewals.findExpected(
+      ending.map(({ subscription }) => subscription.brandId),
+      SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
+      now,
+    );
     let recorded = 0;
     for (const terms of ending) {
       const due = AiNoticeCalculator.due(terms, now);
       if (!due) continue;
       const { subscription } = terms;
+      if (renewed.has(subscription.brandId)) continue;
       try {
         if (await this.notices.record(subscription, due)) recorded++;
       } catch (e: any) {

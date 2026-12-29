@@ -6,6 +6,7 @@ import {
   ProviderOperationKind,
   ProviderOperationState,
   ProviderTransaction,
+  SavedCard,
   SubscriptionPayment,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../../database/database.service.js';
@@ -54,6 +55,33 @@ export class ProviderOperationService {
     });
   }
 
+  /** Written with the payment, before the card is charged. */
+  createCharge(
+    payment: SubscriptionPayment,
+    {
+      providerCode,
+      providerAccount,
+      isTest,
+    }: Pick<SavedCard, 'providerCode' | 'providerAccount' | 'isTest'>,
+    tx: Tx,
+    now: Date,
+  ): Promise<ProviderOperation> {
+    return tx.providerOperation.create({
+      data: {
+        kind: ProviderOperationKind.CHARGE,
+        paymentId: payment.id,
+        providerCode,
+        providerAccount,
+        amount: payment.amount,
+        currency: payment.currency,
+        isTest,
+        expiresAt: payment.expiresAt!,
+        createdAt: now,
+        nextCheckAt: after(now, FIRST_CHECK_MS),
+      },
+    });
+  }
+
   /** Written in the transaction of the refund, before the provider is called. */
   async createRefund(
     refund: Pick<PaymentRefund, 'paymentId' | 'amount' | 'currency'>,
@@ -91,6 +119,21 @@ export class ProviderOperationService {
   ): Promise<ProviderOperation | null> {
     return tx.providerOperation.findFirst({
       where: { paymentId, kind: ProviderOperationKind.PAGE },
+    });
+  }
+
+  /** What takes the money of a payment: its page or the charge of a card. */
+  takingOf(
+    paymentId: string,
+    tx: Tx = this.db,
+  ): Promise<ProviderOperation | null> {
+    return tx.providerOperation.findFirst({
+      where: {
+        paymentId,
+        kind: {
+          in: [ProviderOperationKind.PAGE, ProviderOperationKind.CHARGE],
+        },
+      },
     });
   }
 
@@ -135,11 +178,11 @@ export class ProviderOperationService {
 
   /** Nothing takes the place of a payment whose page is being opened or whose money is moving. */
   async assertLeftAlone(paymentId: string, tx: Tx, now: Date): Promise<void> {
-    const page = await this.pageOf(paymentId, tx);
-    if (!page) return;
-    if (isOpening(page, now))
+    const taking = await this.takingOf(paymentId, tx);
+    if (!taking) return;
+    if (taking.kind === ProviderOperationKind.PAGE && isOpening(taking, now))
       throw new AppException(ErrorCode.PAYMENT_OPENING, HttpStatus.CONFLICT);
-    if (isHeld(page, now))
+    if (isCharging(taking) || isHeld(taking, now))
       throw new AppException(
         ErrorCode.PAYMENT_IN_PROGRESS,
         HttpStatus.CONFLICT,
@@ -161,8 +204,12 @@ export class ProviderOperationService {
     tx: Tx,
     now: Date,
   ): Promise<boolean> {
-    const page = await this.pageOf(paymentId, tx);
-    return !!page && isHeld(page, now) && page.authorizedUid !== endedUid;
+    const taking = await this.takingOf(paymentId, tx);
+    return (
+      !!taking &&
+      (isCharging(taking) ||
+        (isHeld(taking, now) && taking.authorizedUid !== endedUid))
+    );
   }
 
   /** A paid one stays paid: a slow check may come with an older answer. */
@@ -201,6 +248,18 @@ export function isOpening(
   return (
     state === ProviderOperationState.CREATED &&
     after(createdAt, PAGE_OPENING_MS) > now
+  );
+}
+
+/** A card is being charged: the end is known to the provider alone. */
+function isCharging({
+  kind,
+  state,
+}: Pick<ProviderOperation, 'kind' | 'state'>): boolean {
+  return (
+    kind === ProviderOperationKind.CHARGE &&
+    (state === ProviderOperationState.CREATED ||
+      state === ProviderOperationState.OPEN)
   );
 }
 

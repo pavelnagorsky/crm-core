@@ -1,5 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { AiPackOfferDto } from '../../billing/dto/ai-pack-offer.dto.js';
+import { AutoRenewalDto } from '../../billing/dto/auto-renewal.dto.js';
+import { SavedCardDto } from '../../billing/dto/saved-card.dto.js';
 import { SubscriptionPaymentDto } from '../../billing/dto/subscription-payment.dto.js';
 import { ClientAiStatus } from '../enums/client-ai-status.enum.js';
 import { ClientAiState } from '../interfaces/client-ai-state.interface.js';
@@ -48,6 +50,20 @@ export class ClientAiStateDto {
   @ApiProperty({ type: () => SubscriptionPaymentDto, nullable: true })
   pendingPayment: SubscriptionPaymentDto | null;
 
+  @ApiProperty({
+    type: () => AutoRenewalDto,
+    nullable: true,
+    description: 'null: it is off and there is no card to switch it on with',
+  })
+  autoRenewal: AutoRenewalDto | null;
+
+  @ApiProperty({
+    type: () => SavedCardDto,
+    nullable: true,
+    description: 'The one card of the business, for the plan and for the AI',
+  })
+  card: SavedCardDto | null;
+
   static of(state: ClientAiState): ClientAiStateDto {
     const { terms, usage, pendingPayment } = state;
     return Object.assign(new ClientAiStateDto(), {
@@ -60,6 +76,8 @@ export class ClientAiStateDto {
       packs: state.offers.map(AiPackOfferDto.fromEntity),
       pendingPayment:
         pendingPayment && SubscriptionPaymentDto.fromEntity(pendingPayment),
+      autoRenewal: AutoRenewalDto.of(state.autoRenewal),
+      card: SavedCardDto.of(state.card),
     });
   }
 }

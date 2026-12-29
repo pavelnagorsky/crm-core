@@ -6,5 +6,7 @@ export interface SubscriptionStateItem {
   view: SubscriptionStateView;
   overLimit: boolean;
   awaitsManager: boolean;
+  /** The card will be charged by itself. */
+  isRenewalExpected: boolean;
   isOwner: boolean;
 }

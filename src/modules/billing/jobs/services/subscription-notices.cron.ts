@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
+import {
+  SubscriptionNoticeKind,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { ExclusiveCron } from '../../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import { SubscriptionNoticeCalculator } from '../../compute/subscription-notice.calculator.js';
+import { RenewalConsentService } from '../../payments/renewals/services/renewal-consent.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionNoticeService } from '../../subscriptions/services/subscription-notice.service.js';
 
@@ -18,6 +23,7 @@ export class SubscriptionNoticesCron {
   constructor(
     private readonly settings: BillingSettingsService,
     private readonly notices: SubscriptionNoticeService,
+    private readonly renewals: RenewalConsentService,
   ) {}
 
   @ExclusiveCron('0 */15 * * * *')
@@ -32,10 +38,21 @@ export class SubscriptionNoticesCron {
       ),
       new Date(now.getTime() + (maxBefore + 1) * DAY_MS),
     );
+    const renewed = await this.renewals.findExpected(
+      candidates.map(({ brandId }) => brandId),
+      SubscriptionPaymentPurpose.PLAN,
+      now,
+    );
     let recorded = 0;
     for (const subscription of candidates) {
       const due = SubscriptionNoticeCalculator.due(subscription, settings, now);
       if (!due) continue;
+      // The card will be charged by itself, that is what the owners are told about.
+      if (
+        renewed.has(subscription.brandId) &&
+        due.kind !== SubscriptionNoticeKind.ACCESS_LIMITED
+      )
+        continue;
       try {
         if (await this.notices.record(subscription, due)) recorded++;
       } catch (e: any) {

@@ -4,6 +4,7 @@ import { PlatformAttentionReason as Reason } from '@prisma/client';
 export const TODAY_REASONS: readonly Reason[] = [
   Reason.MONEY_UNRESOLVED,
   Reason.REFUND_DECLINED,
+  Reason.CHARGE_UNKNOWN,
   Reason.PAYMENT_REQUESTED,
   Reason.PAYMENT_WAITING,
   Reason.PAYMENT_OVERDUE,
@@ -36,6 +37,7 @@ export const URGENT_REASONS: ReadonlySet<Reason> = new Set([
 export const NOT_RENEWING_REASONS: ReadonlySet<Reason> = new Set([
   Reason.MONEY_UNRESOLVED,
   Reason.REFUND_DECLINED,
+  Reason.CHARGE_UNKNOWN,
   Reason.PAYMENT_REQUESTED,
   Reason.PAYMENT_WAITING,
   Reason.PAYMENT_OVERDUE,

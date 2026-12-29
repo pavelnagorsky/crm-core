@@ -31,8 +31,8 @@ export class OnlinePaymentCheckService {
     'id' | 'source'
   >): Promise<SettlementResult | null> {
     if (source !== PaymentSource.ONLINE) return null;
-    const page = await this.operations.pageOf(id);
-    const operation = page && (await this.operations.find(page.id));
+    const taking = await this.operations.takingOf(id);
+    const operation = taking && (await this.operations.find(taking.id));
     return operation && this.settlement.settle(operation);
   }
 

@@ -33,6 +33,7 @@ const PLATFORM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.SUBSCRIPTION_MONEY_HELD,
   EmailTemplate.SUBSCRIPTION_PAYMENT_REFUNDED,
   EmailTemplate.SUBSCRIPTION_PRICE_AGREED,
+  EmailTemplate.SUBSCRIPTION_RENEWAL,
   EmailTemplate.ADMIN_ONLINE_MONEY,
   EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED,
   EmailTemplate.SMTP_TEST,

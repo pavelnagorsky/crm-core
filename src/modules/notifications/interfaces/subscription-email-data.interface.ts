@@ -1,4 +1,8 @@
-import { BillingPeriod, NotAppliedReason } from '@prisma/client';
+import {
+  BillingPeriod,
+  NotAppliedReason,
+  RenewalStopReason,
+} from '@prisma/client';
 
 /** Data of the platform billing emails (plan section 9.4). Absent fields hide their rows. */
 export interface SubscriptionEmailData {
@@ -26,6 +30,14 @@ export interface SubscriptionEmailData {
   expiresAt?: Date | null;
   /** A moment within the last day with access. */
   lastDay?: Date | null;
+  /** When the saved card will be charged. */
+  chargeAt?: Date | null;
+  /** The next try after a refusal of the bank. */
+  retryAt?: Date | null;
+  /** "Visa •• 4242". */
+  card?: string | null;
+  /** Why auto-renewal was switched off. */
+  stopReason?: RenewalStopReason;
   /** A moment within the last day of the grace period. */
   graceLastDay?: Date | null;
   comment?: string | null;

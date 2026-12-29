@@ -22,6 +22,7 @@ import { OperationAnswer } from '../interfaces/operation-answer.interface.js';
 import { OperationWithPayment } from '../interfaces/operation-with-payment.interface.js';
 import { PaymentPageSnapshot } from '../interfaces/payment-page-snapshot.interface.js';
 import { RefundSettlementService } from '../../refunds/services/refund-settlement.service.js';
+import { ChargeSettlementService } from '../../renewals/services/charge-settlement.service.js';
 import { OnlineProviders } from './online-providers.service.js';
 import {
   isOpening,
@@ -55,6 +56,7 @@ export class SettlementService {
     private readonly money: ReceivedMoneyService,
     private readonly requests: PaymentRequestService,
     private readonly refunds: RefundSettlementService,
+    private readonly charges: ChargeSettlementService,
   ) {}
 
   /** `uid`: a transaction the provider has named, it may be missing on the page. */
@@ -66,10 +68,14 @@ export class SettlementService {
     if (operation.kind === ProviderOperationKind.REFUND)
       return this.refunds.settle(operation, now);
     // Nobody has the address of its page, but money the provider names is money.
-    if (!operation.externalRef && !uid)
+    const isCharge = operation.kind === ProviderOperationKind.CHARGE;
+    if (!isCharge && !operation.externalRef && !uid)
       return this.dropUnanswered(operation, now);
     const answer = await this.ask(operation, uid);
-    if (!answer) return this.unheard(operation, now);
+    if (!answer)
+      return isCharge
+        ? this.charges.settle(operation, null, now)
+        : this.unheard(operation, now);
     for (const transaction of answer.transactions)
       if (transaction.outcome === OnlineOutcome.SUCCEEDED)
         await this.receive(operation, transaction, now);
@@ -92,6 +98,7 @@ export class SettlementService {
       return SettlementResult.SILENT;
     }
     if (isPaid) return SettlementResult.PAID;
+    if (isCharge) return this.charges.settle(operation, payments, now);
     return operation.externalRef
       ? this.withoutMoney(operation, answer.state, payments, now)
       : this.dropUnanswered(operation, now);

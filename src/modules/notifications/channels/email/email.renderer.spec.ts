@@ -744,6 +744,43 @@ describe('EmailRenderer', () => {
     });
 
     it.each([
+      [undefined, 'спишем 59.00 BYN за Klendo', 'visa •• 4242'],
+      ['INVOICE', 'Ждём оплату по счёту', 'ничего не спишем'],
+      ['FAILED', 'Не получилось списать оплату', '>Оплатить</a>'],
+      ['PRICE', 'Цена подписки Klendo изменится', 'Тариф подорожал'],
+      ['AI', 'спишем 59.00 BYN за ИИ', '>Открыть пакет</a>'],
+      ['AI_INVOICE', 'Ждём оплату по счёту за ИИ', 'Пакет ИИ скоро закончится'],
+      ['AI_FAILED', 'за ИИ для клиентов', '>Оплатить</a>'],
+      ['AI_PRICE', 'Цена ИИ для клиентов', 'Пакет подорожал'],
+      ['STOPPED', 'Автопродление Klendo отключено', 'По вашей просьбе'],
+    ])('auto-renewal: %s', (variant, subject, text) => {
+      const email = renderer.render(EmailTemplate.SUBSCRIPTION_RENEWAL, {
+        ...billing,
+        variant,
+        amount: '59.00 BYN',
+        card: 'visa •• 4242',
+        chargeAt: new Date('2027-02-11T07:00:00Z'),
+        stopReason: 'ADMIN',
+      });
+      expect(email.subject).toContain(subject);
+      expect(email.html).toContain(text);
+      expect(`${email.subject}${email.html}`).not.toMatch(
+        /undefined|\{\{|subscription-renewal/,
+      );
+    });
+
+    it('auto-renewal: the former owner gets no button', () => {
+      const email = renderer.render(EmailTemplate.SUBSCRIPTION_RENEWAL, {
+        ...billing,
+        variant: 'CARD_FORGOTTEN',
+        actionLink: '',
+        stopReason: 'OWNER_CHANGED',
+      });
+      expect(email.html).toContain('Сменился владелец бизнеса');
+      expect(email.html).not.toContain('Открыть подписку');
+    });
+
+    it.each([
       ['TRIAL', 'Пробные запросы к ИИ закончились'],
       ['REQUESTS', 'Запросы к ИИ на этот месяц закончились'],
     ])('the AI has stopped: %s', (variant, subject) => {

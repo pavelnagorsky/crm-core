@@ -1,5 +1,6 @@
 import {
   NotAppliedReason,
+  RenewalStopReason,
   SubscriptionNoticeKind,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
@@ -73,6 +74,18 @@ export const SubscriptionPaymentRefunded = defineDomainEvent<{
   /** PaymentRefund. */
   refundId: string;
 }>('billing.payment-refunded');
+
+/**
+ * Auto-renewal ended without the owner asking for it: a dispute, a refund, another owner, a deleted business, a payment
+ * for something else, or an administrator. Published in the transaction that switches it off.
+ */
+export const SubscriptionRenewalStopped = defineDomainEvent<{
+  subscriptionId: string;
+  purposes: SubscriptionPaymentPurpose[];
+  reason: RenewalStopReason;
+  /** Whose card it was: they may be no owner any more. */
+  cardUserId: string | null;
+}>('billing.auto-renewal-stopped');
 
 /**
  * The platform admin made the trial longer, for one business or for many at once. Actor is the admin.

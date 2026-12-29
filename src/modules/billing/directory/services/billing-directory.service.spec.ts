@@ -105,6 +105,7 @@ function setup(
     addons,
     new AiPackService(db, addons),
     new SubscriptionNoticeService(db, {} as never),
+    { findExpected: counted(new Set()) } as never,
   );
   return { service, wheres, queries: () => queries };
 }

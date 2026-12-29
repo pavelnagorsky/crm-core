@@ -1,4 +1,5 @@
 import { BillingPeriod, BillingPlan } from '@prisma/client';
+import { RenewalQuote } from '../renewals/interfaces/renewal-quote.interface.js';
 import { BillingUsage } from './billing-usage.interface.js';
 import { EffectiveLimits } from './effective-limits.interface.js';
 import { SubscriptionPrice } from './subscription-price.interface.js';
@@ -19,4 +20,6 @@ export interface PaymentQuote {
   /** A request is accepted: the usage fits, or the brand is blocked (plan section 4.2). */
   allowed: boolean;
   canPayOnline: boolean;
+  /** Null: only without auto-renewal. */
+  renewal: RenewalQuote | null;
 }

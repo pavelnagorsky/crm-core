@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { RenewalQuoteDto } from './renewal-quote.dto.js';
 import { BillingPeriod } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -60,6 +61,13 @@ export class PaymentQuoteResponseDto {
   @ApiProperty({ description: 'way: ONLINE will be accepted' })
   canPayOnline: boolean;
 
+  @ApiProperty({
+    type: () => RenewalQuoteDto,
+    nullable: true,
+    description: 'null: «С автопродлением» is not on offer',
+  })
+  renewal: RenewalQuoteDto | null;
+
   static fromEntity(quote: PaymentQuote): PaymentQuoteResponseDto {
     return Object.assign(new PaymentQuoteResponseDto(), {
       plan: BillingPlanSummaryDto.fromEntity(quote.plan),
@@ -75,6 +83,7 @@ export class PaymentQuoteResponseDto {
       fits: quote.fits,
       allowed: quote.allowed,
       canPayOnline: quote.canPayOnline,
+      renewal: RenewalQuoteDto.of(quote.renewal),
     });
   }
 }

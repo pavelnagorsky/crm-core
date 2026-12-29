@@ -100,6 +100,7 @@ function setup(
     filter,
     assessor,
     assessment,
+    { working: async () => [], card: async () => null } as never,
   );
   return { service, subscriptions, brands, users, accessService };
 }

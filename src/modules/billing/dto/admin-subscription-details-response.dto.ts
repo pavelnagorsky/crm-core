@@ -1,5 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { AdminSubscriptionDetails } from '../interfaces/admin-subscription-details.interface.js';
+import { AutoRenewalDto } from './auto-renewal.dto.js';
+import { SavedCardDto } from './saved-card.dto.js';
 import { AdminSubscriptionAiDto } from './admin-subscription-ai.dto.js';
 import { AdminSubscriptionEventDto } from './admin-subscription-event.dto.js';
 import { AdminSubscriptionItemDto } from './admin-subscription-item.dto.js';
@@ -24,6 +26,16 @@ export class AdminSubscriptionDetailsResponseDto extends AdminSubscriptionItemDt
     description: 'Owner comment of the open network plan request',
   })
   customPlanRequestComment: string | null;
+
+  @ApiProperty({
+    type: () => AutoRenewalDto,
+    isArray: true,
+    description: 'What renews itself, the plan first',
+  })
+  renewals: AutoRenewalDto[];
+
+  @ApiProperty({ type: () => SavedCardDto, nullable: true })
+  card: SavedCardDto | null;
 
   @ApiProperty({ type: () => AdminSubscriptionAiDto, isArray: true })
   ai: AdminSubscriptionAiDto[];
@@ -58,6 +70,8 @@ export class AdminSubscriptionDetailsResponseDto extends AdminSubscriptionItemDt
         graceExtendedUntil: details.subscription.graceExtendedUntil,
         customPlanRequestComment:
           details.subscription.customPlanRequestComment ?? null,
+        renewals: details.renewals.map(AutoRenewalDto.of),
+        card: SavedCardDto.of(details.card),
         ai: AdminSubscriptionAiDto.listOf(
           details.subscription,
           details.view.isBlocked,

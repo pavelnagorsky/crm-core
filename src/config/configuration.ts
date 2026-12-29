@@ -118,6 +118,8 @@ export default () => {
     smsConnections: {
       credentialsKey: process.env['SMS_CREDENTIALS_KEY'],
     },
+    // Cards charged for auto-renewal: the key that encrypts their tokens, checked when a provider that keeps cards is set.
+    savedCards: { key: process.env['SAVED_CARDS_KEY'] },
     // The «Состояние системы» page of the admin panel. All optional.
     monitoring: {
       grafanaUrl: process.env['GRAFANA_INTERNAL_URL']?.trim() || undefined,

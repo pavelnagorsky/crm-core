@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { RenewalConsentService } from '../payments/renewals/services/renewal-consent.service.js';
 import { PaymentLinkService } from '../payments/services/payment-link.service.js';
 import { ProviderOperationService } from '../payments/online/services/provider-operation.service.js';
 import { OnlinePaymentCheckService } from '../payments/online/services/online-payment-check.service.js';
@@ -17,6 +18,17 @@ export function noLinks(): PaymentLinkService {
   return {
     revokeAll: vi.fn().mockResolvedValue(undefined),
   } as unknown as PaymentLinkService;
+}
+
+/** Nobody has agreed to be charged by itself. */
+export function noRenewals(): RenewalConsentService {
+  return {
+    findAwaited: vi.fn().mockResolvedValue(null),
+    findWorking: vi.fn().mockResolvedValue(null),
+    findExpected: vi.fn().mockResolvedValue(new Set()),
+    request: vi.fn().mockResolvedValue(undefined),
+    stop: vi.fn().mockResolvedValue(undefined),
+  } as unknown as RenewalConsentService;
 }
 
 /** The payments have no pages at a provider. */

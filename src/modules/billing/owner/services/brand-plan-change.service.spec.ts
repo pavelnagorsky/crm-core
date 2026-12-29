@@ -9,12 +9,16 @@ import {
 import { ownerBillingHarness } from '../../testing/owner-billing.harness.js';
 import { BrandPlanChangeService } from './brand-plan-change.service.js';
 
+const IP = '127.0.0.1';
+
 function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
   const h = ownerBillingHarness(options);
   const subscriptionPlans = {
     changePlan: vi.fn().mockResolvedValue(undefined),
   };
   const requests = { cancelPending: vi.fn().mockResolvedValue(null) };
+  const renewalQuotes = { afterPlanChange: vi.fn().mockResolvedValue(null) };
+  const renewals = { agree: vi.fn() };
   const service = new BrandPlanChangeService(
     {} as never,
     h.subscriptions,
@@ -24,8 +28,10 @@ function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
     h.usage,
     {} as never,
     h.checks,
+    renewalQuotes as never,
+    renewals as never,
   );
-  return { ...h, service, subscriptionPlans, requests };
+  return { ...h, service, subscriptionPlans, requests, renewals };
 }
 
 describe('BrandPlanChangeService', () => {
@@ -40,7 +46,7 @@ describe('BrandPlanChangeService', () => {
       });
 
       const error = await rejection(
-        service.change('brand-1', dto, 'user-1', NOW),
+        service.change('brand-1', dto, 'user-1', IP, NOW),
       );
 
       expect(error.errorCode).toBe(
@@ -58,7 +64,7 @@ describe('BrandPlanChangeService', () => {
       });
 
       const error = await rejection(
-        service.change('brand-1', dto, 'user-1', NOW),
+        service.change('brand-1', dto, 'user-1', IP, NOW),
       );
 
       expect(error.errorCode).toBe(ErrorCode.SUBSCRIPTION_NO_PAID_PERIOD.code);
@@ -75,7 +81,7 @@ describe('BrandPlanChangeService', () => {
       });
 
       const error = await rejection(
-        service.change('brand-1', dto, 'user-1', NOW),
+        service.change('brand-1', dto, 'user-1', IP, NOW),
       );
 
       expect(error.errorCode).toBe(ErrorCode.SUBSCRIPTION_NO_PAID_PERIOD.code);

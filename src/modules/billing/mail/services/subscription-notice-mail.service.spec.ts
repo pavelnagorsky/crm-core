@@ -51,6 +51,8 @@ function setup() {
   const plans = { findAllCached: vi.fn().mockResolvedValue([START]) };
   const payments = { findPendingByBrand: vi.fn().mockResolvedValue(null) };
   const customPlanMail = { needed: vi.fn().mockResolvedValue([NEEDED_EMAIL]) };
+  const renewals = { findWorking: vi.fn().mockResolvedValue(null) };
+  const renewalMail = { notice: vi.fn().mockResolvedValue([]) };
   const service = new SubscriptionNoticeMailService(
     new BillingMailSender(
       accessService as never,
@@ -66,8 +68,10 @@ function setup() {
     plans as never,
     payments as never,
     customPlanMail as never,
+    renewals as never,
+    renewalMail as never,
   );
-  return { service, usage, payments, customPlanMail };
+  return { service, usage, payments, customPlanMail, renewals, renewalMail };
 }
 
 /** The owner email of the notice, as the renderer gets it. */

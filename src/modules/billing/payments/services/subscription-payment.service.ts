@@ -37,6 +37,7 @@ import {
   movedMoneySql,
   receivedSql,
 } from '../../rules/received-payments.sql.js';
+import { LOST_CHARGE_WHERE } from '../../rules/lost-charge.rules.js';
 import { UNRESOLVED_MONEY_WHERE } from '../../rules/unresolved-money.rules.js';
 
 type Tx = Prisma.TransactionClient;
@@ -76,16 +77,23 @@ export class SubscriptionPaymentService {
     return payment;
   }
 
-  /** Payments with money nobody has decided about or with a last refund the provider has refused. */
+  /**
+   * Payments with money nobody has decided about, with a last refund the provider has refused or with a charge whose end
+   * it does not tell.
+   */
   async findTroubled(): Promise<TroubledPayment[]> {
     const rows = await this.db.subscriptionPayment.findMany({
       where: {
         OR: [
           { transactions: { some: UNRESOLVED_MONEY_WHERE } },
           { refunds: { some: { state: PaymentRefundState.DECLINED } } },
+          { operations: { some: LOST_CHARGE_WHERE } },
         ],
       },
-      include: PAYMENT_MONEY_INCLUDE,
+      include: {
+        ...PAYMENT_MONEY_INCLUDE,
+        operations: { where: LOST_CHARGE_WHERE, take: 1 },
+      },
       orderBy: OLDEST_FIRST,
     });
     return rows.flatMap((row) => {
@@ -99,8 +107,16 @@ export class SubscriptionPaymentService {
       );
       const declinedRefund =
         last?.state === PaymentRefundState.DECLINED && !isDecided ? last : null;
-      return unresolved.length || declinedRefund
-        ? [{ payment: openPayment(row), unresolved, declinedRefund }]
+      const lostCharge = row.operations.at(0) ?? null;
+      return unresolved.length || declinedRefund || lostCharge
+        ? [
+            {
+              payment: openPayment(row),
+              unresolved,
+              declinedRefund,
+              lostCharge,
+            },
+          ]
         : [];
     });
   }

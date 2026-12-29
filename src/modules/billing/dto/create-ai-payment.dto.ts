@@ -1,7 +1,9 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { IsEnum, IsOptional, ValidateNested } from 'class-validator';
 import { IsPositivePrice } from '../../../shared/decorators/is-price.decorator.js';
 import { PaymentWay } from '../enums/payment-way.enum.js';
+import { RenewalAgreementDto } from './renewal-agreement.dto.js';
 import { AiPackChoiceDto } from './ai-pack-choice.dto.js';
 
 export class CreateAiPaymentDto extends AiPackChoiceDto {
@@ -15,4 +17,14 @@ export class CreateAiPaymentDto extends AiPackChoiceDto {
   })
   @IsEnum(PaymentWay)
   way: PaymentWay;
+
+  @ApiPropertyOptional({
+    type: () => RenewalAgreementDto,
+    description:
+      '«Оплатить с автопродлением», only with way ONLINE and when the quote has renewal',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RenewalAgreementDto)
+  renewal?: RenewalAgreementDto;
 }

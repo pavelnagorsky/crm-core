@@ -10,44 +10,81 @@ const NOTICES: Record<
     tone: TelegramCardText['tone'];
     title: string;
     line: string;
-    until: boolean;
+    /** What the date of the notice is; null: it says nothing to the reader. */
+    date: string | null;
   }
 > = {
   [SubscriptionNoticeKind.TRIAL_ENDING]: {
     tone: 'wait',
     title: 'Пробный период заканчивается',
     line: 'Оплатите подписку, чтобы продолжить работу',
-    until: true,
+    date: 'До',
   },
   [SubscriptionNoticeKind.PERIOD_ENDING]: {
     tone: 'wait',
     title: 'Оплаченный период заканчивается',
     line: 'Продлите подписку заранее',
-    until: true,
+    date: 'До',
   },
   [SubscriptionNoticeKind.AI_TRIAL_ENDING]: {
     tone: 'wait',
     title: 'Проба ИИ для клиентов заканчивается',
     line: 'Выберите пакет, чтобы ИИ отвечал дальше',
-    until: true,
+    date: 'До',
   },
   [SubscriptionNoticeKind.AI_PERIOD_ENDING]: {
     tone: 'wait',
     title: 'Оплата ИИ для клиентов заканчивается',
     line: 'Продлите пакет заранее',
-    until: true,
+    date: 'До',
   },
   [SubscriptionNoticeKind.ACCESS_LIMITED]: {
     tone: 'bad',
     title: 'Доступ ограничен',
     line: 'Оплатите подписку, чтобы снять ограничения',
-    until: false,
+    date: null,
   },
   [SubscriptionNoticeKind.ACCESS_ENDED]: {
     tone: 'bad',
     title: 'Подписка закончилась',
     line: 'Оплатите её, чтобы не потерять доступ',
-    until: false,
+    date: null,
+  },
+  [SubscriptionNoticeKind.RENEWAL_UPCOMING]: {
+    tone: 'wait',
+    title: 'Скоро продлим подписку',
+    line: 'Оплату спишем с карты сами',
+    date: 'Спишем',
+  },
+  [SubscriptionNoticeKind.RENEWAL_FAILED]: {
+    tone: 'bad',
+    title: 'Не получилось списать оплату',
+    line: 'Оплатите подписку сами или проверьте карту',
+    date: null,
+  },
+  [SubscriptionNoticeKind.RENEWAL_PRICE_CHANGED]: {
+    tone: 'wait',
+    title: 'Цена подписки изменится',
+    line: 'С этого дня будем списывать новую сумму',
+    date: 'Новая цена с',
+  },
+  [SubscriptionNoticeKind.AI_RENEWAL_UPCOMING]: {
+    tone: 'wait',
+    title: 'Скоро продлим ИИ для клиентов',
+    line: 'Оплату спишем с карты сами',
+    date: 'Спишем',
+  },
+  [SubscriptionNoticeKind.AI_RENEWAL_FAILED]: {
+    tone: 'bad',
+    title: 'Не получилось списать оплату за ИИ',
+    line: 'Оплатите пакет сами или проверьте карту',
+    date: null,
+  },
+  [SubscriptionNoticeKind.AI_RENEWAL_PRICE_CHANGED]: {
+    tone: 'wait',
+    title: 'Цена ИИ для клиентов изменится',
+    line: 'С этого дня будем списывать новую сумму',
+    date: 'Новая цена с',
   },
 };
 
@@ -55,12 +92,12 @@ export function subscriptionNoticeText(
   { notice, endsAt }: StaffNotificationSubscriptionData,
   context: StaffNotificationTextContext,
 ): TelegramCardText {
-  const { tone, title, line, until } = NOTICES[notice];
+  const { tone, title, line, date } = NOTICES[notice];
   return cardText({
     tone,
     title,
     lines: [
-      ...(until && endsAt ? [`До ${instantDay(endsAt, context)}`] : []),
+      ...(date && endsAt ? [`${date} ${instantDay(endsAt, context)}`] : []),
       line,
     ],
     place: context.place,

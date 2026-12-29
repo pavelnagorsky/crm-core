@@ -12,6 +12,7 @@ import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.in
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
+import { AutoRenewalService } from '../../renewals/services/auto-renewal.service.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { SubscriptionAssessmentService } from '../../usage/services/subscription-assessment.service.js';
@@ -33,6 +34,7 @@ export class AdminSubscriptionsQueryService {
     private readonly filter: AdminSubscriptionFilter,
     private readonly assessor: AdminSubscriptionAssessor,
     private readonly assessment: SubscriptionAssessmentService,
+    private readonly renewals: AutoRenewalService,
   ) {}
 
   async search(
@@ -80,13 +82,16 @@ export class AdminSubscriptionsQueryService {
     now = new Date(),
   ): Promise<AdminSubscriptionDetails> {
     const subscription = await this.subscriptions.findByBrandOrThrow(brandId);
-    const [[item], plans, settings, payments, events] = await Promise.all([
-      this.assessor.items([subscription], now),
-      this.plans.findAllCached(),
-      this.settings.get(),
-      this.payments.findRecentForBrand(brandId, RECENT_PAYMENTS),
-      this.events.findRecent(subscription.id, RECENT_EVENTS),
-    ]);
+    const [[item], plans, settings, payments, events, renewals, card] =
+      await Promise.all([
+        this.assessor.items([subscription], now),
+        this.plans.findAllCached(),
+        this.settings.get(),
+        this.payments.findRecentForBrand(brandId, RECENT_PAYMENTS),
+        this.events.findRecent(subscription.id, RECENT_EVENTS),
+        this.renewals.working(subscription, now),
+        this.renewals.card(subscription),
+      ]);
     const pricingCountry = PricingCountryResolver.pricingCountry(
       plans,
       subscription.countryCode,
@@ -97,6 +102,8 @@ export class AdminSubscriptionsQueryService {
       ...item,
       pricingCountry,
       currency: PricingCountryResolver.currency(plans, pricingCountry),
+      renewals,
+      card,
       payments,
       events,
     };

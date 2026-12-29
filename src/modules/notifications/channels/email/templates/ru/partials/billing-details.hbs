@@ -10,6 +10,10 @@
         {{#if dialogs}}{{> billingRow label=(t "email" "billing" "dialogs") value=dialogs}}{{/if}}
         {{#if billingPeriod}}{{> billingRow label=(t "email" "billing" "period") value=(t "email" "billing" "periods" billingPeriod)}}{{/if}}
         {{#if amount}}{{> billingRow label=(t "email" "billing" "amount") value=amount}}{{/if}}
+        {{#if chargeAt}}{{> billingRow label=(t "email" "billing" "charge") value=(formatDayMonth chargeAt)}}{{/if}}
+        {{#if retryAt}}{{> billingRow label=(t "email" "billing" "retry") value=(formatDayMonth retryAt)}}{{/if}}
+        {{#if card}}{{> billingRow label=(t "email" "billing" "card") value=card}}{{/if}}
+        {{#if stopReason}}{{> billingRow label=(t "email" "billing" "reason") value=(t "email" "billing" "stopReasons" stopReason)}}{{/if}}
         {{#if expiresAt}}{{> billingRow label=(t "email" "billing" "expires") value=(formatDayMonth expiresAt)}}{{/if}}
         {{#if lastDay}}{{> billingRow label=(t "email" "billing" "accessUntil") value=(formatDayMonth lastDay)}}{{/if}}
         {{#if graceLastDay}}{{> billingRow label=(t "email" "billing" "graceUntil") value=(formatDayMonth graceLastDay)}}{{/if}}

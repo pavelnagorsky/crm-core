@@ -72,6 +72,7 @@ function setup(claimed = true) {
     { findById: vi.fn().mockResolvedValue(MONEY) } as never,
     moneyMail as never,
     { findById: vi.fn().mockResolvedValue(REFUND) } as never,
+    { stopped: vi.fn().mockResolvedValue(['stopped']) } as never,
   );
   return {
     subscriber,

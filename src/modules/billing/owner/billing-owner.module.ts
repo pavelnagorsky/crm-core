@@ -4,7 +4,9 @@ import { UserModule } from '../../user/user.module.js';
 import { BillingCoreModule } from '../billing-core.module.js';
 import { BillingDocumentsModule } from '../documents/billing-documents.module.js';
 import { BillingMailModule } from '../mail/billing-mail.module.js';
+import { BillingRenewalsModule } from '../renewals/billing-renewals.module.js';
 import { BillingUsageModule } from '../usage/billing-usage.module.js';
+import { BrandAutoRenewalController } from './controllers/brand-auto-renewal.controller.js';
 import { BrandPaymentDocumentsController } from './controllers/brand-payment-documents.controller.js';
 import { BrandSubscriptionController } from './controllers/brand-subscription.controller.js';
 import { PublicBillingPlansController } from './controllers/public-billing-plans.controller.js';
@@ -23,6 +25,7 @@ import { UserSubscriptionStatesService } from './services/user-subscription-stat
   imports: [
     BillingCoreModule,
     BillingUsageModule,
+    BillingRenewalsModule,
     BillingMailModule,
     BillingDocumentsModule,
     BrandModule,
@@ -32,6 +35,7 @@ import { UserSubscriptionStatesService } from './services/user-subscription-stat
     PublicBillingPlansController,
     UserSubscriptionStatesController,
     BrandSubscriptionController,
+    BrandAutoRenewalController,
     BrandPaymentDocumentsController,
   ],
   providers: [

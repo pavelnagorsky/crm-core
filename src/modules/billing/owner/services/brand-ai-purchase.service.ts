@@ -22,6 +22,8 @@ import { OnlinePaymentCheckService } from '../../payments/online/services/online
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { AutoRenewalService } from '../../renewals/services/auto-renewal.service.js';
+import { RenewalQuoteService } from '../../renewals/services/renewal-quote.service.js';
 import { PurchaseOfferService } from '../../usage/services/purchase-offer.service.js';
 import { BrandPaymentStartService } from './brand-payment-start.service.js';
 
@@ -40,6 +42,8 @@ export class BrandAiPurchaseService {
     private readonly payments: SubscriptionPaymentService,
     private readonly starts: BrandPaymentStartService,
     private readonly checks: OnlinePaymentCheckService,
+    private readonly renewalQuotes: RenewalQuoteService,
+    private readonly renewals: AutoRenewalService,
   ) {}
 
   async offers(terms: AiAddonTerms): Promise<AiPackOffer[]> {
@@ -67,14 +71,23 @@ export class BrandAiPurchaseService {
       choice,
       now,
     );
-    return { ...quote, canPayOnline: this.starts.canPayOnline(quote.price) };
+    return {
+      ...quote,
+      canPayOnline: this.starts.canPayOnline(quote.price),
+      renewal: await this.renewalQuotes.afterAiPayment(
+        terms.subscription,
+        quote,
+        now,
+      ),
+    };
   }
 
   /** Counted anew under the lock: the owner pays what the screen showed or sees a new sum. */
   async request(
     brandId: string,
-    { expectedAmount, way, ...choice }: CreateAiPaymentDto,
+    { expectedAmount, way, renewal: wish, ...choice }: CreateAiPaymentDto,
     userId: string,
+    ip: string,
     now = new Date(),
   ): Promise<PaymentWithNextAction> {
     const actor = BillingActors.owner(userId);
@@ -89,9 +102,23 @@ export class BrandAiPurchaseService {
             HttpStatus.CONFLICT,
           );
         const provider = this.starts.provider(way, quote.price);
+        const renewal =
+          wish &&
+          (await this.renewals.agreement(
+            subscription,
+            { ...wish, userId, ip },
+            provider &&
+              (await this.renewalQuotes.afterAiPayment(
+                subscription,
+                quote,
+                now,
+                tx,
+              )),
+            tx,
+          ));
         return this.requests.createForAi(
           subscription,
-          { quote, actor, provider },
+          { quote, actor, provider, renewal },
           tx,
           now,
         );

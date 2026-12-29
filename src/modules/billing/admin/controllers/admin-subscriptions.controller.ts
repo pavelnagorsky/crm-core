@@ -49,6 +49,8 @@ import { StartSubscriptionDto } from '../../dto/start-subscription.dto.js';
 import { PLAN_AI_FEATURES } from '../../constants/plan-ai-features.js';
 import type { PlanAiFeature } from '../../interfaces/plan-ai-feature.type.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
+import { RENEWAL_PURPOSES } from '../../renewals/constants/renewal-purposes.js';
+import type { RenewalPurpose } from '../../renewals/interfaces/renewal-purpose.type.js';
 import { AdminSubscriptionBillingService } from '../services/admin-subscription-billing.service.js';
 import { AdminSubscriptionLifecycleService } from '../services/admin-subscription-lifecycle.service.js';
 import { AdminSubscriptionsQueryService } from '../services/admin-subscriptions-query.service.js';
@@ -331,6 +333,27 @@ export class AdminSubscriptionsController {
     @TokenPayload() payload: TokenPayloadDto,
   ): Promise<BaseResponseDto<AdminSubscriptionDetailsResponseDto>> {
     return this.details(this.lifecycle.resume(brandId, payload.sub));
+  }
+
+  @Post(':brandId/auto-renewal/:purpose/disable')
+  @ApiOperation({
+    summary: 'Switch auto-renewal off',
+    description:
+      'On the request of the client; the owners get a letter. The card is deleted with the last one.',
+  })
+  @ApiParam({ name: 'purpose', enum: RENEWAL_PURPOSES })
+  @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
+  @ApiConflictResponse({ description: 'SUBSCRIPTION_NOT_STARTED' })
+  async disableRenewal(
+    @Param('brandId', ParseUUIDPipe) brandId: string,
+    @Param('purpose', new ParseEnumPipe(RENEWAL_PURPOSES))
+    purpose: RenewalPurpose,
+    @Body() dto: BillingReasonDto,
+    @TokenPayload() payload: TokenPayloadDto,
+  ): Promise<BaseResponseDto<AdminSubscriptionDetailsResponseDto>> {
+    return this.details(
+      this.lifecycle.disableRenewal(brandId, purpose, dto.reason, payload.sub),
+    );
   }
 
   private async details(

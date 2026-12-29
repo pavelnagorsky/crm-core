@@ -1,9 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   PaymentRefund,
+  PaymentRefundAccess,
   Prisma,
   ProviderTransactionKind,
+  RenewalStopReason,
   Subscription,
+  SubscriptionPaymentPurpose,
   TransactionDecision,
 } from '@prisma/client';
 import { AppException } from '../../../../../shared/exceptions/app.exception.js';
@@ -12,6 +15,7 @@ import { ErrorCode } from '../../../../../shared/validation/error-codes.enum.js'
 import { BillingActor } from '../../../interfaces/billing-actor.interface.js';
 import { SubscriptionWithPlan } from '../../../interfaces/subscription-with-plan.interface.js';
 import { SubscriptionPaymentService } from '../../services/subscription-payment.service.js';
+import { RenewalConsentService } from '../../renewals/services/renewal-consent.service.js';
 import { RefundPreview } from '../interfaces/refund-preview.interface.js';
 import { RefundRequest } from '../interfaces/refund-request.interface.js';
 import { RefundTarget } from '../interfaces/refund-target.type.js';
@@ -28,6 +32,7 @@ export class RefundDraftService {
     private readonly payments: SubscriptionPaymentService,
     private readonly ledger: RefundLedgerService,
     private readonly projections: RefundProjectionService,
+    private readonly renewals: RenewalConsentService,
   ) {}
 
   /** What the refund would be. */
@@ -72,7 +77,9 @@ export class RefundDraftService {
     return { payment, money, ...projection };
   }
 
-  create(
+  /** What is given back is not bought again by itself: it stops now, not when the money has gone. */
+  async create(
+    subscription: Pick<Subscription, 'id' | 'brandId'>,
     { payment, money, calculation }: RefundPreview,
     request: Pick<
       RefundRequest,
@@ -90,6 +97,20 @@ export class RefundDraftService {
   ): Promise<PaymentRefund> {
     const { idempotencyKey, reason, access, amount, comment, reference } =
       request;
+    if (
+      access !== PaymentRefundAccess.KEEP &&
+      payment.purpose !== SubscriptionPaymentPurpose.OTHER
+    )
+      await this.renewals.stop(
+        subscription,
+        {
+          purposes: [payment.purpose],
+          reason: RenewalStopReason.REFUND,
+          actor,
+        },
+        tx,
+        now,
+      );
     return tx.paymentRefund.create({
       data: {
         idempotencyKey,

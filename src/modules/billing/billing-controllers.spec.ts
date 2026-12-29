@@ -18,6 +18,7 @@ import { AdminBillingPlansController } from './admin/controllers/admin-billing-p
 import { AdminBillingSettingsController } from './admin/controllers/admin-billing-settings.controller.js';
 import { AdminSubscriptionPaymentsController } from './admin/controllers/admin-subscription-payments.controller.js';
 import { AdminSubscriptionsController } from './admin/controllers/admin-subscriptions.controller.js';
+import { BrandAutoRenewalController } from './owner/controllers/brand-auto-renewal.controller.js';
 import { BrandSubscriptionController } from './owner/controllers/brand-subscription.controller.js';
 import { PublicBillingPlansController } from './owner/controllers/public-billing-plans.controller.js';
 import { UserSubscriptionStatesController } from './owner/controllers/user-subscription-states.controller.js';
@@ -117,6 +118,22 @@ describe('Billing controllers', () => {
         );
       }
     });
+  });
+
+  it('BrandAutoRenewalController: every route changes the money of the business', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, BrandAutoRenewalController),
+    ).toEqual([JwtAuthGuard, SessionGuard]);
+    const handlers = routes(BrandAutoRenewalController);
+    expect(handlers.map(([name]) => name).sort()).toEqual([
+      'deleteCard',
+      'disable',
+      'enable',
+    ]);
+    for (const [, handler] of handlers)
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
+        Write(Claim.BILLING),
+      ]);
   });
 
   describe('UserSubscriptionStatesController', () => {

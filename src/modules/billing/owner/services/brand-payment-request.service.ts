@@ -1,5 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  BillingPeriod,
+  Prisma,
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
@@ -12,9 +14,17 @@ import { BillingActors } from '../../constants/billing-actors.js';
 import { CreateSubscriptionPaymentDto } from '../../dto/create-subscription-payment.dto.js';
 import { PaymentQuoteRequestDto } from '../../dto/payment-quote-request.dto.js';
 import { PaymentQuote } from '../../interfaces/payment-quote.interface.js';
+import { PlanOffer } from '../../interfaces/plan-offer.interface.js';
+import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
+import { RenewalAgreement } from '../../payments/renewals/interfaces/renewal-agreement.interface.js';
+import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
+import { RenewalWish } from '../../renewals/interfaces/renewal-wish.interface.js';
+import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { PaymentWithNextAction } from '../../interfaces/payment-with-next-action.interface.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { AutoRenewalService } from '../../renewals/services/auto-renewal.service.js';
+import { RenewalQuoteService } from '../../renewals/services/renewal-quote.service.js';
 import { PurchaseOfferService } from '../../usage/services/purchase-offer.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
 import { BrandQuoteContextService } from './brand-quote-context.service.js';
@@ -34,6 +44,10 @@ export class BrandPaymentRequestService {
     private readonly payments: SubscriptionPaymentService,
     private readonly starts: BrandPaymentStartService,
     private readonly checks: OnlinePaymentCheckService,
+    private readonly renewalQuotes: RenewalQuoteService,
+    private readonly renewals: AutoRenewalService,
+    private readonly plans: BillingPlanService,
+    private readonly settings: BillingSettingsService,
   ) {}
 
   /** What a payment made today buys (plan sections 4.2, 4.3). */
@@ -77,6 +91,15 @@ export class BrandPaymentRequestService {
       fits,
       allowed: fits || state.view.isBlocked,
       canPayOnline: this.starts.canPayOnline(offer.price),
+      renewal: fits
+        ? await this.renewalQuotes.afterPlanPayment(
+            subscription,
+            offer.plan,
+            dto.billingPeriod,
+            period.periodEnd,
+            now,
+          )
+        : null,
     };
   }
 
@@ -84,6 +107,7 @@ export class BrandPaymentRequestService {
     brandId: string,
     dto: CreateSubscriptionPaymentDto,
     userId: string,
+    ip: string,
     now = new Date(),
   ): Promise<PaymentWithNextAction> {
     const actor = BillingActors.owner(userId);
@@ -103,6 +127,7 @@ export class BrandPaymentRequestService {
             ErrorCode.PAYMENT_QUOTE_CHANGED,
             HttpStatus.CONFLICT,
           );
+        const provider = this.starts.provider(dto.way, offer.price);
         return this.requests.create(
           subscription,
           {
@@ -111,7 +136,18 @@ export class BrandPaymentRequestService {
             price: offer.price,
             comment: dto.comment ?? null,
             actor,
-            provider: this.starts.provider(dto.way, offer.price),
+            provider,
+            renewal:
+              dto.renewal &&
+              (await this.agreement(
+                subscription,
+                offer,
+                dto.billingPeriod,
+                { ...dto.renewal, userId, ip },
+                provider && EffectiveLimitsCalculator.fits(offer.limits, usage),
+                tx,
+                now,
+              )),
           },
           tx,
           now,
@@ -119,6 +155,35 @@ export class BrandPaymentRequestService {
       },
     );
     return this.starts.start(payment, userId);
+  }
+
+  private async agreement(
+    subscription: SubscriptionWithPlan,
+    { plan }: PlanOffer,
+    billingPeriod: BillingPeriod,
+    wish: RenewalWish,
+    isPossible: boolean | null,
+    tx: Prisma.TransactionClient,
+    now: Date,
+  ): Promise<RenewalAgreement> {
+    const { period } = PaymentProjectionCalculator.project(
+      subscription,
+      { plan, billingPeriod, paidAt: now },
+      await this.plans.findAll(tx),
+      await this.settings.read(tx),
+      now,
+    );
+    const quote = isPossible
+      ? await this.renewalQuotes.afterPlanPayment(
+          subscription,
+          plan,
+          billingPeriod,
+          period.periodEnd,
+          now,
+          tx,
+        )
+      : null;
+    return this.renewals.agreement(subscription, wish, quote, tx);
   }
 
   async cancel(

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SubscriptionEvent } from '@prisma/client';
+import { SubscriptionEvent, SubscriptionPaymentPurpose } from '@prisma/client';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
@@ -10,6 +10,7 @@ import { PaymentWithMoney } from '../../interfaces/payment-with-money.interface.
 import { PaymentWithNextAction } from '../../interfaces/payment-with-next-action.interface.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
+import { AutoRenewalService } from '../../renewals/services/auto-renewal.service.js';
 import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
@@ -27,6 +28,7 @@ export class BrandSubscriptionQueryService {
     private readonly usage: BillingUsageService,
     private readonly nextActions: PaymentNextActionService,
     private readonly checks: OnlinePaymentCheckService,
+    private readonly renewals: AutoRenewalService,
   ) {}
 
   async details(
@@ -61,6 +63,14 @@ export class BrandSubscriptionQueryService {
       usage,
       overLimit: EffectiveLimitsCalculator.isOverLimit(state.limits, usage),
       needsCustomPlan,
+      autoRenewal:
+        subscription &&
+        (await this.renewals.view(
+          subscription,
+          SubscriptionPaymentPurpose.PLAN,
+          now,
+        )),
+      card: subscription && (await this.renewals.card(subscription)),
     };
   }
 

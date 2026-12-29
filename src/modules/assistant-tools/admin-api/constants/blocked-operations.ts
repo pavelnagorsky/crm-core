@@ -154,6 +154,27 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     reason: SECRETS,
   },
   {
+    method: 'PUT',
+    template: '/brands/{brandId}/subscription/auto-renewal/{purpose}',
+    reason: MONEY,
+  },
+  {
+    method: 'DELETE',
+    template: '/brands/{brandId}/subscription/auto-renewal/{purpose}',
+    reason: MONEY,
+  },
+  {
+    method: 'DELETE',
+    template: '/brands/{brandId}/subscription/card',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template:
+      '/admin/billing/subscriptions/{brandId}/auto-renewal/{purpose}/disable',
+    reason: MONEY,
+  },
+  {
     method: 'POST',
     template: '/brands/{brandId}/subscription/payments',
     reason: MONEY,

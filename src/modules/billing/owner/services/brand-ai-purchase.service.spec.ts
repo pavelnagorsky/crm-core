@@ -14,6 +14,8 @@ import {
 import { ownerBillingHarness } from '../../testing/owner-billing.harness.js';
 import { BrandAiPurchaseService } from './brand-ai-purchase.service.js';
 
+const IP = '127.0.0.1';
+
 function setup(
   own: Partial<SubscriptionWithPlan> = {},
   terms: Partial<AiAddonTerms> = {},
@@ -27,6 +29,8 @@ function setup(
   };
   const requests = { createForAi: vi.fn().mockResolvedValue(payment()) };
   const packs = { findAll: async () => AI_PACKS };
+  const renewalQuotes = { afterAiPayment: vi.fn().mockResolvedValue(null) };
+  const renewals = { agreement: vi.fn() };
   const service = new BrandAiPurchaseService(
     h.subscriptions,
     addons as never,
@@ -36,8 +40,10 @@ function setup(
     {} as never,
     h.starts,
     h.checks,
+    renewalQuotes as never,
+    renewals as never,
   );
-  return { service, addons, requests };
+  return { service, addons, requests, renewalQuotes, renewals };
 }
 
 describe('BrandAiPurchaseService', () => {
@@ -52,7 +58,7 @@ describe('BrandAiPurchaseService', () => {
 
   it('asks for the sum counted under the lock', async () => {
     const { service, addons, requests } = setup();
-    const result = await service.request('brand-1', dto, 'user-1', NOW);
+    const result = await service.request('brand-1', dto, 'user-1', IP, NOW);
     expect(result.payment.id).toBe('pay-1');
     expect(addons.termsOf).toHaveBeenCalledWith(
       expect.objectContaining({ brandId: 'brand-1' }),
@@ -98,7 +104,7 @@ describe('BrandAiPurchaseService', () => {
   ])('takes no money: %s', async (_, own, terms, asked, { code }) => {
     const { service, requests } = setup(own, terms);
     const error = await rejection(
-      service.request('brand-1', { ...dto, ...asked }, 'user-1', NOW),
+      service.request('brand-1', { ...dto, ...asked }, 'user-1', IP, NOW),
     );
     expect(error.errorCode).toBe(code);
     expect(requests.createForAi).not.toHaveBeenCalled();

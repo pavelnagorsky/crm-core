@@ -8,11 +8,14 @@ import { PlanConversionCalculator } from '../../compute/plan-conversion.calculat
 import { PlanOfferResolver } from '../../compute/plan-offer.resolver.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { CUSTOM_TERMS_RESET } from '../../constants/custom-terms-reset.js';
+import { ChangePlanDto } from '../../dto/change-plan.dto.js';
 import { PlanChangeRequestDto } from '../../dto/plan-change-request.dto.js';
 import { BrandSubscriptionDetails } from '../../interfaces/brand-subscription-details.interface.js';
 import { PlanChangeQuote } from '../../interfaces/plan-change-quote.interface.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
+import { AutoRenewalService } from '../../renewals/services/auto-renewal.service.js';
+import { RenewalQuoteService } from '../../renewals/services/renewal-quote.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { SubscriptionPlanService } from '../../subscriptions/services/subscription-plan.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -32,6 +35,8 @@ export class BrandPlanChangeService {
     private readonly usage: BillingUsageService,
     private readonly query: BrandSubscriptionQueryService,
     private readonly checks: OnlinePaymentCheckService,
+    private readonly renewalQuotes: RenewalQuoteService,
+    private readonly renewals: AutoRenewalService,
   ) {}
 
   async quote(
@@ -68,6 +73,7 @@ export class BrandPlanChangeService {
         HttpStatus.CONFLICT,
       );
     const limits = EffectiveLimitsCalculator.onPlan(subscription, plan);
+    const fits = EffectiveLimitsCalculator.fits(limits, usage);
     return {
       plan,
       billingPeriod: subscription.billingPeriod ?? BillingPeriod.MONTH,
@@ -75,14 +81,23 @@ export class BrandPlanChangeService {
       paidUntilAfter,
       limits,
       usage,
-      fits: EffectiveLimitsCalculator.fits(limits, usage),
+      fits,
+      renewal: fits
+        ? await this.renewalQuotes.afterPlanChange(
+            subscription,
+            plan,
+            paidUntilAfter,
+            now,
+          )
+        : null,
     };
   }
 
   async change(
     brandId: string,
-    dto: PlanChangeRequestDto,
+    dto: ChangePlanDto,
     userId: string,
+    ip: string,
     now = new Date(),
   ): Promise<BrandSubscriptionDetails> {
     const actor = BillingActors.owner(userId);
@@ -113,13 +128,21 @@ export class BrandPlanChangeService {
         PaymentCloseReason.PlanChanged,
         tx,
       );
-      return this.subscriptionPlans.changePlan(
+      await this.subscriptionPlans.changePlan(
         subscription,
         plan,
         actor,
         tx,
         now,
       );
+      if (dto.renewal)
+        await this.renewals.agree(
+          (await this.subscriptions.findByBrand(brandId, tx))!,
+          SubscriptionPaymentPurpose.PLAN,
+          { ...dto.renewal, userId, ip },
+          tx,
+          now,
+        );
     });
     return this.query.details(brandId, now);
   }

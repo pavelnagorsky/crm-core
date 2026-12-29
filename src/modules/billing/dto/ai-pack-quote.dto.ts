@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { RenewalQuoteDto } from './renewal-quote.dto.js';
 import { AiAddonPaymentKind, BillingPeriod } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -53,6 +54,14 @@ export class AiPackQuoteDto {
   @ApiProperty({ description: 'The way ONLINE is on offer' })
   canPayOnline: boolean;
 
+  @ApiProperty({
+    type: () => RenewalQuoteDto,
+    nullable: true,
+    description:
+      'null: «С автопродлением» is not on offer. UPGRADE: the auto-renewal that is on goes on with this pack',
+  })
+  renewal: RenewalQuoteDto | null;
+
   static fromEntity(quote: PayableAiPackQuote): AiPackQuoteDto {
     return Object.assign(new AiPackQuoteDto(), {
       kind: quote.kind,
@@ -64,6 +73,7 @@ export class AiPackQuoteDto {
       endsAt: quote.periodEnd,
       planEndsAt: quote.planEndsAt,
       canPayOnline: quote.canPayOnline,
+      renewal: RenewalQuoteDto.of(quote.renewal),
     });
   }
 }

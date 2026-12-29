@@ -4,6 +4,9 @@ const HOUR = 60 * MINUTE;
 /** How long a person may pay on an opened page. */
 export const PAGE_LIFETIME_MS = 3 * HOUR;
 
+/** How long the end of a charge of a card may stay unknown. */
+export const CHARGE_LIFETIME_MS = 24 * HOUR;
+
 /** An open page is offered again while it has at least this long to live. */
 export const PAGE_REUSE_MARGIN_MS = 10 * MINUTE;
 

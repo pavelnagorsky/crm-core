@@ -9,6 +9,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Req,
 } from '@nestjs/common';
 import {
   ApiBadGatewayResponse,
@@ -18,6 +19,8 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { clientIp } from '../../../shared/http/request-context.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { Claim } from '../../access/enums/claim.enum.js';
@@ -111,17 +114,18 @@ export class ClientAiController {
   })
   @ApiConflictResponse({
     description:
-      'AI_QUOTE_CHANGED: the amount is not expectedAmount any more. AI_PACK_NOT_AVAILABLE, AI_OFF, SUBSCRIPTION_SUSPENDED, ONLINE_PAYMENT_NOT_AVAILABLE. About the open payment: PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN',
+      'AI_QUOTE_CHANGED: the amount is not expectedAmount any more. PAYMENT_QUOTE_CHANGED: the next charge is not. RENEWAL_NOT_AVAILABLE, AI_PACK_NOT_AVAILABLE, AI_OFF, SUBSCRIPTION_SUSPENDED, ONLINE_PAYMENT_NOT_AVAILABLE. About the open payment: PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN',
   })
   @ApiBadGatewayResponse({ description: 'PAYMENT_PAGE_FAILED' })
   async requestPayment(
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Body() dto: CreateAiPaymentDto,
     @TokenPayload() payload: TokenPayloadDto,
+    @Req() req: Request,
   ): Promise<BaseResponseDto<SubscriptionPaymentWithNextActionResponseDto>> {
     return BaseResponseDto.success(
       SubscriptionPaymentWithNextActionResponseDto.fromEntity(
-        await this.purchases.request(brandId, dto, payload.sub),
+        await this.purchases.request(brandId, dto, payload.sub, clientIp(req)),
       ),
     );
   }

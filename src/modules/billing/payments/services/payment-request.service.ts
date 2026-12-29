@@ -3,6 +3,8 @@ import {
   BillingActorRole,
   PaymentSource,
   Prisma,
+  RenewalStopReason,
+  SavedCard,
   Subscription,
   SubscriptionEventType,
   SubscriptionPayment,
@@ -17,7 +19,10 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { PAGE_LIFETIME_MS } from '../online/constants/online-payment-timing.js';
+import {
+  CHARGE_LIFETIME_MS,
+  PAGE_LIFETIME_MS,
+} from '../online/constants/online-payment-timing.js';
 import { ProviderOperationService } from '../online/services/provider-operation.service.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { EventPayload } from '../../compute/event-payload.js';
@@ -30,6 +35,7 @@ import { PaymentCancelOptions } from '../../interfaces/payment-cancel-options.in
 import { PaymentLinkWithPayments } from '../../interfaces/payment-link-with-payments.interface.js';
 import { PaymentRequestInput } from '../../interfaces/payment-request-input.interface.js';
 import { RequestedPurchase } from '../../interfaces/requested-purchase.type.js';
+import { SubscriptionPrice } from '../../interfaces/subscription-price.interface.js';
 import { ServicePaymentInput } from '../../interfaces/service-payment-input.interface.js';
 import { openPaymentOf } from '../../rules/open-payment.rules.js';
 import { AWAITS_MANAGER_WHERE } from '../../rules/awaits-manager.rules.js';
@@ -38,11 +44,16 @@ import { BillingSettingsService } from '../../settings/services/billing-settings
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionPeriodService } from '../../subscriptions/services/subscription-period.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { RenewalAgreement } from '../renewals/interfaces/renewal-agreement.interface.js';
+import { RenewalConsentService } from '../renewals/services/renewal-consent.service.js';
 import { PaymentLinkService } from './payment-link.service.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
 type Tx = Prisma.TransactionClient;
-type RequestedBy = Pick<PaymentRequestInput, 'price' | 'actor' | 'provider'>;
+type RequestedBy = Pick<
+  PaymentRequestInput,
+  'price' | 'actor' | 'provider' | 'renewal'
+>;
 type UnpaidStatus = keyof typeof UNPAID_EVENTS;
 type CloseReason = PaymentCloseReason | OnlineDeclineReason | null;
 
@@ -59,6 +70,16 @@ const OUTDATING: ReadonlySet<PaymentCloseReason> = new Set([
   PaymentCloseReason.CountryChanged,
 ]);
 
+const priceColumns = ({
+  countryCode,
+  currency,
+  amount,
+}: SubscriptionPrice) => ({
+  countryCode,
+  currency,
+  amount: MoneyUtils.quantize(amount),
+});
+
 /** Lifecycle of a PENDING request: created, canceled or expired (plan section 4.2). */
 @Injectable()
 export class PaymentRequestService {
@@ -72,6 +93,7 @@ export class PaymentRequestService {
     private readonly publisher: DomainEventPublisher,
     private readonly operations: ProviderOperationService,
     private readonly links: PaymentLinkService,
+    private readonly renewals: RenewalConsentService,
   ) {}
 
   /**
@@ -111,7 +133,7 @@ export class PaymentRequestService {
   /** Request for the AI: another one than of the plan, both may be open. It gives no grace days to anything. */
   createForAi(
     subscription: Subscription,
-    { quote, actor, provider, linkId }: AiPaymentRequestInput,
+    { quote, actor, provider, linkId, renewal }: AiPaymentRequestInput,
     tx: Tx,
     now = new Date(),
   ): Promise<SubscriptionPayment> {
@@ -125,7 +147,7 @@ export class PaymentRequestService {
         addonPeriodIds: quote.monthIds,
         linkId,
       },
-      { price: quote.price, actor, provider },
+      { price: quote.price, actor, provider, renewal },
       tx,
       now,
       quote.validUntil,
@@ -146,6 +168,50 @@ export class PaymentRequestService {
       tx,
       now,
     );
+  }
+
+  /**
+   * The saved card is about to be charged for the next period: the payment, the consent it follows from and the provider
+   * are chosen by the caller, who has seen that nothing else is open.
+   */
+  async createCharge(
+    subscription: Subscription,
+    what: RequestedPurchase,
+    card: SavedCard,
+    price: SubscriptionPrice,
+    tx: Tx,
+    now: Date,
+  ): Promise<SubscriptionPayment> {
+    const { id: subscriptionId, brandId } = subscription;
+    const actor = BillingActors.system();
+    const [rival] = await this.payments.findRivals(
+      { brandId, purpose: what.purpose, linkId: null },
+      tx,
+    );
+    if (rival) throw new Error(`payment ${rival.id} is still open`);
+    const payment = await tx.subscriptionPayment.create({
+      data: {
+        ...what,
+        ...priceColumns(price),
+        subscriptionId,
+        brandId,
+        source: PaymentSource.ONLINE,
+        providerCode: card.providerCode,
+        providerAccount: card.providerAccount,
+        createdById: actor.id,
+        createdByRole: actor.role,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + CHARGE_LIFETIME_MS),
+      },
+    });
+    await this.events.record(
+      subscription,
+      SubscriptionEventType.PAYMENT_CREATED,
+      actor,
+      EventPayload.payment(payment),
+      tx,
+    );
+    return payment;
   }
 
   /**
@@ -381,6 +447,15 @@ export class PaymentRequestService {
         PaymentCloseReason.BrandDeleted,
         tx,
       );
+    await this.renewals.stop(
+      subscription,
+      {
+        reason: RenewalStopReason.BRAND_DELETED,
+        actor: BillingActors.system(),
+      },
+      tx,
+      new Date(),
+    );
   }
 
   /**
@@ -454,7 +529,7 @@ export class PaymentRequestService {
   private async open(
     subscription: Subscription,
     what: RequestedPurchase,
-    { price, actor, provider }: RequestedBy,
+    { price, actor, provider, renewal }: RequestedBy,
     tx: Tx,
     now: Date,
     validUntil: Date | null = null,
@@ -464,9 +539,7 @@ export class PaymentRequestService {
     const wanted = {
       ...what,
       linkId,
-      countryCode: price.countryCode,
-      currency: price.currency,
-      amount: MoneyUtils.quantize(price.amount),
+      ...priceColumns(price),
       source: provider ? PaymentSource.ONLINE : PaymentSource.MANUAL,
       providerCode: provider?.code ?? null,
       providerAccount: provider?.account ?? null,
@@ -483,6 +556,7 @@ export class PaymentRequestService {
       if (
         provider &&
         isSamePurchase(pending, wanted) &&
+        (await this.isSameAgreement(pending.id, renewal, tx)) &&
         (await this.operations.isPageOffered(pending.id, tx, now))
       )
         return pending;
@@ -510,9 +584,25 @@ export class PaymentRequestService {
       EventPayload.payment(payment),
       tx,
     );
+    if (renewal) await this.renewals.request(payment, renewal, tx, now);
     if (provider) await this.operations.createPage(payment, provider, tx);
     else await this.tellManager(payment, actor, tx);
     return payment;
+  }
+
+  /** The page offered again keeps the card or does not, as it was opened. */
+  private async isSameAgreement(
+    paymentId: string,
+    renewal: RenewalAgreement | undefined,
+    tx: Tx,
+  ): Promise<boolean> {
+    const awaited = await this.renewals.findAwaited(paymentId, tx);
+    if (!awaited || !renewal) return !awaited && !renewal;
+    return (
+      awaited.userId === renewal.userId &&
+      awaited.consentVersion === renewal.consentVersion &&
+      awaited.amount.eq(renewal.amount)
+    );
   }
 
   private async tellManager(

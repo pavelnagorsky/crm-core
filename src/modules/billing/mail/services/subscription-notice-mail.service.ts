@@ -18,6 +18,7 @@ import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import { SubscriptionNoticeDue } from '../../interfaces/subscription-notice-due.interface.js';
 import { SubscriptionNotificationFactory } from '../../interfaces/subscription-notification-factory.type.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
+import { RenewalConsentService } from '../../payments/renewals/services/renewal-consent.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
@@ -27,6 +28,7 @@ import { BillingEmailFormat } from '../billing-email-format.js';
 import { BillingLinkService } from './billing-link.service.js';
 import { BillingMailSender } from './billing-mail-sender.service.js';
 import { CustomPlanMailService } from './custom-plan-mail.service.js';
+import { RenewalMailService } from './renewal-mail.service.js';
 
 /** Text variant of a notice when a payment request is already open. */
 const PENDING_VARIANT = 'PENDING';
@@ -37,6 +39,9 @@ const DISCUSS_VARIANT = 'DISCUSS';
 /** The AI for clients, which has a term of its own. */
 const AI_VARIANT = 'AI';
 const AI_PENDING_VARIANT = 'AI_PENDING';
+/** Auto-renewal is on, but something is in its way: the owner has to pay by themselves. */
+const RENEWAL_BROKEN_VARIANT = 'RENEWAL_BROKEN';
+const AI_RENEWAL_BROKEN_VARIANT = 'AI_RENEWAL_BROKEN';
 
 /** TRIAL_ENDING, PERIOD_ENDING, ACCESS_ENDED, ACCESS_LIMITED (plan section 9.1). */
 @Injectable()
@@ -52,6 +57,8 @@ export class SubscriptionNoticeMailService {
     private readonly plans: BillingPlanService,
     private readonly payments: SubscriptionPaymentService,
     private readonly customPlanMail: CustomPlanMailService,
+    private readonly consents: RenewalConsentService,
+    private readonly renewalMail: RenewalMailService,
   ) {}
 
   /**
@@ -64,6 +71,8 @@ export class SubscriptionNoticeMailService {
     now = new Date(),
   ): Promise<BillingEmail[]> {
     const { kind } = due;
+    if (RenewalMailService.isAbout(kind))
+      return this.renewalMail.notice(subscription, kind, due.anchorAt);
     if (
       kind === SubscriptionNoticeKind.AI_TRIAL_ENDING ||
       kind === SubscriptionNoticeKind.AI_PERIOD_ENDING
@@ -129,7 +138,15 @@ export class SubscriptionNoticeMailService {
         create = (to, d) => new SubscriptionPeriodEndingNotification(to, d);
         data.daysLeft = daysLeft;
         data.lastDay = lastDay;
-        if (!pending) await this.addRenewal(subscription, data, now);
+        if (pending) break;
+        if (
+          await this.isRenewalBroken(
+            subscription,
+            SubscriptionPaymentPurpose.PLAN,
+          )
+        )
+          data.variant = RENEWAL_BROKEN_VARIANT;
+        await this.addRenewal(subscription, data, now);
         break;
       case SubscriptionNoticeKind.ACCESS_ENDED:
         create = (to, d) => new SubscriptionAccessEndedNotification(to, d);
@@ -172,13 +189,20 @@ export class SubscriptionNoticeMailService {
     ]);
     if (!brandName) return [];
     const pending = awaitsManager(open) ? open : null;
+    const isBroken =
+      kind === SubscriptionNoticeKind.AI_PERIOD_ENDING &&
+      (await this.isRenewalBroken(
+        subscription,
+        SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
+      ));
+    const usual = isBroken ? AI_RENEWAL_BROKEN_VARIANT : AI_VARIANT;
     const data: SubscriptionEmailData = {
       brandId,
       brandName,
       recipientFirstName: null,
       timezone,
       actionLink: this.links.clientBot(brandId),
-      variant: pending ? AI_PENDING_VARIANT : AI_VARIANT,
+      variant: pending ? AI_PENDING_VARIANT : usual,
       paymentNumber: pending && PaymentReference.format(pending.number),
       daysLeft: SubscriptionStateCalculator.calendarDaysBetween(
         now,
@@ -192,6 +216,13 @@ export class SubscriptionNoticeMailService {
         ? new SubscriptionTrialEndingNotification(to, d)
         : new SubscriptionPeriodEndingNotification(to, d),
     );
+  }
+
+  private async isRenewalBroken(
+    { id }: SubscriptionWithPlan,
+    purpose: SubscriptionPaymentPurpose,
+  ): Promise<boolean> {
+    return !!(await this.consents.findWorking(id, purpose))?.problem;
   }
 
   /** Trial end: the first standard plan that fits, or a link that leaves a «Сеть» request. */

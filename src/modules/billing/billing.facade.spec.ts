@@ -11,6 +11,7 @@ import { BillingFacade } from './billing.facade.js';
 import { BrandClosedReason } from './enums/brand-closed-reason.enum.js';
 import { UsageResource } from './enums/usage-resource.enum.js';
 import { SubscriptionWithPlan } from './interfaces/subscription-with-plan.interface.js';
+import { noRenewals } from './testing/online.stubs.js';
 import { SubscriptionAccessService } from './subscriptions/services/subscription-access.service.js';
 
 const NOW = new Date('2026-06-15T12:00:00Z');
@@ -102,6 +103,7 @@ function setup(options: {
     {} as never,
     access as never,
     {} as never,
+    noRenewals(),
   );
   const count = (used: number) =>
     vi.fn().mockImplementation(async () => {
@@ -295,6 +297,7 @@ describe('BillingFacade.isBrandBlocked', () => {
       {} as never,
       access as never,
       {} as never,
+      {} as never,
     );
     return facade.isBrandBlocked('brand-1', NOW);
   }
@@ -349,6 +352,7 @@ describe('BillingFacade.closedReason', () => {
       {} as never,
       access as never,
       {} as never,
+      {} as never,
     ).closedReason('brand-1', NOW);
   }
   const expired = subscription({
@@ -399,6 +403,7 @@ describe('BillingFacade.aiAccess', () => {
           snapshot: { subscription: current },
         }),
       } as never,
+      {} as never,
       {} as never,
     );
     const access = await facade.aiAccess(

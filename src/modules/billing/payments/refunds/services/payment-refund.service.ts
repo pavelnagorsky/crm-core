@@ -101,6 +101,7 @@ export class PaymentRefundService {
         else if (!request.reference)
           throw conflict(ErrorCode.BILLING_REFUND_REFERENCE_REQUIRED);
         const created = await this.drafts.create(
+          subscription,
           preview,
           request,
           actor,

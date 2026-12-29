@@ -82,6 +82,16 @@ describe('subscriptionSignals', () => {
       ['ACCESS_ENDING'],
     ],
     ['grace', { state: 'PAST_DUE', daysLeft: 2 }, ['ACCESS_ENDED']],
+    [
+      'ends, but the card will be charged',
+      { state: 'ACTIVE', daysLeft: 1, isRenewalExpected: true },
+      [],
+    ],
+    [
+      'grace, the card is tried again',
+      { state: 'PAST_DUE', daysLeft: 2, isRenewalExpected: true },
+      [],
+    ],
     ['expired', { state: 'EXPIRED', daysLeft: null }, ['ACCESS_ENDED']],
     [
       'suspended',

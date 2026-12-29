@@ -16,6 +16,8 @@ import {
 import { ownerBillingHarness } from '../../testing/owner-billing.harness.js';
 import { BrandPaymentRequestService } from './brand-payment-request.service.js';
 
+const IP = '127.0.0.1';
+
 function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
   const h = ownerBillingHarness(options);
   const requests = {
@@ -28,6 +30,8 @@ function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
         }),
     ),
   };
+  const renewalQuotes = { afterPlanPayment: vi.fn().mockResolvedValue(null) };
+  const renewals = { agreement: vi.fn() };
   const service = new BrandPaymentRequestService(
     {} as never,
     h.subscriptions,
@@ -37,8 +41,12 @@ function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
     {} as never,
     h.starts,
     h.checks,
+    renewalQuotes as never,
+    renewals as never,
+    h.plans as never,
+    { read: async () => h.settings } as never,
   );
-  return { ...h, service, requests };
+  return { ...h, service, requests, renewalQuotes, renewals };
 }
 
 describe('BrandPaymentRequestService', () => {
@@ -56,7 +64,7 @@ describe('BrandPaymentRequestService', () => {
       const { service, requests } = setup({ subscription: null });
 
       const error = await rejection(
-        service.request('brand-1', dto, 'user-1', NOW),
+        service.request('brand-1', dto, 'user-1', IP, NOW),
       );
 
       expect(error.errorCode).toBe(ErrorCode.SUBSCRIPTION_NOT_STARTED.code);
@@ -69,7 +77,7 @@ describe('BrandPaymentRequestService', () => {
         subscription: subscription({ countryCode: 'PL' }),
       });
 
-      await service.request('brand-1', dto, 'user-1', NOW);
+      await service.request('brand-1', dto, 'user-1', IP, NOW);
 
       const input = requests.create.mock.calls[0][1];
       expect(input.plan.code).toBe('solo');
@@ -92,6 +100,7 @@ describe('BrandPaymentRequestService', () => {
         'brand-1',
         { ...dto, expectedAmount: '5000.00' },
         'user-1',
+        IP,
         NOW,
       );
 
@@ -103,7 +112,7 @@ describe('BrandPaymentRequestService', () => {
     it('returns INSTRUCTIONS for a MANUAL request', async () => {
       const { service, subscriptions } = setup();
 
-      const result = await service.request('brand-1', dto, 'user-1', NOW);
+      const result = await service.request('brand-1', dto, 'user-1', IP, NOW);
 
       expect(result.nextAction).toEqual({
         type: PaymentNextActionType.INSTRUCTIONS,
@@ -121,7 +130,7 @@ describe('BrandPaymentRequestService', () => {
       });
 
       const error = await rejection(
-        service.request('brand-1', dto, 'user-1', NOW),
+        service.request('brand-1', dto, 'user-1', IP, NOW),
       );
 
       expect(error.errorCode).toBe(ErrorCode.PLAN_USAGE_EXCEEDS_LIMITS.code);
@@ -147,7 +156,7 @@ describe('BrandPaymentRequestService', () => {
     ])('creates nothing when %s', async (_, asked, { code }) => {
       const { service, requests } = setup();
       const error = await rejection(
-        service.request('brand-1', { ...dto, ...asked }, 'user-1', NOW),
+        service.request('brand-1', { ...dto, ...asked }, 'user-1', IP, NOW),
       );
       expect(error.errorCode).toBe(code);
       expect(requests.create).not.toHaveBeenCalled();
@@ -159,7 +168,7 @@ describe('BrandPaymentRequestService', () => {
       });
 
       const error = await rejection(
-        service.request('brand-1', dto, 'user-1', NOW),
+        service.request('brand-1', dto, 'user-1', IP, NOW),
       );
 
       expect(error.errorCode).toBe(ErrorCode.SUBSCRIPTION_SUSPENDED.code);
@@ -177,7 +186,7 @@ describe('BrandPaymentRequestService', () => {
       });
 
       const error = await rejection(
-        service.request('brand-1', dto, 'user-1', NOW),
+        service.request('brand-1', dto, 'user-1', IP, NOW),
       );
 
       expect(error.errorCode).toBe(ErrorCode.PLAN_USAGE_EXCEEDS_LIMITS.code);
@@ -190,7 +199,7 @@ describe('BrandPaymentRequestService', () => {
         usage: { staff: 5, locations: 1 },
       });
 
-      const result = await service.request('brand-1', dto, 'user-1', NOW);
+      const result = await service.request('brand-1', dto, 'user-1', IP, NOW);
 
       expect(result.payment.id).toBe('pay-1');
       expect(requests.create).toHaveBeenCalledTimes(1);
@@ -204,7 +213,7 @@ describe('BrandPaymentRequestService', () => {
       });
 
       const error = await rejection(
-        service.request('brand-1', dto, 'user-1', NOW),
+        service.request('brand-1', dto, 'user-1', IP, NOW),
       );
 
       expect(error.errorCode).toBe(ErrorCode.PLAN_USAGE_EXCEEDS_LIMITS.code);
@@ -214,7 +223,7 @@ describe('BrandPaymentRequestService', () => {
     it('returns the payment with the next action', async () => {
       const { service } = setup();
 
-      const result = await service.request('brand-1', dto, 'user-1', NOW);
+      const result = await service.request('brand-1', dto, 'user-1', IP, NOW);
 
       expect(result.payment.id).toBe('pay-1');
       expect(result.nextAction.type).toBe(PaymentNextActionType.INSTRUCTIONS);

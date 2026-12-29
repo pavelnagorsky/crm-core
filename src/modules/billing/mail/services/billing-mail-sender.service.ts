@@ -29,9 +29,12 @@ export class BillingMailSender {
 
   /** Owners with a confirmed email, at the moment of sending (plan section 9.3). */
   async owners(brandId: string): Promise<MailRecipient[]> {
-    const ids =
-      (await this.accessService.findOwnerIdsByBrands([brandId])).get(brandId) ??
-      [];
+    const owners = await this.accessService.findOwnerIdsByBrands([brandId]);
+    return this.people(owners.get(brandId) ?? []);
+  }
+
+  /** Those of them who have a confirmed email. */
+  async people(ids: string[]): Promise<MailRecipient[]> {
     const contacts = await this.users.findVerifiedContacts(ids);
     return contacts
       .filter((c): c is typeof c & { email: string } => !!c.email)

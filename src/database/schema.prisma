@@ -4133,6 +4133,9 @@ enum SubscriptionEventType {
   /// The administrator made a link to pay by, or switched it off.
   PAYMENT_LINK_CREATED
   PAYMENT_LINK_REVOKED
+  /// Who agreed to what and for how much, or why it is over, is in the payload.
+  RENEWAL_ENABLED
+  RENEWAL_DISABLED
 }
 
 enum SubscriptionNoticeKind {
@@ -4142,6 +4145,13 @@ enum SubscriptionNoticeKind {
   ACCESS_LIMITED
   AI_TRIAL_ENDING
   AI_PERIOD_ENDING
+  /// A saved card will be charged soon, was refused, or will be charged more later.
+  RENEWAL_UPCOMING
+  RENEWAL_FAILED
+  RENEWAL_PRICE_CHANGED
+  AI_RENEWAL_UPCOMING
+  AI_RENEWAL_FAILED
+  AI_RENEWAL_PRICE_CHANGED
 }
 
 /// What a payment is for: each has its own open request and its own term.
@@ -4270,6 +4280,9 @@ model Subscription {
   periods      SubscriptionPeriod[]
   events       SubscriptionEvent[]
   notices      SubscriptionNotice[]
+  cards        SavedCard[]
+  consents     RenewalConsent[]
+  attempts     RenewalAttempt[]
 
   @@index([accessEndsAt])
   @@index([planId])
@@ -4320,6 +4333,133 @@ model SubscriptionNotice {
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
   @@unique([subscriptionId, kind, anchorAt, daysBefore])
+}
+
+enum RenewalStopReason {
+  /// The owner has switched it off or deleted the card.
+  OWNER
+  ADMIN
+  /// Who gave the card or the consent is not an owner any more.
+  OWNER_CHANGED
+  BRAND_DELETED
+  REFUND
+  DISPUTE
+  /// The owner has paid once for something else.
+  OTHER_PURCHASE
+  /// A newer consent or a newer card has taken its place.
+  REPLACED
+  /// It was paid, but there is no card to charge later.
+  NO_CARD
+}
+
+/// Why a consent is not acted upon until the owner does something.
+enum RenewalProblem {
+  /// The business is suspended or its grace days are over.
+  CLOSED
+  AI_OFF
+  NOT_SOLD
+  OVER_LIMIT
+  /// The plan, the pack or the price agreed with the business is another one now.
+  TERMS_CHANGED
+  /// The provider that keeps the card does not serve it any more.
+  PROVIDER
+  /// The bank has refused and there will be no more tries for this period.
+  CHARGE_FAILED
+}
+
+/// A card kept by a provider. We have only its name for it, encrypted.
+model SavedCard {
+  id              String @id @default(uuid())
+  subscriptionId  String
+  userId          String
+  providerCode    String @db.VarChar(32)
+  providerAccount String @db.VarChar(64)
+
+  /// AES-256-GCM with SAVED_CARDS_KEY, bound to the id; erased when the card is revoked.
+  token        String?            @db.Text
+  brand        String?            @db.VarChar(32)
+  last4        String?            @db.VarChar(4)
+  expiresMonth Int?               @db.SmallInt
+  expiresYear  Int?               @db.SmallInt
+  isTest       Boolean
+  createdAt    DateTime           @default(now())
+  revokedAt    DateTime?
+  revokeReason RenewalStopReason?
+
+  subscription Subscription     @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  attempts     RenewalAttempt[]
+
+  // Raw SQL: SavedCard_one_active UNIQUE (subscriptionId) WHERE revokedAt IS NULL.
+  @@index([subscriptionId])
+}
+
+/// What an owner has agreed to be charged for. Kept as a proof after it is over.
+model RenewalConsent {
+  id             String                     @id @default(uuid())
+  subscriptionId String
+  purpose        SubscriptionPaymentPurpose
+  userId         String
+  ip             String                     @db.VarChar(64)
+  /// The text next to the button.
+  consentVersion String                     @db.VarChar(32)
+  /// Given with this payment, works from the moment it is applied.
+  paymentId      String?                    @unique
+
+  planId        String?
+  addonDialogs  Int?
+  billingPeriod BillingPeriod
+  amount        Decimal       @db.Decimal(10, 2)
+  currency      String        @db.VarChar(3)
+
+  createdAt     DateTime           @default(now())
+  activatedAt   DateTime?
+  disabledAt    DateTime?
+  disableReason RenewalStopReason?
+
+  problem      RenewalProblem?
+  /// Null while a charge is going on and before the first look.
+  nextChargeAt DateTime?
+
+  /// The last «12 февраля спишем»: about which end of the paid period, how much and when.
+  announcedFor      DateTime?
+  announcedAmount   Decimal?  @db.Decimal(10, 2)
+  announcedAt       DateTime?
+  announcedChargeAt DateTime?
+
+  /// A higher price the owners were told about; charged when enough time has passed.
+  newAmount          Decimal?  @db.Decimal(10, 2)
+  newAmountNoticedAt DateTime?
+
+  subscription Subscription         @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  payment      SubscriptionPayment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  attempts     RenewalAttempt[]
+
+  // Raw SQL: RenewalConsent_one_active UNIQUE (subscriptionId, purpose) WHERE activatedAt IS NOT NULL AND disabledAt IS NULL.
+  @@index([subscriptionId, purpose])
+}
+
+/// One charge of a saved card for the period after `periodEnd`.
+model RenewalAttempt {
+  id             String                     @id @default(uuid())
+  subscriptionId String
+  consentId      String
+  cardId         String
+  purpose        SubscriptionPaymentPurpose
+  periodEnd      DateTime
+  number         Int                        @db.SmallInt
+  paymentId      String                     @unique
+  /// When to try again after a refusal; null: no more, or it has not been refused.
+  retryAt        DateTime?
+  createdAt      DateTime                   @default(now())
+
+  subscription Subscription        @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  consent      RenewalConsent      @relation(fields: [consentId], references: [id], onDelete: Cascade)
+  card         SavedCard           @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  payment      SubscriptionPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@unique([subscriptionId, purpose, periodEnd, number])
+  @@index([consentId])
+  @@index([cardId])
 }
 
 enum ProviderOperationKind {
@@ -4611,6 +4751,8 @@ model SubscriptionPayment {
   periods      SubscriptionPeriod[]
   refunds      PaymentRefund[]
   documents    PaymentDocument[]
+  consent      RenewalConsent?
+  attempt      RenewalAttempt?
   link         PaymentLink?          @relation(fields: [linkId], references: [id], onDelete: Restrict)
 
   // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING', except OTHER and links.
@@ -6419,6 +6561,8 @@ enum PlatformAttentionReason {
   MONEY_UNRESOLVED
   /// The provider has refused a refund.
   REFUND_DECLINED
+  /// The provider has not told how the charge of a saved card ended.
+  CHARGE_UNKNOWN
   PAYMENT_REQUESTED
   PAYMENT_WAITING
   PAYMENT_OVERDUE

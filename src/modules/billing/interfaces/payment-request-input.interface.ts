@@ -1,5 +1,6 @@
 import { OnlinePaymentProvider } from '../payments/online/interfaces/online-payment-provider.interface.js';
 import { BillingPeriod, BillingPlan } from '@prisma/client';
+import { RenewalAgreement } from '../payments/renewals/interfaces/renewal-agreement.interface.js';
 import { BillingActor } from './billing-actor.interface.js';
 import { SubscriptionPrice } from './subscription-price.interface.js';
 
@@ -14,4 +15,6 @@ export interface PaymentRequestInput {
   provider: OnlinePaymentProvider | null;
   /** The link it is paid by. */
   linkId?: string;
+  /** «Оплатить с автопродлением». */
+  renewal?: RenewalAgreement;
 }

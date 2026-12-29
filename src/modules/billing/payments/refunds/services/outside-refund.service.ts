@@ -137,6 +137,7 @@ export class OutsideRefundService {
     if (!preview.outcomes.some(({ access }) => access === outside.access))
       throw conflict(ErrorCode.BILLING_REFUND_ACCESS_INVALID);
     const refund = await this.drafts.create(
+      subscription,
       preview,
       { ...outside, reason, requestedOn: refundedOn },
       actor,

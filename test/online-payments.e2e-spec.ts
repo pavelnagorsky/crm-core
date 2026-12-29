@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
@@ -235,6 +235,7 @@ describe('online payments', () => {
   beforeAll(async () => {
     process.env.APP_ROLE = 'api';
     process.env.API_PUBLIC_URL = 'https://api.example.test';
+    process.env.SAVED_CARDS_KEY = randomBytes(32).toString('hex');
     const { AppModule } = await import('../src/app.module.js');
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ONLINE_PROVIDERS)

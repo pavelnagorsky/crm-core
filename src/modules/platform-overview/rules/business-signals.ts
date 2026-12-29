@@ -69,10 +69,15 @@ export function subscriptionSignals(
     );
   const isOpen =
     state === SubscriptionState.TRIAL || state === SubscriptionState.ACTIVE;
-  if (isOpen && daysLeft !== null && daysLeft <= endingDays(subscription))
+  if (
+    isOpen &&
+    !subscription.isRenewalExpected &&
+    daysLeft !== null &&
+    daysLeft <= endingDays(subscription)
+  )
     add(Reason.ACCESS_ENDING, end, accessEndsAt);
   if (
-    state === SubscriptionState.PAST_DUE ||
+    (state === SubscriptionState.PAST_DUE && !subscription.isRenewalExpected) ||
     state === SubscriptionState.EXPIRED
   )
     add(Reason.ACCESS_ENDED, end, accessEndsAt);

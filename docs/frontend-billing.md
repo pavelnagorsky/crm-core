@@ -113,6 +113,7 @@
   daysLeft: number | null,
   overLimit: boolean,          // использование выше лимитов тарифа
   awaitsManager: boolean,      // открыта заявка менеджеру; неоконченная онлайн-оплата сюда не входит
+  isRenewalExpected: boolean,  // карта спишется сама: не напоминать об оплате
   isOwner: boolean,            // показывать ли «Продлить» и действия владельца
 }]
 ```
@@ -162,6 +163,9 @@ Backend API кабинета **не закрывает**: блокирует т�
 | POST | `/brands/:brandId/subscription/payments/:id/cancel` | `billing:write` | Отмена своей `PENDING` заявки → `payment` |
 | GET | `/brands/:brandId/subscription/plan-change-quote?planCode` | `billing:read` | Расчёт смены тарифа (6.5) |
 | POST | `/brands/:brandId/subscription/plan-change` | `billing:write` | Тело `{ planCode }` → полное состояние |
+| PUT | `/brands/:brandId/subscription/auto-renewal/:purpose` | `billing:write` | Включить автопродление (6.7): `{ expectedAmount, consentVersion }` → полное состояние |
+| DELETE | `/brands/:brandId/subscription/auto-renewal/:purpose` | `billing:write` | Выключить → полное состояние |
+| DELETE | `/brands/:brandId/subscription/card` | `billing:write` | Удалить карту, автопродление выключится → полное состояние |
 | GET | `/brands/:brandId/subscription/events` | `billing:read` | Журнал событий, пагинация |
 
 ### 6.2 Полное состояние
@@ -183,6 +187,8 @@ Backend API кабинета **не закрывает**: блокирует т�
   needsCustomPlan: boolean,       // ни один стандартный тариф не вмещает бренд → «Сеть», support@klendo.by
   pendingPayment: SubscriptionPayment | null,
   customPrices: { currency, MONTH: string | null, YEAR: string | null } | null, // для тарифа CUSTOM
+  autoRenewal: AutoRenewal | null, // тарифа (6.7); null: выключено и карты нет
+  card: { brand, last4, expiresMonth, expiresYear } | null, // одна на тариф и ИИ
   enforcementEnabled: boolean,
 }
 ```
@@ -202,6 +208,7 @@ Backend API кабинета **не закрывает**: блокирует т�
      fits: boolean,    // тариф вмещает текущее использование
      allowed: boolean, // можно ли создать заявку
      canPayOnline: boolean, // можно ли заплатить картой
+     renewal: { amount, nextChargeAt } | null, // следующее списание; null: кнопки «с автопродлением» нет
    }
    ```
 
@@ -231,6 +238,8 @@ Backend API кабинета **не закрывает**: блокирует т�
 4. Пока заявка открыта, `pendingPayment` заполнен: показывать её вместо формы оплаты, с кнопкой «Отменить заявку». Открытая заявка одна: новая заявка автоматически отменяет предыдущую (`failureReason: 'replaced'`).
 
    Открытую онлайн-оплату не закрыть, пока платёжный сервис молчит (`PAYMENT_STATUS_UNKNOWN`), открывает страницу (`PAYMENT_OPENING`) или деньги в пути (`PAYMENT_IN_PROGRESS`). Если она уже оплачена, придёт `PAYMENT_JUST_PAID`: перечитать подписку. Та же покупка ещё раз отдаёт ту же страницу.
+
+   «Оплатить с автопродлением» - то же тело и `renewal: { expectedAmount: renewal.amount, consentVersion }`, только с `way: 'ONLINE'`. Без `renewal` - разовая оплата.
 
 Открытая заявка менеджеру один раз продлевает льготный период ещё на 3 дня, поэтому `graceEndsAt` может сдвинуться после отправки. Перечитать состояние и `subscription-states` после создания и отмены.
 
@@ -276,18 +285,38 @@ Backend API кабинета **не закрывает**: блокирует т�
 1. `GET .../plan-change-quote?planCode=team`:
 
    ```ts
-   { plan, billingPeriod, paidUntilBefore, paidUntilAfter, limits, usage, fits }
+   { plan, billingPeriod, paidUntilBefore, paidUntilAfter, limits, usage, fits,
+     renewal: { amount, nextChargeAt } | null } // не null: автопродление включено, списывать будем столько
    ```
 
    Показать «Оплачено до {paidUntilBefore} → станет до {paidUntilAfter}». При `fits: false` смену не предлагать.
 
-2. `POST .../plan-change` `{ planCode }` → новое полное состояние.
+2. `POST .../plan-change` `{ planCode, renewal? }` → новое полное состояние. В расчёте есть `renewal` - показать новую сумму и дату и прислать `renewal: { expectedAmount, consentVersion }`. Без него автопродление остановится с `TERMS_CHANGED`.
 
 В триале или без оплаченного остатка тариф «меняется» выбором в форме оплаты (6.3), а не этой ручкой. Тариф `CUSTOM` («Сеть») меняет только поддержка: `SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT`.
 
 ### 6.6 Триал второго бренда
 
 Триал один на пользователя. Перед созданием бренда (онбординг, «Добавить бренд») можно запросить `GET /users/me/trial-eligibility` → `{ eligible, usedInBrandName }`. При `eligible: false` предупредить: «Пробный период уже использован в бренде {usedInBrandName}. Новый бренд нужно будет оплатить» — такой бренд сразу появляется в `PAST_DUE` с льготными днями. Создание бренда это не блокирует.
+
+### 6.7 Автопродление
+
+`purpose`: `PLAN` или `AI_CLIENT_BOOKING`. У тарифа оно в полном состоянии, у ИИ - в `GET /brands/:brandId/client-bot/ai`, поля `autoRenewal` и `card` те же. Расчёт и оплата ИИ тоже принимают `renewal`.
+
+```ts
+type AutoRenewal = {
+  purpose, enabled: boolean,   // false: карта есть, можно включить без новой оплаты
+  nextChargeAt: string | null, // null с problem: не спишем; null без problem: списываем сейчас; в прошлом: ждём другую оплату или возврат
+  amount: string, currency: string,
+  problem: 'CLOSED' | 'AI_OFF' | 'NOT_SOLD' | 'OVER_LIMIT' | 'TERMS_CHANGED' | 'PROVIDER' | 'CHARGE_FAILED' | null,
+};
+```
+
+- Включить: `PUT` с `expectedAmount: autoRenewal.amount`. Так же подтверждают новую сумму при `TERMS_CHANGED`. Нет карты - `RENEWAL_NO_CARD`: автопродление начинается с оплаты.
+- `consentVersion` - версия текста рядом с кнопкой, меняется вместе с текстом.
+- Согласие даёт только владелец бизнеса.
+- Списание само - платёж `source: 'ONLINE'`, `createdByRole: 'SYSTEM'`.
+- Выключили последнее автопродление - карта удалена.
 
 ## 7. Лимиты и публичная запись
 
@@ -347,8 +376,10 @@ responseValue: {
 | `BILLING_PRICE_EFFECTIVE_FROM_PAST` | 400 | Админ: `effectiveFrom` в прошлом | — |
 | `BILLING_PRICE_ALREADY_EFFECTIVE` | 409 | Админ: удаление уже действующей версии цены | — |
 | `BILLING_PRICE_CURRENCY_MISMATCH` | 400 | Админ: валюта не как у страны | `{ countryCode, currency }` |
-| `PAYMENT_QUOTE_CHANGED` | 409 | Цена не та, что на экране | — |
+| `PAYMENT_QUOTE_CHANGED` | 409 | Цена или следующее списание не те, что на экране | — |
 | `ONLINE_PAYMENT_NOT_AVAILABLE` | 409 | В этой стране или валюте картой не оплатить | — |
+| `RENEWAL_NOT_AVAILABLE` | 409 | Продлевать автоматически нельзя: заявка менеджеру, тариф не продаётся или не подходит | — |
+| `RENEWAL_NO_CARD` | 409 | Карты нет, автопродление начинается с оплаты | — |
 | `PAYMENT_PAGE_FAILED` | 502 | Страница оплаты не открылась, можно повторить | — |
 | `PAYMENT_DOCUMENT_NOT_FOUND` | 404 | У платежа нет такого документа | — |
 | `PAYMENT_DOCUMENT_UNAVAILABLE` | 502 | Документ сейчас не открыть, можно повторить | — |
@@ -423,6 +454,7 @@ responseValue: {
 | PUT | `…/:brandId/country` | `{ countryCode, reason }` | карточка. Открытые оплаты по старым ценам закрываются. 409 `PAYMENT_OPENING`, `PAYMENT_IN_PROGRESS`, `PAYMENT_JUST_PAID` |
 | POST | `…/:brandId/suspend` | `{ reason }` | карточка |
 | POST | `…/:brandId/resume` | — | карточка |
+| POST | `…/:brandId/auto-renewal/:purpose/disable` | `{ reason }` | карточка |
 
 **Даты в формах админа.** `until` (`extend-trials`, `…/prolong`) и `trialEndsOn` (`…/start`) — календарные даты `YYYY-MM-DD` в часовом поясе бренда, и это **первый день без доступа** (исключающая граница, как `accessEndsAt`). Если в форме админ выбирает «доступ по 31 декабря включительно», отправлять `2027-01-01`. Подписать поле так, чтобы это было понятно, или прибавлять день на фронтенде. `paidAt` — ISO-дата-время, не в будущем и не раньше дня создания заявки.
 
@@ -430,7 +462,7 @@ responseValue: {
 
 `AdminSubscriptionItem`: `id, brandId, brandName, brandDeleted, owners[] (`{ id, name, email, phone }`), state, isBlocked, plan, billingPeriod, countryCode, timezone, trialEndsAt, paidUntil, accessEndsAt, lastAccessDate, graceEndsAt, daysLeft, suspendedAt, suspendReason, customStaffLimit, customLocationLimit, customCurrency, customMonthlyPrice, customYearlyPrice, limits, usage, overLimit, needsCustomPlan, awaitsManager, createdAt`.
 
-Карточка — то же плюс `pricingCountry, currency, trialUserId, graceExtendedUntil, payments[]` (с `adminNote`) и `events[]` (с `actorId`). У `PERIOD_EXTENDED` (подарок дней через `…/prolong`) причина лежит в `payload.adminNote`: её видит только админ, владельцу она не отдаётся.
+Карточка — то же плюс `pricingCountry, currency, trialUserId, graceExtendedUntil, renewals[] (`AutoRenewal`, только включённые), card, payments[]` (с `adminNote`) и `events[]` (с `actorId`). У `PERIOD_EXTENDED` (подарок дней через `…/prolong`) причина лежит в `payload.adminNote`: её видит только админ, владельцу она не отдаётся.
 
 Полезные пресеты фильтров: «Заканчиваются в ближайшие 7 дней» (`state=ACTIVE&state=TRIAL&accessEndsBefore=…`), «Просрочены» (`state=PAST_DUE&state=EXPIRED`), «Нужен тариф Сеть» (`needsCustomPlan=true`), «Превышение» (`overLimit=true`).
 
