@@ -14,6 +14,7 @@ import { PermissionGuard } from '../../auth/guards/permission.guard.js';
 import { CalendarController } from '../../calendar/api/controllers/calendar.controller.js';
 import { CalendarViewFacade } from '../../calendar/api/calendar-view.facade.js';
 import { OccupancyReadService } from '../../occupancy/services/occupancy-read.service.js';
+import { CalendarBlockAccessService } from '../../calendar/services/events/calendar-block-access.service.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { BookingCommands } from '../booking-commands.js';
 import { BookingSelectionService } from '../services/booking-selection.service.js';
@@ -78,6 +79,7 @@ describe('Staff assignment HTTP contract', () => {
         // Public pricing takes an optional cabinet token.
         { provide: SessionGuard, useValue: { canActivate: () => true } },
         { provide: CalendarFacade, useValue: calendar },
+        { provide: CalendarBlockAccessService, useValue: {} },
         { provide: PublicSlotPricingService, useValue: slots },
         { provide: CalendarViewFacade, useValue: calendarView },
         { provide: OccupancyReadService, useValue: { calendarLoad: vi.fn() } },
