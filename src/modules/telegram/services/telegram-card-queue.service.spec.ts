@@ -5,6 +5,7 @@ import {
   TELEGRAM_CARD_DEAD_LETTER_QUEUE,
   TELEGRAM_CARD_QUEUE,
 } from '../constants/telegram-card-queue.constants.js';
+import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import { TelegramCardQueueService } from './telegram-card-queue.service.js';
 
 function setup(role: AppRole = AppRole.WORKER, enabled = true) {
@@ -17,6 +18,7 @@ function setup(role: AppRole = AppRole.WORKER, enabled = true) {
   };
   const jobQueue = {
     boss,
+    insert: JobQueueService.prototype.insert,
     watchDeadLetter: vi.fn(),
     onReady: (listener: (value: typeof boss) => Promise<void>) =>
       listener(boss),

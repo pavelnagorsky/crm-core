@@ -1,4 +1,4 @@
-import { GroupSession, Prisma } from '@prisma/client';
+import { GroupSession } from '@prisma/client';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { PromoCodeResult } from '../../pricing/engine/interfaces/promo-code-result.interface.js';
 import { ManualBookingProductDto } from '../dto/manual-booking-product.dto.js';
@@ -64,17 +64,13 @@ export interface PreparedBookingCreate {
   /** Products to confirm and the payment, after the booking in the same transaction. */
   paymentPlan: VisitPaymentPlan | null;
   /** The limited promotions the items and products use still have room (under their lock). */
-  holdLimits: (
-    tx: Prisma.TransactionClient,
-    items: readonly ResolvedBookingItem[],
-  ) => Promise<void>;
+  holdLimits: (items: readonly ResolvedBookingItem[]) => Promise<void>;
   /**
    * Locks the abonements the items use and reads their reserve again: the items priced again
    * when a visit was taken meanwhile, null when they stand; throws when the new price may not
    * be stored.
    */
   holdAbonements: (
-    tx: Prisma.TransactionClient,
     scheduled: ScheduledBooking,
   ) => Promise<ResolvedBookingItem[] | null>;
   /** The checks of the prepared team, for a team picked again under the lock. */
@@ -83,6 +79,5 @@ export interface PreparedBookingCreate {
    * Online bookings: the phone check. Runs after the slots, so an SMS is never spent on a
    * taken slot; a failure rolls everything back.
    */
-  admitPhone:
-    ((tx: Prisma.TransactionClient) => Promise<BookingPhoneAdmission>) | null;
+  admitPhone: (() => Promise<BookingPhoneAdmission>) | null;
 }

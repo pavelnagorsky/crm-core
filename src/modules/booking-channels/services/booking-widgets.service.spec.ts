@@ -1,5 +1,6 @@
 import { BookingWidget } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { SaveBookingWidgetDto } from '../dto/save-booking-widget.dto.js';
 import { BookingWidgetResponseDto } from '../dto/booking-widget-response.dto.js';
@@ -95,7 +96,7 @@ function fixture() {
     namesOf: vi.fn((ids: string[]) => ids.join(', ')),
   };
   const service = new BookingWidgetsService(
-    db as never,
+    testDb(db),
     publish as never,
     events as never,
     locations as never,
@@ -223,7 +224,9 @@ describe('booking widget persistence', () => {
       actor,
     );
     expect(members.assertCanManage).toHaveBeenLastCalledWith(token, ['location', 'other', 'location']);
-    expect(members.replaceWidgetMembers).toHaveBeenLastCalledWith(expect.anything(), 'widget', ['location']);
+    expect(members.replaceWidgetMembers).toHaveBeenLastCalledWith('widget', [
+      'location',
+    ]);
     expect(members.normalize).toHaveBeenLastCalledWith(
       expect.objectContaining({ ownerId: 'location', minimum: 1 }),
     );

@@ -1,4 +1,5 @@
 import { hash } from 'bcrypt';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PASSWORD_HASH_ROUNDS } from '../constants/auth.constants.js';
 import { PasswordResetService } from './password-reset.service.js';
 
@@ -51,7 +52,7 @@ describe('PasswordResetService', () => {
     };
     const notifications = { sendSecret: vi.fn() };
     const service = new PasswordResetService(
-      db as never,
+      testDb(db),
       users as never,
       notifications as never,
       access as never,
@@ -65,7 +66,7 @@ describe('PasswordResetService', () => {
   };
 
   it('keeps the existing email confirmation date', async () => {
-    const { service, tx, users } = setup();
+    const { service, users } = setup();
     const emailVerifiedAt = new Date('2026-01-01T00:00:00Z');
     users.findByEmail.mockResolvedValue({
       id: 'user',
@@ -73,11 +74,10 @@ describe('PasswordResetService', () => {
       emailVerifiedAt,
     });
     await service.reset(request);
-    expect(users.update).toHaveBeenCalledWith(
-      'user',
-      { passwordHash: expect.any(String), emailVerifiedAt },
-      tx,
-    );
+    expect(users.update).toHaveBeenCalledWith('user', {
+      passwordHash: expect.any(String),
+      emailVerifiedAt,
+    });
   });
   it('consumes the code, changes the password, confirms the email and revokes refresh tokens in the same transaction', async () => {
     const { service, tx, users, access } = setup();
@@ -90,15 +90,14 @@ describe('PasswordResetService', () => {
         expiresAt: { gt: expect.any(Date) },
       }),
     });
-    expect(users.update).toHaveBeenCalledWith(
-      'user',
-      { passwordHash: expect.any(String), emailVerifiedAt: expect.any(Date) },
-      tx,
-    );
+    expect(users.update).toHaveBeenCalledWith('user', {
+      passwordHash: expect.any(String),
+      emailVerifiedAt: expect.any(Date),
+    });
     expect(tx.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: { userId: 'user' },
     });
-    expect(users.revokeSessions).toHaveBeenCalledWith('user', tx);
+    expect(users.revokeSessions).toHaveBeenCalledWith('user');
     expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith(['user']);
   });
   it('rejects a code consumed or replaced while the password was being hashed', async () => {

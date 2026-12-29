@@ -1,4 +1,5 @@
 import { StaffStatus } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { SessionStaffProblem } from '../../enums/session-staff-problem.enum.js';
 import { GroupSessionAttentionService } from './group-session-attention.service.js';
 
@@ -31,7 +32,7 @@ function setup(rows: ReturnType<typeof row>[], busy: string[] = []) {
   };
   const db = { groupSession: { findMany: vi.fn().mockResolvedValue(rows) } };
   return {
-    service: new GroupSessionAttentionService(db as never, calendar as never),
+    service: new GroupSessionAttentionService(testDb(db), calendar as never),
     calendar,
   };
 }

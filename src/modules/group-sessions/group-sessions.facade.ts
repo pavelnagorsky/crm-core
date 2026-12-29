@@ -40,12 +40,9 @@ export class GroupSessionsFacade {
     return session;
   }
 
-  /** The session as it is now; null when unknown. Pass `tx` inside a transaction that holds locks. */
-  find(
-    sessionId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<GroupSession | null> {
-    return tx.groupSession.findUnique({ where: { id: sessionId } });
+  /** The session as it is now; null when unknown. */
+  find(sessionId: string): Promise<GroupSession | null> {
+    return this.db.groupSession.findUnique({ where: { id: sessionId } });
   }
 
   /** The session with the title of its service; throws for an unknown one. */
@@ -92,11 +89,8 @@ export class GroupSessionsFacade {
   }
 
   /** The session as it is now with the title of its service; null when unknown. */
-  findForPayroll(
-    tx: Prisma.TransactionClient,
-    sessionId: string,
-  ): Promise<SessionForPayroll | null> {
-    return tx.groupSession.findUnique({
+  findForPayroll(sessionId: string): Promise<SessionForPayroll | null> {
+    return this.db.groupSession.findUnique({
       where: { id: sessionId },
       select: {
         id: true,
@@ -113,11 +107,8 @@ export class GroupSessionsFacade {
    * Step 3a of the lock order (CLAUDE.md): the sessions FOR UPDATE by start time and id, read
    * again. Every write that takes or frees seats by a decision holds this lock.
    */
-  lockForSeats(
-    tx: Prisma.TransactionClient,
-    sessionIds: readonly string[],
-  ): Promise<GroupSession[]> {
-    return this.locks.lockSessions(tx, sessionIds);
+  lockForSeats(sessionIds: readonly string[]): Promise<GroupSession[]> {
+    return this.locks.lockSessions(sessionIds);
   }
 
   /** Future sessions whose staff member is busy, dismissed or no longer performs the service. */

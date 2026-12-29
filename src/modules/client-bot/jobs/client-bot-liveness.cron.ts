@@ -93,13 +93,13 @@ export class ClientBotLivenessCron {
   }
 
   private async loseOwner(bot: ClientBot, now: Date): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      const { count } = await tx.clientBot.updateMany({
+    await this.db.$transaction(async () => {
+      const { count } = await this.db.clientBot.updateMany({
         where: { id: bot.id, ownerLostAt: null },
         data: { ownerLostAt: now },
       });
       if (count)
-        await this.publisher.publish(tx, ClientBotTroubled, {
+        await this.publisher.publish(ClientBotTroubled, {
           brandId: bot.brandId,
           actor: SYSTEM_ACTOR,
           subject: { type: AuditEntity.CLIENT_BOT, id: bot.id },

@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { StarterSurchargeInput } from './interfaces/starter-surcharge-input.interface.js';
 import { PriceRulesService } from './services/price-rules.service.js';
@@ -14,11 +13,10 @@ export class PriceRulesFacade {
    * (onboarding: the disabled «Вечер» rule of the hourly services), with its audit.
    */
   createStarterSurcharge(
-    tx: Prisma.TransactionClient,
     locationId: string,
     input: StarterSurchargeInput,
     actor: AuditActor,
   ): Promise<void> {
-    return this.rules.createStarterSurcharge(tx, locationId, input, actor);
+    return this.rules.createStarterSurcharge(locationId, input, actor);
   }
 }

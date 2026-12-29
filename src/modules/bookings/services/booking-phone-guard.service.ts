@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -28,13 +27,12 @@ export class BookingPhoneGuardService {
   ) {}
 
   async admit(
-    tx: Prisma.TransactionClient,
     locationId: string,
     phone: string,
     verificationId: string | undefined,
     ip: string,
   ): Promise<BookingPhoneAdmission> {
-    if (await this.phones.touch(phone, tx))
+    if (await this.phones.touch(phone))
       return { unverified: false, requestIp: null };
     if (!verificationId)
       throw new AppException(
@@ -45,14 +43,13 @@ export class BookingPhoneGuardService {
       verificationId,
       phone,
       locationId,
-      tx,
     );
     if (!allowed)
       throw new AppException(
         ErrorCode.PHONE_REQUEST_NOT_ALLOWED,
         HttpStatus.CONFLICT,
       );
-    await this.assertLimits(tx, phone, ip);
+    await this.assertLimits(phone, ip);
     return { unverified: true, requestIp: ip };
   }
 
@@ -70,20 +67,16 @@ export class BookingPhoneGuardService {
     return count + (await this.waitlists.clearIpsBefore(before));
   }
 
-  private async assertLimits(
-    tx: Prisma.TransactionClient,
-    phone: string,
-    ip: string,
-  ): Promise<void> {
+  private async assertLimits(phone: string, ip: string): Promise<void> {
     // Always in this order; parallel requests must not both see a free place.
-    await AdvisoryLock.xact(tx, 'phone-request-ip', ip);
-    await AdvisoryLock.xact(tx, 'phone-request', phone);
+    await AdvisoryLock.xact('phone-request-ip', ip);
+    await AdvisoryLock.xact('phone-request', phone);
     const now = new Date();
-    const waiting = await this.waitlists.countUnverified(tx, {
+    const waiting = await this.waitlists.countUnverified({
       phone,
       waitingAt: now,
     });
-    const open = await tx.booking.count({
+    const open = await this.db.booking.count({
       where: {
         phoneUnverified: true,
         clientPhone: phone,
@@ -95,11 +88,11 @@ export class BookingPhoneGuardService {
     if (open + waiting >= OPEN_REQUESTS_PER_PHONE)
       throw this.limit(PhoneRequestLimit.PHONE);
     const since = new Date(now.getTime() - DAY_MS);
-    const waitingFromIp = await this.waitlists.countUnverified(tx, {
+    const waitingFromIp = await this.waitlists.countUnverified({
       requestIp: ip,
       since,
     });
-    const fromIp = await tx.booking.count({
+    const fromIp = await this.db.booking.count({
       where: {
         phoneUnverified: true,
         requestIp: ip,

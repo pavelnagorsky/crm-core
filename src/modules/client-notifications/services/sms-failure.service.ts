@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, SmsMessage, SmsMessageKind } from '@prisma/client';
+import { SmsMessage, SmsMessageKind } from '@prisma/client';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { SMS_MESSAGE_SUBJECT } from '../constants/client-notification-events.constants.js';
@@ -11,7 +11,6 @@ export class SmsFailureService {
   constructor(private readonly events: DomainEventPublisher) {}
 
   async publish(
-    tx: Prisma.TransactionClient,
     message: Pick<SmsMessage, 'id' | 'kind' | 'locationId' | 'bookingId'>,
   ): Promise<void> {
     // A test SMS is the staff's own check: they see its result on the screen.
@@ -20,7 +19,7 @@ export class SmsFailureService {
       message.kind === SmsMessageKind.MAILING_TEST
     )
       return;
-    await this.events.publish(tx, SmsMessageFailed, {
+    await this.events.publish(SmsMessageFailed, {
       locationId: message.locationId,
       actor: SYSTEM_ACTOR,
       subject: { type: SMS_MESSAGE_SUBJECT, id: message.id },

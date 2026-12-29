@@ -466,15 +466,15 @@ export class BookingCreatePreparation {
     const { dto } = input;
     return {
       // Services and products together (docs/pricing-stage7-api.md).
-      holdLimits: (tx, held) =>
-        visitPricing.holdLimits(tx, [
+      holdLimits: (held) =>
+        visitPricing.holdLimits([
           ...held.flatMap((item) => promotionRuleIds(item.priceAdjustments)),
           ...productRuleIds,
         ]),
       // A visit of an abonement taken meanwhile: AUTO lines are priced again and the total
       // checked as above, an ACCOUNT pick is 409 ABONEMENT_NOT_APPLICABLE.
-      holdAbonements: (tx, team) =>
-        this.abonements.holdForCreate(tx, {
+      holdAbonements: (team) =>
+        this.abonements.holdForCreate({
           brandId,
           clientId: client.known.id,
           scheduled: team,
@@ -495,13 +495,12 @@ export class BookingCreatePreparation {
                   requestIp: input.waitlist!.entry.requestIp,
                 })
             : input.trusted
-              ? async (tx) => {
-                  await input.trusted!.admitVisit(tx);
+              ? async () => {
+                  await input.trusted!.admitVisit();
                   return { unverified: false, requestIp: null };
                 }
-              : (tx) =>
+              : () =>
                   this.phoneGuard.admit(
-                    tx,
                     locationId,
                     dto.phone.trim(),
                     (dto as PublicCreateBookingDto).phoneVerificationId,

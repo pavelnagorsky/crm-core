@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { BillingFacade } from '../../../billing/billing.facade.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
@@ -18,7 +19,6 @@ import { BookingPaymentService } from '../../services/write/booking-payment.serv
 import { BookingStore } from '../../services/write/booking-store.service.js';
 import { VisitGuards } from '../../services/write/visit-guards.service.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
-import { DatabaseService } from '../../../../database/database.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { BookingStatusStepWriter } from '../../services/write/booking-status-step.writer.js';
 
@@ -97,7 +97,7 @@ export function bookingCommandsOf(deps: {
     {} as never,
   );
   const store = new BookingStore(
-    deps.db as DatabaseService,
+    testDb(deps.db),
     { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
     deps.orders as OrdersFacade,
     bookingPayment,
@@ -108,7 +108,7 @@ export function bookingCommandsOf(deps: {
     {} as never,
   );
   return new BookingCommands(
-    deps.db as DatabaseService,
+    testDb(deps.db),
     (deps.limiter ?? {
       assertAllowed: vi.fn().mockResolvedValue(undefined),
     }) as PublicBookingRateLimiter,

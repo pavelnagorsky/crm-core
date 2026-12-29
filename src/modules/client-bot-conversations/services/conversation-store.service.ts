@@ -2,12 +2,10 @@ import { Injectable } from '@nestjs/common';
 import {
   ClientBotConversation,
   ClientBotConversationStatus,
-  Prisma,
 } from '@prisma/client';
 import { subDays } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
 import {
@@ -23,12 +21,11 @@ import { OPEN_CONVERSATION } from '../rules/dialog-where.js';
 import { ConversationTimerQueue } from './conversation-timer-queue.service.js';
 import { WorkSchedules } from './work-schedules.service.js';
 
-type Tx = Prisma.TransactionClient;
 type Decide = (
   conversation: ClientBotConversation,
   schedule: WorkSchedule,
 ) => ConversationChange | null;
-type Within = (tx: Tx, conversation: ClientBotConversation) => Promise<unknown>;
+type Within = (conversation: ClientBotConversation) => Promise<unknown>;
 
 /**
  * Talks of clients with people of the salon. Owns ClientBotConversation: at most one open per chat, every change counts
@@ -90,12 +87,8 @@ export class ConversationStore {
   }
 
   /** People without a confirmed phone have asked enough today. */
-  async isGuestLimit(
-    brandId: string,
-    now: Date,
-    db: Tx = this.db,
-  ): Promise<boolean> {
-    const count = await db.clientBotConversation.count({
+  async isGuestLimit(brandId: string, now: Date): Promise<boolean> {
+    const count = await this.db.clientBotConversation.count({
       where: {
         createdAt: { gt: subDays(now, 1) },
         chat: { phone: null, bot: { brandId } },
@@ -110,23 +103,25 @@ export class ConversationStore {
     within: Within,
   ): Promise<ClientBotConversation | 'LIMIT' | null> {
     const schedule = await this.schedules.of(data.locationId);
-    const create = async (tx: Tx) => {
+    const create = async () => {
       if (guestOf) {
-        await AdvisoryLock.xact(tx, 'client-bot-guest-questions', guestOf);
-        if (await this.isGuestLimit(guestOf, now, tx)) return 'LIMIT';
+        await AdvisoryLock.xact('client-bot-guest-questions', guestOf);
+        if (await this.isGuestLimit(guestOf, now)) return 'LIMIT';
       }
-      const [created] = await tx.clientBotConversation.createManyAndReturn({
-        data: [data],
-        skipDuplicates: true,
-      });
+      const [created] = await this.db.clientBotConversation.createManyAndReturn(
+        {
+          data: [data],
+          skipDuplicates: true,
+        },
+      );
       if (!created) return null;
-      await within(tx, created);
-      await this.setTimer(created, schedule, tx);
+      await within(created);
+      await this.setTimer(created, schedule);
       return created;
     };
-    return withTransactionRetry('client-conversation.open', () =>
-      this.db.$transaction(create),
-    );
+    return this.db.$transaction(create, {
+      retryLabel: 'client-conversation.open',
+    });
   }
 
   /**
@@ -145,29 +140,29 @@ export class ConversationStore {
       const schedule = await this.schedules.of(current.locationId);
       const change = decide(current, schedule);
       if (!change) return null;
-      const write = async (tx: Tx) => {
-        const [updated] = await tx.clientBotConversation.updateManyAndReturn({
-          where: { id, version: current.version },
-          data: { ...change, version: { increment: 1 } },
-        });
+      const write = async () => {
+        const [updated] =
+          await this.db.clientBotConversation.updateManyAndReturn({
+            where: { id, version: current.version },
+            data: { ...change, version: { increment: 1 } },
+          });
         if (!updated) return null;
-        await within(tx, updated);
-        await this.setTimer(updated, schedule, tx);
-        await this.redraw(id, tx);
+        await within(updated);
+        await this.setTimer(updated, schedule);
+        await this.redraw(id);
         return updated;
       };
-      const changed = await withTransactionRetry(
-        'client-conversation.change',
-        () => this.db.$transaction(write),
-      );
+      const changed = await this.db.$transaction(write, {
+        retryLabel: 'client-conversation.change',
+      });
       if (changed) return changed;
     }
     throw new Error(`conversation keeps changing: conversationId=${id}`);
   }
 
   /** The words of the client have changed: the cards of the team show them. */
-  async redraw(id: string, tx: Tx = this.db): Promise<void> {
-    await this.cards.refreshSource(TelegramCardKind.CLIENT_QUESTION, id, tx);
+  async redraw(id: string): Promise<void> {
+    await this.cards.refreshSource(TelegramCardKind.CLIENT_QUESTION, id);
   }
 
   /** Of those nobody has said anything in: a long talk stays with its messages. */
@@ -192,10 +187,9 @@ export class ConversationStore {
   private async setTimer(
     conversation: ClientBotConversation,
     schedule: WorkSchedule,
-    tx: Tx,
   ): Promise<void> {
     const step = nextStep(conversation, schedule);
     const { id: conversationId, version } = conversation;
-    if (step) await this.timers.send({ conversationId, version }, step.at, tx);
+    if (step) await this.timers.send({ conversationId, version }, step.at);
   }
 }

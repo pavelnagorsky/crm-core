@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  BookingStatus,
   Client,
   OrderItemStatus,
   OrderItemType,
@@ -8,6 +7,7 @@ import {
   Prisma,
   PromotionLimitPeriod,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
@@ -66,30 +66,28 @@ export class PricingContextService {
     options: SubjectFactsOptions,
   ): Promise<SubjectFacts> {
     const { brandId, timezone } =
-      await this.locations.getBookingSettings(locationId, options.tx);
+      await this.locations.getBookingSettings(locationId);
     const visit = subject.kind === QuoteSubjectKind.VISIT ? subject : null;
     const now =
       subject.kind === QuoteSubjectKind.SALE
         ? subject.at
         : (subject.now ?? actionNow());
-    const db = options.tx ?? this.db;
     const edited = visit?.bookingId
-      ? await this.editedBooking(visit.bookingId, locationId, db)
+      ? await this.editedBooking(visit.bookingId, locationId)
       : null;
     // In the caller's transaction: a client created by the booking being written is there.
-    const client = await this.findClient(brandId, subject, options.tx);
-    const limited =
-      options.lock && options.tx
-        ? await this.limitedPromotions(locationId, options.tx)
-        : await options.snapshotLimits();
+    const client = await this.findClient(brandId, subject);
+    const limited = options.lock
+      ? await this.limitedPromotions(locationId)
+      : await options.snapshotLimits();
     const orderId =
       subject.kind === QuoteSubjectKind.SALE ? subject.orderId : null;
     const isNew = client
       ? client.importedAt === null &&
-        !(await this.hasBookings(client, edited, db)) &&
+        !(await this.hasBookings(client, edited)) &&
         !(
           subject.kind === QuoteSubjectKind.SALE &&
-          (await this.hasSales(client, orderId, db))
+          (await this.hasSales(client, orderId))
         )
       : false;
     const usage = await this.usage(
@@ -99,18 +97,16 @@ export class PricingContextService {
       visit?.visitStartAt ?? now,
       edited?.id ?? null,
       orderId,
-      db,
       options.cachedUsage,
     );
     const abonements =
       visit?.abonements && client
         ? await this.loyalty.abonementsFor(brandId, client.id, {
             excludeBookingId: edited?.id ?? null,
-            tx: options.tx,
           })
         : [];
     const levelDiscount = client
-      ? await this.loyalty.levelDiscountFor(brandId, client.id, options.tx)
+      ? await this.loyalty.levelDiscountFor(brandId, client.id)
       : null;
     return {
       timezone,
@@ -130,11 +126,8 @@ export class PricingContextService {
    * fix product prices (confirmation) takes this lock before the booking and the order, so it
    * cannot deadlock with a booking edit that checks its limits.
    */
-  async lockLimits(
-    tx: Prisma.TransactionClient,
-    locationId: string,
-  ): Promise<void> {
-    await this.limitedPromotions(locationId, tx);
+  async lockLimits(locationId: string): Promise<void> {
+    await this.limitedPromotions(locationId);
   }
 
   /**
@@ -145,7 +138,6 @@ export class PricingContextService {
    * moment of a sale; the own booking and order are not counted.
    */
   async assertLimitsHeld(
-    tx: Prisma.TransactionClient,
     locationId: string,
     ruleIds: readonly (string | null)[],
     clientId: string | null,
@@ -155,8 +147,8 @@ export class PricingContextService {
   ): Promise<void> {
     const used = new Set(ruleIds.filter((id): id is string => id !== null));
     if (used.size === 0) return;
-    const limited = (await this.limitedPromotions(locationId, tx)).filter(
-      (rule) => used.has(rule.id),
+    const limited = (await this.limitedPromotions(locationId)).filter((rule) =>
+      used.has(rule.id),
     );
     const usage = await this.countUses(
       limited,
@@ -164,7 +156,6 @@ export class PricingContextService {
       visitStartAt,
       bookingId,
       orderId,
-      tx,
     );
     for (const rule of limited) {
       const counted = usage[rule.id] ?? { total: 0, perClient: 0 };
@@ -192,14 +183,7 @@ export class PricingContextService {
   /** The total limit of the promotion is used up. */
   async isUsedUp(rule: PromotionLimitRow): Promise<boolean> {
     if (rule.usageLimitTotal === null) return false;
-    const usage = await this.countUses(
-      [rule],
-      null,
-      new Date(),
-      null,
-      null,
-      this.db,
-    );
+    const usage = await this.countUses([rule], null, new Date(), null, null);
     return usage[rule.id].total >= rule.usageLimitTotal;
   }
 
@@ -207,13 +191,11 @@ export class PricingContextService {
   private async findClient(
     brandId: string,
     subject: QuoteSubject,
-    tx?: Prisma.TransactionClient,
   ): Promise<Client | null | undefined> {
     if (subject.clientId) {
       const client = await this.clients.findForBooking(
         brandId,
         subject.clientId,
-        tx,
       );
       if (!client)
         throw new AppException(
@@ -228,16 +210,15 @@ export class PricingContextService {
         : undefined;
     if (!phone) return undefined;
     // A phone the brand does not know yet belongs to a new client.
-    return this.clients.findByPhoneForBooking(brandId, phone, tx);
+    return this.clients.findByPhoneForBooking(brandId, phone);
   }
 
   /** The booking being edited must be a live booking of the location, else 404. */
   private async editedBooking(
     bookingId: string,
     locationId: string,
-    db: Prisma.TransactionClient,
   ): Promise<EditedBooking> {
-    const booking = await this.bookings.findEditRef(bookingId, db);
+    const booking = await this.bookings.findEditRef(bookingId);
     if (
       !booking ||
       booking.deletedAt !== null ||
@@ -251,18 +232,16 @@ export class PricingContextService {
   private async hasBookings(
     client: Client,
     edited: EditedBooking | null,
-    db: Prisma.TransactionClient,
   ): Promise<boolean> {
-    return this.bookings.clientHasBookings(client.id, edited, db);
+    return this.bookings.clientHasBookings(client.id, edited);
   }
 
   /** Other active orders of the client with a confirmed product line (clients are per brand). */
   private async hasSales(
     client: Client,
     orderId: string | null,
-    db: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const found = await db.order.findFirst({
+    const found = await this.db.order.findFirst({
       where: {
         clientId: client.id,
         status: OrderStatus.ACTIVE,
@@ -283,11 +262,9 @@ export class PricingContextService {
    * Live promotions of the location with a limit, locked (FOR UPDATE) until the transaction
    * ends, so two writes cannot both take the last use.
    */
-  private limitedPromotions(
-    locationId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<PromotionLimitRow[]> {
-    return tx.$queryRaw<PromotionLimitRow[]>`
+  private limitedPromotions(locationId: string): Promise<PromotionLimitRow[]> {
+    requireTransaction();
+    return this.db.$queryRaw<PromotionLimitRow[]>`
       SELECT "id", "usageLimitTotal", "usageLimitPerClient", "usageLimitPeriod"
       FROM "PriceRule"
       WHERE "locationId" = ${locationId}
@@ -306,11 +283,9 @@ export class PricingContextService {
     at: Date,
     bookingId: string | null,
     orderId: string | null,
-    db: Prisma.TransactionClient,
     cached: boolean,
   ): Promise<Record<string, PromotionUsage>> {
-    const count = () =>
-      this.countUses(rules, clientId, at, bookingId, orderId, db);
+    const count = () => this.countUses(rules, clientId, at, bookingId, orderId);
     if (!cached || rules.length === 0) return count();
     return this.cache.getOrLoad(
       PROMOTION_USAGE_CACHE,
@@ -340,12 +315,11 @@ export class PricingContextService {
     at: Date,
     bookingId: string | null,
     orderId: string | null,
-    db: Prisma.TransactionClient,
   ): Promise<Record<string, PromotionUsage>> {
     if (rules.length === 0) return {};
     const ids = Prisma.join(rules.map((rule) => rule.id));
     const atSeconds = at.getTime() / 1000;
-    const rows = await db.$queryRaw<PromotionUsageRow[]>`
+    const rows = await this.db.$queryRaw<PromotionUsageRow[]>`
       WITH uses AS (
         SELECT a."ruleId" AS "ruleId", 'B:' || b."id" AS "unit",
                b."clientId" AS "clientId", b."startAt" AS "at"

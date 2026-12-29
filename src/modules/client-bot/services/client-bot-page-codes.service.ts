@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import {
   PAGE_CODE_REUSE_MS,
@@ -21,7 +21,7 @@ export class ClientBotPageCodes {
 
   /** Buttons of one evening share a code. */
   async codeFor(chatId: string, now = new Date()): Promise<string | null> {
-    if (await this.phones.guestOf(chatId, undefined, now)) return null;
+    if (await this.phones.guestOf(chatId, now)) return null;
     const fresh = await this.db.clientBotPageCode.findFirst({
       where: {
         chatId,
@@ -45,10 +45,10 @@ export class ClientBotPageCodes {
   async redeem(
     code: string,
     booking: { id: string; brandId: string },
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<void> {
-    const [used] = await tx.clientBotPageCode.updateManyAndReturn({
+    requireTransaction();
+    const [used] = await this.db.clientBotPageCode.updateManyAndReturn({
       where: {
         code,
         usedAt: null,
@@ -59,7 +59,7 @@ export class ClientBotPageCodes {
       select: { chatId: true },
     });
     if (used)
-      await tx.clientBotBookingAccess.create({
+      await this.db.clientBotBookingAccess.create({
         data: { chatId: used.chatId, bookingId: booking.id },
       });
   }

@@ -5,15 +5,19 @@ import {
   InventoryMovementType,
   Prisma,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
 import { InventoryDocumentWithItems } from '../interfaces/inventory-document-with-items.interface.js';
 import { InventoryValuation } from '../interfaces/inventory-valuation.interface.js';
 
 @Injectable()
 export class InventoryDocumentMovementService {
-  constructor(private readonly compute: InventoryValuationCalculator) {}
+  constructor(
+    private readonly compute: InventoryValuationCalculator,
+    private readonly db: DatabaseService,
+  ) {}
   async applyDocumentMovement(
-    tx: Prisma.TransactionClient,
     balance: InventoryBalance,
     item: InventoryDocumentWithItems['items'][number],
     document: InventoryDocumentWithItems,
@@ -22,6 +26,7 @@ export class InventoryDocumentMovementService {
     type: InventoryMovementType,
     exactTotalCost?: Prisma.Decimal,
   ): Promise<InventoryValuation> {
+    requireTransaction();
     const next = this.compute.nextState(
       {
         quantity: balance.quantityOnHand,
@@ -33,7 +38,7 @@ export class InventoryDocumentMovementService {
       exactTotalCost,
     );
     const averageUnitCostAfter = next.averageUnitCost;
-    await tx.inventoryBalance.update({
+    await this.db.inventoryBalance.update({
       where: { id: balance.id },
       data: {
         quantityOnHand: next.quantity,
@@ -41,7 +46,7 @@ export class InventoryDocumentMovementService {
         stockValue: next.stockValue,
       },
     });
-    await tx.inventoryMovement.create({
+    await this.db.inventoryMovement.create({
       data: {
         locationId:
           balance.productLocationId === item.productLocationId

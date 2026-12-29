@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Product, ProductCategory, ProductStatus } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import {
@@ -37,7 +38,11 @@ export class ProductsService {
   ) {}
 
   async hasAny(brandId: string): Promise<boolean> {
-    return (await this.db.product.count({ where: { brand: ACTIVE_BRAND_WHERE, brandId } })) > 0;
+    return (
+      (await this.db.product.count({
+        where: { brand: ACTIVE_BRAND_WHERE, brandId },
+      })) > 0
+    );
   }
 
   listCategories(brandId: string): Promise<ProductCategory[]> {
@@ -62,9 +67,8 @@ export class ProductsService {
   resolveForPackagingCreation(
     brandId: string,
     productId: string,
-    tx: Prisma.TransactionClient,
   ): Promise<Product> {
-    return lockProduct(brandId, productId, tx);
+    return lockProduct(brandId, productId);
   }
 
   async listForPublicCatalog(
@@ -141,9 +145,8 @@ export class ProductsService {
   resolveForInventory(
     locationId: string,
     productIds: string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<LocationProductView[]> {
-    return (tx ?? this.db).productLocation.findMany({
+    return this.db.productLocation.findMany({
       where: {
         locationId,
         productId: { in: productIds },
@@ -159,11 +162,8 @@ export class ProductsService {
    * Products the location sells, in any status: retail price set and the product is for
    * sale. Ordered by category (sortOrder, uncategorized last), then name.
    */
-  async listPriced(
-    locationId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<PricedLocationProduct[]> {
-    const rows = await (tx ?? this.db).productLocation.findMany({
+  async listPriced(locationId: string): Promise<PricedLocationProduct[]> {
+    const rows = await this.db.productLocation.findMany({
       where: {
         locationId,
         retailPrice: { not: null },
@@ -214,10 +214,9 @@ export class ProductsService {
   async findLocationRefs(
     locationId: string,
     productIds: readonly string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<LocationProductRef[]> {
     if (productIds.length === 0) return [];
-    const rows = await (tx ?? this.db).productLocation.findMany({
+    const rows = await this.db.productLocation.findMany({
       where: { locationId, productId: { in: [...productIds] } },
       select: LOCATION_PRODUCT_REF_SELECT,
     });
@@ -227,10 +226,9 @@ export class ProductsService {
   /** Product rows by row id (sold or not); deleted rows are missing. */
   async findLocationRefsByIds(
     productLocationIds: readonly string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<LocationProductRef[]> {
     if (productLocationIds.length === 0) return [];
-    const rows = await (tx ?? this.db).productLocation.findMany({
+    const rows = await this.db.productLocation.findMany({
       where: { id: { in: [...productLocationIds] } },
       select: LOCATION_PRODUCT_REF_SELECT,
     });
@@ -242,16 +240,16 @@ export class ProductsService {
    * prices (product price changes). Deleted rows are missing.
    */
   async lockLocationRefs(
-    tx: Prisma.TransactionClient,
     productLocationIds: readonly string[],
   ): Promise<LocationProductRef[]> {
+    requireTransaction();
     if (productLocationIds.length === 0) return [];
-    await tx.$queryRaw`
+    await this.db.$queryRaw`
       SELECT "id" FROM "ProductLocation"
       WHERE "id" IN (${Prisma.join([...productLocationIds])})
       ORDER BY "id"
       FOR UPDATE`;
-    return this.findLocationRefsByIds(productLocationIds, tx);
+    return this.findLocationRefsByIds(productLocationIds);
   }
 
   /**
@@ -260,12 +258,12 @@ export class ProductsService {
    * invalidates locationProducts after the commit.
    */
   async setRetailPrices(
-    tx: Prisma.TransactionClient,
     prices: readonly {
       productLocationId: string;
       retailPrice: Prisma.Decimal;
     }[],
   ): Promise<void> {
+    requireTransaction();
     if (prices.length === 0) return;
     const json = JSON.stringify(
       prices.map((price) => ({
@@ -273,7 +271,8 @@ export class ProductsService {
         p: price.retailPrice.toFixed(2),
       })),
     );
-    await tx.$executeRaw`UPDATE "ProductLocation" AS t SET "retailPrice" = v.p, "updatedAt" = now()
+    await this.db
+      .$executeRaw`UPDATE "ProductLocation" AS t SET "retailPrice" = v.p, "updatedAt" = now()
       FROM jsonb_to_recordset(${json}::jsonb) AS v(a text, p numeric) WHERE t."id" = v.a`;
   }
 
@@ -340,9 +339,8 @@ export class ProductsService {
   resolveForSale(
     locationId: string,
     productIds: string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<SellableLocationProductView[]> {
-    return (tx ?? this.db).productLocation.findMany({
+    return this.db.productLocation.findMany({
       where: {
         locationId,
         productId: { in: productIds },

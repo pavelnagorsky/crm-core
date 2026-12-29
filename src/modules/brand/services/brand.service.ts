@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Brand, Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -58,10 +59,10 @@ export class BrandService {
   async create(
     userId: string,
     dto: CreateBrandDto,
-    tx: Prisma.TransactionClient,
     bookingSlug: string,
   ): Promise<BrandWithLocations> {
-    const brand = await tx.brand.create({
+    requireTransaction();
+    const brand = await this.db.brand.create({
       data: {
         name: dto.name,
         logoFileId: dto.logoFileId ?? null,
@@ -79,23 +80,20 @@ export class BrandService {
       },
       include: { locations: true },
     });
-    await this.access.assignInitialOwner(brand.id, userId, tx);
+    await this.access.assignInitialOwner(brand.id, userId);
     const [origin] = brand.locations;
-    await this.billing.startSubscription(
-      brand.id,
-      userId,
-      { countryCode: origin.countryCode, timezone: origin.timezone },
-      tx,
-    );
+    await this.billing.startSubscription(brand.id, userId, {
+      countryCode: origin.countryCode,
+      timezone: origin.timezone,
+    });
     return brand;
   }
 
   async publishCreated(
-    tx: Prisma.TransactionClient,
     brand: BrandWithLocations,
     actor: AuditActor,
   ): Promise<void> {
-    await this.publisher.publish(tx, BrandCreated, {
+    await this.publisher.publish(BrandCreated, {
       brandId: brand.id,
       actor,
       subject: { type: AuditEntity.BRAND, id: brand.id },
@@ -109,7 +107,7 @@ export class BrandService {
       },
     });
     for (const location of brand.locations) {
-      await this.publisher.publish(tx, LocationCreated, {
+      await this.publisher.publish(LocationCreated, {
         brandId: brand.id,
         locationId: location.id,
         actor,
@@ -132,8 +130,8 @@ export class BrandService {
     actor: AuditActor,
   ): Promise<Brand> {
     const old = await this.findById(brandId);
-    const brand = await this.db.$transaction(async (tx) => {
-      const updated = await tx.brand.update({
+    const brand = await this.db.$transaction(async () => {
+      const updated = await this.db.brand.update({
         where: { id: brandId, ...ACTIVE_BRAND_WHERE },
         data: {
           name: dto.name,
@@ -145,7 +143,7 @@ export class BrandService {
       });
       const changes = diffFields(old, updated, BUSINESS_AUDIT_FIELDS);
       if (changes.length > 0) {
-        await this.publisher.publish(tx, BrandUpdated, {
+        await this.publisher.publish(BrandUpdated, {
           brandId,
           actor,
           subject: { type: AuditEntity.BRAND, id: brandId },
@@ -166,11 +164,8 @@ export class BrandService {
   }
 
   /** Whether a no-show of a booking item paid by an abonement writes the visit off. */
-  async abonementNoShowWritesOff(
-    brandId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    const brand = await (tx ?? this.db).brand.findUnique({
+  async abonementNoShowWritesOff(brandId: string): Promise<boolean> {
+    const brand = await this.db.brand.findUnique({
       where: { id: brandId },
       select: { abonementNoShowWritesOff: true },
     });
@@ -180,12 +175,12 @@ export class BrandService {
 
   /** Sets the abonement no-show setting; returns the value it had. */
   async setAbonementNoShowWritesOff(
-    tx: Prisma.TransactionClient,
     brandId: string,
     writesOff: boolean,
   ): Promise<boolean> {
-    const before = await this.abonementNoShowWritesOff(brandId, tx);
-    await tx.brand.update({
+    requireTransaction();
+    const before = await this.abonementNoShowWritesOff(brandId);
+    await this.db.brand.update({
       where: { id: brandId },
       data: { abonementNoShowWritesOff: writesOff },
     });
@@ -201,18 +196,14 @@ export class BrandService {
     return brand;
   }
 
-  findPublicProfile(brandId: string, tx?: Prisma.TransactionClient) {
-    if (tx) return this.loadPublicProfile(brandId, tx);
+  findPublicProfile(brandId: string) {
     return this.cache.getOrLoad(BRAND_PROFILE_CACHE, { brandId }, () =>
       this.loadPublicProfile(brandId),
     );
   }
 
-  private async loadPublicProfile(
-    brandId: string,
-    db: Prisma.TransactionClient = this.db,
-  ) {
-    const brand = await db.brand.findUnique({
+  private async loadPublicProfile(brandId: string) {
+    const brand = await this.db.brand.findUnique({
       where: { id: brandId, ...ACTIVE_BRAND_WHERE },
       select: BRAND_PROFILE_SELECT,
     });
@@ -263,18 +254,18 @@ export class BrandService {
   }
 
   async delete(brandId: string, actor: AuditActor): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      const { count } = await tx.brand.updateMany({
+    await this.db.$transaction(async () => {
+      const { count } = await this.db.brand.updateMany({
         where: { id: brandId, ...ACTIVE_BRAND_WHERE },
         data: { deletedAt: new Date() },
       });
       if (count === 0) throw new NotFoundException('Brand not found');
-      await this.bookingDeletionPolicy.assertBrandDeletionAllowed(brandId, tx);
-      await this.billing.cancelOpenPayments(brandId, tx);
-      const deleted = await tx.brand.findUniqueOrThrow({
+      await this.bookingDeletionPolicy.assertBrandDeletionAllowed(brandId);
+      await this.billing.cancelOpenPayments(brandId);
+      const deleted = await this.db.brand.findUniqueOrThrow({
         where: { id: brandId },
       });
-      await this.publisher.publish(tx, BrandDeleted, {
+      await this.publisher.publish(BrandDeleted, {
         brandId,
         actor,
         subject: { type: AuditEntity.BRAND, id: brandId },
@@ -319,11 +310,9 @@ export class BrandService {
     return new Set(rows.map((r) => r.id));
   }
 
-  async acquireActiveOperationLock(
-    brandId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    const rows = await tx.$queryRaw<Pick<Brand, 'id'>[]>`
+  async acquireActiveOperationLock(brandId: string): Promise<boolean> {
+    requireTransaction();
+    const rows = await this.db.$queryRaw<Pick<Brand, 'id'>[]>`
       SELECT "id" FROM "Brand"
       WHERE "id" = ${brandId} AND "deletedAt" IS NULL
       FOR SHARE

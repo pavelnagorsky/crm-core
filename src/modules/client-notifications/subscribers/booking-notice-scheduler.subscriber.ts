@@ -63,12 +63,11 @@ export class BookingNoticeScheduler {
     const timezone = event.locationId
       ? (await this.locations.profile(event.locationId)).timezone
       : null;
-    await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, event, CLIENT_BOOKING_NOTICE_QUEUE)))
-        return;
-      await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
+    await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(event, CLIENT_BOOKING_NOTICE_QUEUE))) return;
+      await withSubjectLock({ type: AuditEntity.BOOKING, id: bookingId });
       if (event.type === BookingDeleted.type) {
-        await this.notices.remove(tx, bookingId);
+        await this.notices.remove(bookingId);
         return;
       }
       if (
@@ -76,7 +75,7 @@ export class BookingNoticeScheduler {
         event.actor.role === AuditActorRole.CLIENT ||
         TOLD_BY_SERIES.includes(origin)
       ) {
-        await this.notices.advanceKnown(tx, bookingId, {
+        await this.notices.advanceKnown(bookingId, {
           status: after.status,
           startAt: new Date(after.startAt),
           total: new Prisma.Decimal(after.servicesTotal),
@@ -90,23 +89,18 @@ export class BookingNoticeScheduler {
       const subject = { id: bookingId, locationId: event.locationId };
       // Nobody undoes the system's booking from the waitlist, and the session is soon.
       if (origin === BookingEventOrigin.WAITLIST)
-        return this.notices.planDue(tx, subject, at);
+        return this.notices.planDue(subject, at);
       const soon = noticeCheckAt(at);
       const morning = noticeSendAt(at, timezone);
-      return soon < morning && (await this.readsBot(tx, bookingId))
-        ? this.notices.planDue(tx, subject, soon, { insteadOf: morning })
-        : this.notices.planDue(tx, subject, morning);
+      return soon < morning && (await this.readsBot(bookingId))
+        ? this.notices.planDue(subject, soon, { insteadOf: morning })
+        : this.notices.planDue(subject, morning);
     });
   }
 
   /** The bot of the salon wakes nobody: with its chat the client hears at night too. */
-  private async readsBot(
-    tx: Prisma.TransactionClient,
-    bookingId: string,
-  ): Promise<boolean> {
-    const booking = await this.bookings.findForNotice(bookingId, tx);
-    return (
-      booking !== null && (await this.chats.ofBooking(booking, tx)) !== null
-    );
+  private async readsBot(bookingId: string): Promise<boolean> {
+    const booking = await this.bookings.findForNotice(bookingId);
+    return booking !== null && (await this.chats.ofBooking(booking)) !== null;
   }
 }

@@ -1,4 +1,5 @@
 import { StaffKind, StaffStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
 import { StaffService } from './staff.service.js';
 import { StaffSeatsService } from './staff-seats.service.js';
@@ -11,16 +12,16 @@ function setup() {
     .mockResolvedValue({ brandId: 'brand-1', timezone: 'Europe/Minsk' });
   const getOrLoad = vi.fn();
   const service = new StaffService(
-    {
+    testDb({
       staff: { findMany: staffFindMany },
       staffShift: { findMany: shiftFindMany },
-    } as never,
+    }),
     {} as never,
     { getBookingSettings } as never,
     {} as never,
     {} as never,
     { getOrLoad } as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
   return { service, staffFindMany, shiftFindMany, getOrLoad };
 }
@@ -56,13 +57,7 @@ describe('StaffService online booking', () => {
   it('filters public candidates in the database for the "any master" assignment', async () => {
     const { service, staffFindMany } = setup();
     staffFindMany.mockResolvedValue([]);
-    await service.resolveStaffForService(
-      'loc-1',
-      'cut',
-      undefined,
-      undefined,
-      true,
-    );
+    await service.resolveStaffForService('loc-1', 'cut', undefined, true);
     expect(staffFindMany.mock.calls[0][0].where).toMatchObject({
       onlineBooking: true,
     });

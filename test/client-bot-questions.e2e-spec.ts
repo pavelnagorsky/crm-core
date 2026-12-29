@@ -6,6 +6,10 @@ import {
   PrismaClient,
 } from '@prisma/client';
 import { addMinutes, addSeconds, subMinutes } from 'date-fns';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AiAllowanceService } from '../src/modules/ai-allowance/services/ai-allowance.service.js';
 import { ClientBotEventType } from '../src/modules/client-bot/enums/client-bot-event-type.enum.js';
 import { clientScreen } from '../src/modules/client-bot/rules/client-screen.js';
@@ -35,7 +39,7 @@ describe.skipIf(!url)('Questions to the bot of a salon', () => {
     adapter: new PrismaPg({ connectionString: url }),
   });
   const uses = new AiAllowanceService(
-    db as never,
+    testDb(db),
     {} as never,
     {} as never,
     {} as never,
@@ -44,38 +48,29 @@ describe.skipIf(!url)('Questions to the bot of a salon', () => {
   const allowance = {
     dialogStop: () => Promise.resolve(null),
     testStop: () => Promise.resolve(null),
-    takeDialog: async (brand: string, _: unknown, tx: never) => {
+    takeDialog: async (brand: string, _: unknown) => {
       const scope = { brandId: brand, ...SCOPE };
-      await uses.takeOne(scope, PERIOD, 100, tx);
+      await uses.takeOne(scope, PERIOD, 100);
       return { period: PERIOD, refusal: null };
     },
-    returnDialog: (brand: string, _: unknown, tx: never) =>
-      uses.release({ brandId: brand, ...SCOPE }, PERIOD, tx),
+    returnDialog: (brand: string, _: unknown) =>
+      uses.release({ brandId: brand, ...SCOPE }, PERIOD),
   };
   const jobs = { send: vi.fn(async () => undefined) };
   const sender = { deliver: vi.fn(async () => undefined) };
   const messages = new ClientBotMessages(
-    db as never,
+    testDb(db),
     jobs as never,
     sender as never,
     { codeFor: async () => null } as never,
   );
   vi.spyOn(messages, 'deliver').mockResolvedValue(undefined as never);
-  const questions = new ClientBotQuestions(db as never);
-  const dialogs = new DialogSessions(
-    db as never,
-    allowance as never,
-    questions,
-  );
-  const requests = new DialogRequests(
-    db as never,
-    dialogs,
-    questions,
-    messages,
-  );
+  const questions = new ClientBotQuestions(testDb(db));
+  const dialogs = new DialogSessions(testDb(db), allowance as never, questions);
+  const requests = new DialogRequests(testDb(db), dialogs, questions, messages);
   const queue = { send: vi.fn(async (..._args: unknown[]) => undefined) };
   const intake = new DialogIntake(
-    db as never,
+    testDb(db),
     queue as never,
     requests,
     questions,
@@ -207,7 +202,9 @@ describe.skipIf(!url)('Questions to the bot of a salon', () => {
       if (isSending) await requests.finish(request, {}, request.createdAt);
       else await requests.leave(request.id);
       expect(await waiting()).toContain(`Ещё ${round}`);
-      await db.$transaction((tx) => questions.drop(chat.id, tx));
+      await db.$transaction((tx) =>
+        inTransaction(tx, () => questions.drop(chat.id)),
+      );
     }
   });
 
@@ -244,7 +241,9 @@ describe.skipIf(!url)('Questions to the bot of a salon', () => {
     'says nothing when a person has answered meanwhile: %s',
     async (when) => {
       const { request } = await opened(await ask('Можно с собакой?'));
-      await db.$transaction((tx) => questions.drop(chat.id, tx));
+      await db.$transaction((tx) =>
+        inTransaction(tx, () => questions.drop(chat.id)),
+      );
       if (when === 'after the answer')
         expect(await requests.startSending(request, new Date())).toBe(false);
       else await requests.fail(request, 'MODEL_FAILED', APOLOGY);
@@ -277,7 +276,7 @@ describe.skipIf(!url)('Questions to the bot of a salon', () => {
     await write('Старое', subMinutes(taken, 5));
     await write('Перезвоните мне', addSeconds(taken, 1));
     await db.$transaction((tx) =>
-      questions.giveBack(chat.id, taken, new Date(), tx),
+      inTransaction(tx, () => questions.giveBack(chat.id, taken, new Date())),
     );
     expect(await waiting()).toEqual(['Перезвоните мне']);
     expect(await open((await answerAt())!)).not.toBeNull();

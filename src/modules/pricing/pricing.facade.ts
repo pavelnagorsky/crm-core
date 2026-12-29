@@ -52,15 +52,15 @@ export class PricingFacade {
 
   /**
    * Prices of one request (docs/refactoring-plan.md, D5). PREVIEW: prices only shown, from the
-   * cached snapshot. STORE: prices that are written, from a fresh snapshot; with `tx` the facts
-   * are read in it and the limited promotions are locked until it ends. Without a subject there
+   * cached snapshot. STORE: prices that are written, from a fresh snapshot. `lockLimits`, inside
+   * the transaction that writes them: the limited promotions are locked until it ends. Without a subject there
    * are no discounts.
    */
   open(
     locationId: string,
     mode: PricingMode,
     subject: QuoteSubject | null = null,
-    tx?: Prisma.TransactionClient,
+    lockLimits = false,
   ): PricingSession {
     return new PricingSession(
       this,
@@ -69,17 +69,17 @@ export class PricingFacade {
       locationId,
       mode,
       subject,
-      tx,
+      lockLimits,
     );
   }
 
   /**
-   * Locks the limited promotions of the location until `tx` ends. A write that will fix product
+   * Locks the limited promotions of the location until the transaction ends. A write that will fix product
    * prices takes it first, before the booking and the order (lock order: payment key, limited
    * promotions, booking, slots, order).
    */
-  lockLimits(tx: Prisma.TransactionClient, locationId: string): Promise<void> {
-    return this.subjects.lockLimits(tx, locationId);
+  lockLimits(locationId: string): Promise<void> {
+    return this.subjects.lockLimits(locationId);
   }
 
   /**
@@ -434,7 +434,8 @@ export class PricingFacade {
           ? null
           : MoneyUtils.fromMinor(line.customPrice),
       adjustments,
-      discount: line.discount === null ? null : adjustments[adjustments.length - 1],
+      discount:
+        line.discount === null ? null : adjustments[adjustments.length - 1],
       eligible: line.eligible.map((candidate) => this.toOption(candidate)),
       ineligible: line.ineligible,
       abonement:

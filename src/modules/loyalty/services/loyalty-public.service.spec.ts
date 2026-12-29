@@ -1,5 +1,10 @@
 import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
 import { LoyaltyAccountType } from '../enums/loyalty-account-type.enum.js';
@@ -43,7 +48,7 @@ function setup(found: LoyaltyAccountWithLocations | null = account()) {
     getBookingSettings: vi.fn().mockResolvedValue({ brandId: 'brand-1' }),
   };
   const service = new LoyaltyPublicService(
-    db as never,
+    testDb(db),
     accounts as unknown as LoyaltyAccountsService,
     locations as never,
   );
@@ -143,17 +148,25 @@ describe('LoyaltyPublicService.assertUsableForBooking', () => {
     const { service } = setup(account({ code: 'K7M4QX2' }));
 
     await expect(
-      service.assertUsableForBooking(here, ' k7m-4qx2 ', undefined, now),
+      service.assertUsableForBooking(here, ' k7m-4qx2 ', now),
     ).resolves.toBe('K7M4QX2');
   });
 
   it('reads inside the transaction it is given', async () => {
     const { service, accounts } = setup();
-    const tx = {} as never;
+    const tx = {};
+    let readIn: unknown;
+    accounts.findByCode.mockImplementation(async () => {
+      readIn = activeTransaction()?.client;
+      return account();
+    });
 
-    await service.assertUsableForBooking(here, 'K7M4QX2', tx, now);
+    await inTransaction(tx, () =>
+      service.assertUsableForBooking(here, 'K7M4QX2', now),
+    );
 
-    expect(accounts.findByCode).toHaveBeenCalledWith('brand-1', 'K7M4QX2', tx);
+    expect(accounts.findByCode).toHaveBeenCalledWith('brand-1', 'K7M4QX2');
+    expect(readIn).toBe(tx);
   });
 
   it.each([
@@ -174,7 +187,7 @@ describe('LoyaltyPublicService.assertUsableForBooking', () => {
       const { service } = setup(account(overrides));
 
       const error = await rejection(
-        service.assertUsableForBooking(here, 'K7M4QX2', undefined, now),
+        service.assertUsableForBooking(here, 'K7M4QX2', now),
       );
 
       expect(error.errorCode).toBe('CERTIFICATE_NOT_USABLE');
@@ -187,7 +200,7 @@ describe('LoyaltyPublicService.assertUsableForBooking', () => {
     const { service } = setup(null);
 
     const error = await rejection(
-      service.assertUsableForBooking(here, 'nonsense', undefined, now),
+      service.assertUsableForBooking(here, 'nonsense', now),
     );
 
     expect(error.errorCode).toBe('CERTIFICATE_NOT_USABLE');
@@ -196,13 +209,13 @@ describe('LoyaltyPublicService.assertUsableForBooking', () => {
 
   it('refuses a certificate that became VOIDED between the check and the booking', async () => {
     const { service, accounts } = setup(account());
-    await service.assertUsableForBooking(here, 'K7M4QX2', undefined, now);
+    await service.assertUsableForBooking(here, 'K7M4QX2', now);
     accounts.findByCode.mockResolvedValue(
       account({ status: LoyaltyAccountStatus.VOIDED }),
     );
 
     const error = await rejection(
-      service.assertUsableForBooking(here, 'K7M4QX2', undefined, now),
+      service.assertUsableForBooking(here, 'K7M4QX2', now),
     );
 
     expect(error.payload).toEqual({ status: 'VOIDED' });

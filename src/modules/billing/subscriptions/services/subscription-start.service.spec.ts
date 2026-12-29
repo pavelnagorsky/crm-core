@@ -1,5 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { BillingActorRole, SubscriptionEventType } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
@@ -29,9 +33,9 @@ describe('SubscriptionStartService', () => {
     ({ db, tx } = subscriptionClients());
     settings.read.mockResolvedValue({ ...BILLING_SETTINGS });
     service = new SubscriptionStartService(
-      db as never,
-      new SubscriptionService(db as never, cache as never),
-      new SubscriptionEventService(db as never),
+      testDb(db),
+      new SubscriptionService(testDb(db), cache as never),
+      new SubscriptionEventService(testDb(db)),
       settings as never,
     );
   });
@@ -45,7 +49,9 @@ describe('SubscriptionStartService', () => {
         async ({ data }) => data,
       );
 
-      await service.start('brand-1', 'owner-1', origin, tx as never, now);
+      await inTransaction(tx, () =>
+        service.start('brand-1', 'owner-1', origin, now),
+      );
 
       const trialEndsAt = minsk('2026-12-15');
       expect(tx.subscription.createManyAndReturn).toHaveBeenCalledWith({
@@ -84,7 +90,9 @@ describe('SubscriptionStartService', () => {
         ...data,
       }));
 
-      await service.start('brand-2', 'owner-1', origin, tx as never, now);
+      await inTransaction(tx, () =>
+        service.start('brand-2', 'owner-1', origin, now),
+      );
 
       const today = minsk('2026-11-15');
       expect(tx.subscription.findFirst).toHaveBeenCalledWith({
@@ -115,7 +123,9 @@ describe('SubscriptionStartService', () => {
         ...data,
       }));
 
-      await service.start('brand-2', 'owner-1', origin, tx as never, now);
+      await inTransaction(tx, () =>
+        service.start('brand-2', 'owner-1', origin, now),
+      );
 
       expect(events()[0]).toMatchObject({
         type: SubscriptionEventType.TRIAL_SKIPPED,

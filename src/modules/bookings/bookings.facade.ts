@@ -78,7 +78,7 @@ export class BookingsFacade {
     sessions: readonly GroupSession[],
     now: Date,
   ): Promise<Map<string, SessionSeats>> {
-    return this.seats.read(sessions, undefined, now);
+    return this.seats.read(sessions, now);
   }
 
   /** Totals of the bookings list for its filters, as GET bookings/summary. */
@@ -100,11 +100,8 @@ export class BookingsFacade {
   }
 
   /** The booking (deleted ones too) with its items on abonements, for the abonement visit sync; null when gone. */
-  findAbonementItems(
-    bookingId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<BookingAbonementItems | null> {
-    return this.abonementReads.findWithItems(bookingId, tx);
+  findAbonementItems(bookingId: string): Promise<BookingAbonementItems | null> {
+    return this.abonementReads.findWithItems(bookingId);
   }
 
   /** List prices of booking items by item id; an item that is gone is missing. */
@@ -156,9 +153,8 @@ export class BookingsFacade {
   previewAbonementRelease(
     accountId: string,
     range: AbonementReleaseRange,
-    tx?: Prisma.TransactionClient,
   ): Promise<AbonementReleasePreviewItem[]> {
-    return this.abonementRelease.preview(accountId, range, tx);
+    return this.abonementRelease.preview(accountId, range);
   }
 
   async getBookingSetup(
@@ -266,19 +262,13 @@ export class BookingsFacade {
   }
 
   /** The visit as it is now, a deleted one too, in the caller's transaction; null when unknown. */
-  findIncludingDeleted(
-    tx: Prisma.TransactionClient,
-    bookingId: string,
-  ): Promise<BookingWithItems | null> {
-    return this.read.findIncludingDeleted(tx, bookingId);
+  findIncludingDeleted(bookingId: string): Promise<BookingWithItems | null> {
+    return this.read.findIncludingDeleted(bookingId);
   }
 
   /** Completed bookings of a group session: who came. */
-  sessionAttendance(
-    tx: Prisma.TransactionClient,
-    sessionId: string,
-  ): Promise<SessionAttendance[]> {
-    return this.read.sessionAttendance(tx, sessionId);
+  sessionAttendance(sessionId: string): Promise<SessionAttendance[]> {
+    return this.read.sessionAttendance(sessionId);
   }
 
   versionOf(bookingId: string): Promise<number> {
@@ -397,8 +387,8 @@ export class BookingsFacade {
   }
 
   /** Whether the brand has ever had a visit, a deleted one too. */
-  hasAny(brandId: string, tx: Prisma.TransactionClient): Promise<boolean> {
-    return this.read.hasAny(brandId, tx);
+  hasAny(brandId: string): Promise<boolean> {
+    return this.read.hasAny(brandId);
   }
 
   /** Visits of the brand that took place or were completed once: the ones that may carry commissions. */

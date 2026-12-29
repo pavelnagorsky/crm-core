@@ -228,7 +228,7 @@ export class PublicGroupSessionsService {
     const open = listed.filter((session) =>
       isSessionOpenOnline(session, settings, now),
     );
-    const seats = await this.seats.read(open, undefined, now);
+    const seats = await this.seats.read(open, now);
     return open.map((session) => {
       const { seatsLeft } = seats.get(session.id)!;
       return {

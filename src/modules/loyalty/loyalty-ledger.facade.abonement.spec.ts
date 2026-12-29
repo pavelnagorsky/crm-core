@@ -1,4 +1,8 @@
 import { LoyaltyEntry, Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { BrandCounterService } from '../brand/counters/brand-counter.service.js';
 import { AbonementCounterMode } from './enums/abonement-counter-mode.enum.js';
@@ -202,17 +206,21 @@ function setup() {
   const counters = {
     next: vi.fn(async () => 31),
   } as unknown as BrandCounterService;
-  const journalService = new LoyaltyJournalService();
-  const abonements = new AbonementLedgerService(counters, journalService);
+  const journalService = new LoyaltyJournalService(testDb(db));
+  const abonements = new AbonementLedgerService(
+    counters,
+    journalService,
+    testDb(db),
+  );
   const events = new RecordingPublisher();
   const facade = new LoyaltyLedgerFacade(
     journalService,
     events.publisher,
-    new CertificateLedgerService(counters, journalService),
+    new CertificateLedgerService(counters, journalService, testDb(db)),
     abonements,
     {} as never,
+    testDb(db),
   );
-  type Tx = Prisma.TransactionClient;
   // The abonement journal: the abonement ledger and the ledger facade for type ABONEMENT.
   const ledger = {
     issueAbonement: abonements.issue.bind(abonements),
@@ -223,48 +231,55 @@ function setup() {
     endFreeze: abonements.endFreeze.bind(abonements),
     voidForSale: facade.voidForSale.bind(facade),
     expire: (
-      tx: Tx,
       accountId: string,
       meta: LoyaltyEntryMeta,
       reserved?: ReadonlyMap<string, number>,
-    ) => facade.expire(tx, ABONEMENT, accountId, meta, reserved),
-    extend: (tx: Tx, input: ExtendAccountInput) => facade.extend(tx, ABONEMENT, input),
-    voidAccount: (tx: Tx, input: VoidLoyaltyAccountInput) =>
-      facade.voidAccount(tx, ABONEMENT, input),
-    changeClient: (tx: Tx, input: ChangeAccountClientInput) =>
-      facade.changeClient(tx, ABONEMENT, input),
+    ) =>
+      inTransaction(tx, () =>
+        facade.expire(ABONEMENT, accountId, meta, reserved),
+      ),
+    extend: (input: ExtendAccountInput) =>
+      inTransaction(tx, () => facade.extend(ABONEMENT, input)),
+    voidAccount: (input: VoidLoyaltyAccountInput) =>
+      inTransaction(tx, () => facade.voidAccount(ABONEMENT, input)),
+    changeClient: (input: ChangeAccountClientInput) =>
+      inTransaction(tx, () => facade.changeClient(ABONEMENT, input)),
   };
   const tx = db.tx as unknown as Prisma.TransactionClient;
   const issue = (saleTerms = terms()) =>
-    ledger.issueAbonement(tx, {
-      brandId: 'brand',
-      clientId: 'client-1',
-      terms: saleTerms,
-      currency: 'BYN',
-      soldLocationId: 'loc',
-      timezone: 'Europe/Minsk',
-      orderId: 'order',
-      orderItemId: 'item',
-      sellerStaffId: null,
-      issuedAt: new Date('2026-03-01T09:00:00Z'),
-      actor,
-    });
+    inTransaction(tx, () =>
+      ledger.issueAbonement({
+        brandId: 'brand',
+        clientId: 'client-1',
+        terms: saleTerms,
+        currency: 'BYN',
+        soldLocationId: 'loc',
+        timezone: 'Europe/Minsk',
+        orderId: 'order',
+        orderItemId: 'item',
+        sellerStaffId: null,
+        issuedAt: new Date('2026-03-01T09:00:00Z'),
+        actor,
+      }),
+    );
   const visit = (
     accountId: string,
     counterId: string,
     item: string,
     at = '2026-03-05T10:00:00Z',
   ) =>
-    ledger.recordVisit(tx, {
-      accountId,
-      counterId,
-      visitPrice: d('33.33'),
-      bookingId: `b-${item}`,
-      bookingItemId: item,
-      locationId: 'loc',
-      occurredAt: new Date(at),
-      actor,
-    });
+    inTransaction(tx, () =>
+      ledger.recordVisit({
+        accountId,
+        counterId,
+        visitPrice: d('33.33'),
+        bookingId: `b-${item}`,
+        bookingItemId: item,
+        locationId: 'loc',
+        occurredAt: new Date(at),
+        actor,
+      }),
+    );
   const journal = (accountId: string) =>
     db.entries
       .filter((entry) => entry.accountId === accountId)
@@ -331,28 +346,32 @@ describe('loyalty ledger: abonements', () => {
     const last = await s.visit(account.id, counterId, 'i3');
     expect(last.account.status).toBe(USED);
     expect(s.journal(account.id).slice(-1)).toEqual([[K.VISIT, -1, '-33.34']]);
-    const back = await s.ledger.reverseVisit(s.tx, {
-      accountId: account.id,
-      bookingId: 'b-i3',
-      bookingItemId: 'i3',
-      locationId: 'loc',
-      occurredAt: new Date('2026-03-06T10:00:00Z'),
-      actor,
-    });
+    const back = await inTransaction(s.tx, () =>
+      s.ledger.reverseVisit({
+        accountId: account.id,
+        bookingId: 'b-i3',
+        bookingItemId: 'i3',
+        locationId: 'loc',
+        occurredAt: new Date('2026-03-06T10:00:00Z'),
+        actor,
+      }),
+    );
     expect(back.changed).toBe(true);
     expect(back.account.status).toBe(ACTIVE);
     expect(s.journal(account.id).slice(-1)).toEqual([
       [K.VISIT_REVERSAL, 1, '33.34'],
     ]);
     expect(s.db.counters[0].balance).toBe(1);
-    const again = await s.ledger.reverseVisit(s.tx, {
-      accountId: account.id,
-      bookingId: 'b-i3',
-      bookingItemId: 'i3',
-      locationId: 'loc',
-      occurredAt: new Date('2026-03-06T10:00:00Z'),
-      actor,
-    });
+    const again = await inTransaction(s.tx, () =>
+      s.ledger.reverseVisit({
+        accountId: account.id,
+        bookingId: 'b-i3',
+        bookingItemId: 'i3',
+        locationId: 'loc',
+        occurredAt: new Date('2026-03-06T10:00:00Z'),
+        actor,
+      }),
+    );
     expect(again.changed).toBe(false);
   });
 
@@ -370,11 +389,15 @@ describe('loyalty ledger: abonements', () => {
       idempotencyKey: 'key-1',
       actor,
     };
-    await expect(s.ledger.writeOff(s.tx, input)).rejects.toMatchObject({
+    await expect(
+      inTransaction(s.tx, () => s.ledger.writeOff(input)),
+    ).rejects.toMatchObject({
       errorCode: 'ABONEMENT_NOT_ENOUGH_VISITS',
       payload: { free: 1 },
     });
-    const done = await s.ledger.writeOff(s.tx, { ...input, reserved: 0 });
+    const done = await inTransaction(s.tx, () =>
+      s.ledger.writeOff({ ...input, reserved: 0 }),
+    );
     expect(done.balance.toNumber()).toBe(1);
     expect(s.journal(account.id).slice(-1)).toEqual([
       [K.WRITE_OFF, -2, '-66.66'],
@@ -389,17 +412,16 @@ describe('loyalty ledger: abonements', () => {
     const counterId = s.db.counters[0].id as string;
     const meta = { occurredAt: new Date('2026-03-31T00:00:00Z'), actor };
     const held = await s.ledger.expire(
-      s.tx,
       account.id,
       meta,
       new Map([[counterId, 1]]),
     );
     expect(held.account.status).toBe(ACTIVE);
     expect(s.journal(account.id).slice(-1)).toEqual([[K.EXPIRE, -2, '-66.66']]);
-    const rest = await s.ledger.expire(s.tx, account.id, meta);
+    const rest = await s.ledger.expire(account.id, meta);
     expect(rest.account.status).toBe(EXPIRED);
     expect(s.journal(account.id).slice(-1)).toEqual([[K.EXPIRE, -1, '-33.34']]);
-    const extended = await s.ledger.extend(s.tx, {
+    const extended = await s.ledger.extend({
       accountId: account.id,
       validUntil: '2026-05-01',
       reason: 'Болел',
@@ -415,7 +437,7 @@ describe('loyalty ledger: abonements', () => {
     const s = setup();
     const account = await s.issue();
     await s.visit(account.id, s.db.counters[0].id as string, 'i1');
-    const result = await s.ledger.voidAccount(s.tx, {
+    const result = await s.ledger.voidAccount({
       accountId: account.id,
       reason: 'Переехала',
       occurredAt: new Date('2026-03-10T10:00:00Z'),
@@ -435,12 +457,14 @@ describe('loyalty ledger: abonements', () => {
     const s = setup();
     const account = await s.issue();
 
-    const voided = await s.ledger.voidForSale(s.tx, {
-      orderId: 'order',
-      reason: 'Ошибка',
-      occurredAt: new Date('2026-03-02T10:00:00Z'),
-      actor,
-    });
+    const voided = await inTransaction(s.tx, () =>
+      s.ledger.voidForSale({
+        orderId: 'order',
+        reason: 'Ошибка',
+        occurredAt: new Date('2026-03-02T10:00:00Z'),
+        actor,
+      }),
+    );
 
     expect(voided.map((row) => row.status)).toEqual([VOIDED]);
     const event = s.events.expectPublished(AbonementVoided, {
@@ -459,12 +483,14 @@ describe('loyalty ledger: abonements', () => {
     const account = await s.issue();
     await s.visit(account.id, s.db.counters[0].id as string, 'i1');
     await expect(
-      s.ledger.voidForSale(s.tx, {
-        orderId: 'order',
-        reason: 'Ошибка',
-        occurredAt: new Date(),
-        actor,
-      }),
+      inTransaction(s.tx, () =>
+        s.ledger.voidForSale({
+          orderId: 'order',
+          reason: 'Ошибка',
+          occurredAt: new Date(),
+          actor,
+        }),
+      ),
     ).rejects.toMatchObject({
       errorCode: 'ABONEMENT_ALREADY_USED',
       payload: { accountIds: [account.id] },
@@ -474,24 +500,28 @@ describe('loyalty ledger: abonements', () => {
   it('a freeze moves the last day, its early end moves it back', async () => {
     const s = setup();
     const account = await s.issue();
-    const frozen = await s.ledger.freeze(s.tx, {
-      accountId: account.id,
-      startDate: '2026-03-10',
-      endDate: '2026-03-16',
-      reason: null,
-      occurredAt: new Date('2026-03-05T10:00:00Z'),
-      actor,
-    });
+    const frozen = await inTransaction(s.tx, () =>
+      s.ledger.freeze({
+        accountId: account.id,
+        startDate: '2026-03-10',
+        endDate: '2026-03-16',
+        reason: null,
+        occurredAt: new Date('2026-03-05T10:00:00Z'),
+        actor,
+      }),
+    );
     expect(frozen.account.validUntil?.toISOString()).toBe(
       '2026-04-06T00:00:00.000Z',
     );
-    const ended = await s.ledger.endFreeze(s.tx, {
-      accountId: account.id,
-      freezeId: frozen.freeze.id,
-      endDate: '2026-03-12',
-      occurredAt: new Date('2026-03-12T10:00:00Z'),
-      actor,
-    });
+    const ended = await inTransaction(s.tx, () =>
+      s.ledger.endFreeze({
+        accountId: account.id,
+        freezeId: frozen.freeze.id,
+        endDate: '2026-03-12',
+        occurredAt: new Date('2026-03-12T10:00:00Z'),
+        actor,
+      }),
+    );
     expect(ended.freeze.days).toBe(3);
     expect(ended.account.validUntil?.toISOString()).toBe(
       '2026-04-02T00:00:00.000Z',
@@ -505,7 +535,7 @@ describe('loyalty ledger: abonements', () => {
   it('a transfer goes only to a client and only while ACTIVE', async () => {
     const s = setup();
     const account = await s.issue();
-    const moved = await s.ledger.changeClient(s.tx, {
+    const moved = await s.ledger.changeClient({
       accountId: account.id,
       clientId: 'client-2',
       reason: 'Подарила',
@@ -514,7 +544,7 @@ describe('loyalty ledger: abonements', () => {
     });
     expect(moved.account.clientId).toBe('client-2');
     await expect(
-      s.ledger.changeClient(s.tx, {
+      s.ledger.changeClient({
         accountId: account.id,
         clientId: null,
         reason: null,

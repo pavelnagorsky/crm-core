@@ -40,7 +40,7 @@ const client = { name: 'Анна', role: AuditActorRole.CLIENT };
 function setup() {
   const world = { notices: [] as Notice[], refreshed: new Set<string>() };
   const rows = {
-    transaction: (work: (tx: object) => Promise<void>) => work({}),
+    transaction: (work: () => Promise<void>) => work(),
     markBookingRead: vi.fn(
       async (userId: string, _bookingId: string, at: Date) => {
         for (const notice of world.notices)
@@ -133,6 +133,6 @@ describe('BookingCardsSubscriber', () => {
       event('booking.cancelled', '2026-12-04T10:00:00.000Z', client),
     );
     expect(rows.markBookingRead).not.toHaveBeenCalled();
-    expect(cards.refreshBooking).toHaveBeenCalledWith('b1', expect.anything());
+    expect(cards.refreshBooking).toHaveBeenCalledWith('b1');
   });
 });

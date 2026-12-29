@@ -1,4 +1,8 @@
 import { CancelledBy, DiscountChoiceMode, Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
@@ -54,11 +58,11 @@ function recorder() {
   const events = new BookingEventsService(
     publisher as never,
     locations as never,
+    testDb(),
   );
   const published = () =>
     publisher.publish.mock.calls.map((call) => {
-      const [, type, input] = call as [
-        unknown,
+      const [type, input] = call as [
         DomainEventType<unknown>,
         { data: unknown; audit: unknown },
       ];
@@ -83,7 +87,7 @@ function lifecycleSetup(stored: BookingWithItems) {
     $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
   };
   const service = new BookingLifecycleService(
-    db as never,
+    testDb(db),
     locations as never,
     {
       syncForBooking: vi.fn().mockResolvedValue([]),
@@ -95,7 +99,7 @@ function lifecycleSetup(stored: BookingWithItems) {
     events,
     { assertRestorable: vi.fn() } as never,
     { paidAmount: vi.fn() } as never,
-    new BookingStatusStepWriter(),
+    new BookingStatusStepWriter(testDb(db)),
     {} as never,
   );
   const steps = () =>
@@ -125,12 +129,12 @@ describe('Every bookings path publishes an event', () => {
           addDraftProductsToBookingOrder: vi.fn(),
         };
         const store = new BookingStore(
-          {} as never,
+          testDb(),
           { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
           orders as never,
           {} as never,
           events,
-          new BookingStatusStepWriter(),
+          new BookingStatusStepWriter(testDb()),
           {} as never,
         );
         const client = {
@@ -167,15 +171,17 @@ describe('Every bookings path publishes an event', () => {
           paymentPlan: null,
         } as unknown as PreparedBookingCreate;
 
-        await store.insert(tx as never, {
-          prepared,
-          client,
-          items: [],
-          admission: null,
-          promoCode: null,
-          request: null,
-          session: null,
-        });
+        await inTransaction(tx, () =>
+          store.insert({
+            prepared,
+            client,
+            items: [],
+            admission: null,
+            promoCode: null,
+            request: null,
+            session: null,
+          }),
+        );
 
         expect(published().map(({ type }) => type)).toEqual([BookingCreated]);
         expect(published()[0].data).toMatchObject({ status });
@@ -336,7 +342,7 @@ describe('Every bookings path publishes an event', () => {
           $queryRaw: vi.fn().mockResolvedValue([{ version: 2 }]),
           booking: { findUniqueOrThrow: vi.fn().mockResolvedValue(after) },
         } as never;
-        await events.edited(tx, booking(), after, actor);
+        await inTransaction(tx, () => events.edited(booking(), after, actor));
         expect(published()).toHaveLength(1);
         const [event] = published();
         expect(event.type).toBe(type);
@@ -350,7 +356,7 @@ describe('Every bookings path publishes an event', () => {
 
     it('publishes nothing when the write changed nothing', async () => {
       const { events, published } = recorder();
-      await events.edited({} as never, booking(), booking(), actor);
+      await inTransaction({}, () => events.edited(booking(), booking(), actor));
       expect(published()).toHaveLength(0);
     });
   });
@@ -428,7 +434,9 @@ describe('Every bookings path publishes an event', () => {
       const { service, tx, published, steps } = lifecycleSetup(
         booking({ status: BookingStatus.COMPLETED }),
       );
-      await service.completeInTransaction(booking(), actor, tx as never);
+      await inTransaction(tx, () =>
+        service.completeInTransaction(booking(), actor),
+      );
       expect(published().map((event) => event.type)).toEqual([
         BookingCompleted,
       ]);

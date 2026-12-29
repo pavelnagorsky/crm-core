@@ -6,6 +6,7 @@ import {
   Prisma,
   SmsMessageKind,
 } from '@prisma/client';
+import { inTransaction } from '../src/shared/database/transactions/testing/test-database.js';
 import { ClientActivityService } from '../src/modules/clients/services/client-activity.service.js';
 import { MailingScenarioPassService } from '../src/modules/mailings/services/mailing-scenario-pass.service.js';
 import { bootMailings, MailingsHarness } from './support/mailings-e2e.harness.js';
@@ -85,7 +86,10 @@ describe.skipIf(!url)('mailing scenarios on PostgreSQL', () => {
           ...data,
         },
       });
-    const sync = (clientIds: string[]) => h.get(ClientActivityService).sync(tx, clientIds, NOW);
+    const sync = (clientIds: string[]) =>
+      inTransaction(tx, () =>
+        h.get(ClientActivityService).sync(clientIds, NOW),
+      );
     const pass = (now = NOW) => h.get(MailingScenarioPassService).passBrand(brand.id, now);
     const sends = (clientId: string) =>
       tx.mailingSend.findMany({ where: { clientId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });

@@ -7,6 +7,10 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { CertificateNoticesService } from '../src/modules/client-notifications/loyalty/services/certificate-notices.service.js';
 import { DomainEventInbox } from '../src/modules/domain-events/services/domain-event-inbox.service.js';
 import { DomainEventPublisher } from '../src/modules/domain-events/services/domain-event-publisher.service.js';
@@ -77,20 +81,31 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
               })
             : (target as unknown as Record<PropertyKey, unknown>)[key],
     }) as never;
-    const publisher = new DomainEventPublisher({} as never);
+    const publisher = new DomainEventPublisher({} as never, testDb(db));
     let serial = 0;
     const counters = { next: async () => ++serial } as never;
     const none = {} as never;
-    const journal = new LoyaltyJournalService();
-    const certificates = new CertificateLedgerService(counters, journal);
-    const ledger = new AbonementLedgerService(counters, journal);
-    const ledgerFacade = new LoyaltyLedgerFacade(journal, publisher, certificates, ledger, {} as never);
+    const journal = new LoyaltyJournalService(testDb(db));
+    const certificates = new CertificateLedgerService(
+      counters,
+      journal,
+      testDb(db),
+    );
+    const ledger = new AbonementLedgerService(counters, journal, testDb(db));
+    const ledgerFacade = new LoyaltyLedgerFacade(
+      journal,
+      publisher,
+      certificates,
+      ledger,
+      {} as never,
+      testDb(db),
+    );
     const loyalty = new LoyaltyFacade(
       ledgerFacade,
       certificates,
       ledger,
       journal,
-      new LoyaltyAccountsService(inTx),
+      new LoyaltyAccountsService(testDb(inTx)),
       none,
       none,
       none,
@@ -103,7 +118,7 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
       none,
       none,
     );
-    const expiry = new LoyaltyExpiryJob(inTx, ledgerFacade, [
+    const expiry = new LoyaltyExpiryJob(testDb(inTx), ledgerFacade, [
       new CertificateExpiryHandler(
         ledgerFacade,
         { publish: async () => undefined } as never,
@@ -116,12 +131,12 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
     };
     const notifications = { enqueue: vi.fn(async () => ({ id: 'mail' })) };
     const notices = new CertificateNoticesService(
-      inTx,
+      testDb(inTx),
       loyalty,
       clientNotifications as never,
       notifications as never,
       { findNames: async () => new Map() } as never,
-      new DomainEventInbox(),
+      new DomainEventInbox(testDb(db)),
     );
     const bus = new DomainEventTestBus(tx, [notices]);
     return { ledger, expiry, bus, clientNotifications };
@@ -264,10 +279,22 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
         createdByName: 'Anna',
         idempotencyKey: 'write-off-1',
       };
-      expect(await ledger.writeOffDone(tx, account.id, 'write-off-1')).toBe(false);
+      expect(
+        await inTransaction(tx, () =>
+          ledger.writeOffDone(account.id, 'write-off-1'),
+        ),
+      ).toBe(false);
       await tx.loyaltyEntry.create({ data: line });
-      expect(await ledger.writeOffDone(tx, account.id, 'write-off-1')).toBe(true);
-      expect(await ledger.writeOffDone(tx, account.id, 'write-off-2')).toBe(false);
+      expect(
+        await inTransaction(tx, () =>
+          ledger.writeOffDone(account.id, 'write-off-1'),
+        ),
+      ).toBe(true);
+      expect(
+        await inTransaction(tx, () =>
+          ledger.writeOffDone(account.id, 'write-off-2'),
+        ),
+      ).toBe(false);
       await expect(tx.loyaltyEntry.create({ data: line })).rejects.toMatchObject({
         code: PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION,
       });

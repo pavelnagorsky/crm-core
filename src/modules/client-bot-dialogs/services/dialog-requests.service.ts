@@ -5,8 +5,8 @@ import {
   Prisma,
 } from '@prisma/client';
 import { subSeconds } from 'date-fns';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AiRunCost } from '../../ai-model/interfaces/ai-run-cost.interface.js';
 import { ClientBotAnswer } from '../../client-bot/interfaces/client-bot-answer.interface.js';
 import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
@@ -43,11 +43,9 @@ export class DialogRequests {
   }
 
   /** The person has written more. */
-  async stopRunning(
-    chatId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await tx.clientBotRequest.updateMany({
+  async stopRunning(chatId: string): Promise<void> {
+    requireTransaction();
+    await this.db.clientBotRequest.updateMany({
       where: { chatId, status: RUNNING, sendingAt: null },
       data: { status: STOPPING },
     });
@@ -66,15 +64,16 @@ export class DialogRequests {
     { id, chatId }: ClientBotRequest,
     until: Date,
   ): Promise<boolean> {
-    return withTransactionRetry('client dialog sending', () =>
-      this.db.$transaction(async (tx) => {
-        if (!(await this.questions.mayAnswer(chatId, until, tx))) return false;
-        const { count } = await tx.clientBotRequest.updateMany({
+    return this.db.$transaction(
+      async () => {
+        if (!(await this.questions.mayAnswer(chatId, until))) return false;
+        const { count } = await this.db.clientBotRequest.updateMany({
           where: { id, status: RUNNING, sendingAt: null },
           data: { sendingAt: new Date() },
         });
         return count > 0;
-      }),
+      },
+      { retryLabel: 'client dialog sending' },
     );
   }
 
@@ -85,20 +84,21 @@ export class DialogRequests {
     until: Date,
     cost?: AiRunCost,
   ): Promise<void> {
-    await withTransactionRetry('client dialog finish', () =>
-      this.db.$transaction(async (tx) => {
-        if (!(await this.close(id, [RUNNING], { status: DONE, ...cost }, tx)))
+    await this.db.$transaction(
+      async () => {
+        if (!(await this.close(id, [RUNNING], { status: DONE, ...cost })))
           return;
-        await this.dialogs.noteAnswer(dialogId, isOffTopic, tx);
-        if (!isHeld) await this.questions.settle(chatId, until, tx);
-      }),
+        await this.dialogs.noteAnswer(dialogId, isOffTopic);
+        if (!isHeld) await this.questions.settle(chatId, until);
+      },
+      { retryLabel: 'client dialog finish' },
     );
   }
 
   /** Nothing is said: somebody else speaks now, or a newer message is answered instead. */
   async leave(id: string, cost?: AiRunCost): Promise<void> {
     const data = { status: STOPPED, ...cost };
-    await this.close(id, [RUNNING, STOPPING], data, this.db);
+    await this.close(id, [RUNNING, STOPPING], data);
   }
 
   /**
@@ -112,17 +112,18 @@ export class DialogRequests {
     { until = createdAt, cost }: { until?: Date; cost?: AiRunCost } = {},
   ): Promise<void> {
     const draft = apology && (await this.messages.draftOf(chatId, apology));
-    const failed = await withTransactionRetry('client dialog fail', () =>
-      this.db.$transaction(async (tx) => {
-        if (!(await this.questions.mayAnswer(chatId, until, tx))) return null;
+    const failed = await this.db.$transaction(
+      async () => {
+        if (!(await this.questions.mayAnswer(chatId, until))) return null;
         const data = { status: FAILED, errorCode, ...cost };
-        if (!(await this.close(id, [RUNNING], data, tx))) return null;
-        await this.dialogs.giveBackEmpty(dialogId, tx);
-        await this.questions.settle(chatId, until, tx);
+        if (!(await this.close(id, [RUNNING], data))) return null;
+        await this.dialogs.giveBackEmpty(dialogId);
+        await this.questions.settle(chatId, until);
         return {
-          messageId: draft && (await this.messages.queue(draft, tx)),
+          messageId: draft && (await this.messages.queue(draft)),
         };
-      }),
+      },
+      { retryLabel: 'client dialog fail' },
     );
     // It was being stopped for a newer message, or the question is answered without it.
     if (!failed) return this.leave(id, cost);
@@ -145,9 +146,8 @@ export class DialogRequests {
     id: string,
     from: AssistantRequestStatus[],
     data: Prisma.ClientBotRequestUpdateManyMutationInput,
-    tx: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const { count } = await tx.clientBotRequest.updateMany({
+    const { count } = await this.db.clientBotRequest.updateMany({
       where: { id, status: { in: from } },
       data: { ...data, finishedAt: new Date() },
     });

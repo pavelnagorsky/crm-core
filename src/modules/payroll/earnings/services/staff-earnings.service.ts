@@ -8,6 +8,7 @@ import {
   StaffEarningType,
   StaffShift,
 } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { stableOrderBy } from '../../../../shared/database/pagination/stable-order-by.js';
@@ -83,34 +84,29 @@ export class StaffEarningsService {
       reason: dto.reason,
       earnedOn: dto.earnedOn ?? null,
     });
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async () => {
       const stored = await this.writer.keyed(
-        tx,
         locationId,
         idempotencyKey,
         requestHash,
       );
       if (stored) return stored;
-      await this.writer.assertDateUnlocked(locationId, earnedOn, tx);
-      const earning = await this.writer.insert(
-        {
-          locationId,
-          staffId,
-          type: dto.type,
-          source: StaffEarningSource.MANUAL,
-          earnedOn,
-          amount,
-          currency,
-          reason: dto.reason,
-          actorId: actor.id ?? null,
-          actorName: actor.name,
-          idempotencyKey,
-          requestHash,
-        },
-        tx,
-      );
+      await this.writer.assertDateUnlocked(locationId, earnedOn);
+      const earning = await this.writer.insert({
+        locationId,
+        staffId,
+        type: dto.type,
+        source: StaffEarningSource.MANUAL,
+        earnedOn,
+        amount,
+        currency,
+        reason: dto.reason,
+        actorId: actor.id ?? null,
+        actorName: actor.name,
+        idempotencyKey,
+        requestHash,
+      });
       await this.publishEarningAudit(
-        tx,
         StaffEarningAdded,
         { earningId: earning.id, staffId, type: dto.type },
         locationId,
@@ -133,7 +129,6 @@ export class StaffEarningsService {
     currency: string,
     shift: StaffShift,
     plan: CompensationPlanWithRates | null,
-    tx?: Prisma.TransactionClient,
   ): Promise<StaffEarning | null> {
     if (!plan || plan.hourlyRate === null) return null;
 
@@ -142,62 +137,53 @@ export class StaffEarningsService {
       shift.endMinute,
     );
     const amount = this.calculator.hourly(hours, plan.hourlyRate);
-    return this.writer.insert(
-      {
-        locationId,
-        staffId: shift.staffId,
-        type: StaffEarningType.HOURLY,
-        source: StaffEarningSource.SHIFT,
-        earnedOn: shift.date,
-        amount,
-        currency,
-        rateAmount: MoneyUtils.decimal(plan.hourlyRate),
-        quantity: MoneyUtils.quantize(hours),
-        idempotencyKey: this.writer.idempotencyKey({
-          kind: 'shift',
-          shiftId: shift.id,
-        }),
-        compensationPlanId: plan.id,
+    return this.writer.insert({
+      locationId,
+      staffId: shift.staffId,
+      type: StaffEarningType.HOURLY,
+      source: StaffEarningSource.SHIFT,
+      earnedOn: shift.date,
+      amount,
+      currency,
+      rateAmount: MoneyUtils.decimal(plan.hourlyRate),
+      quantity: MoneyUtils.quantize(hours),
+      idempotencyKey: this.writer.idempotencyKey({
+        kind: 'shift',
         shiftId: shift.id,
-      },
-      tx,
-    );
+      }),
+      compensationPlanId: plan.id,
+      shiftId: shift.id,
+    });
   }
 
-  async materializeSalary(
-    params: {
-      locationId: string;
-      staffId: string;
-      periodId: string;
-      earnedOn: Date;
-      currency: string;
-      amount: Prisma.Decimal;
-      rateAmount: Prisma.Decimal;
-      quantity: Prisma.Decimal;
-      planId: string | null;
-    },
-    tx?: Prisma.TransactionClient,
-  ): Promise<StaffEarning> {
-    return this.writer.insert(
-      {
-        locationId: params.locationId,
+  async materializeSalary(params: {
+    locationId: string;
+    staffId: string;
+    periodId: string;
+    earnedOn: Date;
+    currency: string;
+    amount: Prisma.Decimal;
+    rateAmount: Prisma.Decimal;
+    quantity: Prisma.Decimal;
+    planId: string | null;
+  }): Promise<StaffEarning> {
+    return this.writer.insert({
+      locationId: params.locationId,
+      staffId: params.staffId,
+      type: StaffEarningType.FIXED_SALARY,
+      source: StaffEarningSource.PAYROLL,
+      earnedOn: params.earnedOn,
+      amount: params.amount,
+      currency: params.currency,
+      rateAmount: params.rateAmount,
+      quantity: params.quantity,
+      idempotencyKey: this.writer.idempotencyKey({
+        kind: 'salary',
+        periodId: params.periodId,
         staffId: params.staffId,
-        type: StaffEarningType.FIXED_SALARY,
-        source: StaffEarningSource.PAYROLL,
-        earnedOn: params.earnedOn,
-        amount: params.amount,
-        currency: params.currency,
-        rateAmount: params.rateAmount,
-        quantity: params.quantity,
-        idempotencyKey: this.writer.idempotencyKey({
-          kind: 'salary',
-          periodId: params.periodId,
-          staffId: params.staffId,
-        }),
-        compensationPlanId: params.planId,
-      },
-      tx,
-    );
+      }),
+      compensationPlanId: params.planId,
+    });
   }
 
   async createPeriodCorrection(params: {
@@ -224,9 +210,8 @@ export class StaffEarningsService {
       amount: params.amount,
       reason: params.reason,
     });
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async () => {
       const stored = await this.writer.keyed(
-        tx,
         params.locationId,
         idempotencyKey,
         requestHash,
@@ -234,32 +219,27 @@ export class StaffEarningsService {
       if (stored) return stored;
       // The day may be in a closed period already: the correction goes to the next open day.
       const { earnedOn } = await this.placement.place(
-        tx,
         params.locationId,
         params.timezone,
         params.earnedOn,
         new Date(),
       );
-      const earning = await this.writer.insert(
-        {
-          locationId: params.locationId,
-          staffId: params.staffId,
-          type: StaffEarningType.CORRECTION,
-          source: StaffEarningSource.PAYROLL,
-          earnedOn,
-          amount: params.amount,
-          currency: params.currency,
-          reason: params.reason,
-          actorId: params.actor.id ?? null,
-          actorName: params.actor.name,
-          idempotencyKey,
-          requestHash,
-          correctsPayrollResultId: params.resultId,
-        },
-        tx,
-      );
+      const earning = await this.writer.insert({
+        locationId: params.locationId,
+        staffId: params.staffId,
+        type: StaffEarningType.CORRECTION,
+        source: StaffEarningSource.PAYROLL,
+        earnedOn,
+        amount: params.amount,
+        currency: params.currency,
+        reason: params.reason,
+        actorId: params.actor.id ?? null,
+        actorName: params.actor.name,
+        idempotencyKey,
+        requestHash,
+        correctsPayrollResultId: params.resultId,
+      });
       await this.publishEarningAudit(
-        tx,
         PayrollResultCorrected,
         {
           resultId: params.resultId,
@@ -379,12 +359,8 @@ export class StaffEarningsService {
     );
   }
 
-  listUnpaidThrough(
-    locationId: string,
-    to: Date,
-    tx?: Prisma.TransactionClient,
-  ): Promise<StaffEarning[]> {
-    return this.store(tx).staffEarning.findMany({
+  listUnpaidThrough(locationId: string, to: Date): Promise<StaffEarning[]> {
+    return this.db.staffEarning.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,
@@ -410,8 +386,12 @@ export class StaffEarningsService {
       _sum: { amount: true },
       orderBy: { staffId: 'asc' },
     });
-    const sums = groups.filter((group) => !MoneyUtils.decimal(group._sum.amount).isZero());
-    const names = await this.staffService.namesByIds(sums.map((group) => group.staffId));
+    const sums = groups.filter(
+      (group) => !MoneyUtils.decimal(group._sum.amount).isZero(),
+    );
+    const names = await this.staffService.namesByIds(
+      sums.map((group) => group.staffId),
+    );
     return sums.map((group) => ({
       staffId: group.staffId,
       staffName: names.get(group.staffId) ?? null,
@@ -427,25 +407,24 @@ export class StaffEarningsService {
    * then places the row past the period itself. Returns the moved rows.
    */
   async moveUncounted(
-    tx: Prisma.TransactionClient,
     period: PayrollPeriod,
     timezone: string,
   ): Promise<StaffEarning[]> {
-    const rows = await tx.staffEarning.findMany({
+    requireTransaction();
+    const rows = await this.db.staffEarning.findMany({
       where: this.uncountedWhere(period),
       orderBy: [{ earnedOn: 'asc' }, { id: 'asc' }],
     });
     const moved: StaffEarning[] = [];
     for (const row of rows) {
       const placed = await this.placement.place(
-        tx,
         period.locationId,
         timezone,
         row.earnedOn,
         row.createdAt,
       );
       moved.push(
-        await tx.staffEarning.update({
+        await this.db.staffEarning.update({
           where: { id: row.id },
           data: {
             earnedOn: placed.earnedOn,
@@ -477,18 +456,14 @@ export class StaffEarningsService {
     });
   }
 
-  async detachPeriodEarnings(
-    periodId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<void> {
-    const db = this.store(tx);
-    const results = await db.payrollResult.findMany({
+  async detachPeriodEarnings(periodId: string): Promise<void> {
+    const results = await this.db.payrollResult.findMany({
       where: { location: ACTIVE_LOCATION_WHERE, periodId },
       select: { id: true },
     });
     const resultIds = results.map((r) => r.id);
     if (resultIds.length === 0) return;
-    await db.staffEarning.updateMany({
+    await this.db.staffEarning.updateMany({
       where: { payrollResultId: { in: resultIds } },
       data: { payrollResultId: null },
     });
@@ -499,9 +474,8 @@ export class StaffEarningsService {
     periodId: string,
     from: Date,
     to: Date,
-    tx?: Prisma.TransactionClient,
   ): Promise<void> {
-    await this.store(tx).staffEarning.deleteMany({
+    await this.db.staffEarning.deleteMany({
       where: {
         locationId,
         earnedOn: { gte: from, lte: to },
@@ -523,24 +497,15 @@ export class StaffEarningsService {
     });
   }
 
-  async attachToResult(
-    earningIds: string[],
-    resultId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<void> {
+  async attachToResult(earningIds: string[], resultId: string): Promise<void> {
     if (earningIds.length === 0) return;
-    await this.store(tx).staffEarning.updateMany({
+    await this.db.staffEarning.updateMany({
       where: { id: { in: earningIds } },
       data: { payrollResultId: resultId },
     });
   }
 
-  private store(tx?: Prisma.TransactionClient) {
-    return tx ?? this.db;
-  }
-
   private async publishEarningAudit<TData>(
-    tx: Prisma.TransactionClient,
     type: DomainEventType<TData>,
     data: TData,
     locationId: string,
@@ -550,7 +515,7 @@ export class StaffEarningsService {
     payload: AuditPayload,
     entityType: AuditEntity = AuditEntity.STAFF,
   ): Promise<void> {
-    await this.publisher.publish(tx, type, {
+    await this.publisher.publish(type, {
       locationId,
       actor,
       subject: { type: entityType, id: entityId },

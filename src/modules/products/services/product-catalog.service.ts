@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, Product, ProductLocation, ProductStatus } from '@prisma/client';
+import { Product, ProductLocation, ProductStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -56,8 +56,8 @@ export class ProductCatalogService {
       dto.isForInternalUse ?? false,
     );
     try {
-      const product = await this.db.$transaction(async (tx) => {
-        const created = await tx.product.create({
+      const product = await this.db.$transaction(async () => {
+        const created = await this.db.product.create({
           data: {
             brandId,
             categoryId: dto.categoryId ?? null,
@@ -72,7 +72,6 @@ export class ProductCatalogService {
           },
         });
         await this.audit.publishAudit(
-          tx,
           ProductCreated,
           { productId: created.id },
           brandId,
@@ -111,19 +110,19 @@ export class ProductCatalogService {
     const purposeRequested =
       dto.isForSale != null || dto.isForInternalUse != null;
     try {
-      const product = await this.db.$transaction(async (tx) => {
+      const product = await this.db.$transaction(async () => {
         const current =
           dto.unit != null || purposeRequested
-            ? await lockProduct(brandId, productId, tx)
+            ? await lockProduct(brandId, productId)
             : old;
         const purpose = purposeRequested
           ? changedProductPurpose(current, dto)
           : null;
         if (purpose?.isForInternalUse && !current.isForInternalUse) {
-          await this.assertTrackedAtEveryLocation(productId, tx);
+          await this.assertTrackedAtEveryLocation(productId);
         }
         if (dto.unit != null) {
-          const used = await tx.product.count({
+          const used = await this.db.product.count({
             where: {
               brand: ACTIVE_BRAND_WHERE,
               id: productId,
@@ -137,7 +136,7 @@ export class ProductCatalogService {
               HttpStatus.CONFLICT,
             );
         }
-        const updated = await tx.product.update({
+        const updated = await this.db.product.update({
           where: { id: productId },
           data: {
             name: dto.name?.trim(),
@@ -161,7 +160,6 @@ export class ProductCatalogService {
           },
         });
         await this.audit.publishChanges(
-          tx,
           ProductUpdated,
           { productId },
           brandId,
@@ -206,13 +204,12 @@ export class ProductCatalogService {
         HttpStatus.CONFLICT,
       );
     }
-    const updated = await this.db.$transaction(async (tx) => {
-      const saved = await tx.product.update({
+    const updated = await this.db.$transaction(async () => {
+      const saved = await this.db.product.update({
         where: { id: productId },
         data: { status },
       });
       await this.audit.publishChanges(
-        tx,
         ProductStatusChanged,
         { productId, status },
         brandId,
@@ -237,10 +234,9 @@ export class ProductCatalogService {
   ): Promise<void> {
     const product = await this.findForMutation(brandId, productId);
     try {
-      await this.db.$transaction(async (tx) => {
-        await tx.product.delete({ where: { id: productId } });
+      await this.db.$transaction(async () => {
+        await this.db.product.delete({ where: { id: productId } });
         await this.audit.publishAudit(
-          tx,
           ProductDeleted,
           { productId },
           brandId,
@@ -271,10 +267,10 @@ export class ProductCatalogService {
   ): Promise<ProductLocation> {
     const location = await this.locations.findById(locationId);
     await this.findForMutation(location.brandId, productId);
-    const row = await this.db.$transaction(async (tx) => {
+    const row = await this.db.$transaction(async () => {
       // Locked so a concurrent purpose change cannot slip between the check and the write.
-      const product = await lockProduct(location.brandId, productId, tx);
-      const old = await tx.productLocation.findUnique({
+      const product = await lockProduct(location.brandId, productId);
+      const old = await this.db.productLocation.findUnique({
         where: {
           location: ACTIVE_LOCATION_WHERE,
           productId_locationId: { productId, locationId },
@@ -293,13 +289,12 @@ export class ProductCatalogService {
         trackInventory: dto.trackInventory,
         reorderLevel: dto.reorderLevel ?? '0.000',
       };
-      const row = await tx.productLocation.upsert({
+      const row = await this.db.productLocation.upsert({
         where: { productId_locationId: { productId, locationId } },
         create: { productId, locationId, ...values },
         update: values,
       });
       await this.audit.publishAudit(
-        tx,
         ProductLocationUpdated,
         { productId, locationId },
         product.brandId,
@@ -340,11 +335,8 @@ export class ProductCatalogService {
    * Internal use is recorded by write-offs, which need stock tracking. Tracking is not
    * switched on implicitly: it cannot be turned off again and would start from zero stock.
    */
-  private async assertTrackedAtEveryLocation(
-    productId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    const untracked = await tx.productLocation.findMany({
+  private async assertTrackedAtEveryLocation(productId: string): Promise<void> {
+    const untracked = await this.db.productLocation.findMany({
       where: {
         productId,
         trackInventory: false,

@@ -1,3 +1,4 @@
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { LocationHours } from '../interfaces/location-hours.interface.js';
 import { LocationHoursService } from './location-hours.service.js';
 
@@ -25,7 +26,7 @@ describe('LocationHoursService', () => {
     ],
   };
   const service = Object.assign(
-    new LocationHoursService({} as never, {} as never, {} as never),
+    new LocationHoursService(testDb(), {} as never, {} as never),
     { read: async () => hours },
   );
 

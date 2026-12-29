@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import {
   ClientBotConversation,
   ClientBotConversationStatus,
-  Prisma,
 } from '@prisma/client';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { ClientBotAnswer } from '../../client-bot/interfaces/client-bot-answer.interface.js';
@@ -102,8 +101,12 @@ export class ClientConversations {
   /**
    * Passes the last words of the client on, into the open conversation or a new one, and tells the client so. False:
    * nobody of the salon will answer. `at`: the location the words are about, also one closed for new visits here.
+   * `isSaid`: the client has just read that, only the team may hear again.
    */
-  async ask(step: DraftStep, at?: string): Promise<boolean> {
+  async ask(
+    step: DraftStep,
+    { at, isSaid = false }: { at?: string; isSaid?: boolean } = {},
+  ): Promise<boolean> {
     const { chat, isTest, now } = step;
     const places = await this.places.listed(chat.bot.brandId);
     const placeId = at ?? chosenPlace(places, chat.locationId)?.id ?? null;
@@ -125,10 +128,11 @@ export class ClientConversations {
       }
       const conversation = await this.pass(chat, locationId, now);
       if (!conversation) return this.refuse(step);
-      await this.answer(
-        step,
-        passedAnswer(await this.passed(conversation.locationId, now)),
-      );
+      if (!isSaid)
+        await this.answer(
+          step,
+          passedAnswer(await this.passed(conversation.locationId, now)),
+        );
     }
     await this.chats.forgetQuestion(chat.id);
     return true;
@@ -162,16 +166,16 @@ export class ClientConversations {
     const changed = await this.store.change(
       open.id,
       (state, schedule) => afterClientWords(state, schedule, now),
-      async (tx, conversation) => {
+      async (conversation) => {
         if (conversation.status === HUMAN)
-          await this.notices.tellLeader(conversation, chat, now, tx);
+          await this.notices.tellLeader(conversation, chat, now);
         if (conversation.status !== WAITING) return;
         // The lead has just ended: the rest of the team has not heard of this wait.
         if (!conversation.remindedAt)
-          await this.notices.tellTeam(conversation, chat, false, tx);
+          await this.notices.tellTeam(conversation, chat, false);
         // These words are for the bot anyway, the earlier ones were for the person.
         if (conversation.waitingSince! < now)
-          await this.words.giveBack(conversation, now, tx);
+          await this.words.giveBack(conversation, now);
       },
     );
     const current = changed ?? (await this.store.find(open.id));
@@ -195,15 +199,12 @@ export class ClientConversations {
     locationId: string,
     now: Date,
   ): Promise<ClientBotConversation | null> {
-    const guest = await this.phones.guestOf(chat.id, undefined, now);
-    const tellTeam = (
-      tx: Prisma.TransactionClient,
-      conversation: ClientBotConversation,
-    ) =>
+    const guest = await this.phones.guestOf(chat.id, now);
+    const tellTeam = (conversation: ClientBotConversation) =>
       conversation.status === WAITING
-        ? this.notices.tellTeam(conversation, chat, false, tx)
+        ? this.notices.tellTeam(conversation, chat, false)
         : conversation.status === HUMAN
-          ? this.notices.tellLeader(conversation, chat, now, tx)
+          ? this.notices.tellLeader(conversation, chat, now)
           : Promise.resolve();
     for (let attempt = 1; attempt <= CHANGE_ATTEMPTS; attempt++) {
       const open = await this.store.findOpen(chat.id);
@@ -244,7 +245,7 @@ export class ClientConversations {
     )
       return false;
     if (await this.store.findOpen(chat.id)) return true;
-    const guest = await this.phones.guestOf(chat.id, undefined, now);
+    const guest = await this.phones.guestOf(chat.id, now);
     return !!guest || !(await this.store.isGuestLimit(chat.bot.brandId, now));
   }
 

@@ -435,7 +435,7 @@ The booking itself is not changed by either.
 ```ts
 clientBotScreens.register(kind, builder); // the screen of a message by its row, built right before sending
 clientBotHandlers.register(handler); // events of a person: presses and texts of its own
-clientBotMessages.create(draft, tx): Promise<ClientBotMessage | null>; // null: a repeated dedupeKey
+clientBotMessages.create(draft): Promise<ClientBotMessage | null>; // null: a repeated dedupeKey
 clientBotMessages.deliver(id): Promise<void>; // now, after the commit; the job of the queue is the safety net
 ```
 

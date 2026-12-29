@@ -9,6 +9,10 @@ import {
   StaffEarningType,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { bookingWithItemsInclude } from '../src/modules/bookings/constants/booking-with-items.include.js';
 import { BookingReadService } from '../src/modules/bookings/services/read/booking-read.service.js';
@@ -122,22 +126,25 @@ describe.skipIf(!url)('Pay for a group session on PostgreSQL', () => {
     const inTest = Object.create(tx, {
       $transaction: {
         value: (run: (client: Prisma.TransactionClient) => unknown) => run(tx),
+        // `testDb` puts its own one over it.
+        configurable: true,
       },
     }) as Prisma.TransactionClient;
     const compensation = new StaffCompensationService(
-      inTest as never,
+      testDb(inTest),
       {} as never,
       {} as never,
       {} as never,
       {} as never,
     );
-    const placement = new EarningPlacementPolicy();
+    const placement = new EarningPlacementPolicy(testDb(db));
     const payroll = new PayrollFacade(
       new StaffEarningSyncService(
         compensation,
         new CommissionTargetCalculator(new EarningCalculator()),
         placement,
-        new StaffEarningWriterService(inTest as never),
+        new StaffEarningWriterService(testDb(inTest)),
+        testDb(db),
       ),
       {} as never,
       placement,
@@ -147,9 +154,9 @@ describe.skipIf(!url)('Pay for a group session on PostgreSQL', () => {
     const reads: Pick<
       BookingReadService,
       'findIncludingDeleted' | 'sessionAttendance'
-    > = new BookingReadService(inTest as never);
+    > = new BookingReadService(testDb(inTest));
     return new PayrollSourceSyncService(
-      inTest as never,
+      testDb(inTest),
       reads as never,
       { soldLines: async () => null } as never,
       {} as never,
@@ -164,7 +171,7 @@ describe.skipIf(!url)('Pay for a group session on PostgreSQL', () => {
       } as never,
       payroll,
       {} as never,
-      new GroupSessionsFacade(inTest as never, {} as never, {} as never),
+      new GroupSessionsFacade(testDb(inTest), {} as never, {} as never),
     );
   }
 
@@ -322,10 +329,12 @@ describe.skipIf(!url)('Pay for a group session on PostgreSQL', () => {
         include: bookingWithItemsInclude,
       });
 
-      const differences = await sync.differencesOfDraft(tx, {
-        ...stored,
-        status: BookingStatus.CANCELLED,
-      });
+      const differences = await inTransaction(tx, () =>
+        sync.differencesOfDraft({
+          ...stored,
+          status: BookingStatus.CANCELLED,
+        }),
+      );
 
       expect(
         differences.map(({ type, delta }) => [type, delta.toFixed(2)]),

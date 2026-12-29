@@ -4,7 +4,6 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -65,11 +64,10 @@ export class LocationHoursService {
     private readonly publisher: DomainEventPublisher,
   ) {}
 
-  /** From the cache; with `tx` straight from the database, for a check under locks. */
-  read(locationId: string, tx?: Prisma.TransactionClient): Promise<LocationHours> {
-    if (tx) return this.load(locationId, tx);
+  /** From the cache; inside a transaction straight from the database, for a check under locks. */
+  read(locationId: string): Promise<LocationHours> {
     return this.cache.getOrLoad(LOCATION_HOURS_CACHE, { locationId }, () =>
-      this.load(locationId, this.db),
+      this.load(locationId),
     );
   }
 
@@ -102,9 +100,8 @@ export class LocationHoursService {
     locationId: string,
     from: string,
     to: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<string[]> {
-    const hours = await this.read(locationId, tx);
+    const hours = await this.read(locationId);
     return hoursByDate(hours, from, to)
       .filter((item) => item.closed)
       .map((item) => item.date);
@@ -129,7 +126,10 @@ export class LocationHoursService {
       this.db.locationHoursOverride.findMany({
         where: {
           locationId: { in: ids },
-          OR: [{ dateTo: null }, { dateTo: { gte: TimeUtils.dateOnly(minDate(todayByLocation)) } }],
+          OR: [
+            { dateTo: null },
+            { dateTo: { gte: TimeUtils.dateOnly(minDate(todayByLocation)) } },
+          ],
         },
         include: OVERRIDE_INCLUDE,
       }),
@@ -150,14 +150,20 @@ export class LocationHoursService {
   }
 
   /** The hours after one edit, checked as the save would check it; nothing is written. */
-  async draft(locationId: string, change: HoursChangeInput): Promise<LocationHours> {
+  async draft(
+    locationId: string,
+    change: HoursChangeInput,
+  ): Promise<LocationHours> {
     const location = await this.db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { timezone: true },
     });
     if (!location) throw new NotFoundException('Location not found');
-    const hours = await this.load(locationId, this.db);
-    return applyHoursChange(hours, this.checkChange(hours, change, location.timezone));
+    const hours = await this.load(locationId);
+    return applyHoursChange(
+      hours,
+      this.checkChange(hours, change, location.timezone),
+    );
   }
 
   async replaceWeek(
@@ -166,21 +172,21 @@ export class LocationHoursService {
     actor: AuditActor,
   ): Promise<LocationHours> {
     const week = hoursDaysFromInput(input);
-    await this.write('location-hours.week', locationId, async (tx, location) => {
-      const before = await tx.locationHoursDay.findMany({
+    await this.write('location-hours.week', locationId, async (location) => {
+      const before = await this.db.locationHoursDay.findMany({
         where: { locationId },
         select: DAY_SELECT,
         orderBy: { weekday: 'asc' },
       });
-      await tx.locationHoursDay.deleteMany({ where: { locationId } });
-      await tx.locationHoursDay.createMany({
+      await this.db.locationHoursDay.deleteMany({ where: { locationId } });
+      await this.db.locationHoursDay.createMany({
         data: week.map((day) => ({ locationId, ...day })),
       });
-      await this.publish(tx, locationId, location, actor, {
+      await this.publish(locationId, location, actor, {
         week: { before: auditHoursDays(before), after: auditHoursDays(week) },
       });
     });
-    return this.load(locationId, this.db);
+    return this.load(locationId);
   }
 
   async createOverride(
@@ -191,15 +197,15 @@ export class LocationHoursService {
     const row = await this.write(
       'location-hours.override-create',
       locationId,
-      async (tx, location) => {
+      async (location) => {
         const today = TimeUtils.zonedDateStr(new Date(), location.timezone);
         const override = hoursOverrideFromInput(input, today);
-        assertOverrideRoom(await this.countUpcoming(tx, locationId, today));
-        const created = await tx.locationHoursOverride.create({
+        assertOverrideRoom(await this.countUpcoming(locationId, today));
+        const created = await this.db.locationHoursOverride.create({
           data: { locationId, ...this.overrideData(override) },
           include: OVERRIDE_INCLUDE,
         });
-        await this.publish(tx, locationId, location, actor, {
+        await this.publish(locationId, location, actor, {
           override: { before: null, after: auditHoursOverride(override) },
         });
         return created;
@@ -217,20 +223,24 @@ export class LocationHoursService {
     const row = await this.write(
       'location-hours.override-update',
       locationId,
-      async (tx, location) => {
+      async (location) => {
         const today = TimeUtils.zonedDateStr(new Date(), location.timezone);
-        const before = toOverride(await this.findOverride(tx, locationId, overrideId));
+        const before = toOverride(
+          await this.findOverride(locationId, overrideId),
+        );
         const override = hoursOverrideFromInput(input, today);
         assertOverrideRoom(
-          await this.countUpcoming(tx, locationId, today, overrideId),
+          await this.countUpcoming(locationId, today, overrideId),
         );
-        await tx.locationHoursOverrideDay.deleteMany({ where: { overrideId } });
-        const updated = await tx.locationHoursOverride.update({
+        await this.db.locationHoursOverrideDay.deleteMany({
+          where: { overrideId },
+        });
+        const updated = await this.db.locationHoursOverride.update({
           where: { id: overrideId },
           data: this.overrideData(override),
           include: OVERRIDE_INCLUDE,
         });
-        await this.publish(tx, locationId, location, actor, {
+        await this.publish(locationId, location, actor, {
           override: {
             before: auditHoursOverride(before),
             after: auditHoursOverride(override),
@@ -250,10 +260,14 @@ export class LocationHoursService {
     await this.write(
       'location-hours.override-delete',
       locationId,
-      async (tx, location) => {
-        const before = toOverride(await this.findOverride(tx, locationId, overrideId));
-        await tx.locationHoursOverride.delete({ where: { id: overrideId } });
-        await this.publish(tx, locationId, location, actor, {
+      async (location) => {
+        const before = toOverride(
+          await this.findOverride(locationId, overrideId),
+        );
+        await this.db.locationHoursOverride.delete({
+          where: { id: overrideId },
+        });
+        await this.publish(locationId, location, actor, {
           override: { before: auditHoursOverride(before), after: null },
         });
       },
@@ -264,18 +278,19 @@ export class LocationHoursService {
   private async write<T>(
     label: string,
     locationId: string,
-    body: (tx: Prisma.TransactionClient, location: LockedLocation) => Promise<T>,
+    body: (location: LockedLocation) => Promise<T>,
   ): Promise<T> {
-    const result = await withTransactionRetry(label, () =>
-      this.db.$transaction(async (tx) => {
-        const rows = await tx.$queryRaw<LockedLocation[]>`
+    const result = await this.db.$transaction(
+      async () => {
+        const rows = await this.db.$queryRaw<LockedLocation[]>`
           SELECT "brandId", "timezone" FROM "Location"
           WHERE "id" = ${locationId} AND "deletedAt" IS NULL
           FOR UPDATE
         `;
         if (!rows.length) throw new NotFoundException('Location not found');
-        return body(tx, rows[0]);
-      }),
+        return body(rows[0]);
+      },
+      { retryLabel: label },
     );
     await this.cache.invalidate(CacheDependency.locationHours(locationId));
     return result;
@@ -294,7 +309,9 @@ export class LocationHoursService {
     const today = TimeUtils.zonedDateStr(new Date(), timezone);
     const { id, ...input } = change.override;
     if (id) this.assertKnown(hours, id);
-    return { override: { ...hoursOverrideFromInput(input, today), ...(id && { id }) } };
+    return {
+      override: { ...hoursOverrideFromInput(input, today), ...(id && { id }) },
+    };
   }
 
   private assertKnown(hours: LocationHours, overrideId: string): void {
@@ -306,11 +323,10 @@ export class LocationHoursService {
   }
 
   private async findOverride(
-    tx: Prisma.TransactionClient,
     locationId: string,
     overrideId: string,
   ): Promise<OverrideRow> {
-    const row = await tx.locationHoursOverride.findFirst({
+    const row = await this.db.locationHoursOverride.findFirst({
       where: { id: overrideId, locationId },
       include: OVERRIDE_INCLUDE,
     });
@@ -323,12 +339,11 @@ export class LocationHoursService {
   }
 
   private countUpcoming(
-    tx: Prisma.TransactionClient,
     locationId: string,
     today: string,
     exceptId?: string,
   ): Promise<number> {
-    return tx.locationHoursOverride.count({
+    return this.db.locationHoursOverride.count({
       where: {
         locationId,
         ...(exceptId && { id: { not: exceptId } }),
@@ -347,13 +362,12 @@ export class LocationHoursService {
   }
 
   private async publish(
-    tx: Prisma.TransactionClient,
     locationId: string,
     location: LockedLocation,
     actor: AuditActor,
     payload: LocationHoursUpdatedPayload,
   ): Promise<void> {
-    await this.publisher.publish(tx, LocationHoursUpdated, {
+    await this.publisher.publish(LocationHoursUpdated, {
       brandId: location.brandId,
       locationId,
       actor,
@@ -369,17 +383,14 @@ export class LocationHoursService {
     });
   }
 
-  private async load(
-    locationId: string,
-    client: Prisma.TransactionClient,
-  ): Promise<LocationHours> {
+  private async load(locationId: string): Promise<LocationHours> {
     const [week, overrides] = await Promise.all([
-      client.locationHoursDay.findMany({
+      this.db.locationHoursDay.findMany({
         where: { locationId },
         select: DAY_SELECT,
         orderBy: { weekday: 'asc' },
       }),
-      client.locationHoursOverride.findMany({
+      this.db.locationHoursOverride.findMany({
         where: { locationId },
         include: OVERRIDE_INCLUDE,
         orderBy: [{ dateFrom: 'asc' }, { createdAt: 'asc' }],

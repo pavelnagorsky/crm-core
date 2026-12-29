@@ -58,14 +58,8 @@ describe('SubscriptionMoneyService', () => {
           m.clock.now,
         ),
       toPro: () =>
-        m.subscriptions.withLock('brand-1', (locked, tx) =>
-          m.plans.changePlan(
-            locked,
-            withoutPrices(PRO),
-            admin,
-            tx,
-            m.clock.now,
-          ),
+        m.subscriptions.withLock('brand-1', (locked) =>
+          m.plans.changePlan(locked, withoutPrices(PRO), admin, m.clock.now),
         ),
       paid: async () =>
         (await m.money.paidUntil([m.current()])).get('brand-1') ?? null,

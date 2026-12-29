@@ -1,4 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { TelegramCardStatus } from '@prisma/client';
 import { TelegramCardKind } from '../enums/telegram-card-kind.enum.js';
 import { TelegramCardDraft } from '../interfaces/telegram-card-draft.interface.js';
@@ -47,7 +51,7 @@ function setup({ enabled = true, live = true } = {}) {
   const outbox = { sendDraft: vi.fn() };
   const queue = { send: vi.fn() };
   const service = new TelegramCardsService(
-    db as never,
+    testDb(db),
     { enabled } as never,
     new TelegramCardBuilders(),
     links as never,
@@ -93,10 +97,9 @@ describe('TelegramCardsService: opened cards', () => {
       id: expect.any(String) as string,
       messageId: 7,
     });
-    expect(queue.send).toHaveBeenCalledExactlyOnceWith(
-      [{ data: { cardId: 'opened' }, startAfter: SEND_AT }],
-      db,
-    );
+    expect(queue.send).toHaveBeenCalledExactlyOnceWith([
+      { data: { cardId: 'opened' }, startAfter: SEND_AT },
+    ]);
   });
 
   it('comes as a new message without a place and when the message holds a sent card', async () => {
@@ -177,7 +180,7 @@ describe('TelegramCardsService', () => {
   it('creates rows with their jobs in one transaction, in the order of the keys', async () => {
     const { service, db, queue } = setup();
     await expect(
-      service.create([draft('b'), draft('a')], db as never),
+      inTransaction(db, () => service.create([draft('b'), draft('a')])),
     ).resolves.toBe(2);
     expect(db.telegramCard.createManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -185,37 +188,35 @@ describe('TelegramCardsService', () => {
         skipDuplicates: true,
       }),
     );
-    expect(queue.send).toHaveBeenCalledExactlyOnceWith(
-      [
-        { data: { cardId: 'card-0' }, startAfter: SEND_AT },
-        { data: { cardId: 'card-1' }, startAfter: SEND_AT },
-      ],
-      db,
-    );
+    expect(queue.send).toHaveBeenCalledExactlyOnceWith([
+      { data: { cardId: 'card-0' }, startAfter: SEND_AT },
+      { data: { cardId: 'card-1' }, startAfter: SEND_AT },
+    ]);
   });
 
   it('counts only new cards: a repeated key makes neither a row nor a job', async () => {
     const { service, db, queue } = setup();
     db.telegramCard.createManyAndReturn.mockResolvedValue([]);
-    await expect(service.create([draft('a')], db as never)).resolves.toBe(0);
-    expect(queue.send).toHaveBeenCalledWith([], db);
+    await expect(
+      inTransaction(db, () => service.create([draft('a')])),
+    ).resolves.toBe(0);
+    expect(queue.send).toHaveBeenCalledWith([]);
   });
 
   it('skips a link disconnected meanwhile instead of failing the owner', async () => {
     const { service, db } = setup();
     await expect(
-      service.create([draft('a', 'gone')], db as never),
+      inTransaction(db, () => service.create([draft('a', 'gone')])),
     ).resolves.toBe(0);
     expect(db.telegramCard.createManyAndReturn).not.toHaveBeenCalled();
   });
 
   it('queues the open cards of a booking', async () => {
     const { service, db, queue } = setup();
-    await service.refreshBooking('booking-1', db as never);
-    expect(queue.send).toHaveBeenCalledExactlyOnceWith(
-      [{ data: { cardId: 'card-1' }, startAfter: SEND_AT }],
-      db,
-    );
+    await inTransaction(db, () => service.refreshBooking('booking-1'));
+    expect(queue.send).toHaveBeenCalledExactlyOnceWith([
+      { data: { cardId: 'card-1' }, startAfter: SEND_AT },
+    ]);
   });
 
   it('gives the own card and draws it again by force', async () => {
@@ -245,8 +246,10 @@ describe('TelegramCardsService', () => {
   it('does nothing while the feature is off', async () => {
     const { service, db, queue } = setup({ enabled: false });
     await expect(service.liveLinks(['user-1'])).resolves.toEqual(new Map());
-    await expect(service.create([draft('a')], db as never)).resolves.toBe(0);
-    await service.refreshBooking('booking-1', db as never);
+    await expect(
+      inTransaction(db, () => service.create([draft('a')])),
+    ).resolves.toBe(0);
+    await inTransaction(db, () => service.refreshBooking('booking-1'));
     await expect(service.findOwn('card-1', 'user-1')).resolves.toBeNull();
     expect(queue.send).not.toHaveBeenCalled();
   });

@@ -30,13 +30,15 @@ export class PayrollConvergenceService {
     const differences: CommissionSyncDifference[] = [];
     for (let i = 0; i < sources.length; i += PARALLEL)
       for (const found of await Promise.all(
-        sources.slice(i, i + PARALLEL).map(({ id, isVisit }) =>
-          this.db.$transaction((tx) =>
-            isVisit
-              ? this.sync.differencesOfBooking(tx, id)
-              : this.sync.differencesOfOrder(tx, id),
+        sources
+          .slice(i, i + PARALLEL)
+          .map(({ id, isVisit }) =>
+            this.db.$transaction(() =>
+              isVisit
+                ? this.sync.differencesOfBooking(id)
+                : this.sync.differencesOfOrder(id),
+            ),
           ),
-        ),
       ))
         differences.push(...found);
     return differences;

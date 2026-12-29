@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -57,12 +57,8 @@ export class AiAllowanceService {
   }
 
   /** Requests counted in a period of the business. */
-  async used(
-    { brandId, feature }: AiScope,
-    period: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<number> {
-    const row = await tx.aiAllowanceUse.findUnique({
+  async used({ brandId, feature }: AiScope, period: string): Promise<number> {
+    const row = await this.db.aiAllowanceUse.findUnique({
       where: { brandId_feature_period: { brandId, feature, period } },
       select: { used: true },
     });
@@ -88,7 +84,6 @@ export class AiAllowanceService {
     person: Person,
     scope: AiScope<PlanAiFeature>,
     { free }: { free: boolean },
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<string | null> {
     const { brandId, feature } = scope;
@@ -97,22 +92,18 @@ export class AiAllowanceService {
     const access = await this.billing.aiAccess(brandId, feature, now);
     if (!access.on) throw aiOff(brandId);
     const { hasPaid } = access;
-    if (await this.spending.isOver(feature, { hasPaid }, tx, now))
+    if (await this.spending.isOver(feature, { hasPaid }, now))
       throw new AppException(ErrorCode.AI_PAUSED, HttpStatus.TOO_MANY_REQUESTS);
     if (free) return null;
     const { period, limit, renewsOn } = access;
-    const used = await this.takeOne(scope, period, limit, tx);
+    const used = await this.takeOne(scope, period, limit);
     if (used === null)
       throw new AppException(
         ErrorCode.AI_ALLOWANCE_OVER,
         HttpStatus.PAYMENT_REQUIRED,
         { brandId, limit, renewsOn },
       );
-    await this.notices.requestsUsed(
-      scope,
-      { used, limit, period, renewsOn },
-      tx,
-    );
+    await this.notices.requestsUsed(scope, { used, limit, period, renewsOn });
     return period;
   }
 
@@ -121,13 +112,13 @@ export class AiAllowanceService {
     { brandId, feature }: AiScope,
     period: string,
     limit: number,
-    tx: Prisma.TransactionClient,
   ): Promise<number | null> {
-    await tx.aiAllowanceUse.createMany({
+    requireTransaction();
+    await this.db.aiAllowanceUse.createMany({
       data: [{ brandId, feature, period }],
       skipDuplicates: true,
     });
-    const [use] = await tx.aiAllowanceUse.updateManyAndReturn({
+    const [use] = await this.db.aiAllowanceUse.updateManyAndReturn({
       where: { brandId, feature, period, used: { lt: limit } },
       data: { used: { increment: 1 } },
       select: { used: true },
@@ -140,24 +131,21 @@ export class AiAllowanceService {
     { brandId, feature }: AiScope,
     period: string,
     count: number,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
+    requireTransaction();
     const where = { brandId, feature, period };
-    const { count: taken } = await tx.aiAllowanceUse.updateMany({
+    const { count: taken } = await this.db.aiAllowanceUse.updateMany({
       where: { ...where, used: { gte: count } },
       data: { used: { decrement: count } },
     });
     if (!taken)
-      await tx.aiAllowanceUse.updateMany({ where, data: { used: 0 } });
+      await this.db.aiAllowanceUse.updateMany({ where, data: { used: 0 } });
   }
 
   /** The request gave nothing. The caller makes sure it is given back once. */
-  async release(
-    { brandId, feature }: AiScope,
-    period: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await tx.aiAllowanceUse.updateMany({
+  async release({ brandId, feature }: AiScope, period: string): Promise<void> {
+    requireTransaction();
+    await this.db.aiAllowanceUse.updateMany({
       where: { brandId, feature, period, used: { gt: 0 } },
       data: { used: { decrement: 1 } },
     });

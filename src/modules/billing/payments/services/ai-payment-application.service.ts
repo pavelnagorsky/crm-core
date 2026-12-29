@@ -3,10 +3,11 @@ import {
   AiAddonPaymentKind,
   AiFeature,
   BillingPeriod,
-  Prisma,
   SubscriptionEventType,
   SubscriptionPayment,
 } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
@@ -29,8 +30,6 @@ import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.in
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { PaymentRequestService } from './payment-request.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 const FEATURE = AiFeature.CLIENT_BOOKING;
 
 /**
@@ -44,16 +43,16 @@ export class AiPaymentApplicationService {
     private readonly requests: PaymentRequestService,
     private readonly events: SubscriptionEventService,
     private readonly publisher: DomainEventPublisher,
+    private readonly db: DatabaseService,
   ) {}
 
   /** What the terms mean for this business now, without writing. The payment itself goes through the same. */
   async project(
     subscription: SubscriptionWithPlan,
     bought: AiPaymentTerms,
-    tx: Tx,
     now: Date,
   ): Promise<AiPaymentProjection> {
-    const terms = await this.addons.termsOf(subscription, FEATURE, tx, now);
+    const terms = await this.addons.termsOf(subscription, FEATURE, now);
     return {
       months:
         bought.kind === AiAddonPaymentKind.UPGRADE
@@ -74,12 +73,11 @@ export class AiPaymentApplicationService {
       AdminAiPaymentInput,
       'kind' | 'dialogs' | 'billingPeriod' | 'paidAt'
     >,
-    tx: Tx,
     now: Date,
   ): Promise<AiPaymentTerms> {
     if (kind !== AiAddonPaymentKind.UPGRADE)
       return { kind, dialogs, billingPeriod, monthIds: [], paidAt };
-    const terms = await this.addons.termsOf(subscription, FEATURE, tx, now);
+    const terms = await this.addons.termsOf(subscription, FEATURE, now);
     const months = AiPackQuoteCalculator.upgradable(terms, dialogs, now);
     return {
       kind,
@@ -94,22 +92,22 @@ export class AiPaymentApplicationService {
     subscription: SubscriptionWithPlan,
     { terms: bought, persist }: AiPaymentToApply,
     actor: BillingActor,
-    tx: Tx,
     now: Date,
   ): Promise<SubscriptionPayment> {
-    const { months } = await this.project(subscription, bought, tx, now);
+    requireTransaction();
+    const { months } = await this.project(subscription, bought, now);
     const payment = await persist({
       periodStart: months[0].startsAt,
       periodEnd: months.at(-1)!.endsAt,
     });
     if (bought.kind === AiAddonPaymentKind.UPGRADE)
       // The dates and what is used stay: 150 of 150 becomes 150 of 500.
-      await tx.aiAddonPeriod.updateMany({
+      await this.db.aiAddonPeriod.updateMany({
         where: { id: { in: bought.monthIds } },
         data: { dialogs: bought.dialogs },
       });
     else
-      await tx.aiAddonPeriod.createMany({
+      await this.db.aiAddonPeriod.createMany({
         data: months.map(({ startsAt, endsAt }) => ({
           startsAt,
           endsAt,
@@ -125,7 +123,6 @@ export class AiPaymentApplicationService {
       AI_FEATURES[FEATURE].purpose,
       actor,
       'paid_otherwise',
-      tx,
     );
     await this.events.record(
       subscription,
@@ -137,9 +134,8 @@ export class AiPaymentApplicationService {
         periodStart: payment.periodStart,
         periodEnd: payment.periodEnd,
       },
-      tx,
     );
-    await this.publisher.publish(tx, SubscriptionPaymentReceived, {
+    await this.publisher.publish(SubscriptionPaymentReceived, {
       brandId: subscription.brandId,
       actor: BillingActors.audit(actor),
       subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },

@@ -49,7 +49,7 @@ export class DialogWords {
     isTest,
     now,
   }: ClientBotTurn): Promise<boolean> {
-    const guest = await this.phones.guestOf(chat.id, undefined, now);
+    const guest = await this.phones.guestOf(chat.id, now);
     return this.registry.acceptsDialogs(chat.bot.brandId, {
       isGuest: !guest,
       isTest,

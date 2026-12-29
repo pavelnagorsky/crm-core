@@ -1,6 +1,7 @@
 import { InventoryMovementType, Prisma, ProductUnit } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { PassThrough } from 'stream';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -37,11 +38,7 @@ function setup() {
   const locale = new LocaleService();
   locale.onModuleInit();
   return {
-    service: new InventoryReportService(
-      db as never,
-      locations as never,
-      locale,
-    ),
+    service: new InventoryReportService(testDb(db), locations as never, locale),
     db,
     locations,
   };

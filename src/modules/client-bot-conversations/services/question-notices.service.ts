@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ClientBotConversation, Prisma } from '@prisma/client';
+import { ClientBotConversation } from '@prisma/client';
 import { textStart } from '../../../shared/utils/text-start.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { ClientBotChatWithBot } from '../../client-bot/interfaces/client-bot-chat-with-bot.type.js';
@@ -11,8 +11,6 @@ import { TelegramCardsService } from '../../telegram/services/telegram-cards.ser
 import { ClientQuestionAsked } from '../events/client-conversation.events.js';
 import { personName } from '../rules/person-name.js';
 import { ReplyPrompts } from './reply-prompts.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /** Of a notification in the bell. */
 const TEXT_LENGTH = 200;
@@ -32,9 +30,8 @@ export class QuestionNotices {
     conversation: ClientBotConversation,
     chat: ClientBotChatWithBot,
     isReminder: boolean,
-    tx: Tx,
   ): Promise<void> {
-    await this.publish(conversation, chat, { isReminder, leaderId: null }, tx);
+    await this.publish(conversation, chat, { isReminder, leaderId: null });
   }
 
   /**
@@ -45,48 +42,40 @@ export class QuestionNotices {
     conversation: ClientBotConversation,
     chat: ClientBotChatWithBot,
     now: Date,
-    tx: Tx,
   ): Promise<void> {
     const { id, version, staffUserId, locationId } = conversation;
-    const linkId =
-      staffUserId && (await this.prompts.linkOf(id, staffUserId, tx));
+    const linkId = staffUserId && (await this.prompts.linkOf(id, staffUserId));
     if (!linkId) {
-      await this.publish(
-        conversation,
-        chat,
-        { isReminder: false, leaderId: staffUserId },
-        tx,
-      );
+      await this.publish(conversation, chat, {
+        isReminder: false,
+        leaderId: staffUserId,
+      });
       return;
     }
-    await this.cards.create(
-      [
-        {
-          linkId,
-          kind: TelegramCardKind.CLIENT_QUESTION,
-          dedupeKey: `${linkId}:question:${id}:${version}`,
-          brandId: chat.bot.brandId,
-          locationId,
-          bookingId: null,
-          sourceId: id,
-          payload: {},
-          silent: false,
-          sendAt: now,
-          expiresAt: null,
-        },
-      ],
-      tx,
-    );
+    await this.cards.create([
+      {
+        linkId,
+        kind: TelegramCardKind.CLIENT_QUESTION,
+        dedupeKey: `${linkId}:question:${id}:${version}`,
+        brandId: chat.bot.brandId,
+        locationId,
+        bookingId: null,
+        sourceId: id,
+        payload: {},
+        silent: false,
+        sendAt: now,
+        expiresAt: null,
+      },
+    ]);
   }
 
   private async publish(
     { id: conversationId, locationId }: ClientBotConversation,
     { id: chatId, name, bot }: ClientBotChatWithBot,
     whom: { isReminder: boolean; leaderId: string | null },
-    tx: Tx,
   ): Promise<void> {
-    const text = await this.words.lastText(chatId, tx);
-    await this.publisher.publish(tx, ClientQuestionAsked, {
+    const text = await this.words.lastText(chatId);
+    await this.publisher.publish(ClientQuestionAsked, {
       brandId: bot.brandId,
       locationId,
       actor: whom.isReminder

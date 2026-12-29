@@ -1,4 +1,5 @@
 import { AiFeature, Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { SlidingWindowStore } from '../../../shared/rate-limit/interfaces/sliding-window-store.interface.js';
 import { AiAllowanceService } from '../../ai-allowance/services/ai-allowance.service.js';
@@ -74,7 +75,7 @@ function setup(
   };
   const assertOpenBrand = vi.fn().mockResolvedValue(undefined);
   const service = new AssistantAskService(
-    db,
+    testDb(db),
     { assertOpenBrand } as unknown as AssistantContextService,
     allowance as unknown as AiAllowanceService,
     {
@@ -131,10 +132,9 @@ describe('ask', () => {
       user,
       { brandId: 'b', feature: AiFeature.TEAM_ASSISTANT },
       { free: false },
-      expect.anything(),
       NOW,
     );
-    expect(run.send).toHaveBeenCalledWith('r', expect.anything());
+    expect(run.send).toHaveBeenCalledWith('r');
   });
 
   it('takes the place among the questions of the person before the allowance', async () => {
@@ -186,11 +186,7 @@ describe('ask', () => {
         where: { id: 'r0', nextIsFree: true },
         data: { nextIsFree: false },
       });
-      expect(run.choose).toHaveBeenCalledWith(
-        'r0',
-        'Дмитрий',
-        expect.anything(),
-      );
+      expect(run.choose).toHaveBeenCalledWith('r0', 'Дмитрий');
       expect(run.allowance.take.mock.calls[0][2]).toEqual({ free });
     },
   );
@@ -307,7 +303,7 @@ describe('words during an answer', () => {
       talkUntil: active.talkUntil,
     });
     expect(run.allowance.take).not.toHaveBeenCalled();
-    expect(run.send).toHaveBeenCalledWith('r', expect.anything());
+    expect(run.send).toHaveBeenCalledWith('r');
   });
 
   it('keeps the new words whole when there are too many', async () => {

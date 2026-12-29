@@ -48,10 +48,10 @@ export class ServicePriceChangesService {
   ): Promise<ServicePriceChangeDetailView> {
     const spec = parsePriceChangeSpec(dto);
     const result = await this.db.$transaction(
-      async (tx) => {
-        await this.lock.lock(tx, locationId);
-        await this.applier.applyDue(tx, locationId, now);
-        const preview = await this.previews.compute(locationId, spec, now, tx);
+      async () => {
+        await this.lock.lock(locationId);
+        await this.applier.applyDue(locationId, now);
+        const preview = await this.previews.compute(locationId, spec, now);
         const selected = selectPriceChangeRows(
           preview.groups,
           dto.selectedKeys,
@@ -81,7 +81,7 @@ export class ServicePriceChangesService {
             afterPrice: toDecimal(after),
           }),
         );
-        return this.writer.write(tx, {
+        return this.writer.write({
           locationId,
           catalog: PriceChangeCatalog.SERVICES,
           source: PriceChangeSource.RULE,
@@ -144,12 +144,7 @@ export class ServicePriceChangesService {
       actor,
       now,
     );
-    const detail = await this.reads.findDetail(
-      locationId,
-      changeId,
-      this.db,
-      currents,
-    );
+    const detail = await this.reads.findDetail(locationId, changeId, currents);
     return {
       detail,
       restoredCount,

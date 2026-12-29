@@ -1,8 +1,12 @@
 import { BrandCounterKind, Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { BrandCounterService } from './brand-counter.service.js';
 
 describe('BrandCounterService', () => {
-  const service = new BrandCounterService();
+  const service = new BrandCounterService(testDb());
 
   function tx(value: number) {
     return { $queryRaw: vi.fn().mockResolvedValue([{ value }]) };
@@ -19,10 +23,8 @@ describe('BrandCounterService', () => {
   it('takes a brand number from its own counter row', async () => {
     const client = tx(9);
     await expect(
-      service.next(
-        client as never,
-        'brand-1',
-        BrandCounterKind.CERTIFICATE,
+      inTransaction(client, () =>
+        service.next('brand-1', BrandCounterKind.CERTIFICATE),
       ),
     ).resolves.toBe(9);
     const query = sql(client);
@@ -35,10 +37,8 @@ describe('BrandCounterService', () => {
   it('looks up the brand of a location in the counter upsert', async () => {
     const client = tx(12);
     await expect(
-      service.nextForLocation(
-        client as never,
-        'location-1',
-        BrandCounterKind.ORDER,
+      inTransaction(client, () =>
+        service.nextForLocation('location-1', BrandCounterKind.ORDER),
       ),
     ).resolves.toBe(12);
     const query = sql(client);

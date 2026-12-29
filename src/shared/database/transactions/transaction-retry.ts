@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { PostgresErrorCode } from '../errors/postgres-error-codes.js';
 import { PrismaErrorCode } from '../errors/prisma-error-codes.js';
+import { isInTransaction } from './transaction-context.js';
 
 /** Runs of a transaction at most: the first one and two retries. */
 export const TRANSACTION_ATTEMPTS = 3;
@@ -20,14 +21,15 @@ const logger = new Logger('TransactionRetry');
  *
  * Only for transactions whose callback does nothing outside the database: no HTTP, SMS, email,
  * queue or cache writes that a second run would repeat. State the callback keeps outside
- * itself must be set, not added to, on each run. Never wrap a call that runs in the caller's
- * `tx`: a rolled back transaction is retried only as a whole.
+ * itself must be set, not added to, on each run. Inside an open transaction it runs once: a rolled
+ * back transaction is retried only as a whole.
  */
 export async function withTransactionRetry<T>(
   label: string,
   transaction: () => Promise<T>,
   pause: (ms: number) => Promise<void> = sleep,
 ): Promise<T> {
+  if (isInTransaction()) return transaction();
   for (let attempt = 1; ; attempt++) {
     try {
       return await transaction();

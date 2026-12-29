@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { AiAddonService } from './addons/services/ai-addon.service.js';
@@ -57,9 +56,8 @@ export class BillingFacade {
     brandId: string,
     ownerUserId: string,
     origin: SubscriptionOrigin,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
-    return this.starts.start(brandId, ownerUserId, origin, tx);
+    return this.starts.start(brandId, ownerUserId, origin);
   }
 
   /**
@@ -70,12 +68,11 @@ export class BillingFacade {
     brandId: string,
     resource: UsageResource,
     count: () => Promise<number>,
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<void> {
-    const settings = await this.settings.read(tx);
+    const settings = await this.settings.read();
     if (!settings.enforcementEnabled) return;
-    const subscription = await this.subscriptions.lock(brandId, tx);
+    const subscription = await this.subscriptions.lock(brandId);
     if (!subscription) return;
     const limits = this.access.limits(
       { subscription, pendingPayment: null },
@@ -207,30 +204,27 @@ export class BillingFacade {
   addonTerms(
     brandId: string,
     feature: PaidAiFeature,
-    tx?: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<AiAddonTerms | null> {
-    return this.addons.terms(brandId, feature, tx, now);
+    return this.addons.terms(brandId, feature, now);
   }
 
   /** The same under the lock of the subscription: a payment confirmed at this moment waits. */
   lockAddonTerms(
     brandId: string,
     feature: PaidAiFeature,
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<AiAddonTerms | null> {
-    return this.addons.lockTerms(brandId, feature, tx, now);
+    return this.addons.lockTerms(brandId, feature, now);
   }
 
   /** The last dialogue of the trial is taken; the terms are of `lockAddonTerms` of the same transaction. */
   endAddonTrial(
     terms: AiAddonTerms,
     feature: PaidAiFeature,
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<void> {
-    return this.addons.endTrial(terms, feature, tx, now);
+    return this.addons.endTrial(terms, feature, now);
   }
 
   /** Booking setup and public booking creation (plan section 6.2). */
@@ -239,10 +233,7 @@ export class BillingFacade {
   }
 
   /** Brand deletion, inside its transaction (plan section 4.7). */
-  cancelOpenPayments(
-    brandId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    return this.requests.cancelOpenPayments(brandId, tx);
+  cancelOpenPayments(brandId: string): Promise<void> {
+    return this.requests.cancelOpenPayments(brandId);
   }
 }

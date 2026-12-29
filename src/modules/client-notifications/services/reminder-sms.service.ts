@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, SmsMessageKind } from '@prisma/client';
+import { SmsMessageKind } from '@prisma/client';
 import { SMS_DEFAULT_TEXTS } from '../constants/sms-default-texts.js';
 import { SmsBooking } from '../interfaces/sms-booking.interface.js';
 import { SmsReminderDue } from '../interfaces/sms-reminder-due.interface.js';
@@ -24,20 +24,19 @@ export class ReminderSmsService {
 
   /** False when nothing went because the connection is not ready. */
   async queue(
-    tx: Prisma.TransactionClient,
     booking: SmsBooking,
     due: readonly SmsReminderDue[],
   ): Promise<boolean> {
-    const connection = await this.connections.find(booking.locationId, tx);
+    const connection = await this.connections.find(booking.locationId);
     if (!connection) return false;
     const [profile, settings] = await Promise.all([
-      this.locations.profile(booking.locationId, tx),
-      this.settings.get(booking.locationId, tx),
+      this.locations.profile(booking.locationId),
+      this.settings.get(booking.locationId),
     ]);
     const template =
       settings.textReminder ?? SMS_DEFAULT_TEXTS[SmsMessageKind.REMINDER];
     const link = usesLink(template)
-      ? await this.shortLinks.url(booking.id, tx)
+      ? await this.shortLinks.url(booking.id)
       : '';
     for (const reminder of due)
       await this.outbox.enqueue(
@@ -52,7 +51,6 @@ export class ReminderSmsService {
           sendAt: reminder.sendAt,
           reminderKey: reminder.reminderKey,
         }),
-        tx,
       );
     return true;
   }

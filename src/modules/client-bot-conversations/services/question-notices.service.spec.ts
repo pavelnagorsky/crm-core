@@ -1,3 +1,4 @@
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { ClientQuestionAsked } from '../events/client-conversation.events.js';
 import { after, chat, conversation, led, NOON } from '../testing/fixtures.js';
@@ -19,9 +20,10 @@ function setup(linkId: string | null = null) {
 describe('QuestionNotices', () => {
   it('the team hears of a new question', async () => {
     const { notices, publisher, tx } = setup();
-    await notices.tellTeam(conversation(), chat(), false, tx);
+    await inTransaction(tx, () =>
+      notices.tellTeam(conversation(), chat(), false),
+    );
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      tx,
       ClientQuestionAsked,
       expect.objectContaining({
         locationId: 'loc',
@@ -39,32 +41,31 @@ describe('QuestionNotices', () => {
 
   it('a leader who answers from Telegram gets a card with a sound', async () => {
     const { notices, publisher, cards, tx } = setup('link');
-    await notices.tellLeader(
-      led({ version: 3, waitingSince: after(5) }),
-      chat(),
-      NOON,
-      tx,
+    await inTransaction(tx, () =>
+      notices.tellLeader(
+        led({ version: 3, waitingSince: after(5) }),
+        chat(),
+        NOON,
+      ),
     );
-    expect(cards.create).toHaveBeenCalledWith(
-      [
-        expect.objectContaining({
-          linkId: 'link',
-          kind: TelegramCardKind.CLIENT_QUESTION,
-          dedupeKey: 'link:question:conversation:3',
-          silent: false,
-        }),
-      ],
-      tx,
-    );
+    expect(cards.create).toHaveBeenCalledWith([
+      expect.objectContaining({
+        linkId: 'link',
+        kind: TelegramCardKind.CLIENT_QUESTION,
+        dedupeKey: 'link:question:conversation:3',
+        silent: false,
+      }),
+    ]);
     expect(publisher.publish).not.toHaveBeenCalled();
   });
 
   it('a leader who answers from the cabinet gets a notification of their own', async () => {
     const { notices, publisher, cards, tx } = setup();
-    await notices.tellLeader(led({ waitingSince: NOON }), chat(), NOON, tx);
+    await inTransaction(tx, () =>
+      notices.tellLeader(led({ waitingSince: NOON }), chat(), NOON),
+    );
     expect(cards.create).not.toHaveBeenCalled();
     expect(publisher.publish).toHaveBeenCalledWith(
-      tx,
       ClientQuestionAsked,
       expect.objectContaining({
         data: expect.objectContaining({ leaderId: 'maria', isReminder: false }),

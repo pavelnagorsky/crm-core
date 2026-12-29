@@ -30,8 +30,7 @@ export class AbonementCoverageService {
     clientId: string,
     options: AbonementsForOptions = {},
   ): Promise<PricingAbonementEntry[]> {
-    const db = options.tx ?? this.db;
-    const rows = await db.$queryRaw<AbonementCoverageRow[]>`
+    const rows = await this.db.$queryRaw<AbonementCoverageRow[]>`
       SELECT a."id" AS "accountId",
              a."name",
              a."issuedAt",

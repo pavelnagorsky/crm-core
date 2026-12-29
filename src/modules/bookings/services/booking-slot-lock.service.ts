@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { hasStaffOverlap } from '../../calendar/rules/has-staff-overlap.js';
@@ -17,7 +16,6 @@ export class BookingSlotLockService {
     locationId: string,
     items: BookingSlot[],
     timezone: string,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
     if (hasStaffOverlap(items)) {
       throw new AppException(
@@ -31,7 +29,6 @@ export class BookingSlotLockService {
       locationId,
       items,
       timezone,
-      tx,
     );
     if (taken) {
       this.logger.warn(

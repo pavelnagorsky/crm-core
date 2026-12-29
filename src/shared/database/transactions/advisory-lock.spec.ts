@@ -1,3 +1,4 @@
+import { inTransaction } from './testing/test-database.js';
 import { AdvisoryLock } from './advisory-lock.js';
 
 function tx() {
@@ -15,7 +16,7 @@ function call(client: ReturnType<typeof tx>): { sql: string; key: unknown } {
 describe('AdvisoryLock', () => {
   it('locks the scope alone by its 64-bit hash', async () => {
     const client = tx();
-    await AdvisoryLock.xact(client as never, 'phone-code');
+    await inTransaction(client, () => AdvisoryLock.xact('phone-code'));
     expect(call(client)).toEqual({
       sql: 'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))',
       key: '["phone-code"]',
@@ -24,15 +25,17 @@ describe('AdvisoryLock', () => {
 
   it('joins the scope and ids as a JSON array', async () => {
     const client = tx();
-    await AdvisoryLock.xact(client as never, 'price-levels', 'loc-1');
+    await inTransaction(client, () =>
+      AdvisoryLock.xact('price-levels', 'loc-1'),
+    );
     expect(call(client).key).toBe('["price-levels","loc-1"]');
   });
 
   it('keeps ids with separators apart', async () => {
     const a = tx();
     const b = tx();
-    await AdvisoryLock.xact(a as never, 'slot', 'a:b', 'c');
-    await AdvisoryLock.xact(b as never, 'slot', 'a', 'b:c');
+    await inTransaction(a, () => AdvisoryLock.xact('slot', 'a:b', 'c'));
+    await inTransaction(b, () => AdvisoryLock.xact('slot', 'a', 'b:c'));
     expect(call(a).key).not.toBe(call(b).key);
   });
 });

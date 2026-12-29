@@ -110,10 +110,10 @@ export class GroupSeriesNoticeSender {
       try {
         const client = await this.reader.client(clientId);
         if (!client) continue;
-        await this.db.$transaction(async (tx) => {
+        await this.db.$transaction(async () => {
           const consumer = `${CLIENT_SERIES_NOTICES_QUEUE}:${clientId}`;
-          if (await this.inbox.claim(tx, { id: cause }, consumer))
-            await this.notices.queue(tx, notice, client, cause);
+          if (await this.inbox.claim({ id: cause }, consumer))
+            await this.notices.queue(notice, client, cause);
         });
       } catch (error) {
         this.logger.error(

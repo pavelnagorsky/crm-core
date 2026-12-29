@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -33,7 +34,7 @@ function setup({
   };
   const publisher = { publish: vi.fn(async () => undefined) };
   const service = new ClientPeople(
-    table.db as never,
+    testDb(table.db),
     table.store,
     phones as never,
     { setMuted: async () => isChanged } as never,
@@ -49,12 +50,11 @@ function setup({
 
 describe('ClientPeople', () => {
   it('muting closes the question, leaves nothing to the bot and is in the journal', async () => {
-    const { service, rows, questions, publisher, db } = setup();
+    const { service, rows, questions, publisher } = setup();
     await service.mute(chat(), true, maria, NOON);
     expect(rows[0].status).toBe('CLOSED');
-    expect(questions.drop).toHaveBeenCalledWith('chat', db);
+    expect(questions.drop).toHaveBeenCalledWith('chat');
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      db,
       ClientPersonMuted,
       expect.objectContaining({
         actor: maria,
@@ -81,14 +81,8 @@ describe('ClientPeople', () => {
   it('ties a client and unties it, both in the journal', async () => {
     const tie = setup();
     await tie.service.link(chat(), 'anna', maria);
-    expect(tie.phones.linkClient).toHaveBeenCalledWith(
-      'chat',
-      'anna',
-      'maria',
-      tie.db,
-    );
+    expect(tie.phones.linkClient).toHaveBeenCalledWith('chat', 'anna', 'maria');
     expect(tie.publisher.publish).toHaveBeenCalledWith(
-      tie.db,
       ClientPersonLinked,
       expect.objectContaining({ data: { chatId: 'chat', clientId: 'anna' } }),
     );
@@ -97,7 +91,6 @@ describe('ClientPeople', () => {
     });
     await untie.service.link(chat(), null, maria);
     expect(untie.publisher.publish).toHaveBeenCalledWith(
-      untie.db,
       ClientPersonUnlinked,
       expect.objectContaining({ data: { chatId: 'chat', clientId: 'anna' } }),
     );

@@ -122,9 +122,8 @@ export class WeekSummaryService {
         }),
       );
     });
-    const sent = await this.runs.finish(brandId, monday, async (tx) => {
-      for (const letter of letters)
-        await this.notifications.enqueue(letter, tx);
+    const sent = await this.runs.finish(brandId, monday, async () => {
+      for (const letter of letters) await this.notifications.enqueue(letter);
     });
     return sent ? letters.length : 0;
   }

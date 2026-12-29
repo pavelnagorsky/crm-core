@@ -61,7 +61,7 @@ describe('AskChangeHandler', () => {
         isTest: false,
         now: NOW,
       },
-      'loc',
+      { at: 'loc' },
     );
     expect(messages.forgetSaid).not.toHaveBeenCalled();
   });

@@ -2,7 +2,6 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { partySizeOf } from '../../../calendar/rules/booking-lines.js';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
@@ -156,74 +155,66 @@ export class BookingMutationService {
 
     // Lock order (CLAUDE.md): payment key, limited promotions and abonements, the group session, the
     // booking, the staff-day slots of a move. A deadlock retry runs it all again: nothing is kept between runs.
-    return withTransactionRetry('booking.update', () =>
-      this.db.$transaction(
-        async (tx) => {
-          const replay = paymentPlan
-            ? await this.bookingPayment.lockForBooking(tx, old, paymentPlan)
-            : null;
-          // The promotions the new layers use still have room, counted under their lock.
-          await this.repricing.holdLimits(tx, old, repricing);
-          if (seatedIn) await this.seats.lock(tx, seatedIn);
-          await this.write.lockUnchangedBooking(tx, old);
-          const schedule = move
-            ? await this.reschedule.applyMove(tx, old, move)
-            : {};
-          const link = clientDraft?.byPhone
-            ? clientLink(
-                await this.guards.clientByPhone(
-                  tx,
-                  clientDraft.byPhone.brandId,
-                  clientDraft.byPhone,
-                ),
-              )
-            : clientDraft;
-          if (seatedIn)
-            await this.seats.assertClientFree(
-              tx,
-              seatedIn,
-              link?.clientId ?? null,
-              old.id,
-            );
-          const updated = await tx.booking.update({
-            where: { id: old.id },
-            data: {
-              ...data,
-              ...this.contactWrite(old, dto, link),
-              ...schedule,
-            },
-            include: bookingWithItemsInclude,
-          });
-          await this.events.edited(
-            tx,
-            old,
-            updated,
-            actor,
-            dto.payrollNote?.trim() || null,
+    return this.db.$transaction(
+      async () => {
+        const replay = paymentPlan
+          ? await this.bookingPayment.lockForBooking(old, paymentPlan)
+          : null;
+        // The promotions the new layers use still have room, counted under their lock.
+        await this.repricing.holdLimits(old, repricing);
+        if (seatedIn) await this.seats.lock(seatedIn);
+        await this.write.lockUnchangedBooking(old);
+        const schedule = move ? await this.reschedule.applyMove(old, move) : {};
+        const link = clientDraft?.byPhone
+          ? clientLink(
+              await this.guards.clientByPhone(
+                clientDraft.byPhone.brandId,
+                clientDraft.byPhone,
+              ),
+            )
+          : clientDraft;
+        if (seatedIn)
+          await this.seats.assertClientFree(
+            seatedIn,
+            link?.clientId ?? null,
+            old.id,
           );
-          if (
-            old.status === BookingStatus.COMPLETED &&
-            (move || composition || pricePatches.length > 0 || repricing)
-          )
-            await this.orders.syncForBooking(tx, updated, actor);
-          // A booking order follows the client the booking is moved to; so does the client's
-          // first booking, and a corrected source of that booking.
-          if (link) await this.orders.syncBookingClient(updated, tx);
-          // Draft products follow the context of the visit: start, client, promo code, services.
-          await this.orders.repriceBookingDrafts(updated, tx);
-          // A retry of the same payment has done its step already. The payment may complete,
-          // sell and pay the visit.
-          if (!paymentPlan || replay) return updated;
-          const outcome = await this.bookingPayment.applyLocked(
-            tx,
-            updated,
-            paymentPlan,
-            actor,
-          );
-          return outcome.booking;
-        },
-        { maxWait: 5_000, timeout: 30_000 },
-      ),
+        const updated = await this.db.booking.update({
+          where: { id: old.id },
+          data: {
+            ...data,
+            ...this.contactWrite(old, dto, link),
+            ...schedule,
+          },
+          include: bookingWithItemsInclude,
+        });
+        await this.events.edited(
+          old,
+          updated,
+          actor,
+          dto.payrollNote?.trim() || null,
+        );
+        if (
+          old.status === BookingStatus.COMPLETED &&
+          (move || composition || pricePatches.length > 0 || repricing)
+        )
+          await this.orders.syncForBooking(updated, actor);
+        // A booking order follows the client the booking is moved to; so does the client's
+        // first booking, and a corrected source of that booking.
+        if (link) await this.orders.syncBookingClient(updated);
+        // Draft products follow the context of the visit: start, client, promo code, services.
+        await this.orders.repriceBookingDrafts(updated);
+        // A retry of the same payment has done its step already. The payment may complete,
+        // sell and pay the visit.
+        if (!paymentPlan || replay) return updated;
+        const outcome = await this.bookingPayment.applyLocked(
+          updated,
+          paymentPlan,
+          actor,
+        );
+        return outcome.booking;
+      },
+      { retryLabel: 'booking.update', maxWait: 5_000, timeout: 30_000 },
     );
   }
 
@@ -235,19 +226,19 @@ export class BookingMutationService {
     canOverridePrice = false,
   ): Promise<OrderWithItems> {
     const booking = await this.read.findByIdInLocation(locationId, bookingId);
-    const added = await withTransactionRetry('booking.add-products', () =>
-      this.db.$transaction(async (tx) => {
-        await this.write.lockUnchangedBooking(tx, booking, dto.expectedVersion);
+    const added = await this.db.$transaction(
+      async () => {
+        await this.write.lockUnchangedBooking(booking, dto.expectedVersion);
         const result = await this.orders.addDraftProductsToBookingOrder(
           booking,
           dto.items,
           actor,
-          tx,
           canOverridePrice,
         );
-        await this.orders.publishDraftProductsAdded(tx, result, actor);
+        await this.orders.publishDraftProductsAdded(result, actor);
         return result;
-      }),
+      },
+      { retryLabel: 'booking.add-products' },
     );
     return added.order;
   }

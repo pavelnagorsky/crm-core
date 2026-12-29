@@ -5,6 +5,10 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { BookingEventsService } from '../src/modules/bookings/services/booking-events.service.js';
 import { BookingWriteLockService } from '../src/modules/bookings/services/booking-write-lock.service.js';
@@ -71,11 +75,12 @@ describe.skipIf(!url)('Booking version', () => {
     await inRolledBackTransaction(async (tx) => {
       const booking = await bookingIn(tx);
       const events = new BookingEventsService(
-        new DomainEventPublisher({} as never),
+        new DomainEventPublisher({} as never, testDb(db)),
         {} as never,
+        testDb(db),
       );
-      await events.paid(tx, booking, owner);
-      await events.paid(tx, booking, owner);
+      await inTransaction(tx, () => events.paid(booking, owner));
+      await inTransaction(tx, () => events.paid(booking, owner));
       const stored = await tx.domainEvent.findMany({
         where: { subjectId: booking.id },
         orderBy: { subjectVersion: 'asc' },
@@ -91,17 +96,17 @@ describe.skipIf(!url)('Booking version', () => {
   it('a write with an older version than the stored one is refused, the current one passes', async () => {
     await inRolledBackTransaction(async (tx) => {
       const booking = await bookingIn(tx);
-      const lock = new BookingWriteLockService();
-      await lock.lockUnchangedBooking(tx, booking, 0);
+      const lock = new BookingWriteLockService(testDb(db));
+      await inTransaction(tx, () => lock.lockUnchangedBooking(booking, 0));
       await tx.booking.update({
         where: { id: booking.id },
         data: { version: { increment: 1 } },
       });
       // The second editor still holds the version the screen showed.
       await expect(
-        lock.lockUnchangedBooking(tx, booking, 0),
+        inTransaction(tx, () => lock.lockUnchangedBooking(booking, 0)),
       ).rejects.toMatchObject({ errorCode: 'BOOKING_CONCURRENT_UPDATE' });
-      await lock.lockUnchangedBooking(tx, booking, 1);
+      await inTransaction(tx, () => lock.lockUnchangedBooking(booking, 1));
     });
   });
 });

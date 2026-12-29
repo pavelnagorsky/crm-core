@@ -1,4 +1,6 @@
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { ClientBotMessage, Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientBotMessageDraft } from '../../client-bot/interfaces/client-bot-message-draft.interface.js';
 import { SeriesNoticeClient } from '../interfaces/series-notice-client.interface.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
@@ -37,7 +39,7 @@ const IN_BOT = ['vera', 'irina'];
 function setup() {
   const claimed = new Set<string>();
   const inbox = {
-    claim: async (_tx: unknown, { id }: { id: string }, consumer: string) => {
+    claim: async ({ id }: { id: string }, consumer: string) => {
       const key = `${id}:${consumer}`;
       if (claimed.has(key)) return false;
       claimed.add(key);
@@ -78,22 +80,19 @@ function setup() {
     deliver: vi.fn(),
   };
   const sms: { phone: string; text: string }[] = [];
-  const reader = new SeriesNoticeReader(
-    db as never,
-    {
-      findForNotice: async (_id: string, client?: unknown) => (
-        expect(client).toBe(isInside ? tx : undefined),
-        {
-          locationId: 'l1',
-          serviceTitle: 'Хатха-йога',
-          staffName: 'Анна',
-          weekdays: [4],
-          startMinute: 19 * 60,
-          endsOn: null,
-        }
-      ),
-    } as never,
-  );
+  const reader = new SeriesNoticeReader(testDb(db), {
+    findForNotice: async (_id: string) => (
+      expect(activeTransaction()?.client).toBe(isInside ? tx : undefined),
+      {
+        locationId: 'l1',
+        serviceTitle: 'Хатха-йога',
+        staffName: 'Анна',
+        weekdays: [4],
+        startMinute: 19 * 60,
+        endsOn: null,
+      }
+    ),
+  } as never);
   const locations = {
     profile: async () => ({ timezone: 'Europe/Minsk', salon: 'Студия' }),
     bookingPage: async () => ({ sms: 'klendo.by/b/studio', email: null }),
@@ -119,13 +118,13 @@ function setup() {
     bot as never,
   );
   const sender = new GroupSeriesNoticeSender(
-    db as never,
+    testDb(db),
     inbox as never,
     reader,
     series,
   );
   const fallback = new BotMessageFailedSubscriber(
-    db as never,
+    testDb(db),
     inbox as never,
     bot as never,
     {} as never,

@@ -1,4 +1,5 @@
 import { StaffKind } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { StaffService } from './staff.service.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
@@ -30,13 +31,13 @@ describe('Staff assignments and shifts audit', () => {
     $transaction: vi.fn(),
   };
   const service = new StaffService(
-    db as never,
+    testDb(db),
     events as never,
     {} as never,
     {} as never,
     {} as never,
     { invalidate: vi.fn() } as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
   beforeEach(() => {
     vi.resetAllMocks();
@@ -48,7 +49,6 @@ describe('Staff assignments and shifts audit', () => {
   it('records assignment removal even when no staff profile fields change', async () => {
     await service.update('location', 'staff', { serviceIds: [] }, actor);
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'staff.updated' }),
       expect.objectContaining({
         actor,
@@ -85,7 +85,6 @@ describe('Staff assignments and shifts audit', () => {
       actor,
     );
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'staff.updated' }),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -115,7 +114,6 @@ describe('Staff assignments and shifts audit', () => {
     );
     expect(result).toEqual([]);
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'staff.shifts-updated' }),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -165,12 +163,12 @@ describe('Staff creation audit', () => {
     getTerms: vi.fn(),
   };
   const service = new StaffCreationService(
-    db as never,
+    testDb(db),
     events as never,
     locations as never,
     { invalidate: vi.fn() } as never,
     {} as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
   const created = (kind: StaffKind, name: string) => ({
     id: 'staff-1',
@@ -180,7 +178,7 @@ describe('Staff creation audit', () => {
     roleTitle: null,
     priceLevelId: null,
   });
-  const payload = () => events.publish.mock.calls[0][2].audit.payload;
+  const payload = () => events.publish.mock.calls[0][1].audit.payload;
 
   beforeEach(() => {
     vi.resetAllMocks();

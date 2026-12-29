@@ -7,7 +7,6 @@ import {
   ServiceKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -62,76 +61,58 @@ export class GroupSessionCreateService {
     };
     const staffNames = await this.staff.namesByIds([dto.staffId]);
 
-    return withTransactionRetry('group-session-create', () =>
-      this.db.$transaction(
-        async (tx) => {
-          await this.locations.lockActive(tx, locationId);
-          await this.locations.assertFeature(
-            locationId,
-            LocationFeature.GROUPS,
-            tx,
-          );
-          await this.checks.assertPerforms(
-            tx,
-            locationId,
-            service.id,
-            dto.staffId,
-          );
-          const plan = dto.repeat
-            ? await this.planner.series(
-                tx,
-                locationId,
-                dto.repeat,
-                date,
-                TimeUtils.zonedDateStr(now, timezone),
-              )
-            : await this.planner.single(tx, locationId, date);
-          const drafts = plan.dates.map((day) => ({
-            staffId: place.staffId,
-            seats: place.seats,
-            seriesDate: plan.rule ? day : null,
-            ...sessionInterval(
-              day,
-              place.startMinute,
-              place.durationMinutes,
-              timezone,
-            ),
-          }));
-          await this.checks.holdStaffTime(tx, locationId, drafts, timezone);
-          const owner = {
-            locationId,
-            serviceId: service.id,
-            createdByUserId: actor.id ?? null,
-          };
-          const series = plan.rule
-            ? await tx.groupSeries.create({
-                data: { ...owner, ...place, ...plan.rule },
-              })
-            : null;
-          const seriesId = series?.id ?? null;
-          const sessions = await this.store.insert(
-            tx,
-            { ...owner, seriesId, openedAt: now },
-            drafts,
-          );
-          // One journal entry per action: on the first session, with the rule of the series.
-          const audit = this.audit(
-            sessions[0],
-            service.title,
-            staffNames.get(dto.staffId) ?? '',
-            plan.rule,
-          );
-          for (const [index, session] of sessions.entries())
-            await this.events.created(
-              tx,
-              session,
-              actor,
-              index === 0 ? audit : null,
-            );
-          return { sessions, seriesId, closedDates: plan.closedDates };
-        },
-        { timeout: 30_000 },
-      ),
+    return this.db.$transaction(
+      async () => {
+        await this.locations.lockActive(locationId);
+        await this.locations.assertFeature(locationId, LocationFeature.GROUPS);
+        await this.checks.assertPerforms(locationId, service.id, dto.staffId);
+        const plan = dto.repeat
+          ? await this.planner.series(
+              locationId,
+              dto.repeat,
+              date,
+              TimeUtils.zonedDateStr(now, timezone),
+            )
+          : await this.planner.single(locationId, date);
+        const drafts = plan.dates.map((day) => ({
+          staffId: place.staffId,
+          seats: place.seats,
+          seriesDate: plan.rule ? day : null,
+          ...sessionInterval(
+            day,
+            place.startMinute,
+            place.durationMinutes,
+            timezone,
+          ),
+        }));
+        await this.checks.holdStaffTime(locationId, drafts, timezone);
+        const owner = {
+          locationId,
+          serviceId: service.id,
+          createdByUserId: actor.id ?? null,
+        };
+        const series = plan.rule
+          ? await this.db.groupSeries.create({
+              data: { ...owner, ...place, ...plan.rule },
+            })
+          : null;
+        const seriesId = series?.id ?? null;
+        const sessions = await this.store.insert(
+          { ...owner, seriesId, openedAt: now },
+          drafts,
+        );
+        // One journal entry per action: on the first session, with the rule of the series.
+        const audit = this.audit(
+          sessions[0],
+          service.title,
+          staffNames.get(dto.staffId) ?? '',
+          plan.rule,
+        );
+        for (const [index, session] of sessions.entries())
+          await this.events.created(session, actor, index === 0 ? audit : null);
+        return { sessions, seriesId, closedDates: plan.closedDates };
+      },
+      { retryLabel: 'group-session-create', timeout: 30_000 },
     );
   }
 

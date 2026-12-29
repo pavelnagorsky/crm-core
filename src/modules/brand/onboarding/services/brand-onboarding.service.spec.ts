@@ -5,6 +5,7 @@ import {
   ServiceStatus,
   StaffKind,
 } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { BUSINESS_TYPES } from '../../../location/constants/business-types.constants.js';
 import { COUNTRY_DEFAULTS } from '../../../../shared/geo/country-defaults.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
@@ -31,28 +32,28 @@ describe('BrandOnboardingService', () => {
   const access = { invalidateUsers: vi.fn() };
   const pricing = { createStarterSurcharge: vi.fn() };
   const categories = new ServiceCategoriesService(
-    {} as never,
+    testDb(),
     cache as never,
     publisher as never,
   );
   const services = new ServiceWriteService(
-    {} as never,
+    testDb(),
     {} as never,
     cache as never,
     publisher as never,
     {} as never,
   );
   const staff = new StaffService(
-    {} as never,
+    testDb(),
     publisher as never,
     {} as never,
     {} as never,
     users as never,
     cache as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
   const onboarding = new BrandOnboardingService(
-    db as never,
+    testDb(db),
     brands as never,
     categories,
     services,
@@ -115,8 +116,8 @@ describe('BrandOnboardingService', () => {
 
     expect(brand.id).toBe('brand-1');
     expect(db.$transaction).toHaveBeenCalledOnce();
-    expect(brands.create).toHaveBeenCalledWith(actor.id, dto, tx, 'salon');
-    expect(brands.publishCreated).toHaveBeenCalledWith(tx, brand, actor);
+    expect(brands.create).toHaveBeenCalledWith(actor.id, dto, 'salon');
+    expect(brands.publishCreated).toHaveBeenCalledWith(brand, actor);
     const data = tx.service.createManyAndReturn.mock.calls[0][0].data;
     expect(data).toEqual([
       expect.objectContaining({
@@ -139,7 +140,7 @@ describe('BrandOnboardingService', () => {
         status: ServiceStatus.INACTIVE,
       }),
     ]);
-    expect(users.findById).toHaveBeenCalledWith(actor.id, tx);
+    expect(users.findById).toHaveBeenCalledWith(actor.id);
     expect(tx.staff.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         locationId: location.id,
@@ -225,9 +226,8 @@ describe('BrandOnboardingService', () => {
           },
         }),
       });
-      const [ruleTx, locationId, rule, ruleActor] =
+      const [locationId, rule, ruleActor] =
         pricing.createStarterSurcharge.mock.calls[0];
-      expect(ruleTx).toBe(tx);
       expect(locationId).toBe(location.id);
       expect(ruleActor).toBe(actor);
       expect(rule).toMatchObject({

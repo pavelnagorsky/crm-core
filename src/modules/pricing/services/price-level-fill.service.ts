@@ -99,16 +99,15 @@ export class PriceLevelFillService {
           !item.newPrice.equals(item.currentPrice),
     );
     if (changed.length === 0) return 0;
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       await this.levelsWrite.writeLevelPrices(
         levelId,
         changed.map((item) => ({
           serviceId: item.serviceId,
           price: item.newPrice,
         })),
-        tx,
       );
-      await this.publisher.publish(tx, PriceLevelPricesFilled, {
+      await this.publisher.publish(PriceLevelPricesFilled, {
         locationId,
         actor,
         subject: { type: AuditEntity.PRICE_LEVEL, id: levelId },

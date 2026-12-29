@@ -1,5 +1,6 @@
 import { bookingAbonementStub } from '../../testing/booking-abonement.stub.js';
 import { BookingChannel, Prisma } from '@prisma/client';
+import { inTransaction } from '../../../../shared/database/transactions/testing/test-database.js';
 import { DiscountChoiceMode } from '../../../pricing/engine/enums/discount-choice-mode.enum.js';
 import { PromotionChannel } from '../../../pricing/engine/enums/promotion-channel.enum.js';
 import { PromoCodeStatus } from '../../../pricing/engine/enums/promo-code-status.enum.js';
@@ -526,9 +527,8 @@ describe('BookingRepricingService on a move (stage 5)', () => {
       },
     });
     const tx = {} as Prisma.TransactionClient;
-    await service.holdLimits(tx, old, plan);
+    await inTransaction(tx, () => service.holdLimits(old, plan));
     expect(context.assertLimitsHeld).toHaveBeenCalledWith(
-      tx,
       'location-1',
       ['morning', 'morning'],
       'client-1',
@@ -550,10 +550,12 @@ describe('BookingRepricingService on a move (stage 5)', () => {
       {} as never,
       abonements,
     );
-    await service.holdLimits({} as Prisma.TransactionClient, old, {
-      ...plan!,
-      abonementHold: { brandId: 'brand-1', items: old.items },
-    });
+    await inTransaction({} as Prisma.TransactionClient, () =>
+      service.holdLimits(old, {
+        ...plan!,
+        abonementHold: { brandId: 'brand-1', items: old.items },
+      }),
+    );
     const holdForEdit = vi.mocked(abonements.holdForEdit);
     expect(holdForEdit).toHaveBeenCalledOnce();
     const assertLimitsHeld = vi.mocked(context.assertLimitsHeld);

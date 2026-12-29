@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, SmsMessageKind } from '@prisma/client';
+import { SmsMessageKind } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
 import { capitalizeTerm } from '../../location/terms/rules/location-terms.rules.js';
@@ -45,34 +45,32 @@ export class SeriesNoticeService {
 
   /** `cause` names the event once for a client. The job of the message delivers it. */
   async queue(
-    tx: Prisma.TransactionClient,
     notice: SeriesNotice,
     client: SeriesNoticeClient,
     cause: string,
   ): Promise<void> {
-    const settings = await this.settings.get(notice.locationId, tx);
+    const settings = await this.settings.get(notice.locationId);
     if (client.email && settings[EMAIL_TOGGLES[notice.kind]]) {
-      const { email } = await this.locations.bookingPage(notice.locationId, tx);
-      await this.queueEmail(tx, notice, client, client.email, email);
+      const { email } = await this.locations.bookingPage(notice.locationId);
+      await this.queueEmail(notice, client, client.email, email);
     }
     const { telegram } = smsEventSetting(notice.kind);
     const chat =
       telegram && settings[telegram]
-        ? await this.chats.ofClient(notice.locationId, client, tx)
+        ? await this.chats.ofClient(notice.locationId, client)
         : null;
-    if (chat) await this.queueToBot(tx, notice, client, chat.id, cause);
-    else await this.queueSms(tx, notice, client);
+    if (chat) await this.queueToBot(notice, client, chat.id, cause);
+    else await this.queueSms(notice, client);
   }
 
   private async queueToBot(
-    tx: Prisma.TransactionClient,
     notice: SeriesNotice,
     client: SeriesNoticeClient,
     chatId: string,
     cause: string,
   ): Promise<void> {
     const now = new Date();
-    const { timezone } = await this.locations.profile(notice.locationId, tx);
+    const { timezone } = await this.locations.profile(notice.locationId);
     const kind = SERIES_MESSAGE_KINDS[notice.kind];
     await this.bot.queue(
       {
@@ -87,30 +85,22 @@ export class SeriesNoticeService {
         dedupeKey: `${cause}:${kind}:${client.id}`,
         silent: isNight(now, timezone),
       },
-      tx,
       now,
     );
   }
 
   /** The SMS alone, when it is on. A night one waits for 9:00. */
   async queueSms(
-    tx: Prisma.TransactionClient,
     notice: SeriesNotice,
     client: SeriesNoticeClient,
   ): Promise<void> {
-    const settings = await this.settings.get(notice.locationId, tx);
+    const settings = await this.settings.get(notice.locationId);
     if (!settings[smsEventSetting(notice.kind).toggle]) return;
-    const { sms: link } = await this.locations.bookingPage(
-      notice.locationId,
-      tx,
-    );
+    const { sms: link } = await this.locations.bookingPage(notice.locationId);
     const phone = client.phone?.trim();
-    const connection = await this.connections.find(notice.locationId, tx);
+    const connection = await this.connections.find(notice.locationId);
     if (!phone || !connection) return;
-    const { salon, timezone } = await this.locations.profile(
-      notice.locationId,
-      tx,
-    );
+    const { salon, timezone } = await this.locations.profile(notice.locationId);
     const setting = smsEventSetting(notice.kind);
     await this.outbox.enqueue(
       composeSeriesSms({
@@ -125,21 +115,16 @@ export class SeriesNoticeService {
         sender: connection.sender,
         sendAt: eventSendAt(new Date(), timezone),
       }),
-      tx,
     );
   }
 
   private async queueEmail(
-    tx: Prisma.TransactionClient,
     notice: SeriesNotice,
     client: SeriesNoticeClient,
     to: string,
     link: string | null,
   ): Promise<void> {
-    const { terms, timezone } = await this.locations.profile(
-      notice.locationId,
-      tx,
-    );
+    const { terms, timezone } = await this.locations.profile(notice.locationId);
     await this.notifications.enqueue(
       new GroupSeriesNotification(to, {
         variant: notice.kind,
@@ -158,7 +143,6 @@ export class SeriesNoticeService {
         link,
         timezone,
       }),
-      tx,
     );
   }
 }

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 
 /** Dialogues of people without a confirmed phone, by day and by period of the allowance. Owns ClientBotGuestUse. */
@@ -12,13 +12,13 @@ export class ClientGuestUseService {
     brandId: string,
     period: string,
     limit: number | null,
-    tx: Prisma.TransactionClient,
   ): Promise<boolean> {
-    await tx.clientBotGuestUse.createMany({
+    requireTransaction();
+    await this.db.clientBotGuestUse.createMany({
       data: [{ brandId, period }],
       skipDuplicates: true,
     });
-    const { count } = await tx.clientBotGuestUse.updateMany({
+    const { count } = await this.db.clientBotGuestUse.updateMany({
       where: {
         brandId,
         period,
@@ -29,12 +29,9 @@ export class ClientGuestUseService {
     return count > 0;
   }
 
-  async release(
-    brandId: string,
-    period: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await tx.clientBotGuestUse.updateMany({
+  async release(brandId: string, period: string): Promise<void> {
+    requireTransaction();
+    await this.db.clientBotGuestUse.updateMany({
       where: { brandId, period, used: { gt: 0 } },
       data: { used: { decrement: 1 } },
     });

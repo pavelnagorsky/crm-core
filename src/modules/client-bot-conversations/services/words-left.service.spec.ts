@@ -1,3 +1,4 @@
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { after, led, NOON } from '../testing/fixtures.js';
 import { WordsLeft } from './words-left.service.js';
 
@@ -12,21 +13,16 @@ function setup(minutes: number[]) {
   const tx = {} as never;
   const service = new WordsLeft(questions as never, words as never);
   const giveBack = (waitingSince: Date | null) =>
-    service.giveBack(led({ waitingSince }), after(30), tx);
+    inTransaction(tx, () => service.giveBack(led({ waitingSince }), after(30)));
   return { questions, words, tx, giveBack };
 }
 
 describe('WordsLeft', () => {
   it('leaves the texts of the whole wait to the bot, in the same transaction', async () => {
-    const { questions, words, tx, giveBack } = setup([-10, 0, 2]);
+    const { questions, words, giveBack } = setup([-10, 0, 2]);
     expect(await giveBack(NOON)).toBe(true);
-    expect(words.forBot).toHaveBeenCalledWith('chat', NOON, tx);
-    expect(questions.giveBack).toHaveBeenCalledWith(
-      'chat',
-      NOON,
-      after(30),
-      tx,
-    );
+    expect(words.forBot).toHaveBeenCalledWith('chat', NOON);
+    expect(questions.giveBack).toHaveBeenCalledWith('chat', NOON, after(30));
   });
 
   it('nothing is left when everything is answered or nobody waits', async () => {

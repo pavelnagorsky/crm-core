@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { FAREWELL_BATCH } from '../constants/client-bot.constants.js';
 import { ClientBots } from './client-bots.service.js';
@@ -15,7 +16,7 @@ describe('ClientBots.activate', () => {
   const missing = vi.fn();
   const none = {} as never;
   const bots = new ClientBots(
-    db as never,
+    testDb(db),
     none,
     { openings: { missing } } as never,
     none,

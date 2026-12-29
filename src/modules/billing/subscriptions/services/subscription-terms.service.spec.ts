@@ -1,4 +1,5 @@
 import { AiFeature, SubscriptionEventType } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { SubscriptionTrialExtended } from '../../events/billing.events.js';
 import {
@@ -27,9 +28,9 @@ describe('SubscriptionTermsService', () => {
     ({ db, tx } = subscriptionClients());
     tx.$queryRaw.mockResolvedValue([{ id: 'sub-1' }]);
     service = new SubscriptionTermsService(
-      db as never,
-      new SubscriptionService(db as never, cache as never),
-      new SubscriptionEventService(db as never),
+      testDb(db),
+      new SubscriptionService(testDb(db), cache as never),
+      new SubscriptionEventService(testDb(db)),
       publisher as never,
     );
   });
@@ -50,7 +51,6 @@ describe('SubscriptionTermsService', () => {
         trialEndsAt: minsk('2026-12-15'),
       });
       expect(publisher.publish).toHaveBeenCalledWith(
-        tx,
         SubscriptionTrialExtended,
         expect.objectContaining({
           brandId: 'brand-1',

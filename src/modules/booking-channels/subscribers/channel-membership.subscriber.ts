@@ -36,22 +36,42 @@ export class ChannelMembershipSubscriber {
 
   @OnDomainEvent(LocationDeleted)
   async onLocationDeleted(event: DomainEventMessage<{ locationId: string }>): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, event, CHANNEL_MEMBERSHIP_QUEUE))) return;
-      await withSubjectLock(tx, { type: AuditEntity.LOCATION, id: event.data.locationId });
-      await this.pages.removeDeletedLocation(tx, event.data.locationId, SYSTEM_ACTOR);
-      await this.widgets.removeDeletedLocation(tx, event.data.locationId, SYSTEM_ACTOR);
+    await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(event, CHANNEL_MEMBERSHIP_QUEUE))) return;
+      await withSubjectLock({
+        type: AuditEntity.LOCATION,
+        id: event.data.locationId,
+      });
+      await this.pages.removeDeletedLocation(
+        event.data.locationId,
+        SYSTEM_ACTOR,
+      );
+      await this.widgets.removeDeletedLocation(
+        event.data.locationId,
+        SYSTEM_ACTOR,
+      );
     });
     await this.pages.invalidatePublicList();
   }
 
   @OnDomainEvent(LocationCreated)
   async onLocationCreated(event: DomainEventMessage<{ locationId: string }>): Promise<void> {
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       const { brandId } = event;
-      if (!brandId || !(await this.inbox.claim(tx, event, CHANNEL_MEMBERSHIP_QUEUE))) return;
-      await withSubjectLock(tx, { type: AuditEntity.LOCATION, id: event.data.locationId });
-      await this.pages.addCreatedLocation(tx, event.data.locationId, brandId, SYSTEM_ACTOR);
+      if (
+        !brandId ||
+        !(await this.inbox.claim(event, CHANNEL_MEMBERSHIP_QUEUE))
+      )
+        return;
+      await withSubjectLock({
+        type: AuditEntity.LOCATION,
+        id: event.data.locationId,
+      });
+      await this.pages.addCreatedLocation(
+        event.data.locationId,
+        brandId,
+        SYSTEM_ACTOR,
+      );
     });
     await this.pages.invalidatePublicList();
   }

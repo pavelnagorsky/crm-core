@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { PricingAbonementEntry } from '../../pricing/engine/interfaces/pricing-abonement-entry.interface.js';
@@ -74,13 +75,15 @@ describe('BookingAbonementService', () => {
   describe('holdForCreate: the reserve is read again under the account locks', () => {
     it('does nothing when no item goes by an abonement', async () => {
       const { service, loyalty } = setup();
-      const result = await service.holdForCreate(tx, {
-        brandId: 'brand',
-        clientId: 'client',
-        scheduled: scheduled([null]),
-        context: quoteContext({ abonements: [entry('a', 10, 0)] }),
-        onRepriced: vi.fn(),
-      });
+      const result = await inTransaction(tx, () =>
+        service.holdForCreate({
+          brandId: 'brand',
+          clientId: 'client',
+          scheduled: scheduled([null]),
+          context: quoteContext({ abonements: [entry('a', 10, 0)] }),
+          onRepriced: vi.fn(),
+        }),
+      );
       expect(result).toBeNull();
       expect(loyalty.lockAbonementAccounts).not.toHaveBeenCalled();
     });
@@ -90,16 +93,20 @@ describe('BookingAbonementService', () => {
       loyalty.abonementsFor.mockResolvedValue([entry('a', 10, 1)]);
       const reprice = vi.fn(() => scheduled(['a-counter']));
       const onRepriced = vi.fn();
-      const result = await service.holdForCreate(tx, {
-        brandId: 'brand',
-        clientId: 'client',
-        scheduled: scheduled(['a-counter'], reprice),
-        context: quoteContext({ abonements: [entry('b', 10, 0), entry('a', 10, 0)] }),
-        onRepriced,
-      });
+      const result = await inTransaction(tx, () =>
+        service.holdForCreate({
+          brandId: 'brand',
+          clientId: 'client',
+          scheduled: scheduled(['a-counter'], reprice),
+          context: quoteContext({
+            abonements: [entry('b', 10, 0), entry('a', 10, 0)],
+          }),
+          onRepriced,
+        }),
+      );
       expect(result).toBeNull();
-      expect(loyalty.lockAbonementAccounts).toHaveBeenCalledWith(tx, ['b', 'a']);
-      expect(loyalty.abonementsFor).toHaveBeenCalledWith('brand', 'client', { tx });
+      expect(loyalty.lockAbonementAccounts).toHaveBeenCalledWith(['b', 'a']);
+      expect(loyalty.abonementsFor).toHaveBeenCalledWith('brand', 'client');
       expect(onRepriced).not.toHaveBeenCalled();
     });
 
@@ -113,13 +120,15 @@ describe('BookingAbonementService', () => {
         throw new AppException(ErrorCode.PRICE_CHANGED, HttpStatus.CONFLICT);
       });
       await expect(
-        service.holdForCreate(tx, {
-          brandId: 'brand',
-          clientId: 'client',
-          scheduled: scheduled(['a-counter'], reprice),
-          context: quoteContext({ abonements: [entry('a', 1, 0)] }),
-          onRepriced,
-        }),
+        inTransaction(tx, () =>
+          service.holdForCreate({
+            brandId: 'brand',
+            clientId: 'client',
+            scheduled: scheduled(['a-counter'], reprice),
+            context: quoteContext({ abonements: [entry('a', 1, 0)] }),
+            onRepriced,
+          }),
+        ),
       ).rejects.toMatchObject({ errorCode: 'PRICE_CHANGED' });
       expect(reprice).toHaveBeenCalledWith(
         expect.objectContaining({ abonements: [entry('a', 1, 1)] }),
@@ -131,13 +140,20 @@ describe('BookingAbonementService', () => {
       const { service, loyalty } = setup();
       loyalty.abonementsFor.mockResolvedValue([entry('a', 1, 1), entry('b', 5, 0)]);
       const again = scheduled(['b-counter']);
-      const result = await service.holdForCreate(tx, {
-        brandId: 'brand',
-        clientId: 'client',
-        scheduled: scheduled(['a-counter'], vi.fn(() => again)),
-        context: quoteContext({ abonements: [entry('a', 1, 0), entry('b', 5, 0)] }),
-        onRepriced: vi.fn(),
-      });
+      const result = await inTransaction(tx, () =>
+        service.holdForCreate({
+          brandId: 'brand',
+          clientId: 'client',
+          scheduled: scheduled(
+            ['a-counter'],
+            vi.fn(() => again),
+          ),
+          context: quoteContext({
+            abonements: [entry('a', 1, 0), entry('b', 5, 0)],
+          }),
+          onRepriced: vi.fn(),
+        }),
+      );
       expect(result).toBe(again.items);
     });
   });
@@ -151,14 +167,18 @@ describe('BookingAbonementService', () => {
         { abonementAccountId: 'a', abonementCounterId: 'a-counter' },
       ];
       await expect(
-        service.holdForEdit(tx, { id: 'booking', brandId: 'brand', clientId: 'client' }, items),
+        inTransaction(tx, () =>
+          service.holdForEdit(
+            { id: 'booking', brandId: 'brand', clientId: 'client' },
+            items,
+          ),
+        ),
       ).rejects.toMatchObject({
         errorCode: 'ABONEMENT_NOT_APPLICABLE',
         status: HttpStatus.CONFLICT,
         payload: { lineIndex: 1, accountId: 'a', reason: 'NO_FREE_VISITS' },
       });
       expect(loyalty.abonementsFor).toHaveBeenCalledWith('brand', 'client', {
-        tx,
         excludeBookingId: 'booking',
       });
     });
@@ -166,12 +186,17 @@ describe('BookingAbonementService', () => {
     it('passes when every item has a visit, and skips items without an abonement', async () => {
       const { service, loyalty } = setup();
       loyalty.abonementsFor.mockResolvedValue([entry('a', 3, 1)]);
-      await service.holdForEdit(tx, { id: 'booking', brandId: 'brand', clientId: 'client' }, [
-        { abonementAccountId: 'a', abonementCounterId: 'a-counter' },
-        { abonementAccountId: null, abonementCounterId: null },
-        { abonementAccountId: 'a', abonementCounterId: 'a-counter' },
-      ]);
-      expect(loyalty.lockAbonementAccounts).toHaveBeenCalledWith(tx, ['a', 'a']);
+      await inTransaction(tx, () =>
+        service.holdForEdit(
+          { id: 'booking', brandId: 'brand', clientId: 'client' },
+          [
+            { abonementAccountId: 'a', abonementCounterId: 'a-counter' },
+            { abonementAccountId: null, abonementCounterId: null },
+            { abonementAccountId: 'a', abonementCounterId: 'a-counter' },
+          ],
+        ),
+      );
+      expect(loyalty.lockAbonementAccounts).toHaveBeenCalledWith(['a', 'a']);
     });
   });
 });

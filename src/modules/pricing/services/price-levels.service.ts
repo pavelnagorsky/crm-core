@@ -1,6 +1,7 @@
 import { isUniqueViolationOf } from '../../../shared/database/errors/unique-violation.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -61,11 +62,13 @@ export class PriceLevelsService {
     actor: AuditActor,
   ): Promise<PriceLevelView> {
     const level = await this.db
-      .$transaction(async (tx) => {
+      .$transaction(async () => {
         // Two first levels of one location must not both count zero existing levels.
-        await lockLevels(tx, locationId);
-        const existing = await tx.priceLevel.count({ where: { locationId } });
-        const created = await tx.priceLevel.create({
+        await lockLevels(locationId);
+        const existing = await this.db.priceLevel.count({
+          where: { locationId },
+        });
+        const created = await this.db.priceLevel.create({
           data: {
             locationId,
             name: dto.name,
@@ -73,18 +76,11 @@ export class PriceLevelsService {
             isDefault: existing === 0,
           },
         });
-        await this.publish(
-          tx,
-          PriceLevelCreated,
-          locationId,
-          created.id,
-          actor,
-          {
-            eventType: AuditEvent.PRICE_LEVEL_CREATED,
-            actionType: AuditActionType.CREATE,
-            payload: { name: created.name, isDefault: created.isDefault },
-          },
-        );
+        await this.publish(PriceLevelCreated, locationId, created.id, actor, {
+          eventType: AuditEvent.PRICE_LEVEL_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: { name: created.name, isDefault: created.isDefault },
+        });
         return created;
       })
       .catch(rethrowNameExists);
@@ -106,19 +102,19 @@ export class PriceLevelsService {
     const before = await this.levels.findLevel(locationId, levelId);
     const makeDefault = dto.isDefault === true && !before.isDefault;
     const level = await this.db
-      .$transaction(async (tx) => {
+      .$transaction(async () => {
         if (makeDefault) {
-          await lockLevels(tx, locationId);
-          await tx.priceLevel.updateMany({
+          await lockLevels(locationId);
+          await this.db.priceLevel.updateMany({
             where: { locationId, isDefault: true },
             data: { isDefault: false },
           });
-          await tx.serviceLevelPrice.deleteMany({
+          await this.db.serviceLevelPrice.deleteMany({
             where: { priceLevelId: levelId },
           });
-          await this.staff.resetPriceLevel(levelId, tx);
+          await this.staff.resetPriceLevel(levelId);
         }
-        const updated = await tx.priceLevel.update({
+        const updated = await this.db.priceLevel.update({
           where: { id: levelId },
           data: {
             name: dto.name,
@@ -128,18 +124,11 @@ export class PriceLevelsService {
         });
         const changes = diffFields(before, updated, PRICE_LEVEL_AUDIT_FIELDS);
         if (changes.length > 0)
-          await this.publish(
-            tx,
-            PriceLevelUpdated,
-            locationId,
-            levelId,
-            actor,
-            {
-              eventType: AuditEvent.PRICE_LEVEL_UPDATED,
-              actionType: AuditActionType.MODIFY,
-              payload: { changes },
-            },
-          );
+          await this.publish(PriceLevelUpdated, locationId, levelId, actor, {
+            eventType: AuditEvent.PRICE_LEVEL_UPDATED,
+            actionType: AuditActionType.MODIFY,
+            payload: { changes },
+          });
         return updated;
       })
       .catch(rethrowNameExists);
@@ -162,9 +151,9 @@ export class PriceLevelsService {
     actor: AuditActor,
   ): Promise<void> {
     // The check and the delete share the lock with create: a level added meanwhile is counted.
-    await this.db.$transaction(async (tx) => {
-      await lockLevels(tx, locationId);
-      const found = await tx.priceLevel.findFirst({
+    await this.db.$transaction(async () => {
+      await lockLevels(locationId);
+      const found = await this.db.priceLevel.findFirst({
         where: { id: levelId, locationId },
       });
       if (!found)
@@ -173,7 +162,7 @@ export class PriceLevelsService {
           HttpStatus.NOT_FOUND,
         );
       if (found.isDefault) {
-        const others = await tx.priceLevel.count({
+        const others = await this.db.priceLevel.count({
           where: { locationId, id: { not: levelId } },
         });
         if (others > 0)
@@ -183,19 +172,15 @@ export class PriceLevelsService {
           );
       }
       if (!found.isDefault) {
-        const fallback = await tx.priceLevel.findFirst({
+        const fallback = await this.db.priceLevel.findFirst({
           where: { locationId, isDefault: true },
           select: { id: true },
         });
         if (fallback)
-          await this.loyalty.replaceDeletedAbonementLevel(
-            tx,
-            levelId,
-            fallback.id,
-          );
+          await this.loyalty.replaceDeletedAbonementLevel(levelId, fallback.id);
       }
-      await tx.priceLevel.delete({ where: { id: levelId } });
-      await this.publish(tx, PriceLevelDeleted, locationId, levelId, actor, {
+      await this.db.priceLevel.delete({ where: { id: levelId } });
+      await this.publish(PriceLevelDeleted, locationId, levelId, actor, {
         eventType: AuditEvent.PRICE_LEVEL_DELETED,
         actionType: AuditActionType.DELETE,
         payload: { name: found.name },
@@ -212,13 +197,13 @@ export class PriceLevelsService {
     locationId: string,
     serviceId: string,
     items: readonly ServiceLevelPriceItemDto[],
-    tx: Prisma.TransactionClient,
   ): Promise<{
     before: Map<string, Prisma.Decimal | null>;
     names: Map<string, string>;
   }> {
+    requireTransaction();
     const levelIds = items.map((item) => item.levelId);
-    const levels = await tx.priceLevel.findMany({
+    const levels = await this.db.priceLevel.findMany({
       where: { locationId, id: { in: levelIds } },
     });
     if (levels.length !== new Set(levelIds).size)
@@ -231,16 +216,16 @@ export class PriceLevelsService {
         ErrorCode.PRICE_LEVEL_DEFAULT_PRICE,
         HttpStatus.BAD_REQUEST,
       );
-    const rows = await tx.serviceLevelPrice.findMany({
+    const rows = await this.db.serviceLevelPrice.findMany({
       where: { serviceId, priceLevelId: { in: levelIds } },
     });
     for (const { levelId, price } of items) {
       if (price === null)
-        await tx.serviceLevelPrice.deleteMany({
+        await this.db.serviceLevelPrice.deleteMany({
           where: { serviceId, priceLevelId: levelId },
         });
       else
-        await tx.serviceLevelPrice.upsert({
+        await this.db.serviceLevelPrice.upsert({
           where: {
             serviceId_priceLevelId: { serviceId, priceLevelId: levelId },
           },
@@ -261,18 +246,18 @@ export class PriceLevelsService {
   async writeLevelPrices(
     levelId: string,
     items: readonly { serviceId: string; price: Prisma.Decimal | null }[],
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
+    requireTransaction();
     const cleared = items
       .filter((item) => item.price === null)
       .map((item) => item.serviceId);
     if (cleared.length > 0)
-      await tx.serviceLevelPrice.deleteMany({
+      await this.db.serviceLevelPrice.deleteMany({
         where: { priceLevelId: levelId, serviceId: { in: cleared } },
       });
     for (const { serviceId, price } of items) {
       if (price === null) continue;
-      await tx.serviceLevelPrice.upsert({
+      await this.db.serviceLevelPrice.upsert({
         where: {
           serviceId_priceLevelId: { serviceId, priceLevelId: levelId },
         },
@@ -283,14 +268,13 @@ export class PriceLevelsService {
   }
 
   private async publish(
-    tx: Prisma.TransactionClient,
     event: DomainEventType<{ levelId: string }>,
     locationId: string,
     levelId: string,
     actor: AuditActor,
     audit: Pick<AuditLogEvent, 'eventType' | 'actionType' | 'payload'>,
   ): Promise<void> {
-    await this.publisher.publish(tx, event, {
+    await this.publisher.publish(event, {
       locationId,
       actor,
       subject: { type: AuditEntity.PRICE_LEVEL, id: levelId },
@@ -316,11 +300,8 @@ function countOfLevel(
 }
 
 /** Serializes the level changes of one location until the transaction ends. */
-async function lockLevels(
-  tx: Prisma.TransactionClient,
-  locationId: string,
-): Promise<void> {
-  await AdvisoryLock.xact(tx, 'price-levels', locationId);
+async function lockLevels(locationId: string): Promise<void> {
+  await AdvisoryLock.xact('price-levels', locationId);
 }
 
 function rethrowNameExists(error: unknown): never {

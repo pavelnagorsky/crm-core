@@ -1,8 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Prisma, TelegramLink, User } from '@prisma/client';
+import { TelegramLink, User } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { TelegramConnectedNotification } from '../../notifications/messages/telegram-connected.notification.js';
@@ -82,10 +82,9 @@ export class TelegramConnectService {
     const page = this.pages.notifications(
       access?.locationMemberships[0]?.locationId,
     );
-    const result = await withTransactionRetry('telegram.connect', () =>
-      this.db.$transaction((tx) =>
-        this.connectIn(tx, known.userId, tokenHash, contact, page, now),
-      ),
+    const result = await this.db.$transaction(
+      () => this.connectIn(known.userId, tokenHash, contact, page, now),
+      { retryLabel: 'telegram.connect' },
     );
     if (result.link)
       this.logger.log(
@@ -115,33 +114,28 @@ export class TelegramConnectService {
   }
 
   private async connectIn(
-    tx: Prisma.TransactionClient,
     userId: string,
     tokenHash: string,
     contact: TelegramContact,
     page: string,
     now: Date,
   ): Promise<TelegramConnectResult> {
+    requireTransaction();
     const { telegramUserId } = contact;
     // The person first, then the Telegram: every writer of a new link takes one of each in this order.
-    await AdvisoryLock.xact(tx, LINK_LOCK, 'user', userId);
-    await AdvisoryLock.xact(
-      tx,
-      LINK_LOCK,
-      'telegram',
-      telegramUserId.toString(),
-    );
+    await AdvisoryLock.xact(LINK_LOCK, 'user', userId);
+    await AdvisoryLock.xact(LINK_LOCK, 'telegram', telegramUserId.toString());
 
-    const token = await tx.telegramLinkToken.findUnique({
+    const token = await this.db.telegramLinkToken.findUnique({
       where: { tokenHash },
     });
     if (!token) return EXPIRED;
-    const user = await this.users.findById(userId, tx);
+    const user = await this.users.findById(userId);
     // A link made before a password reset dies with the sessions, as the session that asked for it did.
     const issuedAt = new Date(token.expiresAt.getTime() - LINK_TOKEN_TTL_MS);
     if (!isLinkLive(issuedAt, personOf(user))) return EXPIRED;
 
-    const own = await tx.telegramLink.findUnique({ where: { userId } });
+    const own = await this.db.telegramLink.findUnique({ where: { userId } });
     const ownLive = !!own && isLinkLive(own.connectedAt, personOf(user));
     const same = own?.telegramUserId === telegramUserId;
     if (token.usedAt)
@@ -151,26 +145,26 @@ export class TelegramConnectService {
     if (token.expiresAt <= now) return EXPIRED;
 
     if (!same) {
-      const other = await tx.telegramLink.findUnique({
+      const other = await this.db.telegramLink.findUnique({
         where: { telegramUserId },
       });
       if (other) {
-        const holder = await this.users.findById(other.userId, tx);
+        const holder = await this.users.findById(other.userId);
         // The link stays unused: the person may open it in another Telegram.
         if (isLinkLive(other.connectedAt, personOf(holder)))
           return { status: TelegramConnectStatus.TAKEN, link: null };
-        await tx.telegramLink.deleteMany({ where: { id: other.id } });
+        await this.db.telegramLink.deleteMany({ where: { id: other.id } });
       }
     }
 
-    await tx.telegramLinkToken.update({
+    await this.db.telegramLinkToken.update({
       where: { id: token.id },
       data: { usedAt: now, usedBy: telegramUserId },
     });
     if (ownLive && same)
       return { status: TelegramConnectStatus.CONNECTED, link: own };
-    if (own) await tx.telegramLink.deleteMany({ where: { id: own.id } });
-    const link = await tx.telegramLink.create({
+    if (own) await this.db.telegramLink.deleteMany({ where: { id: own.id } });
+    const link = await this.db.telegramLink.create({
       data: {
         userId,
         telegramUserId,
@@ -179,11 +173,10 @@ export class TelegramConnectService {
         connectedAt: issuedAt,
       },
     });
-    if (ownLive) await this.tellPreviousChat(own, link, page, now, tx);
+    if (ownLive) await this.tellPreviousChat(own, link, page, now);
     if (user.email)
       await this.notifications.enqueue(
         new TelegramConnectedNotification(user.email, fullAccount(link), page),
-        tx,
       );
     return { status: TelegramConnectStatus.CONNECTED, link };
   }
@@ -193,25 +186,21 @@ export class TelegramConnectService {
     link: TelegramLink,
     url: string,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
-    return this.queue.send(
-      [
-        {
-          data: {
-            replaced: {
-              chatId: Number(previous.chatId),
-              account: shortAccount(link),
-              url,
-              until: new Date(
-                now.getTime() + REPLACED_NOTICE_TTL_MS,
-              ).toISOString(),
-            },
+    return this.queue.send([
+      {
+        data: {
+          replaced: {
+            chatId: Number(previous.chatId),
+            account: shortAccount(link),
+            url,
+            until: new Date(
+              now.getTime() + REPLACED_NOTICE_TTL_MS,
+            ).toISOString(),
           },
         },
-      ],
-      tx,
-    );
+      },
+    ]);
   }
 }
 

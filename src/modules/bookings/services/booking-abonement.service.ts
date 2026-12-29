@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
@@ -35,9 +34,7 @@ export class BookingAbonementService {
   ): Promise<boolean> {
     if (!token || !phone?.trim()) return false;
     try {
-      return (
-        (await this.phoneTokens.resolve(token, brandId)) === phone.trim()
-      );
+      return (await this.phoneTokens.resolve(token, brandId)) === phone.trim();
     } catch (error) {
       this.logger.debug(`phone token not accepted: ${String(error)}`);
       return false;
@@ -52,7 +49,6 @@ export class BookingAbonementService {
    * abonement or to its price and `onRepriced` checks the total (PRICE_CHANGED).
    */
   async holdForCreate(
-    tx: Prisma.TransactionClient,
     hold: AbonementCreateHold,
   ): Promise<ResolvedBookingItem[] | null> {
     const { scheduled, context, clientId } = hold;
@@ -65,10 +61,8 @@ export class BookingAbonementService {
       !scheduled.items.some((item) => item.abonementCounterId !== null)
     )
       return null;
-    await this.loyalty.lockAbonementAccounts(tx, accountIds);
-    const fresh = await this.loyalty.abonementsFor(hold.brandId, clientId, {
-      tx,
-    });
+    await this.loyalty.lockAbonementAccounts(accountIds);
+    const fresh = await this.loyalty.abonementsFor(hold.brandId, clientId);
     const again = scheduled.reprice({ ...context, abonements: fresh });
     const same = again.items.every(
       (item, index) =>
@@ -85,7 +79,6 @@ export class BookingAbonementService {
    * count in the reserve). Otherwise 409 ABONEMENT_NOT_APPLICABLE (NO_FREE_VISITS).
    */
   async holdForEdit(
-    tx: Prisma.TransactionClient,
     booking: { id: string; brandId: string; clientId: string | null },
     items: readonly Pick<
       BookingItemAbonement,
@@ -97,13 +90,12 @@ export class BookingAbonementService {
     );
     if (used.length === 0 || booking.clientId === null) return;
     await this.loyalty.lockAbonementAccounts(
-      tx,
       used.map((item) => item.abonementAccountId as string),
     );
     const fresh = await this.loyalty.abonementsFor(
       booking.brandId,
       booking.clientId,
-      { tx, excludeBookingId: booking.id },
+      { excludeBookingId: booking.id },
     );
     const free = new Map(
       fresh.flatMap((entry) =>

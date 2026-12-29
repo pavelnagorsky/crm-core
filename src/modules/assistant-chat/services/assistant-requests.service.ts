@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { subDays, subHours, subMinutes, subSeconds } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AiAllowanceService } from '../../ai-allowance/services/ai-allowance.service.js';
 import {
   HISTORY_HOURS,
@@ -19,7 +20,6 @@ import {
   TEXT_RETENTION_DAYS,
   WAITS_FOR_MINUTES,
 } from '../constants/assistant-chat.constants.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AssistantWaitingKind } from '../enums/assistant-waiting-kind.enum.js';
 import { AiRunCost } from '../../ai-model/interfaces/ai-run-cost.interface.js';
 import { AssistantOutcome } from '../interfaces/assistant-outcome.type.js';
@@ -117,10 +117,10 @@ export class AssistantRequestsService {
   async takeFreeWords(
     userId: string,
     brandId: string,
-    tx: Prisma.TransactionClient,
     now: Date,
   ): Promise<boolean> {
-    const last = await tx.assistantRequest.findFirst({
+    requireTransaction();
+    const last = await this.db.assistantRequest.findFirst({
       where: { userId, status: DONE },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { id: true, brandId: true, finishedAt: true, nextIsFree: true },
@@ -130,10 +130,10 @@ export class AssistantRequestsService {
       last.brandId !== brandId ||
       !last.finishedAt ||
       last.finishedAt < subMinutes(now, WAITS_FOR_MINUTES) ||
-      (await this.telegram.openedSince(userId, last.finishedAt, tx))
+      (await this.telegram.openedSince(userId, last.finishedAt))
     )
       return false;
-    const { count } = await tx.assistantRequest.updateMany({
+    const { count } = await this.db.assistantRequest.updateMany({
       where: { id: last.id, nextIsFree: true },
       data: { nextIsFree: false },
     });
@@ -203,42 +203,41 @@ export class AssistantRequestsService {
   async replace(
     userId: string,
     brandId: string,
-    tx: Prisma.TransactionClient,
   ): Promise<AssistantRequest | null> {
+    requireTransaction();
     const finishedAt = new Date();
-    await tx.assistantRequest.updateMany({
+    await this.db.assistantRequest.updateMany({
       where: { userId, status: STOPPING },
       data: { status: REPLACED, finishedAt },
     });
     const active = { userId, status: { in: [QUEUED, RUNNING] } };
-    const [other] = await tx.assistantRequest.updateManyAndReturn({
+    const [other] = await this.db.assistantRequest.updateManyAndReturn({
       where: { ...active, brandId: { not: brandId } },
       data: { status: STOPPED, finishedAt },
     });
     if (other) {
       // It has never run: its place goes back.
       if (other.period && !other.startedAt) {
-        await tx.assistantRequest.updateMany({
+        await this.db.assistantRequest.updateMany({
           where: { id: other.id },
           data: { period: null },
         });
         await this.allowance.release(
           { brandId: other.brandId, feature: AiFeature.TEAM_ASSISTANT },
           other.period,
-          tx,
         );
       }
-      const recipient = await this.telegram.writer(userId, tx);
-      if (recipient) await this.telegram.sendEnd(other, recipient, tx);
+      const recipient = await this.telegram.writer(userId);
+      if (recipient) await this.telegram.sendEnd(other, recipient);
       return null;
     }
-    const [replaced] = await tx.assistantRequest.updateManyAndReturn({
+    const [replaced] = await this.db.assistantRequest.updateManyAndReturn({
       where: { ...active, brandId },
       data: { status: REPLACED, finishedAt },
     });
     if (!replaced) return null;
     // The place is of the next request now: counted once for the person too.
-    await tx.assistantRequest.updateMany({
+    await this.db.assistantRequest.updateMany({
       where: { id: replaced.id },
       data: { period: null },
     });
@@ -360,8 +359,8 @@ export class AssistantRequestsService {
       ? period === null
       : !!answer?.clarifies && period !== null;
     const recipient = await this.telegram.recipient(request.userId);
-    const write = async (tx: Prisma.TransactionClient) => {
-      const { count } = await tx.assistantRequest.updateMany({
+    const write = async () => {
+      const { count } = await this.db.assistantRequest.updateMany({
         where: { id, status: { in: from } },
         data: {
           status: outcome.status,
@@ -380,19 +379,16 @@ export class AssistantRequestsService {
         },
       });
       if (!count) return false;
-      if (answer?.action) await this.actions.offer(request, answer.action, tx);
+      if (answer?.action) await this.actions.offer(request, answer.action);
       if (gaveNothing && period)
         await this.allowance.release(
           { brandId, feature: AiFeature.TEAM_ASSISTANT },
           period,
-          tx,
         );
-      if (recipient) await this.telegram.sendEnd(request, recipient, tx);
+      if (recipient) await this.telegram.sendEnd(request, recipient);
       return true;
     };
-    return withTransactionRetry('assistant answer', () =>
-      this.db.$transaction(write),
-    );
+    return this.db.$transaction(write, { retryLabel: 'assistant answer' });
   }
 }
 

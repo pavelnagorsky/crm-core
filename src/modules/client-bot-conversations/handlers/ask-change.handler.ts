@@ -58,7 +58,7 @@ export class AskChangeHandler implements ClientBotHandler {
     const { id, locationId, startAt } = visit.booking;
     const step = { ...newMessage(turn), chat: { ...chat, locationId } };
     if (isTest) {
-      await this.conversations.ask(step, locationId);
+      await this.conversations.ask(step, { at: locationId });
       return null;
     }
     const hour = Math.floor(now.getTime() / HOUR_MS);
@@ -69,7 +69,7 @@ export class AskChangeHandler implements ClientBotHandler {
     );
     if (!said) return ALREADY_ASKED;
     try {
-      if (!(await this.conversations.ask(step, locationId)))
+      if (!(await this.conversations.ask(step, { at: locationId })))
         await this.messages.forgetSaid(said);
     } catch (error) {
       await this.messages.forgetSaid(said);

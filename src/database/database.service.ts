@@ -8,10 +8,17 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 import { IDatabasePoolStats } from './interfaces/database-pool-stats.interface.js';
+import { ITransactions } from './interfaces/transactions.interface.js';
 
+/** A subclass cannot narrow or widen the options of `$transaction`, so its type is replaced here. */
+const Client = PrismaClient as unknown as new (
+  options: ConstructorParameters<typeof PrismaClient>[0],
+) => Omit<PrismaClient, '$transaction'> & ITransactions;
+
+/** Injected through `ambientClient` (`DatabaseModule`): inside `$transaction` every query joins it. */
 @Injectable()
 export class DatabaseService
-  extends PrismaClient
+  extends Client
   implements OnModuleInit, OnApplicationShutdown
 {
   /** Created here rather than by the adapter only to read its stats; the adapter still owns and closes it. */

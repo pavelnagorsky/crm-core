@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { LoyaltyAccountStatus, LoyaltyAccountType, Prisma } from '@prisma/client';
+import { LoyaltyAccountStatus, LoyaltyAccountType } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BonusAccountLevel } from '../interfaces/bonus-account-level.interface.js';
 import { SetBonusLevelInput } from '../interfaces/set-bonus-level-input.interface.js';
-
-type Tx = Prisma.TransactionClient;
 
 const LEVEL_SELECT = {
   id: true,
@@ -31,18 +30,18 @@ export class BonusAccountsService {
    * index (brandId, clientId) settles a race of two first writes.
    */
   async ensure(
-    tx: Tx,
     brandId: string,
     clientId: string,
     currency: string,
   ): Promise<{ id: string }> {
-    await tx.$executeRaw`
+    requireTransaction();
+    await this.db.$executeRaw`
       INSERT INTO "LoyaltyAccount" ("id", "brandId", "type", "status", "clientId", "balance", "currency", "createdAt", "updatedAt")
       VALUES (${randomUUID()}, ${brandId}, ${LoyaltyAccountType.BONUS}::"LoyaltyAccountType",
               ${LoyaltyAccountStatus.ACTIVE}::"LoyaltyAccountStatus", ${clientId}, 0, ${currency},
               ${actionNow()}::timestamptz AT TIME ZONE 'UTC', now())
       ON CONFLICT ("brandId", "clientId") WHERE "type" = 'BONUS' DO NOTHING`;
-    const [account] = await tx.$queryRaw<Array<{ id: string }>>`
+    const [account] = await this.db.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "LoyaltyAccount"
       WHERE "brandId" = ${brandId} AND "clientId" = ${clientId} AND "type" = 'BONUS'
       FOR UPDATE`;
@@ -51,12 +50,11 @@ export class BonusAccountsService {
 
   /** Level columns of the bonus accounts of these clients, by client id; clients without one are absent. */
   async levelsOf(
-    tx: Tx,
     brandId: string,
     clientIds: readonly string[],
   ): Promise<Map<string, BonusAccountLevel>> {
     if (!clientIds.length) return new Map();
-    const rows = await tx.loyaltyAccount.findMany({
+    const rows = await this.db.loyaltyAccount.findMany({
       where: {
         brandId,
         type: LoyaltyAccountType.BONUS,
@@ -84,18 +82,16 @@ export class BonusAccountsService {
    * Accounts on levels about to be deleted drop to the first level with no dates, in the
    * transaction of the program save. Returns them as they were.
    */
-  async clearLevels(
-    tx: Tx,
-    levelIds: readonly string[],
-  ): Promise<BonusAccountLevel[]> {
+  async clearLevels(levelIds: readonly string[]): Promise<BonusAccountLevel[]> {
+    requireTransaction();
     if (!levelIds.length) return [];
-    const rows = await tx.loyaltyAccount.findMany({
+    const rows = await this.db.loyaltyAccount.findMany({
       where: { type: LoyaltyAccountType.BONUS, levelId: { in: [...levelIds] } },
       select: LEVEL_SELECT,
       orderBy: { id: 'asc' },
     });
     if (rows.length)
-      await tx.loyaltyAccount.updateMany({
+      await this.db.loyaltyAccount.updateMany({
         where: { id: { in: rows.map((row) => row.id) } },
         data: {
           levelId: null,
@@ -108,21 +104,18 @@ export class BonusAccountsService {
   }
 
   /** Sets the level of a client (creating the account); returns the level before. */
-  async setLevel(
-    tx: Tx,
-    input: SetBonusLevelInput,
-  ): Promise<BonusAccountLevel> {
+  async setLevel(input: SetBonusLevelInput): Promise<BonusAccountLevel> {
+    requireTransaction();
     const { id } = await this.ensure(
-      tx,
       input.brandId,
       input.clientId,
       input.currency,
     );
-    const before = await tx.loyaltyAccount.findUniqueOrThrow({
+    const before = await this.db.loyaltyAccount.findUniqueOrThrow({
       where: { id },
       select: LEVEL_SELECT,
     });
-    await tx.loyaltyAccount.update({
+    await this.db.loyaltyAccount.update({
       where: { id },
       data: {
         levelId: input.levelId,

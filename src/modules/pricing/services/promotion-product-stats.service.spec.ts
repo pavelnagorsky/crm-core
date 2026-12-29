@@ -1,5 +1,6 @@
 import { BookingPricingReadService } from '../../bookings/services/read/booking-pricing-read.service.js';
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PromotionProductStatsService } from './promotion-product-stats.service.js';
 
 const d = (value: string) => new Prisma.Decimal(value);
@@ -15,9 +16,9 @@ describe('PromotionProductStatsService', () => {
   };
   const staff = { listInLocation: vi.fn() };
   const service = new PromotionProductStatsService(
-    db as never,
+    testDb(db),
     staff as never,
-    new BookingPricingReadService(db as never),
+    new BookingPricingReadService(testDb(db)),
   );
   const visits = {
     revenue: d('0'),

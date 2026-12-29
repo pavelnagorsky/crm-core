@@ -71,8 +71,8 @@ export class BookingRequestsUnansweredCron {
       const unanswered = unansweredRequestsOfDay(requests, window);
       if (!unanswered.length) continue;
       try {
-        await this.db.$transaction((tx) =>
-          this.publisher.publish(tx, BookingRequestsUnanswered, {
+        await this.db.$transaction(() =>
+          this.publisher.publish(BookingRequestsUnanswered, {
             locationId,
             actor: SYSTEM_ACTOR,
             data: { day: window.day, requests: unanswered },

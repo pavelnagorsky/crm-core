@@ -5,6 +5,7 @@ import {
   Prisma,
   StaffKind,
 } from '@prisma/client';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import { EmailTemplate } from '../../notifications/enums/email-template.enum.js';
@@ -102,11 +103,9 @@ function setup() {
     settings as never,
   );
   const sent = () => {
-    const [notification, client] = notifications.enqueue.mock.calls[0] as [
+    const [notification] = notifications.enqueue.mock.calls[0] as [
       HasEmailChannel,
-      Prisma.TransactionClient,
     ];
-    expect(client).toBe(tx);
     return { template: notification.emailTemplate, ...notification.toEmail() };
   };
   return { service, notifications, sent, settings };
@@ -115,14 +114,13 @@ function setup() {
 describe('BookingEmailService', () => {
   it('a new booking: pending for a request, confirmed otherwise', async () => {
     const request = setup();
-    await request.service.queueCreated(
-      tx,
-      booking({ status: BookingStatus.PENDING }),
+    await inTransaction(tx, () =>
+      request.service.queueCreated(booking({ status: BookingStatus.PENDING })),
     );
     expect(request.sent().template).toBe(EmailTemplate.BOOKING_PENDING);
 
     const confirmed = setup();
-    await confirmed.service.queueCreated(tx, booking());
+    await inTransaction(tx, () => confirmed.service.queueCreated(booking()));
     const email = confirmed.sent();
     expect(email.template).toBe(EmailTemplate.BOOKING_CONFIRMED);
     expect(email.to).toBe('anna@example.com');
@@ -136,22 +134,22 @@ describe('BookingEmailService', () => {
 
   it('nothing without an address or for a closed booking', async () => {
     const noEmail = setup();
-    await noEmail.service.queueCreated(tx, booking({ clientEmail: null }));
-    await noEmail.service.queueStatus(
-      tx,
-      booking({ clientEmail: null }),
-      'CONFIRMED',
+    await inTransaction(tx, () =>
+      noEmail.service.queueCreated(booking({ clientEmail: null })),
     );
-    await noEmail.service.queueReviewRequest(
-      tx,
-      booking({ clientEmail: null }),
+    await inTransaction(tx, () =>
+      noEmail.service.queueStatus(booking({ clientEmail: null }), 'CONFIRMED'),
+    );
+    await inTransaction(tx, () =>
+      noEmail.service.queueReviewRequest(booking({ clientEmail: null })),
     );
     expect(noEmail.notifications.enqueue).not.toHaveBeenCalled();
 
     const cancelled = setup();
-    await cancelled.service.queueCreated(
-      tx,
-      booking({ status: BookingStatus.CANCELLED }),
+    await inTransaction(tx, () =>
+      cancelled.service.queueCreated(
+        booking({ status: BookingStatus.CANCELLED }),
+      ),
     );
     expect(cancelled.notifications.enqueue).not.toHaveBeenCalled();
   });
@@ -159,10 +157,12 @@ describe('BookingEmailService', () => {
   it('a move shows the old time and the new price when it changed', async () => {
     const { service, sent } = setup();
     const previousStartAt = new Date('2026-12-05T10:00:00Z');
-    await service.queueStatus(tx, booking(), 'RESCHEDULED', {
-      previousStartAt,
-      previousServicesTotal: '40.00',
-    });
+    await inTransaction(tx, () =>
+      service.queueStatus(booking(), 'RESCHEDULED', {
+        previousStartAt,
+        previousServicesTotal: '40.00',
+      }),
+    );
     expect(sent().data).toMatchObject({
       status: 'RESCHEDULED',
       previousStartAt,
@@ -176,17 +176,21 @@ describe('BookingEmailService', () => {
 
   it('the same price is not mentioned', async () => {
     const { service, sent } = setup();
-    await service.queueStatus(tx, booking(), 'RESCHEDULED', {
-      previousServicesTotal: '45.50',
-    });
+    await inTransaction(tx, () =>
+      service.queueStatus(booking(), 'RESCHEDULED', {
+        previousServicesTotal: '45.50',
+      }),
+    );
     expect(sent().data).toMatchObject({ priceChange: null });
   });
 
   it('a cancellation has the reason and no link', async () => {
     const { service, sent } = setup();
-    await service.queueStatus(tx, booking(), 'CANCELLED', {
-      cancellationReason: 'Мастер заболел',
-    });
+    await inTransaction(tx, () =>
+      service.queueStatus(booking(), 'CANCELLED', {
+        cancellationReason: 'Мастер заболел',
+      }),
+    );
     expect(sent().data).toMatchObject({
       cancellationReason: 'Мастер заболел',
       manageLink: null,
@@ -195,10 +199,11 @@ describe('BookingEmailService', () => {
 
   it('a guest cancellation has its own text and no link', async () => {
     const { service, sent } = setup();
-    await service.queueStatus(
-      tx,
-      booking({ status: BookingStatus.CANCELLED }),
-      'CANCELLED_BY_CLIENT',
+    await inTransaction(tx, () =>
+      service.queueStatus(
+        booking({ status: BookingStatus.CANCELLED }),
+        'CANCELLED_BY_CLIENT',
+      ),
     );
     expect(sent().data).toMatchObject({
       variant: 'CANCELLED_BY_CLIENT',
@@ -219,7 +224,7 @@ describe('BookingEmailService', () => {
         vi.useFakeTimers({ toFake: ['Date'] });
         vi.setSystemTime(new Date(now));
         const { service, sent } = setup();
-        await service.queueCreated(tx, booking());
+        await inTransaction(tx, () => service.queueCreated(booking()));
         expect(sent().data).toMatchObject({ canChange });
       },
     );
@@ -232,7 +237,9 @@ describe('BookingEmailService', () => {
         clientChangesEnabled: false,
         clientChangeNoticeMinutes: 0,
       });
-      await service.queueStatus(tx, booking(), 'RESCHEDULED');
+      await inTransaction(tx, () =>
+        service.queueStatus(booking(), 'RESCHEDULED'),
+      );
       expect(sent().data).toMatchObject({
         manageLink: 'https://klendo.by/booking/manage#token=t1',
         canChange: false,
@@ -242,9 +249,8 @@ describe('BookingEmailService', () => {
 
   it('the review request goes with the management link', async () => {
     const { service, sent } = setup();
-    await service.queueReviewRequest(
-      tx,
-      booking({ status: BookingStatus.COMPLETED }),
+    await inTransaction(tx, () =>
+      service.queueReviewRequest(booking({ status: BookingStatus.COMPLETED })),
     );
     const email = sent();
     expect(email.template).toBe(EmailTemplate.REVIEW_REQUEST);

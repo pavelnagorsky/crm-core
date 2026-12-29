@@ -70,8 +70,8 @@ export class SubscriptionNoticeService {
     subscription: Pick<Subscription, 'id' | 'brandId'>,
     due: SubscriptionNoticeDue,
   ): Promise<boolean> {
-    return this.db.$transaction(async (tx) => {
-      const { count } = await tx.subscriptionNotice.createMany({
+    return this.db.$transaction(async () => {
+      const { count } = await this.db.subscriptionNotice.createMany({
         data: [
           {
             subscriptionId: subscription.id,
@@ -83,7 +83,7 @@ export class SubscriptionNoticeService {
         skipDuplicates: true,
       });
       if (!count) return false;
-      await this.publisher.publish(tx, SubscriptionNoticeDueEvent, {
+      await this.publisher.publish(SubscriptionNoticeDueEvent, {
         brandId: subscription.brandId,
         actor: SYSTEM_ACTOR,
         subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },

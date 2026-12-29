@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BookingClientNoticeType, Prisma } from '@prisma/client';
+import { BookingClientNoticeType } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
@@ -63,17 +63,17 @@ export class BookingNoticeSender {
     now = new Date(),
   ): Promise<void> {
     const { bookingId, sendAt } = event.data;
-    const messageId = await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, event, CLIENT_BOOKING_NOTICE_DUE_QUEUE)))
+    const messageId = await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(event, CLIENT_BOOKING_NOTICE_DUE_QUEUE)))
         return null;
-      await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
-      const row = await this.notices.find(bookingId, tx);
+      await withSubjectLock({ type: AuditEntity.BOOKING, id: bookingId });
+      const row = await this.notices.find(bookingId);
       if (!row?.dueAt || row.dueAt.toISOString() !== sendAt) return null;
       // The event may come a moment before the clock of this host reaches the time.
       const at = now < row.dueAt ? row.dueAt : now;
-      const booking = await this.bookings.findForNotice(bookingId, tx);
+      const booking = await this.bookings.findForNotice(bookingId);
       if (!booking) {
-        await this.notices.remove(tx, bookingId);
+        await this.notices.remove(bookingId);
         return null;
       }
       // The creation event of an online booking says what the client saw; it is not handled yet.
@@ -85,16 +85,16 @@ export class BookingNoticeSender {
       const known = knownOf(row);
       const type = noticeFor(known, booking, at);
       const morning =
-        type && (await this.postponedTo(tx, booking, type, known, at));
+        type && (await this.postponedTo(booking, type, known, at));
       if (morning) {
-        await this.notices.planDue(tx, booking, morning);
+        await this.notices.planDue(booking, morning);
         return null;
       }
       const told =
         type &&
-        (await this.send(tx, booking, type, { eventId: event.id, known }, at));
-      await this.notices.advanceKnown(tx, bookingId, knownFrom(booking));
-      await this.notices.clearDue(tx, bookingId);
+        (await this.send(booking, type, { eventId: event.id, known }, at));
+      await this.notices.advanceKnown(bookingId, knownFrom(booking));
+      await this.notices.clearDue(bookingId);
       return told?.messageId ?? null;
     });
     if (messageId) await this.bot.deliver(messageId);
@@ -102,50 +102,46 @@ export class BookingNoticeSender {
 
   /** The message and the email: which of them are on is decided by the settings of the location. */
   private async send(
-    tx: Prisma.TransactionClient,
     booking: NoticeBooking,
     type: BookingClientNoticeType,
     cause: NoticeCause,
     at: Date,
   ): Promise<ToldNotice> {
     const told = await this.messenger.queueEvent(
-      tx,
       booking,
       noticeSmsKind(type, booking.sessionCancelled),
       cause,
       at,
     );
-    const settings = await this.settings.get(booking.locationId, tx);
+    const settings = await this.settings.get(booking.locationId);
     if (noticeEmailIsOn(type, settings, told.channel))
-      await this.queueEmail(tx, booking, type, cause.known ?? null);
+      await this.queueEmail(booking, type, cause.known ?? null);
     return told;
   }
 
   private async queueEmail(
-    tx: Prisma.TransactionClient,
     booking: NoticeBooking,
     type: BookingClientNoticeType,
     known: KnownBooking | null,
   ): Promise<void> {
     switch (type) {
       case BookingClientNoticeType.CREATED:
-        return this.emails.queueCreated(tx, booking);
+        return this.emails.queueCreated(booking);
       case BookingClientNoticeType.RESCHEDULED:
-        return this.emails.queueStatus(tx, booking, 'RESCHEDULED', {
+        return this.emails.queueStatus(booking, 'RESCHEDULED', {
           previousStartAt: known?.startAt ?? null,
           previousServicesTotal: known?.total.toFixed(2) ?? null,
         });
       case BookingClientNoticeType.CANCELLED:
         return this.emails.queueStatus(
-          tx,
           booking,
           booking.sessionCancelled ? 'SESSION_CANCELLED' : 'CANCELLED',
           { cancellationReason: booking.cancellationReason },
         );
       case BookingClientNoticeType.STAFF_CHANGED:
-        return this.emails.queueStatus(tx, booking, 'STAFF_CHANGED');
+        return this.emails.queueStatus(booking, 'STAFF_CHANGED');
       case BookingClientNoticeType.WAITLIST_ENROLLED:
-        return this.emails.queueStatus(tx, booking, 'WAITLIST_ENROLLED');
+        return this.emails.queueStatus(booking, 'WAITLIST_ENROLLED');
     }
   }
 
@@ -154,21 +150,19 @@ export class BookingNoticeSender {
    * the client hears in the morning. A seat from the waitlist does not wait: the session is soon.
    */
   private async postponedTo(
-    tx: Prisma.TransactionClient,
     booking: NoticeBooking,
     type: BookingClientNoticeType,
     known: KnownBooking | null,
     at: Date,
   ): Promise<Date | null> {
     if (type === BookingClientNoticeType.WAITLIST_ENROLLED) return null;
-    const { timezone } = await this.locations.profile(booking.locationId, tx);
+    const { timezone } = await this.locations.profile(booking.locationId);
     if (!isNight(at, timezone)) return null;
     const channel = await this.messenger.channel(
       booking,
       noticeSmsKind(type, booking.sessionCancelled),
       known,
       at,
-      tx,
     );
     return channel === ClientNoticeChannel.TELEGRAM
       ? null

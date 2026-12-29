@@ -1,9 +1,10 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { COUNT_SHEET_MAX_ROWS, InventoryStockReadService } from './inventory-stock-read.service.js';
 
 function setup(rows: unknown[]) {
   const db = { $queryRaw: vi.fn().mockResolvedValue(rows) };
-  return { service: new InventoryStockReadService(db as never), db };
+  return { service: new InventoryStockReadService(testDb(db)), db };
 }
 
 const row = (index: number) => ({

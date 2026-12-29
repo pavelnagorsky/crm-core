@@ -1,4 +1,5 @@
 import { Prisma, ServiceStatus } from '@prisma/client';
+import { testDb } from '../database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../modules/audit/enums/audit-actor-role.enum.js';
 import { BrandService } from '../../modules/brand/services/brand.service.js';
 import { LocationService } from '../../modules/location/services/location.service.js';
@@ -60,20 +61,19 @@ describe('Cache invalidation through domain writes', () => {
       getBookingSettings: async () => ({ brandId: 'brand' }),
     };
     const staff = new StaffService(
-      db as never,
+      testDb(db),
       events as never,
       locations as never,
       {} as never,
       {} as never,
       cache,
-      new StaffSeatsService({} as never, createBillingFacadeStub()),
+      new StaffSeatsService(testDb(), createBillingFacadeStub()),
     );
     expect(
       (await staff.listActiveWithServices('location'))[0].staffServices,
     ).toEqual([{ serviceId: 'old' }]);
     await staff.update('location', 'anna', { serviceIds: ['new'] }, actor);
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'staff.updated' }),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -115,18 +115,14 @@ describe('Cache invalidation through domain writes', () => {
     const locations = {
       getBookingSettings: async () => ({ brandId: 'brand' }),
     };
-    const products = new ProductsService(
-      db as never,
-      locations as never,
-      cache,
-    );
+    const products = new ProductsService(testDb(db), locations as never, cache);
     const audit = new ProductAuditService({ publish: vi.fn() } as never);
     const catalog = new ProductCatalogService(
-      db as never,
+      testDb(db),
       locations as never,
       cache,
       audit,
-      new ProductCategoriesService(db as never, cache, audit),
+      new ProductCategoriesService(testDb(db), cache, audit),
     );
     await products.listForPublicCatalog('a');
     await products.listForPublicCatalog('b');
@@ -179,18 +175,14 @@ describe('Cache invalidation through domain writes', () => {
       getBookingSettings: async () => ({ brandId: 'brand' }),
       findById: async () => ({ brandId: 'brand', currency: 'BYN' }),
     };
-    const products = new ProductsService(
-      db as never,
-      locations as never,
-      cache,
-    );
+    const products = new ProductsService(testDb(db), locations as never, cache);
     const audit = new ProductAuditService({ publish: vi.fn() } as never);
     const catalog = new ProductCatalogService(
-      db as never,
+      testDb(db),
       locations as never,
       cache,
       audit,
-      new ProductCategoriesService(db as never, cache, audit),
+      new ProductCategoriesService(testDb(db), cache, audit),
     );
     await products.listForPublicCatalog('a');
     await products.listForPublicCatalog('b');
@@ -274,7 +266,7 @@ describe('Cache invalidation through domain writes', () => {
       $transaction: vi.fn((run: (tx: typeof models) => unknown) => run(models)),
     };
     const writes = new ServiceWriteService(
-      db as never,
+      testDb(db),
       locations as never,
       cache,
       { publish: vi.fn() } as never,
@@ -313,7 +305,7 @@ describe('Cache invalidation through domain writes', () => {
       ),
     };
     const locations = new LocationService(
-      db as never,
+      testDb(db),
       {} as never,
       {
         assertLocationDeletionAllowed: async () => {
@@ -333,7 +325,7 @@ describe('Cache invalidation through domain writes', () => {
     await locations.getBookingSettings('location');
     expect(db.location.findUnique).toHaveBeenCalledTimes(1);
     const brands = new BrandService(
-      db as never,
+      testDb(db),
       { publish: vi.fn() } as never,
       { assertBrandDeletionAllowed: vi.fn() } as never,
       {} as never,

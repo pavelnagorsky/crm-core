@@ -181,19 +181,17 @@ export class SmsDeliveryService {
    * per message: SMS_SERVICE_FAILED tells it once.
    */
   private async fail(message: SmsMessage, errorCode: string): Promise<void> {
-    await this.messages.transaction(async (tx) => {
+    await this.messages.transaction(async () => {
       const finished = await this.messages.finish(
         message.id,
         SmsMessageStatus.FAILED,
         errorCode,
-        tx,
       );
       if (!finished) return;
       // A visit that is over has nothing more to tell.
       if (message.bookingId && message.kind !== SmsMessageKind.REVIEW_REQUEST)
-        await this.reach.markNotReached(message.bookingId, tx);
-      if (!isConnectionError(errorCode))
-        await this.failures.publish(tx, message);
+        await this.reach.markNotReached(message.bookingId);
+      if (!isConnectionError(errorCode)) await this.failures.publish(message);
     });
   }
 

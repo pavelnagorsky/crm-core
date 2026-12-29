@@ -92,7 +92,6 @@ describe('OrderPaymentCorrectionService.undoVisitPayment', () => {
     const { service, payments } = setup(visitOf(false));
     const result = await service.undoVisitPayment(undo);
     expect(payments.undo).toHaveBeenCalledWith(
-      {},
       {
         locationId: 'location-1',
         orderId: 'order-1',

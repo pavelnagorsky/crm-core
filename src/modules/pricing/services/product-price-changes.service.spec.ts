@@ -4,6 +4,7 @@ import {
   PriceChangeSource,
   PriceChangeTarget,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PriceChangeMode } from '../enums/price-change-mode.enum.js';
 import { rejectedAppException } from '../testing/rejected-app-exception.js';
 import { ProductPriceChangesService } from './product-price-changes.service.js';
@@ -49,7 +50,7 @@ function setup(written: object | null) {
   };
   const reads = { findDetail: vi.fn(async () => 'detail') };
   const service = new ProductPriceChangesService(
-    db as never,
+    testDb(db),
     { lock: vi.fn(async () => undefined) } as never,
     { applyDue: vi.fn(async () => undefined) } as never,
     previews as never,
@@ -62,17 +63,22 @@ function setup(written: object | null) {
 
 describe('ProductPriceChangesService.create', () => {
   it('stores the selected product rows with the manual prices as a PRODUCTS change', async () => {
-    const result = { changeId: 'ch1', applied: false, dueApplied: [] };
+    const result = { changeId: 'ch1', applied: false };
     const { service, writer, reads, previews } = setup(result);
     await expect(service.create('loc', dto, ACTOR)).resolves.toBe('detail');
     expect(previews.compute.mock.calls[0]).toEqual(
       expect.arrayContaining(['loc', false]),
     );
-    const input = (writer.write.mock.calls[0] as unknown[])[1] as {
+    const input = (writer.write.mock.calls[0] as unknown[])[0] as {
       catalog: PriceChangeCatalog;
       source: PriceChangeSource;
       ruleSpec: unknown;
-      items: { productLocationId: string; targetType: PriceChangeTarget; beforePrice: Prisma.Decimal; afterPrice: Prisma.Decimal }[];
+      items: {
+        productLocationId: string;
+        targetType: PriceChangeTarget;
+        beforePrice: Prisma.Decimal;
+        afterPrice: Prisma.Decimal;
+      }[];
       productIds: Map<string, string>;
     };
     expect(input.catalog).toBe(PriceChangeCatalog.PRODUCTS);

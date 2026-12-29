@@ -33,7 +33,6 @@ export class InventoryDocumentDraftService {
     brandId: string,
     dto: CreateInventoryDocumentDto,
     existingItems: InventoryDocumentItem[] = [],
-    tx?: Prisma.TransactionClient,
   ): Promise<InventoryDocumentDraft> {
     if (new Date(dto.occurredAt).getTime() > actionNow().getTime()) {
       throw new AppException(
@@ -60,13 +59,11 @@ export class InventoryDocumentDraftService {
         this.invalidDestination();
       const destination = await this.locations.findById(
         dto.destinationLocationId!,
-        tx,
       );
       if (destination.brandId !== brandId) this.invalidDestination();
       const destinationProducts = await this.products.resolveForInventory(
         dto.destinationLocationId!,
         productIds,
-        tx,
       );
       if (destinationProducts.length !== productIds.length)
         this.notConfigured();
@@ -74,7 +71,6 @@ export class InventoryDocumentDraftService {
     const products = await this.products.resolveForInventory(
       locationId,
       productIds,
-      tx,
     );
     if (products.length !== productIds.length) this.notConfigured();
     const byProduct = new Map(products.map((row) => [row.productId, row]));
@@ -89,7 +85,7 @@ export class InventoryDocumentDraftService {
       ),
     ];
     const packagings = packagingIds.length
-      ? await this.packagings.resolveForReceipt(brandId, packagingIds, tx)
+      ? await this.packagings.resolveForReceipt(brandId, packagingIds)
       : [];
     for (const packaging of packagings)
       byPackaging.set(packaging.id, packaging);
@@ -99,16 +95,11 @@ export class InventoryDocumentDraftService {
       const supplier = await this.suppliers.resolveActiveForDocument(
         brandId,
         dto.supplierId,
-        tx,
       );
       supplierId = supplier.id;
       supplierName = supplier.name;
     }
-    const onHand = await this.quantitiesOnHand(
-      dto,
-      products,
-      tx ?? this.db,
-    );
+    const onHand = await this.quantitiesOnHand(dto, products);
     const items = dto.items.map((item, position) => {
       const row = byProduct.get(item.productId)!;
       const values =
@@ -145,7 +136,6 @@ export class InventoryDocumentDraftService {
   private async quantitiesOnHand(
     dto: CreateInventoryDocumentDto,
     products: readonly { id: string; productId: string }[],
-    db: Pick<Prisma.TransactionClient, 'inventoryBalance'>,
   ): Promise<Map<string, Prisma.Decimal>> {
     const counted = dto.items.filter((item) => item.countedQuantity != null);
     if (counted.length === 0) return new Map();
@@ -158,7 +148,7 @@ export class InventoryDocumentDraftService {
     const ids = products
       .filter((row) => countedProducts.has(row.productId))
       .map((row) => row.id);
-    const balances = await db.inventoryBalance.findMany({
+    const balances = await this.db.inventoryBalance.findMany({
       where: { productLocationId: { in: ids } },
       select: { productLocationId: true, quantityOnHand: true },
     });

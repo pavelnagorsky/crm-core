@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { CommissionSyncDifference } from './earnings/interfaces/commission-sync-difference.interface.js';
 import { CommissionSyncSource } from './earnings/interfaces/commission-sync-source.interface.js';
 import { CommissionSyncTrigger } from './earnings/interfaces/commission-sync-trigger.interface.js';
@@ -43,19 +42,17 @@ export class PayrollFacade {
    * a closed day go to an open one. The caller holds the lock of the source.
    */
   syncSource(
-    tx: Prisma.TransactionClient,
     source: CommissionSyncSource,
     trigger: CommissionSyncTrigger,
   ): Promise<CommissionSyncDifference[]> {
-    return this.sync.syncSource(tx, source, trigger);
+    return this.sync.syncSource(source, trigger);
   }
 
   /** What `syncSource` would write now; nothing is written. */
   syncDifferences(
-    tx: Prisma.TransactionClient,
     source: CommissionSyncSource,
   ): Promise<CommissionSyncDifference[]> {
-    return this.sync.differences(tx, source);
+    return this.sync.differences(source);
   }
 
   /**
@@ -63,13 +60,12 @@ export class PayrollFacade {
    * open, else the first open day with `correctsEarnedOn`. Holds the covering periods FOR SHARE.
    */
   place(
-    tx: Prisma.TransactionClient,
     locationId: string,
     timezone: string,
     originalOn: Date,
     changedAt: Date,
   ): Promise<EarningPlacement> {
-    return this.placement.place(tx, locationId, timezone, originalOn, changedAt);
+    return this.placement.place(locationId, timezone, originalOn, changedAt);
   }
 
   /** The member has any earning or payroll result: the card cannot be deleted. */

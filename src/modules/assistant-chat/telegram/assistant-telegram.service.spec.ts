@@ -1,3 +1,4 @@
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
 import { DRAFT_REPEAT_MS } from '../constants/assistant-chat.constants.js';
 import { AssistantTelegramService } from './assistant-telegram.service.js';
@@ -139,7 +140,9 @@ describe('reviewOf', () => {
 it('sends the end of a request once', async () => {
   const { service, cards } = setup();
   const recipient = await service.recipient('u');
-  await service.sendEnd({ id: 'r', brandId: 'b' }, recipient!, {} as never);
+  await inTransaction({}, () =>
+    service.sendEnd({ id: 'r', brandId: 'b' }, recipient!),
+  );
   expect(cards.create.mock.calls[0][0]).toMatchObject([
     { linkId: 'l', dedupeKey: 'assistant:r', sourceId: 'r' },
   ]);

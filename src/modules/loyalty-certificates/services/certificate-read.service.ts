@@ -115,12 +115,8 @@ export class CertificateReadService {
   }
 
   /** A certificate of the brand; 404 CERTIFICATE_NOT_FOUND for an unknown one or another brand's. */
-  async findRow(
-    brandId: string,
-    accountId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<CertificateRow> {
-    const row = await db.loyaltyAccount.findFirst({
+  async findRow(brandId: string, accountId: string): Promise<CertificateRow> {
+    const row = await this.db.loyaltyAccount.findFirst({
       where: { id: accountId, brandId, type: LoyaltyAccountType.CERTIFICATE },
       include: CERTIFICATE_ROW_INCLUDE,
     });
@@ -137,9 +133,8 @@ export class CertificateReadService {
   async detail(
     brandId: string,
     accountId: string,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<CertificateDetailView> {
-    const found = await db.loyaltyAccount.findFirst({
+    const found = await this.db.loyaltyAccount.findFirst({
       where: { id: accountId, brandId, type: LoyaltyAccountType.CERTIFICATE },
       include: CERTIFICATE_DETAIL_INCLUDE,
     });
@@ -242,7 +237,10 @@ export class CertificateReadService {
     const range = await this.ranges.resolveForBrand(brandId, dto);
     const account = { brandId, type: LoyaltyAccountType.CERTIFICATE };
     const inPeriod = { gte: range.from, lt: range.to };
-    const notVoidedSale = { ...account, order: { status: { not: OrderStatus.VOIDED } } };
+    const notVoidedSale = {
+      ...account,
+      order: { status: { not: OrderStatus.VOIDED } },
+    };
     const [outstanding, sold, refunded, movements] = await Promise.all([
       this.db.loyaltyAccount.aggregate({
         where: {
@@ -291,8 +289,10 @@ export class CertificateReadService {
       }),
     ]);
     const byKind = new Map(movements.map((row) => [row.kind, row]));
-    const sum = (kind: LoyaltyEntryKind) => byKind.get(kind)?._sum.amount ?? ZERO;
-    const count = (kind: LoyaltyEntryKind) => byKind.get(kind)?._count._all ?? 0;
+    const sum = (kind: LoyaltyEntryKind) =>
+      byKind.get(kind)?._sum.amount ?? ZERO;
+    const count = (kind: LoyaltyEntryKind) =>
+      byKind.get(kind)?._count._all ?? 0;
     const redeemed: CertificateSummaryTotal = {
       // REDEEM is negative, the reversal and the refund give back: what stays spent.
       amount: sum(LoyaltyEntryKind.REDEEM)
@@ -301,7 +301,8 @@ export class CertificateReadService {
         .neg(),
       count: Math.max(
         0,
-        count(LoyaltyEntryKind.REDEEM) - count(LoyaltyEntryKind.REDEEM_REVERSAL),
+        count(LoyaltyEntryKind.REDEEM) -
+          count(LoyaltyEntryKind.REDEEM_REVERSAL),
       ),
     };
     return {
@@ -360,7 +361,11 @@ export class CertificateReadService {
     return new Map(
       [...totals].map(([orderId, order]) => [
         orderId,
-        [...new Set((order.payment?.payments ?? []).map((record) => record.method))],
+        [
+          ...new Set(
+            (order.payment?.payments ?? []).map((record) => record.method),
+          ),
+        ],
       ]),
     );
   }

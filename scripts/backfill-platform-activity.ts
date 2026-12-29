@@ -27,6 +27,7 @@ import { BusinessStatesService } from '../src/modules/platform-activity/services
 import { FeatureDaysService } from '../src/modules/platform-activity/services/feature-days.service.js';
 import { FeatureSourcesService } from '../src/modules/platform-activity/services/feature-sources.service.js';
 import { PlatformActivityRefreshService } from '../src/modules/platform-activity/services/platform-activity-refresh.service.js';
+import { ambientClient } from '../src/shared/database/transactions/ambient-client.js';
 import { TelegramCardUsageService } from '../src/modules/telegram/services/telegram-card-usage.service.js';
 
 async function main(): Promise<void> {
@@ -36,9 +37,11 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const client = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: url }),
-  });
+  const client = ambientClient(
+    new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url }),
+    }),
+  );
   const db = client as never;
   const bookings = new BookingActivityService(db);
   const orders = new OrderActivityService(db);

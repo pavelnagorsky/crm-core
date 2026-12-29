@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma, Subscription, SubscriptionEventType } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { isUniqueViolationOf } from '../../../../shared/database/errors/unique-violation.js';
 import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
@@ -23,8 +24,6 @@ import { BillingSettingsService } from '../../settings/services/billing-settings
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * The features of the AI paid apart from the plan: the trial, the paid months, own terms. Owns AiAddon and AiAddonPeriod.
  * Every change goes under the lock of the subscription. Read past the cache: a dialogue counts by these rows.
@@ -42,36 +41,33 @@ export class AiAddonService {
   async terms(
     brandId: string,
     feature: PaidAiFeature,
-    tx: Tx = this.db,
     now = new Date(),
   ): Promise<AiAddonTerms | null> {
-    const subscription = await this.subscriptions.findByBrand(brandId, tx);
-    return subscription && this.termsOf(subscription, feature, tx, now);
+    const subscription = await this.subscriptions.findByBrand(brandId);
+    return subscription && this.termsOf(subscription, feature, now);
   }
 
   /** The same under the lock of the subscription, for a change that depends on them. */
   async lockTerms(
     brandId: string,
     feature: PaidAiFeature,
-    tx: Tx,
     now = new Date(),
   ): Promise<AiAddonTerms | null> {
-    const subscription = await this.subscriptions.lock(brandId, tx);
-    return subscription && this.termsOf(subscription, feature, tx, now);
+    const subscription = await this.subscriptions.lock(brandId);
+    return subscription && this.termsOf(subscription, feature, now);
   }
 
   async termsOf(
     subscription: SubscriptionWithPlan,
     feature: PaidAiFeature,
-    tx: Tx,
     now: Date,
   ): Promise<AiAddonTerms> {
     const { brandId } = subscription;
-    const settings = await this.settings.read(tx);
-    const addon = await tx.aiAddon.findUnique({
+    const settings = await this.settings.read();
+    const addon = await this.db.aiAddon.findUnique({
       where: { brandId_feature: { brandId, feature } },
     });
-    const months = await tx.aiAddonPeriod.findMany({
+    const months = await this.db.aiAddonPeriod.findMany({
       where: { brandId, feature },
       include: { payment: { select: { billingPeriod: true } } },
       orderBy: { startsAt: 'asc' },
@@ -101,11 +97,10 @@ export class AiAddonService {
   ): Promise<void> {
     const { trialDays, trialLimit } = AI_FEATURES[feature];
     try {
-      await this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      await this.subscriptions.withLock(brandId, async (subscription) => {
         const { addon, months, isClosed } = await this.termsOf(
           subscription,
           feature,
-          tx,
           now,
         );
         if (isClosed || addon?.disabledAt)
@@ -119,13 +114,12 @@ export class AiAddonService {
           trialEndsAt: TimeUtils.addDaysInTz(now, trialDays, timezone),
           trialUserId: userId,
         };
-        await this.write(brandId, feature, trial, tx);
+        await this.write(brandId, feature, trial);
         await this.events.record(
           subscription,
           SubscriptionEventType.AI_TRIAL_STARTED,
           BillingActors.owner(userId),
           { feature, trialEndsAt: trial.trialEndsAt, dialogs: trialLimit },
-          tx,
         );
       });
     } catch (error) {
@@ -143,18 +137,18 @@ export class AiAddonService {
   async endTrial(
     { subscription, months }: AiAddonTerms,
     feature: PaidAiFeature,
-    tx: Tx,
     now: Date,
   ): Promise<void> {
+    requireTransaction();
     const { brandId, timezone } = subscription;
-    await this.write(brandId, feature, { trialEndsAt: now }, tx);
+    await this.write(brandId, feature, { trialEndsAt: now });
     // In turn: a moved month never lands on the start of the next one.
     for (const { id, startsAt, endsAt } of AiAddonTermCalculator.startingToday(
       months,
       now,
       timezone,
     ))
-      await tx.aiAddonPeriod.update({
+      await this.db.aiAddonPeriod.update({
         where: { id },
         data: { startsAt, endsAt },
       });
@@ -164,7 +158,6 @@ export class AiAddonService {
       AiTermsChange.TRIAL_SPENT,
       {},
       BillingActors.system(),
-      tx,
     );
   }
 
@@ -179,9 +172,9 @@ export class AiAddonService {
     actor: BillingActor,
     now = new Date(),
   ): Promise<void> {
-    await this.subscriptions.withLock(brandId, async (subscription, tx) => {
+    await this.subscriptions.withLock(brandId, async (subscription) => {
       const { timezone } = subscription;
-      const terms = await this.termsOf(subscription, feature, tx, now);
+      const terms = await this.termsOf(subscription, feature, now);
       const today = BillingPeriodCalculator.dayStart(now, timezone);
       const after = (from: Date) =>
         TimeUtils.addDaysInTz(from > today ? from : today, days, timezone);
@@ -190,16 +183,16 @@ export class AiAddonService {
       let endsAt: Date;
       if (last && graceEndsAt && now < graceEndsAt) {
         endsAt = after(last.endsAt);
-        await tx.aiAddonPeriod.update({
+        await this.db.aiAddonPeriod.update({
           where: { id: last.id },
           data: { endsAt },
         });
       } else if (!last && AiAddonTermCalculator.isTrialRunning(terms, now)) {
         endsAt = after(terms.addon!.trialEndsAt!);
-        await this.write(brandId, feature, { trialEndsAt: endsAt }, tx);
+        await this.write(brandId, feature, { trialEndsAt: endsAt });
       } else {
         endsAt = after(today);
-        await tx.aiAddonPeriod.create({
+        await this.db.aiAddonPeriod.create({
           data: {
             brandId,
             feature,
@@ -215,7 +208,6 @@ export class AiAddonService {
         AiTermsChange.DAYS_GIVEN,
         { days, endsAt, reason },
         actor,
-        tx,
       );
     });
   }
@@ -226,10 +218,10 @@ export class AiAddonService {
     feature: PaidAiFeature,
     { periodId, dialogs, reason }: AiDialogsGift,
     actor: BillingActor,
-    tx: Tx,
   ): Promise<void> {
+    requireTransaction();
     if (periodId)
-      await tx.aiAddonPeriod.update({
+      await this.db.aiAddonPeriod.update({
         where: { id: periodId },
         data: { extra: { increment: dialogs } },
       });
@@ -239,7 +231,6 @@ export class AiAddonService {
       AiTermsChange.DIALOGS_GIVEN,
       { dialogs, reason },
       actor,
-      tx,
     );
   }
 
@@ -251,18 +242,13 @@ export class AiAddonService {
     actor: BillingActor,
     now = new Date(),
   ): Promise<void> {
-    await this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      const { addon } = await this.termsOf(subscription, feature, tx, now);
-      await this.write(
-        brandId,
-        feature,
-        {
-          customDialogs: pack?.dialogs ?? null,
-          customPrice: pack?.price ?? null,
-          disabledAt: enabled ? null : (addon?.disabledAt ?? now),
-        },
-        tx,
-      );
+    await this.subscriptions.withLock(brandId, async (subscription) => {
+      const { addon } = await this.termsOf(subscription, feature, now);
+      await this.write(brandId, feature, {
+        customDialogs: pack?.dialogs ?? null,
+        customPrice: pack?.price ?? null,
+        disabledAt: enabled ? null : (addon?.disabledAt ?? now),
+      });
       await this.changed(
         subscription,
         feature,
@@ -274,7 +260,6 @@ export class AiAddonService {
           reason,
         },
         actor,
-        tx,
       );
     });
   }
@@ -333,9 +318,8 @@ export class AiAddonService {
   async countByPack(
     feature: PaidAiFeature,
     now = new Date(),
-    tx: Tx = this.db,
   ): Promise<Map<number, number>> {
-    const rows = await tx.aiAddonPeriod.findMany({
+    const rows = await this.db.aiAddonPeriod.findMany({
       where: { feature, endsAt: { gt: now }, brand: ACTIVE_BRAND_WHERE },
       select: { dialogs: true, brandId: true },
       distinct: ['dialogs', 'brandId'],
@@ -367,7 +351,7 @@ export class AiAddonService {
     const brandIds = new Set([...trials, ...months].map((row) => row.brandId));
     const found: AiAddonTerms[] = [];
     for (const brandId of brandIds) {
-      const terms = await this.terms(brandId, feature, this.db, now);
+      const terms = await this.terms(brandId, feature, now);
       if (terms) found.push(terms);
     }
     return found;
@@ -379,9 +363,9 @@ export class AiAddonService {
     data: Partial<
       Omit<Prisma.AiAddonUncheckedCreateInput, 'brandId' | 'feature'>
     >,
-    tx: Tx,
   ): Promise<void> {
-    await tx.aiAddon.upsert({
+    requireTransaction();
+    await this.db.aiAddon.upsert({
       where: { brandId_feature: { brandId, feature } },
       create: { brandId, feature, ...data },
       update: data,
@@ -394,14 +378,12 @@ export class AiAddonService {
     change: AiTermsChange,
     details: Record<string, unknown>,
     actor: BillingActor,
-    tx: Tx,
   ): Promise<void> {
     return this.events.record(
       subscription,
       SubscriptionEventType.AI_TERMS_CHANGED,
       actor,
       { feature, change, ...details },
-      tx,
     );
   }
 }

@@ -5,6 +5,7 @@ import {
   OrderOperationType,
   Prisma,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -86,21 +87,19 @@ export class OrderCreationService {
         canAdjustStock,
       );
     }
-    const { order } = await this.persistence.inTransaction(async (tx) => {
+    const { order } = await this.persistence.inTransaction(async () => {
       const draft = await this.drafts.resolveDraft(
         locationId,
         dto,
         actor,
         undefined,
-        tx,
         undefined,
         canOverridePrice,
       );
-      const created = await tx.order.create({
+      const created = await this.db.order.create({
         data: {
           locationId,
           number: await this.counters.nextForLocation(
-            tx,
             locationId,
             BrandCounterKind.ORDER,
           ),
@@ -122,18 +121,16 @@ export class OrderCreationService {
       });
       // The draft shows the price of now: promotions, the client discount, the promo code.
       await this.productPricing.repriceDrafts(
-        tx,
         locationId,
         created.id,
         this.drafts.requestChoices(dto.items),
       );
       const order = await this.persistence.refreshTotals(
-        tx,
         locationId,
         created.id,
         { incrementVersion: false },
       );
-      await this.events.publish(tx, OrderCreated, {
+      await this.events.publish(OrderCreated, {
         order,
         brandId: draft.location.brandId,
         data: { number: order.number },
@@ -184,9 +181,8 @@ export class OrderCreationService {
     const paymentRequest = dto.payment
       ? await this.orderPayments.prepareRequest(locationId, dto.payment, now)
       : null;
-    return this.persistence.inTransaction((tx) =>
+    return this.persistence.inTransaction(() =>
       this.idempotency.run(
-        tx,
         {
           locationId,
           idempotencyKey,
@@ -194,7 +190,7 @@ export class OrderCreationService {
           requestHash,
         },
         () =>
-          this.sellInTransaction(tx, locationId, dto, actor, canOverridePrice, {
+          this.sellInTransaction(locationId, dto, actor, canOverridePrice, {
             idempotencyKey,
             requestHash,
             expectedTotal,
@@ -202,21 +198,20 @@ export class OrderCreationService {
             now,
             stock: stockOptions(dto.adjustMissingStock, canAdjustStock, actor),
           }),
-        (replayTx, orderId) =>
-          this.persistence.findInTransaction(replayTx, locationId, orderId),
+        (orderId) => this.persistence.findInTransaction(locationId, orderId),
       ),
     );
   }
 
   /** The sale itself, under the lock of its key: create, confirm, issue, publish, pay. */
   private async sellInTransaction(
-    tx: Prisma.TransactionClient,
     locationId: string,
     dto: CreateOrderDto,
     actor: AuditActor,
     canOverridePrice: boolean,
     sale: KeyedSale,
   ): Promise<OrderOperationOutcome<OrderWithItems>> {
+    requireTransaction();
     const {
       idempotencyKey,
       requestHash,
@@ -230,7 +225,6 @@ export class OrderCreationService {
       dto,
       actor,
       undefined,
-      tx,
       {
         allowEmptyItems: !!dto.certificates?.length || !!dto.abonements?.length,
       },
@@ -239,23 +233,20 @@ export class OrderCreationService {
     const certificates = await this.fixedSales.certificates.resolve(
       locationId,
       dto.certificates ?? [],
-      tx,
     );
     const abonements = await this.fixedSales.abonements.resolve(
       locationId,
       dto.abonements ?? [],
-      tx,
     );
     // Lines with their own price: nothing of the pricing core touches them.
     const fixedLinesTotal = this.fixedSales.certificates
       .total(certificates)
       .plus(this.fixedSales.abonements.total(abonements));
     const number = await this.counters.nextForLocation(
-      tx,
       locationId,
       BrandCounterKind.ORDER,
     );
-    const order = await tx.order.create({
+    const order = await this.db.order.create({
       data: {
         locationId,
         number,
@@ -291,7 +282,6 @@ export class OrderCreationService {
       include: orderInclude,
     });
     const sold = await this.confirmSale(
-      tx,
       order,
       expectedTotal,
       fixedLinesTotal,
@@ -299,20 +289,18 @@ export class OrderCreationService {
       stock,
     );
     await this.fixedSales.certificates.issue(
-      tx,
       sold,
       draft.location,
       certificates,
       actor,
     );
     await this.fixedSales.abonements.issue(
-      tx,
       sold,
       draft.location,
       abonements,
       actor,
     );
-    await this.events.publish(tx, OrderCreated, {
+    await this.events.publish(OrderCreated, {
       order: sold,
       brandId: draft.location.brandId,
       data: { number: sold.number },
@@ -324,14 +312,13 @@ export class OrderCreationService {
       },
     });
     // Created confirmed: its lines are sold now (the history entry is ORDER_CREATED).
-    await this.events.publish(tx, OrderItemsConfirmed, {
+    await this.events.publish(OrderItemsConfirmed, {
       order: sold,
       brandId: draft.location.brandId,
       actor,
     });
     const payment = paymentRequest
       ? await this.orderPayments.recordInLockedSale(
-          tx,
           sold,
           paymentRequest,
           NESTED_PAYMENT_KEY_PREFIX.SALE + idempotencyKey,
@@ -353,7 +340,6 @@ export class OrderCreationService {
    * to it minus `fixedLinesTotal` (certificates and abonements), otherwise 409 PRICE_CHANGED with the totals of the whole sale.
    */
   private async confirmSale(
-    tx: Prisma.TransactionClient,
     order: OrderWithItems,
     expectedTotal: Prisma.Decimal,
     fixedLinesTotal: Prisma.Decimal,
@@ -365,12 +351,11 @@ export class OrderCreationService {
       .map((item) => item.id);
     if (!productIds.length) {
       assertCertificatesOnlyTotal(expectedTotal, fixedLinesTotal);
-      return this.persistence.refreshTotals(tx, order.locationId, order.id);
+      return this.persistence.refreshTotals(order.locationId, order.id);
     }
     try {
       const transition =
         await this.transitions.confirmProductItemsInTransaction(
-          tx,
           order,
           productIds,
           {

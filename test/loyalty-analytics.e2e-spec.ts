@@ -11,6 +11,10 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { BonusSpendScope } from '../src/modules/loyalty-bonuses/enums/bonus-spend-scope.enum.js';
 import { SeriesGranularity } from '../src/modules/dashboard/enums/series-granularity.enum.js';
 import { CertificateMovement } from '../src/modules/loyalty/interfaces/certificate-movement.interface.js';
@@ -359,7 +363,7 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       },
     });
 
-    const service = new LoyaltyAnalyticsService(tx as never);
+    const service = new LoyaltyAnalyticsService(testDb(tx));
     const range = (loc: { id: string }) => ({ locationId: loc.id, from: FROM, to: TO });
     return { a, b, brand, client, service, range, account, entry, payment };
   }
@@ -374,7 +378,9 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       // A: opening 100 + 10 (certificates 1 and 7); sold 50; redeemed 30 + 20 - 20 - 5; burnt
       // 10 - 4 extended; voided 50 + 10, of it 40 paid back (certificate 2). Closing 69 is the
       // balance of certificate 1 alone.
-      expect(plain(await w.service.movement(w.range(w.a), tx))).toEqual({
+      expect(
+        plain(await inTransaction(tx, () => w.service.movement(w.range(w.a)))),
+      ).toEqual({
         opening: '110.00',
         sold: '50.00',
         redeemed: '25.00',
@@ -385,7 +391,9 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
         closing: '69.00',
       });
       // B: certificate 4 is 200 - 7 before the period and 60 + 15 paid in it; certificate 8 sold.
-      expect(plain(await w.service.movement(w.range(w.b), tx))).toEqual({
+      expect(
+        plain(await inTransaction(tx, () => w.service.movement(w.range(w.b)))),
+      ).toEqual({
         opening: '193.00',
         sold: '300.00',
         redeemed: '75.00',
@@ -404,7 +412,13 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       // A: opening 60 - 10 (abonement 2); sold 100 + 30; redeemed 10 + 10 - 10 + 20 + 10;
       // burnt 12; voided 40, of it 30 paid back. Closing 88 = 70 + 0 + 18. The voided sale (4) and the sale after
       // the period (5) are in no column.
-      expect(plain(await w.service.abonementMovement(w.range(w.a), tx))).toEqual({
+      expect(
+        plain(
+          await inTransaction(tx, () =>
+            w.service.abonementMovement(w.range(w.a)),
+          ),
+        ),
+      ).toEqual({
         opening: '50.00',
         sold: '130.00',
         redeemed: '40.00',
@@ -415,7 +429,13 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
         closing: '88.00',
       });
       // B: abonement 3, visits taken at A count for the seller; the visit on `to` does not.
-      expect(plain(await w.service.abonementMovement(w.range(w.b), tx))).toEqual({
+      expect(
+        plain(
+          await inTransaction(tx, () =>
+            w.service.abonementMovement(w.range(w.b)),
+          ),
+        ),
+      ).toEqual({
         opening: '0.00',
         sold: '80.00',
         redeemed: '11.00',
@@ -437,7 +457,9 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       await w.entry(ab.id, VISIT, at('02-05T10:00'), { amount: -7, value: -70, loc: w.b });
       await w.entry(ab.id, VOID, at('02-20T10:00'), { amount: -3, value: -30, loc: w.b, refund: 100 });
 
-      const movement = await w.service.abonementMovement(w.range(w.b), tx);
+      const movement = await inTransaction(tx, () =>
+        w.service.abonementMovement(w.range(w.b)),
+      );
 
       expect(movement.refunded.toFixed(2)).toBe('30.00');
       expect(movement.refundedMoney.toFixed(2)).toBe('100.00');
@@ -450,10 +472,14 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       const w = await world(tx);
       // A: -30 -20 +20 +5 on certificate 1 and -60 on certificate 4; the January payment of 7
       // is out. Payments not reversed: 30 and 60 (the 20 was reversed).
-      const here = await w.service.redeemedHere(w.range(w.a), tx);
+      const here = await inTransaction(tx, () =>
+        w.service.redeemedHere(w.range(w.a)),
+      );
       expect(here.amount.toFixed(2)).toBe('85.00');
       expect(here.paymentsCount).toBe(2);
-      const there = await w.service.redeemedHere(w.range(w.b), tx);
+      const there = await inTransaction(tx, () =>
+        w.service.redeemedHere(w.range(w.b)),
+      );
       expect(there.amount.toFixed(2)).toBe('15.00');
       expect(there.paymentsCount).toBe(1);
     });
@@ -464,11 +490,15 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       const w = await world(tx);
       // A: 10 + 20 (abonement 1), 10 (abonement 2), 8 + 3 (abonement 3, the one on `from` is in,
       // the one on `to` is out); 1 + 2 + 1 + 1 + 1 visits.
-      const here = await w.service.abonementRedeemedHere(w.range(w.a), tx);
+      const here = await inTransaction(tx, () =>
+        w.service.abonementRedeemedHere(w.range(w.a)),
+      );
       expect(here.value.toFixed(2)).toBe('51.00');
       expect(here.visits).toBe(6);
       // B: a visit of 10 and its reversal cancel out.
-      const there = await w.service.abonementRedeemedHere(w.range(w.b), tx);
+      const there = await inTransaction(tx, () =>
+        w.service.abonementRedeemedHere(w.range(w.b)),
+      );
       expect(there.value.toFixed(2)).toBe('0.00');
       expect(there.visits).toBe(0);
     });
@@ -480,9 +510,17 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       // A: sales 50 (certificate 2) + 100 + 30 (abonements 1 and 6); certificate payments
       // 30 + 60 - 5 (the voided 20, cash, B and January ones are out); paid back 40 + 30.
       // 180 - 85 - 70 = 25. A void with no money back, voided sales and the draft add nothing.
-      expect((await w.service.revenue(w.range(w.a), tx)).toFixed(2)).toBe('25.00');
+      expect(
+        (
+          await inTransaction(tx, () => w.service.revenue(w.range(w.a)))
+        ).toFixed(2),
+      ).toBe('25.00');
       // B: sales 300 + 80, payment 15.
-      expect((await w.service.revenue(w.range(w.b), tx)).toFixed(2)).toBe('365.00');
+      expect(
+        (
+          await inTransaction(tx, () => w.service.revenue(w.range(w.b)))
+        ).toFixed(2),
+      ).toBe('365.00');
     });
   });
 
@@ -520,24 +558,33 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       await w.entry(bonus.id, LoyaltyEntryKind.REFUND, at('02-21T10:00'), { amount: 2, loc: w.a, paymentId: refund.id });
 
       // 25 of the certificate case minus bonuses 12 - 2.
-      expect((await w.service.revenue(w.range(w.a), tx)).toFixed(2)).toBe('15.00');
-      const spent = await w.service.redeemedHere(w.range(w.a), tx, LoyaltyAccountType.BONUS);
+      expect(
+        (
+          await inTransaction(tx, () => w.service.revenue(w.range(w.a)))
+        ).toFixed(2),
+      ).toBe('15.00');
+      const spent = await inTransaction(tx, () =>
+        w.service.redeemedHere(w.range(w.a), LoyaltyAccountType.BONUS),
+      );
       expect([spent.amount.toFixed(2), spent.paymentsCount]).toEqual(['10.00', 1]);
       // The certificate figure does not count bonuses.
-      expect((await w.service.redeemedHere(w.range(w.a), tx)).amount.toFixed(2)).toBe('85.00');
+      expect(
+        (
+          await inTransaction(tx, () => w.service.redeemedHere(w.range(w.a)))
+        ).amount.toFixed(2),
+      ).toBe('85.00');
     });
   });
 
   it('revenueSeries: the same adjustment per local day, empty days absent', async () => {
     await inRolledBackTransaction(async (tx) => {
       const w = await world(tx);
-      const rows = await w.service.revenueSeries(
-        {
+      const rows = await inTransaction(tx, () =>
+        w.service.revenueSeries({
           ...w.range(w.a),
           granularity: SeriesGranularity.DAY,
           timezone: 'Europe/Minsk',
-        },
-        tx,
+        }),
       );
       // Minsk is UTC+3, so a day starts at 21:00 UTC of the day before. Abonement 6 (22:30 UTC
       // on Feb 9) falls on Feb 10 with the payment of 30: 30 - 30 = 0.
@@ -553,13 +600,12 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       const total = rows.reduce((sum, row) => sum.plus(row.revenue), new Prisma.Decimal(0));
       expect(total.toFixed(2)).toBe('25.00');
 
-      const months = await w.service.revenueSeries(
-        {
+      const months = await inTransaction(tx, () =>
+        w.service.revenueSeries({
           ...w.range(w.a),
           granularity: SeriesGranularity.MONTH,
           timezone: 'Europe/Minsk',
-        },
-        tx,
+        }),
       );
       expect(months.map((row) => [row.bucket.toISOString(), row.revenue.toFixed(2)])).toEqual([
         ['2030-01-31T21:00:00.000Z', '25.00'],
@@ -582,11 +628,25 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
         refundedMoney: '0.00',
         closing: '0.00',
       };
-      expect(plain(await w.service.movement(range, tx))).toEqual(empty);
-      expect(plain(await w.service.abonementMovement(range, tx))).toEqual(empty);
-      expect((await w.service.redeemedHere(range, tx)).paymentsCount).toBe(0);
-      expect((await w.service.abonementRedeemedHere(range, tx)).visits).toBe(0);
-      expect((await w.service.revenue(range, tx)).toFixed(2)).toBe('0.00');
+      expect(
+        plain(await inTransaction(tx, () => w.service.movement(range))),
+      ).toEqual(empty);
+      expect(
+        plain(
+          await inTransaction(tx, () => w.service.abonementMovement(range)),
+        ),
+      ).toEqual(empty);
+      expect(
+        (await inTransaction(tx, () => w.service.redeemedHere(range)))
+          .paymentsCount,
+      ).toBe(0);
+      expect(
+        (await inTransaction(tx, () => w.service.abonementRedeemedHere(range)))
+          .visits,
+      ).toBe(0);
+      expect(
+        (await inTransaction(tx, () => w.service.revenue(range))).toFixed(2),
+      ).toBe('0.00');
     });
   });
 });

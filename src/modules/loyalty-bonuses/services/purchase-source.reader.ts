@@ -14,8 +14,6 @@ import { OrderPurchaseLine } from '../../orders/interfaces/order-purchase-line.i
 import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { PurchaseSource } from '../interfaces/purchase-source.interface.js';
 
-type Tx = Prisma.TransactionClient;
-
 const SERVICE_TYPES: ReadonlySet<OrderItemType> = new Set([
   OrderItemType.SERVICE,
   OrderItemType.BUNDLE,
@@ -43,10 +41,10 @@ export class PurchaseSourceReader {
   ) {}
 
   /** The visit with the lines of its order; null for an unknown booking. */
-  async readVisit(tx: Tx, bookingId: string): Promise<PurchaseSource | null> {
-    const booking = await this.bookings.findIncludingDeleted(tx, bookingId);
+  async readVisit(bookingId: string): Promise<PurchaseSource | null> {
+    const booking = await this.bookings.findIncludingDeleted(bookingId);
     if (!booking) return null;
-    const order = await this.orders.purchaseLines(tx, { bookingId });
+    const order = await this.orders.purchaseLines({ bookingId });
     const lines = order?.lines ?? [];
     return {
       source: LoyaltyPurchaseSource.BOOKING,
@@ -57,17 +55,17 @@ export class PurchaseSourceReader {
       occurredAt: booking.startAt,
       live: booking.status === BookingStatus.COMPLETED && !booking.deletedAt,
       services: sum(lines, SERVICE_TYPES),
-      prepaid: await this.prepaid(tx, lines),
+      prepaid: await this.prepaid(lines),
       products: sum(lines, new Set([OrderItemType.PRODUCT])),
       nonMoney: order
-        ? await this.nonMoney(tx, order.orderId)
+        ? await this.nonMoney(order.orderId)
         : MoneyUtils.decimal(0),
     };
   }
 
   /** The sale (an order without a visit); null for an unknown order or a visit order. */
-  async readSale(tx: Tx, orderId: string): Promise<PurchaseSource | null> {
-    const order = await this.orders.purchaseLines(tx, { orderId });
+  async readSale(orderId: string): Promise<PurchaseSource | null> {
+    const order = await this.orders.purchaseLines({ orderId });
     if (!order || order.bookingId) return null;
     return {
       source: LoyaltyPurchaseSource.ORDER,
@@ -78,22 +76,20 @@ export class PurchaseSourceReader {
       occurredAt: order.occurredAt,
       live: order.status === OrderStatus.ACTIVE && order.lines.length > 0,
       services: sum(order.lines, SERVICE_TYPES),
-      prepaid: await this.prepaid(tx, order.lines),
+      prepaid: await this.prepaid(order.lines),
       products: sum(order.lines, new Set([OrderItemType.PRODUCT])),
-      nonMoney: await this.nonMoney(tx, orderId),
+      nonMoney: await this.nonMoney(orderId),
     };
   }
 
   /** Certificates and abonements net of the money given back for them. */
   private async prepaid(
-    tx: Tx,
     lines: readonly OrderPurchaseLine[],
   ): Promise<Prisma.Decimal> {
     const prepaid = lines.filter((line) => PREPAID_TYPES.has(line.type));
     if (!prepaid.length) return MoneyUtils.decimal(0);
     const refunded = await this.loyalty.refundedByOrderItems(
       prepaid.map((line) => line.orderItemId),
-      tx,
     );
     return prepaid.reduce((total, line) => {
       const net = line.netTotal.minus(refunded.get(line.orderItemId) ?? 0);
@@ -102,8 +98,8 @@ export class PurchaseSourceReader {
   }
 
   /** Certificate and bonus payments of the order, net of refunds. */
-  private async nonMoney(tx: Tx, orderId: string): Promise<Prisma.Decimal> {
-    const totals = (await this.payments.totalsByOrders([orderId], tx)).get(orderId);
+  private async nonMoney(orderId: string): Promise<Prisma.Decimal> {
+    const totals = (await this.payments.totalsByOrders([orderId])).get(orderId);
     return totals
       ? Prisma.Decimal.max(
           totals.paidAmount.minus(totals.cashAmount).minus(totals.cardAmount),

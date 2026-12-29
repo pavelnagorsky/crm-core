@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PAYROLL_EARNINGS_QUEUE } from '../../payroll/constants/payroll-sync.constants.js';
 import { PayrollSyncFailureKind } from '../enums/payroll-sync-failure-kind.enum.js';
 import { PayrollSyncFailuresService } from './payroll-sync-failures.service.js';
@@ -35,7 +36,7 @@ describe('PayrollSyncFailuresService', () => {
       }),
     };
     const service = new PayrollSyncFailuresService(
-      { $transaction: (work: (tx: unknown) => unknown) => work({}) } as never,
+      testDb({ $transaction: (work: (tx: unknown) => unknown) => work({}) }),
       events as never,
       bookings as never,
       orders as never,

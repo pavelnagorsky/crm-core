@@ -3,6 +3,7 @@ import {
   CalendarEventRepeatType,
   CalendarEventType,
 } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { CalendarEventService } from './calendar-event.service.js';
 
@@ -44,7 +45,7 @@ describe('Calendar block audit', () => {
   const events = { publish: vi.fn() };
   const locations = { getLocale: vi.fn() };
   const service = new CalendarEventService(
-    db as never,
+    testDb(db),
     events as never,
     locations as never,
   );
@@ -75,7 +76,6 @@ describe('Calendar block audit', () => {
       actor,
     );
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'calendar-block.created' }),
       expect.objectContaining({
         locationId: 'location',
@@ -120,7 +120,6 @@ describe('Calendar block audit', () => {
       actor,
     );
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'calendar-block.created' }),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -151,7 +150,6 @@ describe('Calendar block audit', () => {
       actor,
     );
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'calendar-block.moved' }),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -180,7 +178,6 @@ describe('Calendar block audit', () => {
         actor,
       );
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'calendar-block.deleted' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -276,7 +273,6 @@ describe('Calendar block audit', () => {
       actor,
     );
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.anything(),
       expect.objectContaining({
         data: expect.objectContaining({
@@ -311,7 +307,6 @@ describe('Calendar block audit', () => {
     );
     expect(events.publish).toHaveBeenCalledTimes(2);
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'calendar-block.updated' }),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -321,7 +316,6 @@ describe('Calendar block audit', () => {
       }),
     );
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'calendar-block.updated' }),
       expect.objectContaining({
         audit: expect.objectContaining({

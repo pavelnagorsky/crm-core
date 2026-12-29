@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import {
@@ -11,8 +10,6 @@ import {
   shortLinkSample,
   shortLinkUrl,
 } from '../rules/sms-link.rules.js';
-
-type Db = Prisma.TransactionClient;
 
 /** A random code repeats about once in 62^7 tries; a few retries are plenty. */
 const CREATE_ATTEMPTS = 5;
@@ -34,8 +31,8 @@ export class BookingShortLinkService {
   }
 
   /** The `{link}` value of a booking; the code is created on first use. */
-  async url(bookingId: string, tx: Db = this.db): Promise<string> {
-    return shortLinkUrl(this.host, await this.getOrCreate(bookingId, tx));
+  async url(bookingId: string): Promise<string> {
+    return shortLinkUrl(this.host, await this.getOrCreate(bookingId));
   }
 
   /** The short link with the scheme, for a QR code and messengers; the code is created on first use. */
@@ -49,18 +46,18 @@ export class BookingShortLinkService {
   }
 
   /**
-   * The code of the booking, created once. ON CONFLICT DO NOTHING keeps `tx` usable on
+   * The code of the booking, created once. ON CONFLICT DO NOTHING keeps the transaction usable on
    * a taken code or a parallel insert for the same booking.
    */
-  async getOrCreate(bookingId: string, tx: Db = this.db): Promise<string> {
+  async getOrCreate(bookingId: string): Promise<string> {
     for (let attempt = 0; attempt <= CREATE_ATTEMPTS; attempt++) {
-      const existing = await tx.bookingShortLink.findUnique({
+      const existing = await this.db.bookingShortLink.findUnique({
         where: { bookingId },
         select: { code: true },
       });
       if (existing) return existing.code;
       if (attempt === CREATE_ATTEMPTS) break;
-      await tx.bookingShortLink.createMany({
+      await this.db.bookingShortLink.createMany({
         data: [{ code: shortLinkCode(), bookingId }],
         skipDuplicates: true,
       });

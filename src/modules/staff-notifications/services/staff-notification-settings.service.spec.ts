@@ -5,6 +5,7 @@ import {
   StaffNotificationTopic,
   UserRole,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { Claim } from '../../access/enums/claim.enum.js';
 import { PermissionAccess } from '../../access/enums/permission-access.enum.js';
 import { PermissionScope } from '../../access/enums/permission-scope.enum.js';
@@ -116,7 +117,7 @@ function setup(
   const links = new Map<string, unknown>();
   return {
     service: new StaffNotificationSettingsService(
-      db as never,
+      testDb(db),
       accessService as never,
       users as never,
       reader as never,

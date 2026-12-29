@@ -33,8 +33,8 @@ type BookHolder = { loaded?: Promise<LoadedPriceBook> };
 /**
  * Prices of one request (docs/refactoring-plan.md, D5): one snapshot, one compiled price book
  * and the facts of one subject, each read once and only when asked for. PREVIEW reads the
- * cached snapshot and promotion uses at most 30 seconds old; STORE reads a fresh snapshot and,
- * with a transaction, locks the limited promotions and counts them in it. Open one with
+ * cached snapshot and promotion uses at most 30 seconds old; STORE reads a fresh snapshot;
+ * with `lockLimits` it locks the limited promotions before counting their uses. Open one with
  * PricingFacade.open.
  */
 export class PricingSession {
@@ -48,18 +48,15 @@ export class PricingSession {
     readonly locationId: string,
     readonly mode: PricingMode,
     readonly subject: QuoteSubject | null,
-    private readonly tx?: Prisma.TransactionClient,
+    private readonly lockLimits = false,
     private readonly holder: BookHolder = {},
   ) {}
 
   /**
    * Another subject priced from the same snapshot and book (booking creation prices its
-   * products for the client it resolved). Reads of the new session run in `tx`.
+   * products for the client it resolved).
    */
-  forSubject(
-    subject: QuoteSubject,
-    tx?: Prisma.TransactionClient,
-  ): PricingSession {
+  forSubject(subject: QuoteSubject): PricingSession {
     return new PricingSession(
       this.facade,
       this.snapshots,
@@ -67,7 +64,7 @@ export class PricingSession {
       this.locationId,
       this.mode,
       subject,
-      tx,
+      this.lockLimits,
       this.holder,
     );
   }
@@ -155,15 +152,11 @@ export class PricingSession {
    * for the subject client at the visit start (the sale moment); its booking and order are not
    * counted. Otherwise 409 PROMOTION_NOT_APPLICABLE.
    */
-  async holdLimits(
-    tx: Prisma.TransactionClient,
-    ruleIds: readonly (string | null)[],
-  ): Promise<void> {
+  async holdLimits(ruleIds: readonly (string | null)[]): Promise<void> {
     const subject = this.subject;
     if (!subject) return;
     if (subject.kind === QuoteSubjectKind.SALE)
       return this.subjects.assertLimitsHeld(
-        tx,
         this.locationId,
         ruleIds,
         subject.clientId,
@@ -172,7 +165,6 @@ export class PricingSession {
         subject.orderId,
       );
     await this.subjects.assertLimitsHeld(
-      tx,
       this.locationId,
       ruleIds,
       subject.clientId ?? null,
@@ -188,7 +180,6 @@ export class PricingSession {
         this.mode === PricingMode.STORE
           ? ReadConsistency.FRESH
           : ReadConsistency.CACHED,
-        this.tx,
       )
       .then((snapshot) => ({
         snapshot,
@@ -204,10 +195,9 @@ export class PricingSession {
     const subject = this.subject;
     if (!subject) return Promise.resolve(null);
     this.facts ??= this.subjects.facts(this.locationId, subject, {
-      tx: this.tx,
-      lock: this.mode === PricingMode.STORE && this.tx !== undefined,
+      lock: this.lockLimits,
       snapshotLimits: async () => limitedPromotions(await this.snapshot()),
-      cachedUsage: this.mode === PricingMode.PREVIEW && this.tx === undefined,
+      cachedUsage: this.mode === PricingMode.PREVIEW,
     });
     return this.facts;
   }

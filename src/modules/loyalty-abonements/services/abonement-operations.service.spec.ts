@@ -1,3 +1,4 @@
+import { isInTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { BookingAbonementReadService } from '../../bookings/services/read/booking-abonement-read.service.js';
 import {
   AbonementCounterMode,
@@ -6,6 +7,7 @@ import {
   LoyaltyEntryKind,
   PaymentTrackingMode,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { thrownAsync } from '../../loyalty-certificates/testing/thrown.js';
 import { AbonementReleaseOperation } from '../enums/abonement-release-operation.enum.js';
@@ -46,7 +48,7 @@ function setup(
     loyaltyEntry: { findMany: vi.fn(async (..._args: unknown[]) => [] as unknown[]) },
     bookingItem: { findMany: vi.fn(async (..._args: unknown[]) => [] as unknown[]) },
   };
-  const itemReads = new BookingAbonementReadService(db as never);
+  const itemReads = new BookingAbonementReadService(testDb(db));
   const loyalty = {
     abonementReserve: vi.fn(async (..._args: unknown[]) => ({
       held: [],
@@ -80,7 +82,7 @@ function setup(
     itemListPrices: (ids: readonly string[]) => itemReads.itemListPrices(ids),
     // In the operation transaction it lists what bookings release on the event.
     previewAbonementRelease: vi.fn(async (..._args: unknown[]) => {
-      if (_args[2]) log.push('release');
+      if (isInTransaction()) log.push('release');
       return [{ ...released[0], staffName: 'Олег' }];
     }),
   };
@@ -121,14 +123,14 @@ function setup(
   };
   // One mock stands for the loyalty facade, the ledger facade and the abonement ledger.
   const operations = new AccountOperationsService(
-    db as never,
+    testDb(db),
     loyalty as never,
     orders as never,
     payments as never,
     events as never,
   );
   const service = new AbonementOperationsService(
-    db as never,
+    testDb(db),
     operations,
     loyalty as never,
     loyalty as never,
@@ -144,7 +146,7 @@ function setup(
 
 /** The n-th published event: its type, data and audit entry. */
 function published(t: { events: { publish: { mock: { calls: unknown[][] } } } }, n = 0) {
-  return t.events.publish.mock.calls[n][3] as AccountPublication;
+  return t.events.publish.mock.calls[n][2] as AccountPublication;
 }
 
 const refundDto = (amount: string) => ({
@@ -171,12 +173,15 @@ describe('AbonementOperationsService.refund', () => {
       'paymentRefund',
       'event',
     ]);
-    expect(t.loyalty.voidAccount.mock.calls[0][2]).toMatchObject({
+    expect(t.loyalty.voidAccount.mock.calls[0][1]).toMatchObject({
       accountId: 'a1',
       refundAmount: d('135.00'),
     });
-    expect(t.bookings.previewAbonementRelease.mock.calls[0]).toEqual(['a1', {}, expect.anything()]);
-    expect(t.payments.refundMarked.mock.calls[0][1]).toMatchObject({
+    expect(t.bookings.previewAbonementRelease.mock.calls[0]).toEqual([
+      'a1',
+      {},
+    ]);
+    expect(t.payments.refundMarked.mock.calls[0][0]).toMatchObject({
       orderId: 'o1',
       locationId: 'l1',
       amount: d('135.00'),
@@ -193,13 +198,17 @@ describe('AbonementOperationsService.refund', () => {
     await t.service.refund('brand', 'a1', refundDto('100.00'), actor);
     expect(t.payments.lockKeyForReplay).not.toHaveBeenCalled();
     expect(t.payments.refundMarked).not.toHaveBeenCalled();
-    expect(t.loyalty.voidAccount.mock.calls[0][2]).toMatchObject({ refundAmount: d('100.00') });
+    expect(t.loyalty.voidAccount.mock.calls[0][1]).toMatchObject({
+      refundAmount: d('100.00'),
+    });
   });
 
   it('«Без возврата»: no refund amount, the commission stays, no journal record with tracking', async () => {
     const t = setup();
     await t.service.refund('brand', 'a1', refundDto('0.00'), actor);
-    expect(t.loyalty.voidAccount.mock.calls[0][2]).toMatchObject({ refundAmount: null });
+    expect(t.loyalty.voidAccount.mock.calls[0][1]).toMatchObject({
+      refundAmount: null,
+    });
     expect(t.payments.refundMarked).not.toHaveBeenCalled();
     expect(published(t).data).toEqual({ accountId: 'a1', refundAmount: '0.00' });
   });
@@ -258,7 +267,7 @@ describe('AbonementOperationsService.writeOff', () => {
   it('passes the reserve of the counter and the request key, and publishes the write-off', async () => {
     const t = setup({ reserved: 2 });
     await t.service.writeOff('brand', 'a1', dto, actor);
-    expect(t.loyalty.writeOff.mock.calls[0][1]).toMatchObject({
+    expect(t.loyalty.writeOff.mock.calls[0][0]).toMatchObject({
       counterId: 'k1',
       visits: 3,
       reserved: 2,
@@ -279,7 +288,7 @@ describe('AbonementOperationsService.writeOff', () => {
   it('a retry with the same key writes nothing: the WRITE_OFF line holds the key', async () => {
     const t = setup({ writeOffDone: true });
     await t.service.writeOff('brand', 'a1', dto, actor);
-    expect(t.loyalty.writeOffDone).toHaveBeenCalledWith(t.tx, 'a1', 'w-1');
+    expect(t.loyalty.writeOffDone).toHaveBeenCalledWith('a1', 'w-1');
     expect(t.loyalty.writeOff).not.toHaveBeenCalled();
     expect(t.events.publish).not.toHaveBeenCalled();
   });
@@ -308,7 +317,6 @@ describe('AbonementOperationsService freeze and transfer', () => {
     expect(t.bookings.previewAbonementRelease.mock.calls[0]).toEqual([
       'a1',
       { from: '2026-12-10', to: '2026-12-19' },
-      expect.anything(),
     ]);
     expect(published(t).type).toBe(AbonementFrozen);
     expect(published(t).data).toEqual({
@@ -324,7 +332,10 @@ describe('AbonementOperationsService freeze and transfer', () => {
   it('a transfer lists all future bookings', async () => {
     const t = setup();
     await t.service.changeClient('brand', 'a1', { clientId: 'c2' }, actor);
-    expect(t.bookings.previewAbonementRelease.mock.calls[0]).toEqual(['a1', {}, expect.anything()]);
+    expect(t.bookings.previewAbonementRelease.mock.calls[0]).toEqual([
+      'a1',
+      {},
+    ]);
     expect(published(t).type).toBe(AbonementClientChanged);
     expect(published(t).data).toEqual({
       accountId: 'a1',

@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
 import { BookingChannelAttributionService } from './booking-channel-attribution.service.js';
 import { BookingChannel } from '../../bookings/enums/booking-channel.enum.js';
@@ -11,7 +12,7 @@ function service() {
     bookingPage: { findFirst: vi.fn() },
     bookingWidget: { findFirst: vi.fn() },
   };
-  return { db, service: new BookingChannelAttributionService(db as never) };
+  return { db, service: new BookingChannelAttributionService(testDb(db)) };
 }
 
 describe('BookingChannelAttributionService', () => {

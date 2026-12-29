@@ -129,9 +129,7 @@ export class StaffDailyCardsService {
       try {
         const drafts = await draftsOf(location);
         if (!drafts.length) continue;
-        count += await this.rows.transaction((tx) =>
-          this.cards.create(drafts, tx),
-        );
+        count += await this.rows.transaction(() => this.cards.create(drafts));
       } catch (error) {
         this.logger.error(
           `Daily cards failed: hour=${hour} locationId=${location.id}`,

@@ -17,13 +17,12 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 export class ClientMailingReadService {
   constructor(private readonly db: DatabaseService) {}
 
-  /** The clients by id; unknown ids are absent. Inside `tx` when the decision is taken in one. */
+  /** The clients by id; unknown ids are absent. Inside a transaction when the decision is taken in one. */
   async targets(
     clientIds: readonly string[],
-    tx: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, ClientMailingTarget>> {
     if (!clientIds.length) return new Map();
-    const rows = await tx.client.findMany({
+    const rows = await this.db.client.findMany({
       where: { id: { in: [...clientIds] } },
       select: {
         id: true,
@@ -62,7 +61,10 @@ export class ClientMailingReadService {
       },
       select: { id: true, birthMonthDay: true },
     });
-    return rows.map((row) => ({ clientId: row.id, birthMonthDay: row.birthMonthDay! }));
+    return rows.map((row) => ({
+      clientId: row.id,
+      birthMonthDay: row.birthMonthDay!,
+    }));
   }
 
   /** Clients of the brand with a visit that pass the filters, with the location of the last visit. */
@@ -71,8 +73,10 @@ export class ClientMailingReadService {
     filter: ClientMailingAudienceFilter,
   ): Promise<ClientMailingAudienceEntry[]> {
     const lastVisitDay: Prisma.DateTimeNullableFilter = {};
-    if (filter.lastVisitFrom) lastVisitDay.gte = TimeUtils.dateOnly(filter.lastVisitFrom);
-    if (filter.lastVisitTo) lastVisitDay.lte = TimeUtils.dateOnly(filter.lastVisitTo);
+    if (filter.lastVisitFrom)
+      lastVisitDay.gte = TimeUtils.dateOnly(filter.lastVisitFrom);
+    if (filter.lastVisitTo)
+      lastVisitDay.lte = TimeUtils.dateOnly(filter.lastVisitTo);
     const rows = await this.db.clientActivity.findMany({
       where: {
         brandId,

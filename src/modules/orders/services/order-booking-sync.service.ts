@@ -6,6 +6,8 @@ import {
   OrderStatus,
   Prisma,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -49,6 +51,7 @@ export class OrderBookingSyncService {
     private readonly visits: BookingVisitsService,
     private readonly productPricing: OrderProductPricingService,
     private readonly counters: BrandCounterService,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -58,16 +61,16 @@ export class OrderBookingSyncService {
    * caller holds the booking lock. Returns the removed draft lines, for the journal of the change.
    */
   async syncForBooking(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     actor: AuditActor,
   ): Promise<Record<string, unknown>[]> {
+    requireTransaction();
     if (booking.status === BookingStatus.COMPLETED && !booking.deletedAt) {
-      await this.syncCompletedBooking(booking, actor, tx);
+      await this.syncCompletedBooking(booking, actor);
       return [];
     }
-    await this.persistence.lockBookingOrder(tx, booking.id);
-    const order = await tx.order.findUnique({
+    await this.persistence.lockBookingOrder(booking.id);
+    const order = await this.db.order.findUnique({
       where: { location: ACTIVE_LOCATION_WHERE, bookingId: booking.id },
       include: orderInclude,
     });
@@ -88,18 +91,18 @@ export class OrderBookingSyncService {
       : [];
     if (confirmedServices.length === 0 && draftProducts.length === 0) return [];
     if (confirmedServices.length > 0)
-      await tx.orderItem.updateMany({
+      await this.db.orderItem.updateMany({
         where: { id: { in: confirmedServices.map((item) => item.id) } },
         data: { status: OrderItemStatus.REVERSED },
       });
     if (draftProducts.length > 0)
-      await tx.orderItem.deleteMany({
+      await this.db.orderItem.deleteMany({
         where: {
           id: { in: draftProducts.map((item) => item.id) },
           status: OrderItemStatus.DRAFT,
         },
       });
-    await this.persistence.storeTotals(tx, booking.locationId, order.id);
+    await this.persistence.storeTotals(booking.locationId, order.id);
     return draftProducts.map((item) => ({
       orderItemId: item.id,
       ...orderItemSnapshot(item),
@@ -107,11 +110,9 @@ export class OrderBookingSyncService {
   }
 
   /** Moves the booking's active order to the booking's current client. */
-  async syncBookingClient(
-    booking: BookingWithItems,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await tx.order.updateMany({
+  async syncBookingClient(booking: BookingWithItems): Promise<void> {
+    requireTransaction();
+    await this.db.order.updateMany({
       where: { bookingId: booking.id, status: OrderStatus.ACTIVE },
       data: {
         clientId: booking.clientId,
@@ -132,13 +133,12 @@ export class OrderBookingSyncService {
   private async syncCompletedBooking(
     booking: BookingWithItems,
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
+    requireTransaction();
     const bookingLayers = await this.visits.priceAdjustmentsByItem(
-      tx,
       booking.items.map((item) => item.id),
     );
-    const order = await this.upsertVisitOrder(tx, booking, actor, {
+    const order = await this.upsertVisitOrder(booking, actor, {
       followEnd: true,
     });
 
@@ -158,7 +158,6 @@ export class OrderBookingSyncService {
     }
 
     const storedLayers = await this.orderLineAdjustments(
-      tx,
       [...confirmedByBookingItem.values()].flat().map((row) => row.id),
     );
 
@@ -185,13 +184,13 @@ export class OrderBookingSyncService {
         : existing;
 
       if (stale.length > 0) {
-        await tx.orderItem.updateMany({
+        await this.db.orderItem.updateMany({
           where: { id: { in: stale.map((row) => row.id) } },
           data: { status: OrderItemStatus.REVERSED },
         });
       }
       if (!current) {
-        await tx.orderItem.create({
+        await this.db.orderItem.create({
           data: {
             ...data,
             orderId: order.id,
@@ -210,22 +209,21 @@ export class OrderBookingSyncService {
         (!item.bookingItemId || !itemIds.has(item.bookingItemId)),
     );
     if (removed.length > 0)
-      await tx.orderItem.updateMany({
+      await this.db.orderItem.updateMany({
         where: { id: { in: removed.map((item) => item.id) } },
         data: { status: OrderItemStatus.REVERSED },
       });
 
-    await this.persistence.storeTotals(tx, booking.locationId, order.id);
+    await this.persistence.storeTotals(booking.locationId, order.id);
   }
 
   /** Stored price layers of order lines by line id, in layer order. */
   private async orderLineAdjustments(
-    tx: Prisma.TransactionClient,
     orderItemIds: readonly string[],
   ): Promise<Map<string, OrderPriceAdjustmentData[]>> {
     const byLine = new Map<string, OrderPriceAdjustmentData[]>();
     if (orderItemIds.length === 0) return byLine;
-    const rows = await tx.orderItemPriceAdjustment.findMany({
+    const rows = await this.db.orderItemPriceAdjustment.findMany({
       where: { orderItemId: { in: [...orderItemIds] } },
       orderBy: [{ orderItemId: 'asc' }, { sortOrder: 'asc' }],
     });
@@ -243,11 +241,11 @@ export class OrderBookingSyncService {
     booking: BookingWithItems,
     items: OrderProductItemDto[],
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
     canOverridePrice = false,
   ): Promise<DraftProductsAdded> {
-    const location = await this.locations.findById(booking.locationId, tx);
-    const locked = await this.upsertVisitOrder(tx, booking, actor, {
+    requireTransaction();
+    const location = await this.locations.findById(booking.locationId);
+    const locked = await this.upsertVisitOrder(booking, actor, {
       currency: location.currency,
     });
     const resolved = await this.drafts.resolveProductItemAdditions(
@@ -255,17 +253,16 @@ export class OrderBookingSyncService {
       locked,
       items,
       actor,
-      tx,
       canOverridePrice,
     );
     for (const item of resolved.updated) {
-      await tx.orderItem.update({
+      await this.db.orderItem.update({
         where: { id: item.id },
         data: item.after,
       });
     }
     if (resolved.created.length > 0) {
-      await tx.orderItem.createMany({
+      await this.db.orderItem.createMany({
         data: resolved.created.map((item) => ({
           orderId: locked.id,
           ...item,
@@ -274,13 +271,11 @@ export class OrderBookingSyncService {
     }
     // Products of a visit are priced in the context of the booking.
     await this.productPricing.repriceDrafts(
-      tx,
       booking.locationId,
       locked.id,
       this.drafts.requestChoices(items),
     );
     const updated = await this.persistence.refreshTotals(
-      tx,
       booking.locationId,
       locked.id,
     );
@@ -301,9 +296,8 @@ export class OrderBookingSyncService {
    */
   async repriceBookingDrafts(
     booking: Pick<BookingWithItems, 'id' | 'locationId'>,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
-    const order = await tx.order.findUnique({
+    const order = await this.db.order.findUnique({
       where: { bookingId: booking.id },
       select: {
         id: true,
@@ -325,23 +319,21 @@ export class OrderBookingSyncService {
       order.items.length === 0
     )
       return;
-    await this.persistence.lockOrder(tx, order.id);
+    await this.persistence.lockOrder(order.id);
     const repriced = await this.productPricing.repriceDrafts(
-      tx,
       booking.locationId,
       order.id,
     );
     if (repriced.repricedIds.length > 0)
-      await this.persistence.refreshTotals(tx, booking.locationId, order.id);
+      await this.persistence.refreshTotals(booking.locationId, order.id);
   }
 
   /** ORDER_UPDATED of draft products added to a visit order, in the transaction of the change. */
   async publishDraftProductsAdded(
-    tx: Prisma.TransactionClient,
     added: DraftProductsAdded,
     actor: AuditActor,
   ): Promise<void> {
-    await this.events.publish(tx, OrderUpdated, {
+    await this.events.publish(OrderUpdated, {
       order: added.order,
       brandId: added.brandId,
       actor,
@@ -360,9 +352,8 @@ export class OrderBookingSyncService {
   async lockBookingOrder(
     booking: BookingWithItems,
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
   ): Promise<OrderWithItems> {
-    return this.upsertVisitOrder(tx, booking, actor);
+    return this.upsertVisitOrder(booking, actor);
   }
 
   private completedBookingServiceItemData(
@@ -406,11 +397,11 @@ export class OrderBookingSyncService {
    * between the read and the create.
    */
   private async upsertVisitOrder(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     actor: AuditActor,
     options: { followEnd?: boolean; currency?: string } = {},
   ): Promise<OrderWithItems> {
+    requireTransaction();
     const client = {
       clientId: booking.clientId,
       clientName: this.clientName(
@@ -419,8 +410,8 @@ export class OrderBookingSyncService {
       ),
       clientPhone: booking.clientPhone,
     };
-    await this.persistence.lockBookingOrder(tx, booking.id);
-    const existing = await tx.order.findUnique({
+    await this.persistence.lockBookingOrder(booking.id);
+    const existing = await this.db.order.findUnique({
       where: { location: ACTIVE_LOCATION_WHERE, bookingId: booking.id },
       include: orderInclude,
     });
@@ -432,19 +423,18 @@ export class OrderBookingSyncService {
         ...client,
         ...(options.followEnd ? { occurredAt: booking.endAt } : {}),
       };
-      await tx.order.update({ where: { id: existing.id }, data });
+      await this.db.order.update({ where: { id: existing.id }, data });
       return { ...existing, ...data };
     }
     const currency =
       options.currency ??
-      (await this.locations.findById(booking.locationId, tx)).currency;
+      (await this.locations.findById(booking.locationId)).currency;
     const number = await this.counters.nextForLocation(
-      tx,
       booking.locationId,
       BrandCounterKind.ORDER,
     );
     // A new order has no lines yet: nothing to read back.
-    const created = await tx.order.create({
+    const created = await this.db.order.create({
       data: {
         locationId: booking.locationId,
         number,

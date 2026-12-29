@@ -1,7 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { soldAccount } from '../rules/loyalty-sale.rules.js';
 import { Sold } from '../interfaces/sold.interface.js';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -18,8 +17,6 @@ import {
   publicCertificateStatus,
 } from '../rules/public-certificate-status.rules.js';
 import { LoyaltyAccountsService } from './loyalty-accounts.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /** What guests of online booking see and name: code check, booking code, certificates of a client. */
 @Injectable()
@@ -54,11 +51,10 @@ export class LoyaltyPublicService {
   async assertUsableForBooking(
     locationId: string,
     code: string,
-    tx?: Tx,
     now = new Date(),
   ): Promise<string> {
     const { brandId } = await this.locations.getBookingSettings(locationId);
-    const account = await this.accounts.findByCode(brandId, code, tx);
+    const account = await this.accounts.findByCode(brandId, code);
     const status = account
       ? this.statusAt(account, locationId, now)
       : CERTIFICATE_UNKNOWN_STATUS;

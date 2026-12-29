@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MailingScenario, MailingScenarioType, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ClientVisitReadService } from '../../bookings/aggregates/services/client-visit-read.service.js';
 import { ClientMailingReadService } from '../../clients/services/client-mailing-read.service.js';
@@ -104,9 +103,9 @@ export class MailingScenarioPassService {
           live,
         );
         for (const occasion of occasions) {
-          const outcome = await withTransactionRetry('mailing-scenario', () =>
-            this.db.$transaction((tx) =>
-              this.dispatcher.dispatch(tx, {
+          const outcome = await this.db.$transaction(
+            () =>
+              this.dispatcher.dispatch({
                 brandId,
                 brandLocationIds: context.locations.map((item) => item.id),
                 clientId: occasion.clientId,
@@ -115,7 +114,9 @@ export class MailingScenarioPassService {
                 occasionKey: occasion.occasionKey,
                 kind: MAILING_SCENARIO_SMS_KIND[scenario.type],
                 location,
-                template: scenario.text ?? MAILING_SCENARIO_DEFAULT_TEXTS[scenario.type],
+                template:
+                  scenario.text ??
+                  MAILING_SCENARIO_DEFAULT_TEXTS[scenario.type],
                 service: occasion.service,
                 staff: occasion.staff,
                 serviceId: occasion.serviceId,
@@ -125,7 +126,7 @@ export class MailingScenarioPassService {
                 frequencyDays,
                 now,
               }),
-            ),
+            { retryLabel: 'mailing-scenario' },
           );
           if (outcome === MailingDispatchOutcome.QUEUED) result.queued += 1;
           if (outcome === MailingDispatchOutcome.SKIPPED) result.skipped += 1;
@@ -226,12 +227,17 @@ export class MailingScenarioPassService {
     result: MailingPassResult,
   ): Promise<void> {
     try {
-      await this.db.$transaction(async (tx) => {
-        await tx.mailingPass.create({
-          data: { locationId: location.id, day, queued: result.queued, skipped: result.skipped },
+      await this.db.$transaction(async () => {
+        await this.db.mailingPass.create({
+          data: {
+            locationId: location.id,
+            day,
+            queued: result.queued,
+            skipped: result.skipped,
+          },
         });
         if (result.queued + result.skipped > 0)
-          await this.publisher.publish(tx, MailingScenarioPassDone, {
+          await this.publisher.publish(MailingScenarioPassDone, {
             brandId,
             locationId: location.id,
             actor: SYSTEM_ACTOR,

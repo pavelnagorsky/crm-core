@@ -6,6 +6,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PublicBookingCreateController } from '../../booking-channels/controllers/public-booking-create.controller.js';
 import { BookingChannelAttributionService } from '../../booking-channels/services/booking-channel-attribution.service.js';
 import { BookingTrafficService } from '../../booking-traffic/services/booking-traffic.service.js';
@@ -143,7 +144,7 @@ describe('Client booking API (HTTP)', () => {
         },
         {
           provide: BookingTrafficService,
-          useValue: new BookingTrafficService({} as never, config),
+          useValue: new BookingTrafficService(testDb(), config),
         },
         {
           provide: JwtBookingClientStrategy,
@@ -212,9 +213,8 @@ describe('Client booking API (HTTP)', () => {
     await send({ botChatCode: 'aB3dE5fG7hJ9' });
     const { onInserted } = create.createPublic.mock.lastCall![4];
     const made = { id, brandId: 'brand' };
-    const tx = {};
-    await onInserted(made, tx);
-    expect(pageCodes.redeem).toHaveBeenCalledWith('aB3dE5fG7hJ9', made, tx);
+    await onInserted(made);
+    expect(pageCodes.redeem).toHaveBeenCalledWith('aB3dE5fG7hJ9', made);
 
     await send({});
     expect(create.createPublic.mock.lastCall![4].onInserted).toBeUndefined();

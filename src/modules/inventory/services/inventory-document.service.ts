@@ -11,12 +11,12 @@ import {
   Prisma,
   ProductUnit,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { StockShortfallLine } from '../interfaces/stock-shortfall-line.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -74,24 +74,23 @@ export class InventoryDocumentService {
   ): Promise<InventoryDocument> {
     const location = await this.locations.findById(locationId);
     const draft = await this.drafts.prepare(locationId, location.brandId, dto);
-    return this.inTransaction(async (tx) => {
+    return this.inTransaction(async () => {
       const made = dto.idempotencyKey
-        ? await this.findByKey(tx, locationId, dto.idempotencyKey)
+        ? await this.findByKey(locationId, dto.idempotencyKey)
         : null;
       if (made) return made;
       // Posting at once: the balances come before the brand counter (lock order 8, then 9).
       if (dto.post)
-        await this.lockBalances(tx, {
+        await this.lockBalances({
           type: dto.type,
           destinationLocationId: dto.destinationLocationId ?? null,
           items: draft.items,
         });
       const number = await this.counters.nextForLocation(
-        tx,
         locationId,
         BrandCounterKind.INVENTORY_DOCUMENT,
       );
-      const document = await tx.inventoryDocument.create({
+      const document = await this.db.inventoryDocument.create({
         data: {
           locationId,
           number,
@@ -112,7 +111,6 @@ export class InventoryDocumentService {
         include: documentInclude,
       });
       await this.publish(
-        tx,
         InventoryDocumentCreated,
         {
           documentId: document.id,
@@ -133,19 +131,21 @@ export class InventoryDocumentService {
         },
       );
       return dto.post
-        ? this.postDraft(tx, document, location.brandId, actor)
+        ? this.postDraft(document, location.brandId, actor)
         : document;
     });
   }
 
   /** The document an earlier request with this key made; the key is locked until commit. */
   private async findByKey(
-    tx: Prisma.TransactionClient,
     locationId: string,
     idempotencyKey: string,
   ): Promise<InventoryDocumentWithItems | null> {
-    await AdvisoryLock.xact(tx, 'inventory-document', `${locationId}:${idempotencyKey}`);
-    return tx.inventoryDocument.findUnique({
+    await AdvisoryLock.xact(
+      'inventory-document',
+      `${locationId}:${idempotencyKey}`,
+    );
+    return this.db.inventoryDocument.findUnique({
       where: { locationId_idempotencyKey: { locationId, idempotencyKey } },
       include: documentInclude,
     });
@@ -158,13 +158,9 @@ export class InventoryDocumentService {
   ): Promise<InventoryDocument> {
     const { locationId, id: documentId } = expected;
     const location = await this.locations.findById(locationId);
-    return this.inTransaction(async (tx) => {
-      await this.lockDocument(tx, documentId);
-      const old = await this.findDocumentInTransaction(
-        tx,
-        locationId,
-        documentId,
-      );
+    return this.inTransaction(async () => {
+      await this.lockDocument(documentId);
+      const old = await this.findDocumentInTransaction(locationId, documentId);
       this.assertCurrentDocument(old, expected);
       this.assertOpen(old.status);
       const draft = await this.drafts.prepare(
@@ -172,10 +168,9 @@ export class InventoryDocumentService {
         location.brandId,
         dto,
         old.items,
-        tx,
       );
-      await tx.inventoryDocumentItem.deleteMany({ where: { documentId } });
-      const document = await tx.inventoryDocument.update({
+      await this.db.inventoryDocumentItem.deleteMany({ where: { documentId } });
+      const document = await this.db.inventoryDocument.update({
         where: { id: documentId },
         data: {
           destinationLocationId: dto.destinationLocationId ?? null,
@@ -195,7 +190,6 @@ export class InventoryDocumentService {
         inventoryDocumentAudit(document),
       );
       await this.publish(
-        tx,
         InventoryDocumentUpdated,
         { documentId: document.id, type: document.type },
         location.brandId,
@@ -207,7 +201,7 @@ export class InventoryDocumentService {
         { type: document.type, itemCount: dto.items.length, changes },
       );
       return dto.post
-        ? this.postDraft(tx, document, location.brandId, actor)
+        ? this.postDraft(document, location.brandId, actor)
         : document;
     });
   }
@@ -230,7 +224,6 @@ export class InventoryDocumentService {
    * event of the destination location, each with its journal entry.
    */
   private async publishTransition(
-    tx: Prisma.TransactionClient,
     brandId: string,
     document: InventoryDocumentWithItems,
     posted: boolean,
@@ -242,14 +235,13 @@ export class InventoryDocumentService {
       : AuditEvent.INVENTORY_DOCUMENT_VOIDED;
     const snapshot = inventoryDocumentAudit(document);
     await this.publish(
-      tx,
       posted ? InventoryDocumentPosted : InventoryDocumentVoided,
-        {
-          documentId: document.id,
-          number: document.number,
-          type: document.type,
-          destinationLocationId,
-        },
+      {
+        documentId: document.id,
+        number: document.number,
+        type: document.type,
+        destinationLocationId,
+      },
       brandId,
       locationId,
       document.id,
@@ -267,7 +259,6 @@ export class InventoryDocumentService {
     );
     if (!destinationLocationId || destinationLocationId === locationId) return;
     await this.publish(
-      tx,
       posted ? InventoryTransferReceived : InventoryTransferReceiptVoided,
       { documentId: document.id, sourceLocationId: locationId },
       brandId,
@@ -294,21 +285,20 @@ export class InventoryDocumentService {
     actor: AuditActor,
   ): Promise<InventoryDocumentTransition> {
     const { locationId, id: documentId } = expected;
-    return this.inTransaction(async (tx) => {
-      await this.lockDocument(tx, documentId);
+    return this.inTransaction(async () => {
+      await this.lockDocument(documentId);
       const document = await this.findDocumentInTransaction(
-        tx,
         locationId,
         documentId,
       );
       this.assertCurrentDocument(document, expected);
-      await this.assertDocumentBusinessesActive(document, tx);
+      await this.assertDocumentBusinessesActive(document);
       if (document.status === InventoryDocumentStatus.POSTED) {
         return { document, changed: false };
       }
       this.assertOpen(document.status);
       return {
-        document: await this.postInTransaction(tx, document, brandId, actor),
+        document: await this.postInTransaction(document, brandId, actor),
         changed: true,
       };
     });
@@ -316,14 +306,13 @@ export class InventoryDocumentService {
 
   /** An open document just saved in this transaction (its row is locked by it), posted at once. */
   private async postDraft(
-    tx: Prisma.TransactionClient,
     saved: InventoryDocumentWithItems,
     brandId: string,
     actor: AuditActor,
   ): Promise<InventoryDocumentWithItems> {
-    await this.lockDocument(tx, saved.id);
-    await this.assertDocumentBusinessesActive(saved, tx);
-    return this.postInTransaction(tx, saved, brandId, actor);
+    await this.lockDocument(saved.id);
+    await this.assertDocumentBusinessesActive(saved);
+    return this.postInTransaction(saved, brandId, actor);
   }
 
   /**
@@ -332,15 +321,13 @@ export class InventoryDocumentService {
    * An adjustment by count takes its difference here, from the stock under the lock.
    */
   private async postInTransaction(
-    tx: Prisma.TransactionClient,
     document: InventoryDocumentWithItems,
     brandId: string,
     actor: AuditActor,
   ): Promise<InventoryDocumentWithItems> {
-    const { balances, destinationByProduct } = await this.lockBalances(
-      tx,
-      document,
-    );
+    requireTransaction();
+    const { balances, destinationByProduct } =
+      await this.lockBalances(document);
     const stockBefore = this.lowStock.stockBefore(balances);
     let moved = 0;
     let counted = 0;
@@ -351,7 +338,6 @@ export class InventoryDocumentService {
         const destination = destinationByProduct.get(saved.productId)!;
         const unitCost = source.averageUnitCost;
         const outgoing = await this.movements.applyDocumentMovement(
-          tx,
           source,
           saved,
           document,
@@ -360,7 +346,6 @@ export class InventoryDocumentService {
           InventoryMovementType.TRANSFER_OUT,
         );
         await this.movements.applyDocumentMovement(
-          tx,
           balances.get(destination.id)!,
           saved,
           document,
@@ -374,7 +359,7 @@ export class InventoryDocumentService {
       let item = saved;
       if (saved.countedQuantity != null) {
         counted += 1;
-        item = await tx.inventoryDocumentItem.update({
+        item = await this.db.inventoryDocumentItem.update({
           where: { id: saved.id },
           data: this.itemCompute.settleCounted(
             saved.countedQuantity,
@@ -394,7 +379,6 @@ export class InventoryDocumentService {
         delta,
       );
       await this.movements.applyDocumentMovement(
-        tx,
         source,
         item,
         document,
@@ -410,8 +394,8 @@ export class InventoryDocumentService {
         HttpStatus.CONFLICT,
       );
     }
-    await this.lowStock.announceDrops(tx, stockBefore, balances);
-    const posted = await tx.inventoryDocument.update({
+    await this.lowStock.announceDrops(stockBefore, balances);
+    const posted = await this.db.inventoryDocument.update({
       where: { id: document.id },
       data: {
         status: InventoryDocumentStatus.POSTED,
@@ -421,24 +405,21 @@ export class InventoryDocumentService {
       },
       include: documentInclude,
     });
-    await this.publishTransition(tx, brandId, posted, true, actor);
+    await this.publishTransition(brandId, posted, true, actor);
     return posted;
   }
 
   /** Locks the balances of the lines and, for a transfer, of the destination (lock order 8). */
-  private async lockBalances(
-    tx: Prisma.TransactionClient,
-    document: {
-      type: InventoryDocumentType;
-      destinationLocationId: string | null;
-      items: readonly { productLocationId: string; productId: string }[];
-    },
-  ) {
+  private async lockBalances(document: {
+    type: InventoryDocumentType;
+    destinationLocationId: string | null;
+    items: readonly { productLocationId: string; productId: string }[];
+  }) {
     const destinationRows =
       document.type === InventoryDocumentType.TRANSFER
-        ? await this.resolveTransferDestination(document, tx)
+        ? await this.resolveTransferDestination(document)
         : [];
-    const balances = await this.balanceLocks.lock(tx, [
+    const balances = await this.balanceLocks.lock([
       ...document.items.map((item) => item.productLocationId),
       ...destinationRows.map((row) => row.id),
     ]);
@@ -456,20 +437,19 @@ export class InventoryDocumentService {
     actor: AuditActor,
   ): Promise<InventoryDocumentTransition> {
     const { locationId, id: documentId } = expected;
-    return this.inTransaction(async (tx) => {
-      await this.lockDocument(tx, documentId);
+    return this.inTransaction(async () => {
+      await this.lockDocument(documentId);
       const document = await this.findDocumentInTransaction(
-        tx,
         locationId,
         documentId,
       );
       this.assertCurrentDocument(document, expected);
-      await this.assertDocumentBusinessesActive(document, tx);
+      await this.assertDocumentBusinessesActive(document);
       if (document.status === InventoryDocumentStatus.VOIDED) {
         return { document, changed: false };
       }
       if (document.status === InventoryDocumentStatus.OPEN) {
-        const voided = await tx.inventoryDocument.update({
+        const voided = await this.db.inventoryDocument.update({
           where: { id: documentId },
           data: {
             status: InventoryDocumentStatus.VOIDED,
@@ -479,10 +459,10 @@ export class InventoryDocumentService {
           },
           include: documentInclude,
         });
-        await this.publishTransition(tx, brandId, voided, false, actor);
+        await this.publishTransition(brandId, voided, false, actor);
         return { document: voided, changed: true };
       }
-      const movements = await tx.inventoryMovement.findMany({
+      const movements = await this.db.inventoryMovement.findMany({
         where: {
           location: ACTIVE_LOCATION_WHERE,
           documentId,
@@ -491,7 +471,6 @@ export class InventoryDocumentService {
         orderBy: { sequence: 'desc' },
       });
       const balances = await this.balanceLocks.lock(
-        tx,
         movements.map((movement) => movement.productLocationId),
       );
       const stockBefore = this.lowStock.stockBefore(balances);
@@ -501,7 +480,7 @@ export class InventoryDocumentService {
         if (checked.has(movement.productLocationId)) continue;
         checked.add(movement.productLocationId);
         const balance = balances.get(movement.productLocationId)!;
-        const latest = await tx.inventoryMovement.findFirst({
+        const latest = await this.db.inventoryMovement.findFirst({
           where: {
             location: ACTIVE_LOCATION_WHERE,
             productLocationId: movement.productLocationId,
@@ -523,7 +502,7 @@ export class InventoryDocumentService {
       for (const movement of movements) {
         const balance = balances.get(movement.productLocationId)!;
         const delta = movement.quantityBefore.minus(balance.quantityOnHand);
-        await tx.inventoryBalance.update({
+        await this.db.inventoryBalance.update({
           where: { id: balance.id },
           data: {
             quantityOnHand: movement.quantityBefore,
@@ -531,7 +510,7 @@ export class InventoryDocumentService {
             stockValue: movement.stockValueBefore,
           },
         });
-        await tx.inventoryMovement.create({
+        await this.db.inventoryMovement.create({
           data: {
             locationId: movement.locationId,
             productLocationId: movement.productLocationId,
@@ -562,8 +541,8 @@ export class InventoryDocumentService {
         balance.averageUnitCost = movement.averageUnitCostBefore;
         balance.stockValue = movement.stockValueBefore;
       }
-      await this.lowStock.announceDrops(tx, stockBefore, balances);
-      const voided = await tx.inventoryDocument.update({
+      await this.lowStock.announceDrops(stockBefore, balances);
+      const voided = await this.db.inventoryDocument.update({
         where: { id: documentId },
         data: {
           status: InventoryDocumentStatus.VOIDED,
@@ -573,7 +552,7 @@ export class InventoryDocumentService {
         },
         include: documentInclude,
       });
-      await this.publishTransition(tx, brandId, voided, false, actor);
+      await this.publishTransition(brandId, voided, false, actor);
       return { document: voided, changed: true };
     });
   }
@@ -661,21 +640,18 @@ export class InventoryDocumentService {
       );
   }
 
-  private lockDocument(
-    tx: Prisma.TransactionClient,
-    documentId: string,
-  ): Promise<unknown> {
-    return tx.$queryRaw(Prisma.sql`
+  private lockDocument(documentId: string): Promise<unknown> {
+    requireTransaction();
+    return this.db.$queryRaw(Prisma.sql`
       SELECT "id" FROM "InventoryDocument" WHERE "id" = ${documentId} FOR UPDATE
     `);
   }
 
   private async findDocumentInTransaction(
-    tx: Prisma.TransactionClient,
     locationId: string,
     documentId: string,
   ): Promise<InventoryDocumentWithItems> {
-    const document = await tx.inventoryDocument.findFirst({
+    const document = await this.db.inventoryDocument.findFirst({
       where: { location: ACTIVE_LOCATION_WHERE, id: documentId, locationId },
       include: documentInclude,
     });
@@ -683,13 +659,10 @@ export class InventoryDocumentService {
     return document;
   }
 
-  private async resolveTransferDestination(
-    document: {
-      destinationLocationId: string | null;
-      items: readonly { productId: string }[];
-    },
-    tx: Prisma.TransactionClient,
-  ) {
+  private async resolveTransferDestination(document: {
+    destinationLocationId: string | null;
+    items: readonly { productId: string }[];
+  }) {
     if (!document.destinationLocationId) {
       throw new AppException(
         ErrorCode.INVENTORY_DESTINATION_INVALID,
@@ -702,7 +675,6 @@ export class InventoryDocumentService {
     const rows = await this.products.resolveForInventory(
       document.destinationLocationId,
       productIds,
-      tx,
     );
     if (rows.length !== productIds.length) {
       throw new AppException(
@@ -715,7 +687,6 @@ export class InventoryDocumentService {
 
   private async assertDocumentBusinessesActive(
     document: InventoryDocumentWithItems,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
     const locationIds = [
       ...new Set([
@@ -726,7 +697,7 @@ export class InventoryDocumentService {
       ]),
     ].sort();
     for (const locationId of locationIds) {
-      if (!(await this.locations.acquireActiveOperationLock(locationId, tx))) {
+      if (!(await this.locations.acquireActiveOperationLock(locationId))) {
         throw new NotFoundException('Location not found');
       }
     }
@@ -742,15 +713,12 @@ export class InventoryDocumentService {
   }
 
   /** Run again as a whole on a deadlock: `operation` writes only to the database. */
-  private inTransaction<T>(
-    operation: (tx: Prisma.TransactionClient) => Promise<T>,
-  ): Promise<T> {
-    return withTransactionRetry('inventory.document', () =>
-      this.db.$transaction(operation, {
-        maxWait: 5_000,
-        timeout: 30_000,
-      }),
-    );
+  private inTransaction<T>(operation: () => Promise<T>): Promise<T> {
+    return this.db.$transaction(operation, {
+      retryLabel: 'inventory.document',
+      maxWait: 5_000,
+      timeout: 30_000,
+    });
   }
 
   private text(value: string | null | undefined): string | null {
@@ -758,7 +726,6 @@ export class InventoryDocumentService {
   }
 
   private async publish<TData>(
-    tx: Prisma.TransactionClient,
     type: DomainEventType<TData>,
     data: TData,
     brandId: string,
@@ -769,7 +736,7 @@ export class InventoryDocumentService {
     actor: AuditActor,
     payload: Record<string, unknown>,
   ): Promise<void> {
-    await this.publisher.publish(tx, type, {
+    await this.publisher.publish(type, {
       brandId,
       locationId,
       actor,

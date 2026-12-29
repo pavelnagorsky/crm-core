@@ -208,14 +208,13 @@ export class AuthService {
     userId: string,
     userAgent: string | null,
   ): Promise<ITokens> {
-    const tokens = await this.db.$transaction(async (tx) => {
-      const user = await this.userService.confirmEmail(userId, tx);
-      const issued = await this.issueTokens(user, userAgent, tx);
+    const tokens = await this.db.$transaction(async () => {
+      const user = await this.userService.confirmEmail(userId);
+      const issued = await this.issueTokens(user, userAgent);
       await this.signIns.record(
         userId,
         SignInMethod.EMAIL_CONFIRMATION,
         userAgent,
-        tx,
       );
       return issued;
     });
@@ -310,13 +309,12 @@ export class AuthService {
   private async issueTokens(
     user: User,
     userAgent: string | null,
-    tx?: Prisma.TransactionClient,
   ): Promise<ITokens> {
     const [accessToken, refreshToken] = await Promise.all([
       this.generateAccessToken(user),
       this.generateRefreshToken(user),
     ]);
-    await this.saveRefreshToken(user.id, refreshToken, userAgent, tx);
+    await this.saveRefreshToken(user.id, refreshToken, userAgent);
     return { accessToken, refreshToken };
   }
 
@@ -324,11 +322,10 @@ export class AuthService {
     userId: string,
     token: string,
     userAgent: string | null,
-    tx: Prisma.TransactionClient = this.db,
   ): Promise<void> {
     const expiryDate = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
 
-    await tx.refreshToken.create({
+    await this.db.refreshToken.create({
       data: {
         userId,
         tokenHash: this.hashRefreshToken(token),
@@ -338,13 +335,13 @@ export class AuthService {
     });
 
     // keep only the newest MAX_TOKENS_PER_USER, drop expired ones
-    const all = await tx.refreshToken.findMany({
+    const all = await this.db.refreshToken.findMany({
       where: { userId },
       orderBy: { expiryDate: 'desc' },
       select: { id: true },
     });
     const toDelete = all.slice(MAX_TOKENS_PER_USER).map((t) => t.id);
-    await tx.refreshToken.deleteMany({
+    await this.db.refreshToken.deleteMany({
       where: {
         OR: [
           { id: { in: toDelete } },
@@ -365,16 +362,9 @@ export class AuthService {
     });
   }
 
-  async resolveTokenPayload(
-    userId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<TokenPayloadDto> {
-    const user = await this.userService.findById(userId, tx);
-    const permissions = await this.access.resolvePermissions(
-      userId,
-      user.role,
-      tx,
-    );
+  async resolveTokenPayload(userId: string): Promise<TokenPayloadDto> {
+    const user = await this.userService.findById(userId);
+    const permissions = await this.access.resolvePermissions(userId, user.role);
     return {
       sub: user.id,
       role: user.role,

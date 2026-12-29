@@ -37,7 +37,7 @@ export class ForgetHandler implements ClientBotHandler {
       await this.guide.contacts(inPlace(turn));
       return null;
     }
-    const guest = await this.phones.guestOf(chat.id, undefined, now);
+    const guest = await this.phones.guestOf(chat.id, now);
     if (!guest) return 'Номер уже забыт';
     if (event.press.do === 'forgetYes') {
       await this.phones.forget(chat.id);

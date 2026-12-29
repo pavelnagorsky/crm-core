@@ -2,7 +2,6 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
 import { AdvisoryLock } from '../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
@@ -215,7 +214,7 @@ export class BookingCommands {
     input: BookingCreateInput,
   ): Promise<BookingCreateDraft> {
     const prepared = await this.preparation.prepare(locationId, input);
-    await this.guards.checkSeats(this.db, prepared);
+    await this.guards.checkSeats(prepared);
     const { startAt, endAt, status, notifyClient, session } = prepared;
     const client = prepared.client.known;
     const { items, promoCode } = prepared.scheduled;
@@ -405,65 +404,62 @@ export class BookingCommands {
     request: BookingCreationRequest | null,
   ): Promise<{ booking: BookingWithItems; created: boolean }> {
     const { locationId } = prepared;
-    return withTransactionRetry('booking.create', () =>
-      this.db.$transaction(
-        async (tx) => {
-          // 1. Request keys: the booking key, then the payment key of the same request.
-          if (request) {
-            await AdvisoryLock.xact(
-              tx,
-              'booking-create',
-              locationId,
-              request.idempotencyKey,
-            );
-            const replay = await this.store.findReplay(locationId, request, tx);
-            if (replay) return { booking: replay, created: false };
-          }
-          if (prepared.paymentPlan)
-            await this.bookingPayment.lockForNewBooking(
-              tx,
-              locationId,
-              prepared.paymentPlan,
-            );
-          await this.locations.lockActive(tx, locationId);
-          // 2-5. Promotions, abonements, staff-day slots ("any staff" picked again if taken).
-          const team = await this.guards.holdTeam(tx, prepared);
-          // 6. The phone of an online request, once the visit is known to be possible.
-          const admission = prepared.admitPhone
-            ? await prepared.admitPhone(tx)
-            : null;
-          const client = await this.guards.resolveClient(tx, prepared);
-          await this.guards.assertNewToSession(tx, prepared, client.id);
-          const promoCode = mergePromoCodeResults(
-            team.scheduled.promoCode,
-            prepared.productPromoCode,
+    return this.db.$transaction(
+      async () => {
+        // 1. Request keys: the booking key, then the payment key of the same request.
+        if (request) {
+          await AdvisoryLock.xact(
+            'booking-create',
+            locationId,
+            request.idempotencyKey,
           );
-          // 7-10. The booking, its sale, products and payment.
-          const booking = await this.store.insert(tx, {
-            prepared,
-            client,
-            items: team.items,
-            session: team.session,
-            admission,
-            promoCode:
-              promoCode?.status === PromoCodeStatus.APPLIED
-                ? promoCode.code
-                : null,
-            request,
-          });
-          await this.guards.leaveWaitlist(tx, prepared, booking.id);
-          await prepared.onInserted?.(
-            { id: booking.id, brandId: prepared.brandId },
-            tx,
+          const replay = await this.store.findReplay(locationId, request);
+          if (replay) return { booking: replay, created: false };
+        }
+        if (prepared.paymentPlan)
+          await this.bookingPayment.lockForNewBooking(
+            locationId,
+            prepared.paymentPlan,
           );
-          return { booking, created: true };
-        },
-        {
-          isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-          maxWait: 5_000,
-          timeout: 30_000,
-        },
-      ),
+        await this.locations.lockActive(locationId);
+        // 2-5. Promotions, abonements, staff-day slots ("any staff" picked again if taken).
+        const team = await this.guards.holdTeam(prepared);
+        // 6. The phone of an online request, once the visit is known to be possible.
+        const admission = prepared.admitPhone
+          ? await prepared.admitPhone()
+          : null;
+        const client = await this.guards.resolveClient(prepared);
+        await this.guards.assertNewToSession(prepared, client.id);
+        const promoCode = mergePromoCodeResults(
+          team.scheduled.promoCode,
+          prepared.productPromoCode,
+        );
+        // 7-10. The booking, its sale, products and payment.
+        const booking = await this.store.insert({
+          prepared,
+          client,
+          items: team.items,
+          session: team.session,
+          admission,
+          promoCode:
+            promoCode?.status === PromoCodeStatus.APPLIED
+              ? promoCode.code
+              : null,
+          request,
+        });
+        await this.guards.leaveWaitlist(prepared, booking.id);
+        await prepared.onInserted?.({
+          id: booking.id,
+          brandId: prepared.brandId,
+        });
+        return { booking, created: true };
+      },
+      {
+        retryLabel: 'booking.create',
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+        maxWait: 5_000,
+        timeout: 30_000,
+      },
     );
   }
 

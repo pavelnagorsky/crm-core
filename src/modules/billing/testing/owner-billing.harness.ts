@@ -1,5 +1,6 @@
 import { BillingSettings } from '@prisma/client';
 import { vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.interface.js';
 import { PaymentNextActionService } from '../mail/services/payment-next-action.service.js';
 import { OfflinePaymentProvider } from '../payments/offline/offline-payment.provider.js';
@@ -55,7 +56,7 @@ export function ownerBillingHarness(
   const db = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(TX)),
   };
-  const subscriptions = new SubscriptionService(db as never, {} as never);
+  const subscriptions = new SubscriptionService(testDb(db), {} as never);
   vi.spyOn(subscriptions, 'lock').mockResolvedValue(
     options.subscription === undefined ? subscription() : options.subscription,
   );

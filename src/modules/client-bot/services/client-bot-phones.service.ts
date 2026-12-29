@@ -1,9 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { ClientBotPhone, Prisma } from '@prisma/client';
+import { ClientBotPhone } from '@prisma/client';
 import { subMonths } from 'date-fns';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { canonicalPhone } from '../../../shared/phone/canonical-phone.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -30,23 +30,23 @@ export class ClientBotPhones {
         ErrorCode.CLIENT_BOT_PHONE_INVALID,
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
-    return withTransactionRetry('client-bot.confirm-phone', () =>
-      this.db.$transaction(async (tx) => {
-        await AdvisoryLock.xact(tx, 'client-bot-phone', chat.botId, phone);
-        const own = await tx.clientBotPhone.findUnique({
+    return this.db.$transaction(
+      async () => {
+        await AdvisoryLock.xact('client-bot-phone', chat.botId, phone);
+        const own = await this.db.clientBotPhone.findUnique({
           where: { chatId: chat.id },
         });
         if (own?.phone === phone)
-          return tx.clientBotPhone.update({
+          return this.db.clientBotPhone.update({
             where: { id: own.id },
             data: { confirmedAt: now, lastUsedAt: now },
           });
-        await tx.clientBotPhone.deleteMany({
+        await this.db.clientBotPhone.deleteMany({
           where: {
             OR: [{ chatId: chat.id }, { botId: chat.botId, phone }],
           },
         });
-        return tx.clientBotPhone.create({
+        return this.db.clientBotPhone.create({
           data: {
             botId: chat.botId,
             chatId: chat.id,
@@ -55,17 +55,17 @@ export class ClientBotPhones {
             lastUsedAt: now,
           },
         });
-      }),
+      },
+      { retryLabel: 'client-bot.confirm-phone' },
     );
   }
 
   /** Null: not shared, or nobody has used it for a year. */
   async guestOf(
     chatId: string,
-    db: Prisma.TransactionClient = this.db,
     now = new Date(),
   ): Promise<ClientBotGuest | null> {
-    const found = await db.clientBotPhone.findFirst({
+    const found = await this.db.clientBotPhone.findFirst({
       where: {
         chatId,
         lastUsedAt: { gt: subMonths(now, PHONE_TTL_MONTHS) },
@@ -76,12 +76,9 @@ export class ClientBotPhones {
   }
 
   /** The person has booked with it. */
-  async touch(
-    chatId: string,
-    tx: Prisma.TransactionClient,
-    now = new Date(),
-  ): Promise<void> {
-    await tx.clientBotPhone.updateMany({
+  async touch(chatId: string, now = new Date()): Promise<void> {
+    requireTransaction();
+    await this.db.clientBotPhone.updateMany({
       where: { chatId },
       data: { lastUsedAt: now },
     });
@@ -92,9 +89,9 @@ export class ClientBotPhones {
     chatId: string,
     clientId: string | null,
     userId: string,
-    tx: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const { count } = await tx.clientBotPhone.updateMany({
+    requireTransaction();
+    const { count } = await this.db.clientBotPhone.updateMany({
       where: { chatId },
       data: { clientId, linkedById: clientId ? userId : null },
     });

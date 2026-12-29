@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { tokenPayload } from '../../auth/testing/factories/token-payload.factory.js';
 import { BookingWidgetsController } from '../controllers/booking-widgets.controller.js';
 import { BookingWidgetsService } from './booking-widgets.service.js';
@@ -24,7 +25,7 @@ function fixture() {
     bookingWidgetInitialization: history,
   };
   const service = new BookingWidgetsService(
-    db as never,
+    testDb(db),
     {} as never,
     {} as never,
     {} as never,

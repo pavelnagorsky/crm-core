@@ -7,6 +7,10 @@ import {
   StaffEarningType,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { bookingWithItemsInclude } from '../src/modules/bookings/constants/booking-with-items.include.js';
 import { CommissionTargetCalculator } from '../src/modules/payroll/earnings/calculators/commission-target.calculator.js';
@@ -35,15 +39,16 @@ describe.skipIf(!url)('Payroll sync on PostgreSQL', () => {
   });
   const sync = new StaffEarningSyncService(
     new StaffCompensationService(
-      db as never,
+      testDb(db),
       {} as never,
       {} as never,
       {} as never,
       {} as never,
     ),
     new CommissionTargetCalculator(new EarningCalculator()),
-    new EarningPlacementPolicy(),
-    new StaffEarningWriterService(db as never),
+    new EarningPlacementPolicy(testDb(db)),
+    new StaffEarningWriterService(testDb(db)),
+    testDb(db),
   );
 
   afterAll(async () => {
@@ -110,7 +115,7 @@ describe.skipIf(!url)('Payroll sync on PostgreSQL', () => {
           };
           const cancelled = await source(tx, bookingId);
 
-          await sync.syncSource(tx, cancelled, trigger);
+          await inTransaction(tx, () => sync.syncSource(cancelled, trigger));
 
           const corrections = await tx.staffEarning.findMany({
             where: { bookingId, sourceEventId: trigger.eventId },
@@ -149,9 +154,11 @@ describe.skipIf(!url)('Payroll sync on PostgreSQL', () => {
 
           // The same event again, or any later dry run, finds nothing to write.
           await expect(
-            sync.syncSource(tx, cancelled, trigger),
+            inTransaction(tx, () => sync.syncSource(cancelled, trigger)),
           ).resolves.toEqual([]);
-          await expect(sync.differences(tx, cancelled)).resolves.toEqual([]);
+          await expect(
+            inTransaction(tx, () => sync.differences(cancelled)),
+          ).resolves.toEqual([]);
 
           // Restored: the commission comes back, again in the open period.
           await tx.booking.update({
@@ -159,17 +166,21 @@ describe.skipIf(!url)('Payroll sync on PostgreSQL', () => {
             data: { status: BookingStatus.COMPLETED },
           });
           const restored = await source(tx, bookingId);
-          const written = await sync.syncSource(tx, restored, {
-            ...trigger,
-            eventId: randomUUID(),
-            note: null,
-          });
+          const written = await inTransaction(tx, () =>
+            sync.syncSource(restored, {
+              ...trigger,
+              eventId: randomUUID(),
+              note: null,
+            }),
+          );
           expect(
             written
               .reduce((sum, row) => sum.plus(row.delta), new Prisma.Decimal(0))
               .toFixed(2),
           ).toBe(earned.toFixed(2));
-          await expect(sync.differences(tx, restored)).resolves.toEqual([]);
+          await expect(
+            inTransaction(tx, () => sync.differences(restored)),
+          ).resolves.toEqual([]);
           const today = TimeUtils.zonedDateStr(
             new Date(),
             restored.timezone,

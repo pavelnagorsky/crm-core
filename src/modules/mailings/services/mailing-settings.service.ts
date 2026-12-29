@@ -23,16 +23,16 @@ export class MailingSettingsService {
   ) {}
 
   async update(brandId: string, frequencyDays: number, actor: AuditActor): Promise<number> {
-    const changed = await this.db.$transaction(async (tx) => {
-      await AdvisoryLock.xact(tx, MAILING_SETTINGS_LOCK, brandId);
-      const before = await this.brand.frequencyDays(brandId, tx);
+    const changed = await this.db.$transaction(async () => {
+      await AdvisoryLock.xact(MAILING_SETTINGS_LOCK, brandId);
+      const before = await this.brand.frequencyDays(brandId);
       if (before === frequencyDays) return false;
-      await tx.mailingSettings.upsert({
+      await this.db.mailingSettings.upsert({
         where: { brandId },
         create: { brandId, frequencyDays },
         update: { frequencyDays },
       });
-      await this.publisher.publish(tx, MailingSettingsChanged, {
+      await this.publisher.publish(MailingSettingsChanged, {
         brandId,
         actor,
         subject: { type: AuditEntity.MAILING_SETTINGS, id: brandId },
@@ -43,7 +43,9 @@ export class MailingSettingsService {
           eventType: AuditEvent.MAILING_SETTINGS_UPDATED,
           actionType: AuditActionType.MODIFY,
           payload: {
-            changes: diffFields({ frequencyDays: before }, { frequencyDays }, [{ key: 'frequencyDays' }]),
+            changes: diffFields({ frequencyDays: before }, { frequencyDays }, [
+              { key: 'frequencyDays' },
+            ]),
           },
         },
       });

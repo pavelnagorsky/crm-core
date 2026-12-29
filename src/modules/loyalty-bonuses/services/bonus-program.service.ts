@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -79,13 +78,19 @@ export class BonusProgramService {
         ErrorCode.LOYALTY_CURRENCY_MIXED,
         HttpStatus.CONFLICT,
       );
-    if (data.levels.some((level) => level.threshold.gt(BONUS_LEVEL_THRESHOLD_MAX)))
-      throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, {
-        field: 'threshold',
-      });
-    await this.db.$transaction(async (tx) => {
-      await AdvisoryLock.xact(tx, BONUS_PROGRAM_LOCK, brandId);
-      const current = await this.programs.find(brandId, tx);
+    if (
+      data.levels.some((level) => level.threshold.gt(BONUS_LEVEL_THRESHOLD_MAX))
+    )
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        HttpStatus.BAD_REQUEST,
+        {
+          field: 'threshold',
+        },
+      );
+    await this.db.$transaction(async () => {
+      await AdvisoryLock.xact(BONUS_PROGRAM_LOCK, brandId);
+      const current = await this.programs.find(brandId);
       const reason = levelsInvalidReason(
         data.levels,
         new Set(current?.levels.map((level) => level.id)),
@@ -98,9 +103,8 @@ export class BonusProgramService {
         );
       this.assertCountFrom(current, data.countPurchasesFrom, locale, now);
       const plan = planLevels(current?.levels ?? [], data.levels);
-      const cleared = await this.loyalty.clearBonusLevels(tx, plan.deletedIds);
+      const cleared = await this.loyalty.clearBonusLevels(plan.deletedIds);
       const { before, after } = await this.programs.replace(
-        tx,
         brandId,
         data,
         plan,
@@ -112,13 +116,14 @@ export class BonusProgramService {
         after.levels,
       );
       const countFromChanged =
-        before?.countPurchasesFrom.getTime() !== after.countPurchasesFrom.getTime();
+        before?.countPurchasesFrom.getTime() !==
+        after.countPurchasesFrom.getTime();
       const changes = auditSnapshotChanges(
         before ? programAuditSnapshot(before, locale.currency) : {},
         programAuditSnapshot(after, locale.currency),
       );
       if (changes.length)
-        await this.publisher.publish(tx, BonusProgramUpdated, {
+        await this.publisher.publish(BonusProgramUpdated, {
           brandId,
           actor,
           subject: { type: AuditEntity.BONUS_PROGRAM, id: brandId },
@@ -132,12 +137,14 @@ export class BonusProgramService {
             entityType: AuditEntity.BONUS_PROGRAM,
             entityId: brandId,
             eventType: AuditEvent.BONUS_PROGRAM_UPDATED,
-            actionType: before ? AuditActionType.MODIFY : AuditActionType.CREATE,
+            actionType: before
+              ? AuditActionType.MODIFY
+              : AuditActionType.CREATE,
             payload: { changes },
           },
         });
       for (const account of cleared)
-        await this.publisher.publish(tx, LevelChanged, {
+        await this.publisher.publish(LevelChanged, {
           brandId,
           actor,
           subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.accountId },
@@ -154,11 +161,8 @@ export class BonusProgramService {
   }
 
   /** The locale of the brand's program: zone, currency, active locations. */
-  async locale(
-    brandId: string,
-    db?: Prisma.TransactionClient,
-  ): Promise<BrandBonusLocale> {
-    return brandBonusLocale(await this.locations.listByBrand(brandId, db));
+  async locale(brandId: string): Promise<BrandBonusLocale> {
+    return brandBonusLocale(await this.locations.listByBrand(brandId));
   }
 
   /**
@@ -181,9 +185,13 @@ export class BonusProgramService {
       countPurchasesFrom > today ||
       countPurchasesFrom < addMonthsToDay(today, -BONUS_LEVEL_MONTHS)
     )
-      throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, {
-        field: 'countPurchasesFrom',
-      });
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        HttpStatus.BAD_REQUEST,
+        {
+          field: 'countPurchasesFrom',
+        },
+      );
   }
 
   /**

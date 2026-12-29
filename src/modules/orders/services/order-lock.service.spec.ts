@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { OrderStatus, Prisma } from '@prisma/client';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { lockedOrderAmountDue } from '../rules/order-payment-due.rules.js';
 import { OrderLockService } from './order-lock.service.js';
 
@@ -52,10 +53,8 @@ function setup(visit: Visit | null, hasOrder = true) {
 describe('OrderLockService.lockOrderWithVisit', () => {
   it('locks the booking of a visit order before the order', async () => {
     const { service, calls } = setup(liveVisit);
-    const locked = await service.lockOrderWithVisit(
-      {} as never,
-      'location-1',
-      'order-1',
+    const locked = await inTransaction({}, () =>
+      service.lockOrderWithVisit('location-1', 'order-1'),
     );
     expect(calls).toEqual(['read booking id', 'lock booking', 'lock order']);
     expect(lockedOrderAmountDue(locked).toFixed(2)).toBe('90.00');
@@ -63,7 +62,9 @@ describe('OrderLockService.lockOrderWithVisit', () => {
 
   it('does not lock a booking for a sale', async () => {
     const { service, calls, visits } = setup(null);
-    await service.lockOrderWithVisit({} as never, 'location-1', 'order-1');
+    await inTransaction({}, () =>
+      service.lockOrderWithVisit('location-1', 'order-1'),
+    );
     expect(visits.lockForOrder).not.toHaveBeenCalled();
     expect(calls).toEqual(['read booking id', 'lock order']);
   });
@@ -72,10 +73,8 @@ describe('OrderLockService.lockOrderWithVisit', () => {
 describe('OrderLockService.lockVisitOrder', () => {
   it('locks the booking, then the visit order', async () => {
     const { service, calls } = setup(liveVisit);
-    const locked = await service.lockVisitOrder(
-      {} as never,
-      'location-1',
-      'booking-1',
+    const locked = await inTransaction({}, () =>
+      service.lockVisitOrder('location-1', 'booking-1'),
     );
     expect(calls).toEqual(['lock booking', 'find order', 'lock order']);
     expect(locked.visit).toBe(liveVisit);
@@ -87,7 +86,9 @@ describe('OrderLockService.lockVisitOrder', () => {
   ])('answers 404 for a booking that is %s', async (_, visit) => {
     const { service, persistence } = setup(visit);
     await expect(
-      service.lockVisitOrder({} as never, 'location-1', 'booking-1'),
+      inTransaction({}, () =>
+        service.lockVisitOrder('location-1', 'booking-1'),
+      ),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(persistence.lockOrder).not.toHaveBeenCalled();
   });
@@ -95,7 +96,9 @@ describe('OrderLockService.lockVisitOrder', () => {
   it('answers 404 PAYMENT_OPERATION_NOT_FOUND for a visit without an order', async () => {
     const { service, persistence } = setup(liveVisit, false);
     await expect(
-      service.lockVisitOrder({} as never, 'location-1', 'booking-1'),
+      inTransaction({}, () =>
+        service.lockVisitOrder('location-1', 'booking-1'),
+      ),
     ).rejects.toMatchObject({
       errorCode: 'PAYMENT_OPERATION_NOT_FOUND',
       status: 404,

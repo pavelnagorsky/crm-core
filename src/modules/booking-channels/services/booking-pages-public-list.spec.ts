@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { createTestCache } from '../../../shared/cache/testing/create-test-cache.js';
 import { BookingPageScope } from '../enums/booking-page-scope.enum.js';
 import { BookingPagesService } from './booking-pages.service.js';
@@ -23,7 +24,7 @@ describe('BookingPagesService.listPublished', () => {
   const findMany = vi.fn();
   const links = { ownPagePaths: vi.fn() };
   const service = new BookingPagesService(
-    { bookingPage: { findMany } } as never,
+    testDb({ bookingPage: { findMany } }),
     {} as never,
     {} as never,
     { publish: vi.fn() } as never,

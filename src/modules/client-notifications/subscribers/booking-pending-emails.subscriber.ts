@@ -43,11 +43,10 @@ export class BookingPendingEmailsSubscriber {
     event: DomainEventMessage<{ bookingId: string }>,
   ): Promise<void> {
     const changedAt = new Date(event.occurredAt);
-    await this.db.$transaction((tx) =>
+    await this.db.$transaction(() =>
       this.notifications.cancelPendingForBooking(
         event.data.bookingId,
         changedAt,
-        tx,
       ),
     );
   }

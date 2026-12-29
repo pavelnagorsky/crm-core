@@ -1,7 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { GroupSession, GroupSessionStatus, Prisma } from '@prisma/client';
+import { GroupSession, GroupSessionStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -21,8 +20,6 @@ import { BookingReadService } from '../read/booking-read.service.js';
 import { BookingLifecycleService } from './booking-lifecycle.service.js';
 import { GroupSeatsService } from './group-seats.service.js';
 import { MemberBookingsService } from './member-bookings.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /**
  * «На все следующие занятия» and «Выписать из группы» (docs/companies-groups-tech.md, 6.3): the
@@ -70,26 +67,27 @@ export class GroupSeriesEnrollmentService {
     );
     const { timezone, brandId } =
       await this.locations.getBookingSettings(locationId);
-    const member = await withTransactionRetry('group-series-join', () =>
-      this.db.$transaction(async (tx) => {
-        await this.locations.lockActive(tx, locationId);
-        const clientId = await this.clientId(tx, brandId, dto);
+    const member = await this.db.$transaction(
+      async () => {
+        await this.locations.lockActive(locationId);
+        const clientId = await this.clientId(brandId, dto);
         // The session on the screen is full: asked before the client joins. Without a lock, so a
         // seat taken right after it ends up in `skipped`, as in any other session.
-        if (!(await this.seats.hasClient(tx, session.id, clientId)))
-          await this.seats.assertRoom(tx, session, {
+        if (!(await this.seats.hasClient(session.id, clientId)))
+          await this.seats.assertRoom(session, {
             seats: partySize,
             held: 0,
             allowOverbook,
           });
-        return this.series.join(tx, {
+        return this.series.join({
           seriesId,
           clientId,
           partySize,
           fromDate: TimeUtils.zonedDateStr(session.startAt, timezone),
           createdByUserId: actor.id ?? null,
         });
-      }),
+      },
+      { retryLabel: 'group-series-join' },
     );
     const result = await this.bookings.book(
       member,
@@ -164,16 +162,11 @@ export class GroupSeriesEnrollmentService {
   }
 
   private async clientId(
-    tx: Tx,
     brandId: string,
     dto: EnrollInSeriesDto,
   ): Promise<string> {
     if (dto.clientId) {
-      const picked = await this.clients.findForBooking(
-        brandId,
-        dto.clientId,
-        tx,
-      );
+      const picked = await this.clients.findForBooking(brandId, dto.clientId);
       if (!picked)
         throw new AppException(
           ErrorCode.BOOKING_CLIENT_NOT_FOUND,
@@ -194,7 +187,6 @@ export class GroupSeriesEnrollmentService {
       firstName,
       dto.lastName?.trim() || '',
       dto.email ?? undefined,
-      tx,
     );
     return client.id;
   }

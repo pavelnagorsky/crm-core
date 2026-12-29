@@ -31,8 +31,6 @@ import {
   receivedSql,
 } from '../../rules/received-payments.sql.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * Owns SubscriptionPayment reads. Changes: PaymentRequestService (requests),
  * PaymentConfirmationService (provider confirmation), ManualPaymentService (admin).
@@ -41,8 +39,8 @@ type Tx = Prisma.TransactionClient;
 export class SubscriptionPaymentService {
   constructor(private readonly db: DatabaseService) {}
 
-  async findById(id: string, tx: Tx = this.db): Promise<SubscriptionPayment> {
-    const payment = await tx.subscriptionPayment.findUnique({
+  async findById(id: string): Promise<SubscriptionPayment> {
+    const payment = await this.db.subscriptionPayment.findUnique({
       where: { id },
     });
     if (!payment) throw new NotFoundException('Payment not found');
@@ -50,8 +48,8 @@ export class SubscriptionPaymentService {
   }
 
   /** With what decides whether its plan may still be paid by an old request. */
-  async findWithPlan(id: string, tx: Tx = this.db): Promise<PaymentWithPlan> {
-    const payment = await tx.subscriptionPayment.findUnique({
+  async findWithPlan(id: string): Promise<PaymentWithPlan> {
+    const payment = await this.db.subscriptionPayment.findUnique({
       where: { id },
       include: { plan: { select: { pricingMode: true } } },
     });
@@ -75,9 +73,8 @@ export class SubscriptionPaymentService {
   findPendingByBrand(
     brandId: string,
     purpose: SubscriptionPaymentPurpose,
-    tx: Tx = this.db,
   ): Promise<SubscriptionPayment | null> {
-    return tx.subscriptionPayment.findFirst({
+    return this.db.subscriptionPayment.findFirst({
       where: { brandId, purpose, status: SubscriptionPaymentStatus.PENDING },
     });
   }

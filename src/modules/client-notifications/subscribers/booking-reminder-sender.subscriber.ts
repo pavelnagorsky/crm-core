@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
@@ -33,7 +32,9 @@ const RETRY_MS = 15 * 60_000;
  * once (its key is in the SMS log or in the messages of the bot). Then the row moves to the next reminder or goes.
  */
 @Injectable()
-@DomainEventSubscriber(CLIENT_BOOKING_REMINDER_DUE_QUEUE, { skipsHistory: true })
+@DomainEventSubscriber(CLIENT_BOOKING_REMINDER_DUE_QUEUE, {
+  skipsHistory: true,
+})
 export class BookingReminderSender {
   constructor(
     private readonly db: DatabaseService,
@@ -52,27 +53,25 @@ export class BookingReminderSender {
     now = new Date(),
   ): Promise<void> {
     const { bookingId, sendAt } = event.data;
-    const messageIds = await this.db.$transaction(async (tx) => {
-      if (
-        !(await this.inbox.claim(tx, event, CLIENT_BOOKING_REMINDER_DUE_QUEUE))
-      )
+    const messageIds = await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(event, CLIENT_BOOKING_REMINDER_DUE_QUEUE)))
         return [];
-      await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
-      const row = await this.reminders.find(bookingId, tx);
+      await withSubjectLock({ type: AuditEntity.BOOKING, id: bookingId });
+      const row = await this.reminders.find(bookingId);
       if (!row || row.sendAt.toISOString() !== sendAt) return [];
       // The event may come a moment before the clock of this host reaches the time.
       const at = now < row.sendAt ? row.sendAt : now;
-      const booking = await this.bookings.findForReminder(bookingId, tx);
+      const booking = await this.bookings.findForReminder(bookingId);
       const due = booking
-        ? await this.reminders.dueNow(booking, row.reminderKey, at, tx)
+        ? await this.reminders.dueNow(booking, row.reminderKey, at)
         : [];
       const sent =
-        booking && due.length ? await this.send(tx, booking, due, at) : null;
+        booking && due.length ? await this.send(booking, due, at) : null;
       if (booking && sent?.isWaiting) {
         // The connection is not ready: try again until the visit starts.
         const retry = new Date(at.getTime() + RETRY_MS);
         if (retry < booking.startAt) {
-          await this.reminders.retryAt(tx, booking, {
+          await this.reminders.retryAt(booking, {
             sendAt: retry,
             reminderKey: row.reminderKey,
           });
@@ -80,7 +79,6 @@ export class BookingReminderSender {
         }
       }
       await this.reminders.sync(
-        tx,
         bookingId,
         at,
         new Set(due.map((reminder) => reminder.reminderKey)),
@@ -95,17 +93,15 @@ export class BookingReminderSender {
    * nowhere to go. `isWaiting`: SMS are not connected right now.
    */
   private async send(
-    tx: Prisma.TransactionClient,
     booking: SmsBooking,
     due: BookingReminderMoment[],
     now: Date,
   ): Promise<{ messageIds: string[]; isWaiting: boolean }> {
     const chat = due.some(({ telegram }) => telegram)
-      ? await this.chats.ofBooking(booking, tx)
+      ? await this.chats.ofBooking(booking)
       : null;
     const messageIds = chat
       ? await this.sendToBot(
-          tx,
           booking,
           due.filter(({ telegram }) => telegram),
           chat.id,
@@ -116,18 +112,17 @@ export class BookingReminderSender {
     const isWaiting =
       bySms.length > 0 &&
       Boolean(booking.clientPhone?.trim()) &&
-      !(await this.sms.queue(tx, booking, bySms));
+      !(await this.sms.queue(booking, bySms));
     return { messageIds, isWaiting };
   }
 
   private async sendToBot(
-    tx: Prisma.TransactionClient,
     booking: SmsBooking,
     due: BookingReminderMoment[],
     chatId: string,
     now: Date,
   ): Promise<string[]> {
-    const { timezone } = await this.locations.profile(booking.locationId, tx);
+    const { timezone } = await this.locations.profile(booking.locationId);
     return this.bot.queueMany(
       due.map(({ reminderKey }) => ({
         chatId,
@@ -139,7 +134,6 @@ export class BookingReminderSender {
         silent: isNight(now, timezone),
         expiresAt: booking.startAt,
       })),
-      tx,
       now,
     );
   }

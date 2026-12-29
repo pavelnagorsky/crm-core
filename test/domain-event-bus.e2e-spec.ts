@@ -4,6 +4,10 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { deadLetterQueueOf } from '../src/modules/domain-events/constants/domain-events.constants.js';
 import {
@@ -71,7 +75,7 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
     database: { url },
   });
   const jobQueue = new JobQueueService(config);
-  const publisher = new DomainEventPublisher({} as never);
+  const publisher = new DomainEventPublisher({} as never, testDb(db));
   const type = `e2e.bus-${run}`;
   const Happened = defineDomainEvent<{ step: string }>(type);
   const queue = `e2e-bus-${run}.events`;
@@ -109,7 +113,7 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
 
   function startRelay(pollMs: number, deaf = false): DomainEventRelay {
     const relay = new (deaf ? DeafRelay : DomainEventRelay)(
-      db as never,
+      testDb(db),
       jobQueue,
       config,
     );
@@ -119,11 +123,13 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
   }
 
   function publish(step: string, deliverAt?: Date): Promise<string> {
-    return publisher.publish(db, Happened, {
-      actor,
-      data: { step },
-      deliverAt,
-    });
+    return inTransaction(db, () =>
+      publisher.publish(Happened, {
+        actor,
+        data: { step },
+        deliverAt,
+      }),
+    );
   }
 
   function dispatched(id: string): Promise<Date | null> {
@@ -235,7 +241,7 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
       jobQueue,
       config,
       new DomainEventMetrics(metrics, jobQueue),
-      new DomainEventDeadLetters(db as never, jobQueue),
+      new DomainEventDeadLetters(testDb(db), jobQueue),
     );
     await subscribers.onApplicationBootstrap();
     // Two quick attempts instead of six over minutes; the dead-letter queue stays as set up.
@@ -246,10 +252,12 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
     });
     try {
       startRelay(60_000);
-      const id = await publisher.publish(db, Failing, {
-        actor,
-        data: { step: 'fail' },
-      });
+      const id = await inTransaction(db, () =>
+        publisher.publish(Failing, {
+          actor,
+          data: { step: 'fail' },
+        }),
+      );
 
       expect(
         await until(
@@ -305,10 +313,12 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
           @OnDomainEvent(Happened)
           async first(message: DomainEventMessage<{ step: string }>) {
             seen.push(message.data.step);
-            await publisher.publish(tx, Followed, {
-              actor,
-              data: { step: `${message.data.step}-followed` },
-            });
+            await inTransaction(tx, () =>
+              publisher.publish(Followed, {
+                actor,
+                data: { step: `${message.data.step}-followed` },
+              }),
+            );
           }
 
           @OnDomainEvent(Followed)
@@ -317,7 +327,9 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
           }
         }
 
-        await publisher.publish(tx, Happened, { actor, data: { step: 'bus' } });
+        await inTransaction(tx, () =>
+          publisher.publish(Happened, { actor, data: { step: 'bus' } }),
+        );
         const bus = new DomainEventTestBus(tx, [new ChainSubscriber()]);
         const delivered = await bus.drain();
 
@@ -354,11 +366,15 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
     // The test bus: the v2 event is put aside with its dead-letter queue, the v1 one is handled.
     await db
       .$transaction(async (tx) => {
-        await publisher.publish(tx, Happened, { actor, data: { step: 'v1' } });
-        const v2 = await publisher.publish(tx, HappenedV2, {
-          actor,
-          data: { step: 'v2' },
-        });
+        await inTransaction(tx, () =>
+          publisher.publish(Happened, { actor, data: { step: 'v1' } }),
+        );
+        const v2 = await inTransaction(tx, () =>
+          publisher.publish(HappenedV2, {
+            actor,
+            data: { step: 'v2' },
+          }),
+        );
         const bus = new DomainEventTestBus(tx, [new V1Subscriber()]);
         await bus.drain();
 
@@ -385,12 +401,14 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
       jobQueue,
       config,
       new DomainEventMetrics(new MetricsService(), jobQueue),
-      new DomainEventDeadLetters(db as never, jobQueue),
+      new DomainEventDeadLetters(testDb(db), jobQueue),
     );
-    const id = await publisher.publish(db, HappenedV2, {
-      actor,
-      data: { step: 'v2-worker' },
-    });
+    const id = await inTransaction(db, () =>
+      publisher.publish(HappenedV2, {
+        actor,
+        data: { step: 'v2-worker' },
+      }),
+    );
     const row = await db.domainEvent.findUniqueOrThrow({ where: { id } });
     await subscribers.dispatch(
       domainEventRoutesOf(new V1Subscriber())!,

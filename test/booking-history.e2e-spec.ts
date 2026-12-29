@@ -5,6 +5,7 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { BookingHistoryReadService } from '../src/modules/bookings/services/read/booking-history-read.service.js';
 import { ClientsService } from '../src/modules/clients/services/clients.service.js';
 import { ServiceBundleReadService } from '../src/modules/services/catalog/services/service-bundle-read.service.js';
@@ -223,15 +224,15 @@ describe.skipIf(!url)('BookingHistoryReadService on PostgreSQL', () => {
   }
 
   function history(tx: Prisma.TransactionClient) {
-    const bundles = new ServiceBundleReadService(tx as never);
+    const bundles = new ServiceBundleReadService(testDb(tx));
     return new BookingHistoryReadService(
-      tx as never,
+      testDb(tx),
       {
         findById: (id: string) =>
           tx.location.findUniqueOrThrow({ where: { id } }),
       } as never,
       new ClientsService(
-        tx as never,
+        testDb(tx),
         { emit: () => true } as never,
         {} as never,
       ),

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Prisma, Subscription, SubscriptionEventType } from '@prisma/client';
+import { Subscription, SubscriptionEventType } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
@@ -17,8 +18,6 @@ import { SubscriptionEventService } from './subscription-event.service.js';
 import { PlanAiFeature } from '../../interfaces/plan-ai-feature.type.js';
 import { SubscriptionService } from './subscription.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /** Admin changes outside payments: trial end, country, suspension (plan section 8.3), the own limits of the AI. */
 @Injectable()
 export class SubscriptionTermsService {
@@ -34,14 +33,12 @@ export class SubscriptionTermsService {
     subscription: Subscription,
     length: ComplimentaryLength,
     { days, until, reason, actor }: ProlongInput,
-    tx: Tx,
     now = new Date(),
   ): Promise<Subscription> {
     return this.writeTrialEnd(
       subscription,
       this.extendedTrialEnd(subscription, length, now),
       actor,
-      tx,
       { days, until, reason },
     );
   }
@@ -83,13 +80,13 @@ export class SubscriptionTermsService {
 
     const changed: string[] = [];
     for (const { brandId } of due) {
-      await this.db.$transaction(async (tx) => {
-        const subscription = await this.subscriptions.lock(brandId, tx);
+      await this.db.$transaction(async () => {
+        const subscription = await this.subscriptions.lock(brandId);
         if (!subscription || subscription.paidUntil || subscription.suspendedAt)
           return;
         const newEnd = TimeUtils.zonedDateStart(until, subscription.timezone);
         if (subscription.trialEndsAt >= newEnd) return;
-        await this.writeTrialEnd(subscription, newEnd, actor, tx, {
+        await this.writeTrialEnd(subscription, newEnd, actor, {
           until,
           reason,
           bulk: true,
@@ -107,8 +104,8 @@ export class SubscriptionTermsService {
     reason: string,
     actor: BillingActor,
   ): Promise<Subscription> {
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      const result = await tx.subscription.update({
+    return this.subscriptions.withLock(brandId, async (subscription) => {
+      const result = await this.db.subscription.update({
         where: { id: subscription.id },
         data: { countryCode },
       });
@@ -117,7 +114,6 @@ export class SubscriptionTermsService {
         SubscriptionEventType.COUNTRY_CHANGED,
         actor,
         { from: subscription.countryCode, to: countryCode, reason },
-        tx,
       );
       return result;
     });
@@ -131,8 +127,8 @@ export class SubscriptionTermsService {
     actor: BillingActor,
   ): Promise<Subscription> {
     const { limitField } = AI_FEATURES[feature];
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      const result = await tx.subscription.update({
+    return this.subscriptions.withLock(brandId, async (subscription) => {
+      const result = await this.db.subscription.update({
         where: { id: subscription.id },
         data: { [limitField]: monthlyLimit },
       });
@@ -146,7 +142,6 @@ export class SubscriptionTermsService {
           to: monthlyLimit,
           reason,
         },
-        tx,
       );
       return result;
     });
@@ -158,9 +153,9 @@ export class SubscriptionTermsService {
     actor: BillingActor,
     now = new Date(),
   ): Promise<Subscription> {
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+    return this.subscriptions.withLock(brandId, async (subscription) => {
       if (subscription.suspendedAt) return subscription;
-      const result = await tx.subscription.update({
+      const result = await this.db.subscription.update({
         where: { id: subscription.id },
         data: { suspendedAt: now, suspendReason: reason },
       });
@@ -169,16 +164,15 @@ export class SubscriptionTermsService {
         SubscriptionEventType.SUSPENDED,
         actor,
         { reason },
-        tx,
       );
       return result;
     });
   }
 
   resume(brandId: string, actor: BillingActor): Promise<Subscription> {
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+    return this.subscriptions.withLock(brandId, async (subscription) => {
       if (!subscription.suspendedAt) return subscription;
-      const result = await tx.subscription.update({
+      const result = await this.db.subscription.update({
         where: { id: subscription.id },
         data: { suspendedAt: null, suspendReason: null },
       });
@@ -190,7 +184,6 @@ export class SubscriptionTermsService {
           suspendedAt: subscription.suspendedAt,
           reason: subscription.suspendReason,
         },
-        tx,
       );
       return result;
     });
@@ -200,14 +193,14 @@ export class SubscriptionTermsService {
     subscription: Subscription,
     trialEndsAt: Date,
     actor: BillingActor,
-    tx: Tx,
     payload: Record<string, unknown>,
   ): Promise<Subscription> {
+    requireTransaction();
     const accessEndsAt = AccessDatesCalculator.accessEndsAt(
       trialEndsAt,
       subscription.paidUntil,
     );
-    const updated = await tx.subscription.update({
+    const updated = await this.db.subscription.update({
       where: { id: subscription.id },
       data: {
         trialEndsAt,
@@ -222,9 +215,8 @@ export class SubscriptionTermsService {
       SubscriptionEventType.TRIAL_EXTENDED,
       actor,
       { ...payload, trialEndsAtBefore: subscription.trialEndsAt, trialEndsAt },
-      tx,
     );
-    await this.publisher.publish(tx, SubscriptionTrialExtended, {
+    await this.publisher.publish(SubscriptionTrialExtended, {
       brandId: subscription.brandId,
       actor: BillingActors.audit(actor),
       subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },

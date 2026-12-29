@@ -1,5 +1,6 @@
 import { LoyaltyAccountStatus, LoyaltyAccountType, Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { LoyaltyExpiryRemindersService } from './loyalty-expiry-reminders.service.js';
 
@@ -51,14 +52,20 @@ describe('LoyaltyExpiryRemindersService', () => {
     },
   };
   const ledger = {
-    lockAccounts: vi.fn((_tx, ids: string[]) =>
-      Promise.resolve(new Map(ids.flatMap((id) => (accounts.has(id) ? [[id, accounts.get(id)]] : [])))),
+    lockAccounts: vi.fn((ids: string[]) =>
+      Promise.resolve(
+        new Map(
+          ids.flatMap((id) =>
+            accounts.has(id) ? [[id, accounts.get(id)]] : [],
+          ),
+        ),
+      ),
     ),
   };
   const handler = { type: LoyaltyAccountType.CERTIFICATE, remind };
   const abonementHandler = { type: LoyaltyAccountType.ABONEMENT, remind };
   const service = new LoyaltyExpiryRemindersService(
-    db as never,
+    testDb(db),
     ledger as never,
     [handler, abonementHandler] as never,
   );

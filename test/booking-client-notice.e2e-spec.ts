@@ -7,6 +7,10 @@ import {
   PrismaClient,
   SmsMessageKind,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../src/modules/audit/enums/audit-entity.enum.js';
 import {
@@ -85,18 +89,18 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
           ? (run: (client: Prisma.TransactionClient) => unknown) => run(tx)
           : (target as unknown as Record<PropertyKey, unknown>)[key],
     }) as never;
-    const publisher = new DomainEventPublisher({} as never);
-    const notices = new BookingNoticeService(inTx, publisher);
-    const reader = new SmsBookingReader(inTx);
-    const settings = new ClientNotificationSettingsService(inTx);
-    const inbox = new DomainEventInbox();
+    const publisher = new DomainEventPublisher({} as never, testDb(db));
+    const notices = new BookingNoticeService(testDb(inTx), publisher);
+    const reader = new SmsBookingReader(testDb(inTx));
+    const settings = new ClientNotificationSettingsService(testDb(inTx));
+    const inbox = new DomainEventInbox(testDb(db));
     const locations = {
       profile: async () => ({ timezone: 'Europe/Minsk' }),
     } as never;
     // Nobody is in the bot of the salon: the way of an SMS.
     const chats = { ofBooking: async () => null } as never;
     const scheduler = new BookingNoticeScheduler(
-      inTx,
+      testDb(inTx),
       inbox,
       notices,
       locations,
@@ -112,7 +116,7 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
       channel: async () => ClientNoticeChannel.SMS,
     };
     const sender = new BookingNoticeSender(
-      inTx,
+      testDb(inTx),
       inbox,
       reader,
       notices,
@@ -159,31 +163,33 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
         where: { id: booking.id },
         data: { version: { increment: 1 } },
       });
-      return publisher.publish(tx, type, {
-        brandId: brand.id,
-        locationId: location.id,
-        actor: owner,
-        subject: {
-          type: AuditEntity.BOOKING,
-          id: booking.id,
-          version: written.version,
-        },
-        data: {
-          ...data,
-          after: {
-            clientId: null,
-            status: written.status,
-            startAt: written.startAt.toISOString(),
-            endAt: written.endAt.toISOString(),
-            staffIds: [],
-            serviceIds: [],
-            groupSessionId: null,
-            partySize: 1,
-            servicesTotal: '40.00',
+      return inTransaction(tx, () =>
+        publisher.publish(type, {
+          brandId: brand.id,
+          locationId: location.id,
+          actor: owner,
+          subject: {
+            type: AuditEntity.BOOKING,
+            id: booking.id,
+            version: written.version,
           },
-        } as unknown as T,
-        occurredAt,
-      });
+          data: {
+            ...data,
+            after: {
+              clientId: null,
+              status: written.status,
+              startAt: written.startAt.toISOString(),
+              endAt: written.endAt.toISOString(),
+              staffIds: [],
+              serviceIds: [],
+              groupSessionId: null,
+              partySize: 1,
+              servicesTotal: '40.00',
+            },
+          } as unknown as T,
+          occurredAt,
+        }),
+      );
     };
     const before = (startAt: Date, status = BookingStatus.CONFIRMED) => ({
       status,
@@ -269,15 +275,13 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
     const sent = () => ({
       created: emails.queueCreated.mock.calls.length,
       status: emails.queueStatus.mock.calls.map(
-        ([, sentBooking, kind, details]) => ({
+        ([sentBooking, kind, details]) => ({
           kind,
           startAt: (sentBooking as { startAt: Date }).startAt,
           details,
         }),
       ),
-      sms: sms.queueEvent.mock.calls.map(
-        ([, , kind]) => kind as SmsMessageKind,
-      ),
+      sms: sms.queueEvent.mock.calls.map(([, kind]) => kind as SmsMessageKind),
     });
     const pending = () =>
       tx.bookingClientNotice.findUnique({ where: { bookingId: booking.id } });

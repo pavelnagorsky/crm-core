@@ -2,7 +2,6 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { BookingVisibility, LocationFeature } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AdvisoryLock } from '../../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { ClassifiedTraffic } from '../../../booking-traffic/interfaces/classified-traffic.interface.js';
@@ -80,25 +79,19 @@ export class GroupWaitlistJoinService {
       settings.brandId,
     );
 
-    const entry = await withTransactionRetry('waitlist.join', () =>
-      this.db.$transaction(async (tx) => {
+    const entry = await this.db.$transaction(
+      async () => {
         // 1. The request key, then the location and the session (step 3a).
-        await AdvisoryLock.xact(
-          tx,
-          'waitlist-join',
-          locationId,
-          idempotencyKey,
-        );
+        await AdvisoryLock.xact('waitlist-join', locationId, idempotencyKey);
         const again = await this.waitlists.findByKey(
           locationId,
           idempotencyKey,
-          tx,
         );
         if (again) return again;
-        await this.locations.lockActive(tx, locationId);
-        const session = await this.seats.lock(tx, sessionId);
+        await this.locations.lockActive(locationId);
+        const session = await this.seats.lock(sessionId);
         if (session.locationId !== locationId) throw this.notFound();
-        await this.seats.assertOpen(session, true, tx);
+        await this.seats.assertOpen(session, true);
         if (
           !this.waitlists.isOpen(
             session,
@@ -110,7 +103,7 @@ export class GroupWaitlistJoinService {
             ErrorCode.WAITLIST_CLOSED,
             HttpStatus.CONFLICT,
           );
-        const service = await tx.service.findUniqueOrThrow({
+        const service = await this.db.service.findUniqueOrThrow({
           where: { id: session.serviceId },
           select: { seatsPerBooking: true },
         });
@@ -122,9 +115,7 @@ export class GroupWaitlistJoinService {
             HttpStatus.BAD_REQUEST,
           );
         }
-        const seats = (await this.seatsReader.read([session], tx)).get(
-          session.id,
-        )!;
+        const seats = (await this.seatsReader.read([session])).get(session.id)!;
         if (seats.seatsLeft > 0)
           throw new AppException(
             ErrorCode.GROUP_SESSION_HAS_SEATS,
@@ -132,21 +123,19 @@ export class GroupWaitlistJoinService {
             { seatsLeft: seats.seatsLeft },
           );
         const booked =
-          known !== null &&
-          (await this.seats.hasClient(tx, session.id, known.id));
-        if (booked || (await this.waitlists.hasPhone(tx, session.id, phone)))
+          known !== null && (await this.seats.hasClient(session.id, known.id));
+        if (booked || (await this.waitlists.hasPhone(session.id, phone)))
           throw new AppException(
             ErrorCode.WAITLIST_ALREADY_JOINED,
             HttpStatus.CONFLICT,
           );
         const admission = await this.phoneGuard.admit(
-          tx,
           locationId,
           phone,
           dto.phoneVerificationId,
           context.ip,
         );
-        return this.waitlists.add(tx, {
+        return this.waitlists.add({
           sessionId: session.id,
           locationId,
           firstName: dto.firstName.trim(),
@@ -164,7 +153,8 @@ export class GroupWaitlistJoinService {
           trafficSourceDetail: traffic.detail,
           idempotencyKey,
         });
-      }),
+      },
+      { retryLabel: 'waitlist.join' },
     );
     this.logger.log(
       `waitlist joined: entryId=${entry.id} sessionId=${entry.sessionId} seats=${entry.seats} unverified=${entry.phoneUnverified}`,

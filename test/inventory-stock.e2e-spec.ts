@@ -5,6 +5,7 @@ import {
   PrismaClient,
   ProductUnit,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { OrderDirection } from '../src/shared/enums/order-direction.enum.js';
 import { InventorySearchOrderBy } from '../src/modules/inventory/enums/inventory-search-order-by.enum.js';
 import { InventoryStockReadService } from '../src/modules/inventory/services/inventory-stock-read.service.js';
@@ -194,7 +195,7 @@ describe.skipIf(!url)('inventory stock list on PostgreSQL', () => {
       location,
       hair,
       supplier,
-      stock: new InventoryStockReadService(stockDb as never),
+      stock: new InventoryStockReadService(testDb(stockDb)),
     };
   }
 

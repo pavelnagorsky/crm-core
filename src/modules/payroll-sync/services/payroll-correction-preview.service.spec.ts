@@ -1,4 +1,5 @@
 import { Prisma, StaffEarningType } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { booking } from '../../bookings/testing/factories/booking.factory.js';
 import { CommissionSyncDifference } from '../../payroll/earnings/interfaces/commission-sync-difference.interface.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -30,10 +31,13 @@ function setup(differences: CommissionSyncDifference[]) {
   const sources = { differencesOfDraft: vi.fn().mockResolvedValue(differences) };
   // November is approved: its corrections land on the day of the change.
   const payroll = {
-    place: vi.fn((_tx, _location, _zone, originalOn: Date) =>
+    place: vi.fn((_location, _zone, originalOn: Date) =>
       Promise.resolve(
         TimeUtils.dateOnlyStr(originalOn) <= CLOSED_UNTIL
-          ? { earnedOn: TimeUtils.dateOnly(TODAY), correctsEarnedOn: originalOn }
+          ? {
+              earnedOn: TimeUtils.dateOnly(TODAY),
+              correctsEarnedOn: originalOn,
+            }
           : { earnedOn: originalOn, correctsEarnedOn: null },
       ),
     ),
@@ -49,7 +53,7 @@ function setup(differences: CommissionSyncDifference[]) {
     namesByIds: vi.fn().mockResolvedValue(new Map([['anna', 'Анна']])),
   };
   const service = new PayrollCorrectionPreviewService(
-    db as never,
+    testDb(db),
     sources as never,
     payroll as never,
     locations as never,
@@ -63,7 +67,7 @@ describe('PayrollCorrectionPreviewService', () => {
   const draft = booking({ item: { staffId: 'anna', staffName: 'Anna' } });
 
   it('lists the corrections of closed days by master, placement and corrected day', async () => {
-    const { service, sources, payroll, tx } = setup([
+    const { service, sources, payroll } = setup([
       difference('anna', '2026-11-28', '-10.00', 'booking-item:1'),
       difference('anna', '2026-11-28', '-5.00', 'booking-item:2'),
       difference('olga', '2026-11-28', '5.00'),
@@ -73,7 +77,7 @@ describe('PayrollCorrectionPreviewService', () => {
 
     const corrections = await service.preview(old, draft);
 
-    expect(sources.differencesOfDraft).toHaveBeenCalledWith(tx, draft);
+    expect(sources.differencesOfDraft).toHaveBeenCalledWith(draft);
     expect(payroll.place).toHaveBeenCalledTimes(4);
     expect(
       corrections.map((row) => ({ ...row, amount: row.amount.toFixed(2) })),

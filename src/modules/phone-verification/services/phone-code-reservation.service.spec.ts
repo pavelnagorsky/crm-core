@@ -1,3 +1,7 @@
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { PhoneCodePurpose } from '../enums/phone-code-purpose.enum.js';
 import { PhoneVerificationState } from '../enums/phone-verification-state.enum.js';
 import { PhoneCodeReservationService } from './phone-code-reservation.service.js';
@@ -25,6 +29,7 @@ function setup() {
   };
   const service = new PhoneCodeReservationService(
     codes as unknown as PhoneCodeService,
+    testDb(),
   );
   return { service, tx };
 }
@@ -40,7 +45,9 @@ describe('PhoneCodeReservationService', () => {
   it('sends a code to a phone nobody has confirmed', async () => {
     const { service, tx } = setup();
 
-    const { result, sms } = await service.reserve(input, tx as never);
+    const { result, sms } = await inTransaction(tx, () =>
+      service.reserve(input),
+    );
 
     expect(result.state).toBe(PhoneVerificationState.CODE_SENT);
     expect(sms?.code).toBe('4829');
@@ -54,7 +61,9 @@ describe('PhoneCodeReservationService', () => {
       lastUsedAt: new Date(),
     });
 
-    const { result, sms } = await service.reserve(input, tx as never);
+    const { result, sms } = await inTransaction(tx, () =>
+      service.reserve(input),
+    );
 
     expect(result.state).toBe(PhoneVerificationState.CODE_SENT);
     expect(result.verificationId).toEqual(expect.any(String));
@@ -72,7 +81,9 @@ describe('PhoneCodeReservationService', () => {
     // Three SMS to this phone in the last hour: the hourly limit is used up.
     tx.phoneCodeSms.count.mockResolvedValue(3);
 
-    const { result, sms } = await service.reserve(input, tx as never);
+    const { result, sms } = await inTransaction(tx, () =>
+      service.reserve(input),
+    );
 
     expect(result.state).toBe(PhoneVerificationState.UNAVAILABLE);
     expect(sms).toBeNull();
@@ -89,9 +100,8 @@ describe('PhoneCodeReservationService', () => {
       const { service, tx } = setup();
       tx.phoneCodeSms.count.mockResolvedValueOnce(sent);
 
-      const { result } = await service.reserve(
-        { ...input, purpose },
-        tx as never,
+      const { result } = await inTransaction(tx, () =>
+        service.reserve({ ...input, purpose }),
       );
 
       expect(result.state).toBe(state);
@@ -107,9 +117,8 @@ describe('PhoneCodeReservationService', () => {
       const { service, tx } = setup();
       tx.phoneCodeSms.count.mockResolvedValue(10_000);
 
-      const { result } = await service.reserve(
-        { ...input, purpose },
-        tx as never,
+      const { result } = await inTransaction(tx, () =>
+        service.reserve({ ...input, purpose }),
       );
 
       expect(result.canRequestWithoutCodeAt !== null).toBe(isOpen);
@@ -130,7 +139,9 @@ describe('PhoneCodeReservationService', () => {
         }) => (where.locationId && where.purpose !== purpose ? 100 : 0),
       );
 
-      const { sms } = await service.reserve({ ...input, purpose }, tx as never);
+      const { sms } = await inTransaction(tx, () =>
+        service.reserve({ ...input, purpose }),
+      );
 
       expect(sms).not.toBeNull();
       expect(tx.phoneCodeSms.create).toHaveBeenCalledWith({
@@ -154,13 +165,12 @@ describe('PhoneCodeReservationService', () => {
         attempts,
       });
 
-      const { result, sms } = await service.reserve(
-        {
+      const { result, sms } = await inTransaction(tx, () =>
+        service.reserve({
           ...input,
           verificationId: 'verification-1',
           purpose: PhoneCodePurpose.GUEST_PAGE,
-        },
-        tx as never,
+        }),
       );
 
       expect(result.state).toBe(state);
@@ -179,7 +189,9 @@ describe('PhoneCodeReservationService', () => {
       requestAllowedAt: null,
     });
 
-    const { result, sms } = await service.reserve(input, tx as never);
+    const { result, sms } = await inTransaction(tx, () =>
+      service.reserve(input),
+    );
 
     expect(result.state).toBe(PhoneVerificationState.CODE_SENT);
     expect(result.verificationId).toBe('live-1');
@@ -195,7 +207,9 @@ describe('PhoneCodeReservationService', () => {
       createdAt: new Date(Date.now() - 20_000),
     });
 
-    await expect(service.reserve(input, tx as never)).rejects.toMatchObject({
+    await expect(
+      inTransaction(tx, () => service.reserve(input)),
+    ).rejects.toMatchObject({
       errorCode: 'PHONE_CODE_TOO_EARLY',
     });
     expect(tx.phoneCodeSms.create).not.toHaveBeenCalled();

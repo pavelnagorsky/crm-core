@@ -5,6 +5,7 @@ import {
   PriceChangeStatus,
   PriceChangeTarget,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -67,7 +68,7 @@ function setup(change: object | null) {
   const cache = { invalidate: vi.fn(async () => undefined) };
   const eventEmitter = { publish: vi.fn() };
   const service = new PriceChangeLifecycleService(
-    db as never,
+    testDb(db),
     { lock: vi.fn(async () => undefined) } as never,
     applier as never,
     writer as never,
@@ -98,10 +99,10 @@ describe('PriceChangeLifecycleService.rollback of a product change', () => {
         catalog: PriceChangeCatalog.PRODUCTS,
       },
     });
-    expect(store.writePrices.mock.calls[0][2]).toEqual([
+    expect(store.writePrices.mock.calls[0][1]).toEqual([
       { itemId: 'i1', price: 5500 },
     ]);
-    expect(store.markRolledBack.mock.calls[0][1]).toEqual([
+    expect(store.markRolledBack.mock.calls[0][0]).toEqual([
       { itemId: 'i1', before: null, skip: null, rolledBack: true },
       {
         itemId: 'i2',
@@ -129,7 +130,6 @@ describe('PriceChangeLifecycleService.rollback of a product change', () => {
       CacheDependency.locationProducts('loc'),
     );
     expect(eventEmitter.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'price-change.rolled-back' }),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -166,7 +166,6 @@ describe('PriceChangeLifecycleService.rollback of a product change', () => {
       data: { status: PriceChangeStatus.CANCELLED },
     });
     expect(eventEmitter.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'price-change.cancelled' }),
       expect.objectContaining({
         audit: expect.objectContaining({

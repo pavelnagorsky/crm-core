@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, ProductStatus } from '@prisma/client';
+import { ProductStatus } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -29,15 +30,12 @@ export class ProductImportStore {
   ) {}
 
   /** One import of a brand at a time; cards cannot change until the import ends. */
-  async lock(
-    brandId: string,
-    locationId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    if (!(await this.locations.acquireActiveOperationLock(locationId, tx)))
+  async lock(brandId: string, locationId: string): Promise<void> {
+    requireTransaction();
+    if (!(await this.locations.acquireActiveOperationLock(locationId)))
       throw new NotFoundException('Location not found');
-    await AdvisoryLock.xact(tx, 'product-import', brandId);
-    await tx.$executeRaw`
+    await AdvisoryLock.xact('product-import', brandId);
+    await this.db.$executeRaw`
       SELECT 1 FROM "Product" WHERE "brandId" = ${brandId} ORDER BY "id" FOR UPDATE
     `;
   }
@@ -45,9 +43,8 @@ export class ProductImportStore {
   async listProducts(
     brandId: string,
     locationId: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<ProductImportRef[]> {
-    const rows = await (tx ?? this.db).product.findMany({
+    const rows = await this.db.product.findMany({
       where: { brandId },
       select: {
         id: true,
@@ -70,11 +67,8 @@ export class ProductImportStore {
     }));
   }
 
-  listCategories(
-    brandId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<{ id: string; name: string }[]> {
-    return (tx ?? this.db).productCategory.findMany({
+  listCategories(brandId: string): Promise<{ id: string; name: string }[]> {
+    return this.db.productCategory.findMany({
       where: { brandId },
       select: { id: true, name: true },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -85,16 +79,15 @@ export class ProductImportStore {
     brandId: string,
     locationId: string,
     lines: readonly ProductImportLine[],
-    tx: Prisma.TransactionClient,
   ): Promise<ImportedProductLine[]> {
+    requireTransaction();
     const created = lines.filter((line) => line.isNew);
     const categories = await this.ensureCategories(
       brandId,
       created.flatMap(({ categoryName }) => categoryName ?? []),
-      tx,
     );
     for (const batch of batches(created))
-      await tx.product.createMany({
+      await this.db.product.createMany({
         data: batch.map((line) => ({
           id: line.id,
           brandId,
@@ -116,7 +109,7 @@ export class ProductImportStore {
       productLocationId: randomUUID(),
     }));
     for (const batch of batches(imported))
-      await tx.productLocation.createMany({
+      await this.db.productLocation.createMany({
         data: batch.map((line) => ({
           id: line.productLocationId,
           productId: line.id,
@@ -138,14 +131,14 @@ export class ProductImportStore {
   private async ensureCategories(
     brandId: string,
     names: readonly string[],
-    tx: Prisma.TransactionClient,
   ): Promise<Map<string, string>> {
-    const existing = await this.listCategories(brandId, tx);
+    requireTransaction();
+    const existing = await this.listCategories(brandId);
     const ids = new Map(existing.map(({ id, name }) => [name, id]));
     const added = [...new Set(names)]
       .filter((name) => !ids.has(name))
       .map((name) => ({ id: randomUUID(), brandId, name }));
-    await tx.productCategory.createMany({ data: added });
+    await this.db.productCategory.createMany({ data: added });
     for (const { id, name } of added) ids.set(name, id);
     return ids;
   }

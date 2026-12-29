@@ -1,6 +1,10 @@
 import { StaffScope } from '../enums/staff-scope.enum.js';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
 import { StaffService } from './staff.service.js';
 import { StaffSeatsService } from './staff-seats.service.js';
@@ -17,13 +21,13 @@ describe('Personal service prices of staff', () => {
     staffService: { findMany: vi.fn(), update: vi.fn() },
   };
   const service = new StaffService(
-    db as never,
+    testDb(db),
     { publish: vi.fn() } as never,
     {} as never,
     {} as never,
     {} as never,
     { invalidate: vi.fn() } as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
 
   beforeEach(() => vi.resetAllMocks());
@@ -72,14 +76,15 @@ describe('Personal service prices of staff', () => {
         { serviceId: 'cut', price: d('60') },
         { serviceId: 'dye', price: null },
       ]);
-      const before = await service.setServicePrices(
-        'location',
-        'a',
-        new Map([
-          ['cut', null],
-          ['dye', '90.00'],
-        ]),
-        tx as never,
+      const before = await inTransaction(tx, () =>
+        service.setServicePrices(
+          'location',
+          'a',
+          new Map([
+            ['cut', null],
+            ['dye', '90.00'],
+          ]),
+        ),
       );
       expect(tx.staffService.update).toHaveBeenCalledWith({
         where: { staffId_serviceId: { staffId: 'a', serviceId: 'cut' } },
@@ -98,14 +103,15 @@ describe('Personal service prices of staff', () => {
         { serviceId: 'cut', price: null },
       ]);
       await expect(
-        service.setServicePrices(
-          'location',
-          'a',
-          new Map([
-            ['cut', '10.00'],
-            ['dye', '20.00'],
-          ]),
-          tx as never,
+        inTransaction(tx, () =>
+          service.setServicePrices(
+            'location',
+            'a',
+            new Map([
+              ['cut', '10.00'],
+              ['dye', '20.00'],
+            ]),
+          ),
         ),
       ).rejects.toMatchObject({
         errorCode: 'STAFF_SERVICE_NOT_ASSIGNED',
@@ -117,11 +123,12 @@ describe('Personal service prices of staff', () => {
     it('answers 404 for a staff member of another location', async () => {
       tx.staff.findFirst.mockResolvedValue(null);
       await expect(
-        service.setServicePrices(
-          'location',
-          'foreign',
-          new Map([['cut', null]]),
-          tx as never,
+        inTransaction(tx, () =>
+          service.setServicePrices(
+            'location',
+            'foreign',
+            new Map([['cut', null]]),
+          ),
         ),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
@@ -133,14 +140,15 @@ describe('Personal service prices of staff', () => {
         { staffId: 'a', price: d('60') },
         { staffId: 'b', price: null },
       ]);
-      const before = await service.setPricesForService(
-        'location',
-        'cut',
-        new Map([
-          ['a', null],
-          ['b', '75.00'],
-        ]),
-        tx as never,
+      const before = await inTransaction(tx, () =>
+        service.setPricesForService(
+          'location',
+          'cut',
+          new Map([
+            ['a', null],
+            ['b', '75.00'],
+          ]),
+        ),
       );
       expect(tx.staffService.update).toHaveBeenCalledTimes(2);
       expect(tx.staffService.update).toHaveBeenCalledWith({
@@ -153,11 +161,12 @@ describe('Personal service prices of staff', () => {
     it('rejects a staff member who does not perform the service', async () => {
       tx.staffService.findMany.mockResolvedValue([]);
       await expect(
-        service.setPricesForService(
-          'location',
-          'cut',
-          new Map([['x', '10.00']]),
-          tx as never,
+        inTransaction(tx, () =>
+          service.setPricesForService(
+            'location',
+            'cut',
+            new Map([['x', '10.00']]),
+          ),
         ),
       ).rejects.toMatchObject({ errorCode: 'STAFF_SERVICE_NOT_ASSIGNED' });
       expect(tx.staffService.update).not.toHaveBeenCalled();
@@ -175,7 +184,7 @@ describe('Personal service prices of staff', () => {
     );
     expect(counts.get(null)).toBe(2);
     expect(counts.get('top')).toBe(1);
-    await service.resetPriceLevel('top', tx as never);
+    await inTransaction(tx, () => service.resetPriceLevel('top'));
     expect(tx.staff.updateMany).toHaveBeenCalledWith({
       where: { priceLevelId: 'top' },
       data: { priceLevelId: null },

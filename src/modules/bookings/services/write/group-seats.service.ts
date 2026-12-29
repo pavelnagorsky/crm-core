@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { GroupSession, GroupSessionStatus, Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
+import {
+  isInTransaction,
+  requireTransaction,
+} from '../../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
@@ -17,8 +22,6 @@ import {
 import { BookingOccupancyService } from '../read/booking-occupancy.service.js';
 import { SessionSeatsReader } from '../read/session-seats.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * Seats of group sessions in booking writes (docs/companies-groups-tech.md, 6.2): a session is
  * locked after the abonements and before the booking row, its seats are counted under the lock.
@@ -32,11 +35,12 @@ export class GroupSeatsService {
     private readonly waitlists: GroupWaitlistFacade,
     private readonly locations: LocationService,
     private readonly staff: StaffService,
+    private readonly db: DatabaseService,
   ) {}
 
   /** Locks a session as it is now. */
-  async lock(tx: Tx, sessionId: string): Promise<GroupSession> {
-    const [session] = await this.sessions.lockForSeats(tx, [sessionId]);
+  async lock(sessionId: string): Promise<GroupSession> {
+    const [session] = await this.sessions.lockForSeats([sessionId]);
     if (!session) throw this.changed();
     return session;
   }
@@ -46,11 +50,10 @@ export class GroupSeatsService {
    * GROUP_SESSION_CONCURRENT_UPDATE when its service, time or staff member is not the prepared one.
    */
   async lockPrepared(
-    tx: Tx,
     prepared: GroupSession,
     alsoLocked: readonly string[] = [],
   ): Promise<GroupSession> {
-    const locked = await this.sessions.lockForSeats(tx, [
+    const locked = await this.sessions.lockForSeats([
       ...new Set([prepared.id, ...alsoLocked]),
     ]);
     const session = locked.find((item) => item.id === prepared.id);
@@ -59,19 +62,15 @@ export class GroupSeatsService {
   }
 
   /**
-   * 409 GROUP_SESSION_CLOSED: cancelled, or for a guest not open online any more. Pass `tx` inside
-   * a transaction: the window is read in it.
+   * 409 GROUP_SESSION_CLOSED: cancelled, or for a guest not open online any more. Inside a
+   * transaction the location is not checked again, only the window.
    */
-  async assertOpen(
-    session: GroupSession,
-    online: boolean,
-    tx?: Tx,
-  ): Promise<void> {
+  async assertOpen(session: GroupSession, online: boolean): Promise<void> {
     const open = online
       ? isSessionOpenOnline(
           session,
-          tx
-            ? await this.locations.bookingWindowIn(tx, session.locationId)
+          isInTransaction()
+            ? await this.locations.bookingWindowIn(session.locationId)
             : await this.locations.getBookingSettings(session.locationId),
           new Date(),
         )
@@ -84,13 +83,9 @@ export class GroupSeatsService {
   }
 
   /** 409 GROUP_SESSION_FULL { seats, taken, heldForWaitlist } when the locked session has no room for the claim. */
-  async assertRoom(
-    tx: Tx,
-    session: GroupSession,
-    claim: SeatsClaim,
-  ): Promise<void> {
+  async assertRoom(session: GroupSession, claim: SeatsClaim): Promise<void> {
     if (claim.allowOverbook || claim.seats <= claim.held) return;
-    const seats = (await this.seatsReader.read([session], tx)).get(session.id)!;
+    const seats = (await this.seatsReader.read([session])).get(session.id)!;
     const room = claim.fromWaitlist ? seats.free : seats.seatsLeft;
     if (claim.seats - claim.held > room)
       throw new AppException(
@@ -110,11 +105,10 @@ export class GroupSeatsService {
    * session starts. Under the lock of the session.
    */
   async holdWaitlistTurn(
-    tx: Tx,
     session: GroupSession,
     { entry, inTurn }: WaitlistSeat,
   ): Promise<void> {
-    await this.waitlists.assertWaiting(tx, entry.id);
+    await this.waitlists.assertWaiting(entry.id);
     const now = new Date();
     if (!inTurn) {
       if (session.startAt <= now)
@@ -125,12 +119,11 @@ export class GroupSeatsService {
       return;
     }
     const { waitlistCutoffMinutes } = await this.locations.bookingWindowIn(
-      tx,
       session.locationId,
     );
     if (!this.waitlists.isOpen(session, waitlistCutoffMinutes, now))
       throw new AppException(ErrorCode.WAITLIST_CLOSED, HttpStatus.CONFLICT);
-    const first = await this.waitlists.first(tx, session.id);
+    const first = await this.waitlists.first(session.id);
     if (first?.id !== entry.id)
       throw new AppException(
         ErrorCode.WAITLIST_ENTRY_CLOSED,
@@ -139,17 +132,16 @@ export class GroupSeatsService {
   }
 
   /** The guest got the booking: off the line in the same transaction. */
-  leaveWaitlist(tx: Tx, seat: WaitlistSeat, bookingId: string): Promise<void> {
-    return this.waitlists.enrolled(tx, seat.entry.id, bookingId);
+  leaveWaitlist(seat: WaitlistSeat, bookingId: string): Promise<void> {
+    return this.waitlists.enrolled(seat.entry.id, bookingId);
   }
 
-  hasClient(tx: Tx, sessionId: string, clientId: string): Promise<boolean> {
-    return this.occupancy.hasSessionClient(tx, sessionId, clientId);
+  hasClient(sessionId: string, clientId: string): Promise<boolean> {
+    return this.occupancy.hasSessionClient(sessionId, clientId);
   }
 
   /** One client - one active booking in a session: 409 BOOKING_GROUP_CLIENT_EXISTS. */
   async assertClientFree(
-    tx: Tx,
     sessionId: string,
     clientId: string | null,
     exceptBookingId?: string,
@@ -157,7 +149,6 @@ export class GroupSeatsService {
     if (
       clientId !== null &&
       (await this.occupancy.hasSessionClient(
-        tx,
         sessionId,
         clientId,
         exceptBookingId,
@@ -174,14 +165,13 @@ export class GroupSeatsService {
    * and not the same client. The caller then locks the booking and writes `placeLine`.
    */
   async holdRestored(
-    tx: Tx,
     booking: BookingWithItems & { groupSessionId: string },
     allowOverbook: boolean,
   ): Promise<GroupSession> {
-    const session = await this.lock(tx, booking.groupSessionId);
+    const session = await this.lock(booking.groupSessionId);
     await this.assertOpen(session, false);
-    await this.assertClientFree(tx, session.id, booking.clientId, booking.id);
-    await this.assertRoom(tx, session, {
+    await this.assertClientFree(session.id, booking.clientId, booking.id);
+    await this.assertRoom(session, {
       seats: booking.partySize,
       held: 0,
       allowOverbook,
@@ -193,10 +183,8 @@ export class GroupSeatsService {
   async lineAt(
     items: BookingWithItems['items'],
     session: GroupSession,
-    /** Under the locks of a transaction: read in it. */
-    tx?: Tx,
   ): Promise<BookingWithItems['items']> {
-    const { name, kind } = await this.staff.findById(session.staffId, tx);
+    const { name, kind } = await this.staff.findById(session.staffId);
     return items.map((item) => ({
       ...item,
       startAt: session.startAt,
@@ -210,13 +198,13 @@ export class GroupSeatsService {
 
   /** Stores the line of `lineAt`; returns the booking fields that follow the session. */
   async placeLine(
-    tx: Tx,
     bookingId: string,
     items: BookingWithItems['items'],
     session: GroupSession,
   ): Promise<Prisma.BookingUpdateInput> {
+    requireTransaction();
     for (const item of items)
-      await tx.bookingItem.update({
+      await this.db.bookingItem.update({
         where: { id: item.id, bookingId },
         data: {
           startAt: item.startAt,

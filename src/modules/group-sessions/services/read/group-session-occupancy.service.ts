@@ -1,9 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  GroupSessionStatus,
-  GroupWaitlistStatus,
-  Prisma,
-} from '@prisma/client';
+import { GroupSessionStatus, GroupWaitlistStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { HeldSessionQuery } from '../../interfaces/held-session-query.interface.js';
 import { HeldSession } from '../../interfaces/held-session.interface.js';
@@ -24,13 +20,9 @@ import {
 export class GroupSessionOccupancyService {
   constructor(private readonly db: DatabaseService) {}
 
-  /** Pass `tx` for the re-check under the staff-day locks: it must see fresh rows. */
-  async listHeld(
-    query: HeldSessionQuery,
-    tx?: Prisma.TransactionClient,
-  ): Promise<HeldSession[]> {
+  async listHeld(query: HeldSessionQuery): Promise<HeldSession[]> {
     if (query.staffIds.length === 0) return [];
-    const rows = await (tx ?? this.db).groupSession.findMany({
+    const rows = await this.db.groupSession.findMany({
       where: {
         locationId: query.locationId,
         staffId: { in: [...query.staffIds] },
@@ -82,15 +74,14 @@ export class GroupSessionOccupancyService {
   }
 
   /**
-   * Guests waiting for seats of these sessions; a session without them is absent. Pass `tx` under
-   * the lock of the sessions (GroupSessionsFacade.lockForSeats).
+   * Guests waiting for seats of these sessions; a session without them is absent. For a
+   * write under the lock of the sessions (GroupSessionsFacade.lockForSeats).
    */
   async waiting(
     sessionIds: readonly string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<Map<string, SessionWaiting>> {
     if (sessionIds.length === 0) return new Map();
-    const rows = await (tx ?? this.db).groupWaitlistEntry.groupBy({
+    const rows = await this.db.groupWaitlistEntry.groupBy({
       by: ['sessionId'],
       where: {
         sessionId: { in: [...sessionIds] },
@@ -126,11 +117,8 @@ export class GroupSessionOccupancyService {
   }
 
   /** Scheduled sessions of the location that are not over yet. */
-  countUpcoming(
-    locationId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<number> {
-    return tx.groupSession.count({
+  countUpcoming(locationId: string): Promise<number> {
+    return this.db.groupSession.count({
       where: {
         locationId,
         status: GroupSessionStatus.SCHEDULED,

@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { PriceLevelFillMode } from '../enums/price-level-fill-mode.enum.js';
@@ -72,7 +73,7 @@ describe('PriceLevelFillService', () => {
   const tx = {};
   const db = { $transaction: vi.fn() };
   const service = new PriceLevelFillService(
-    db as never,
+    testDb(db),
     levels as never,
     levelsWrite as never,
     serviceCatalog as never,
@@ -174,17 +175,12 @@ describe('PriceLevelFillService', () => {
       );
       expect(updated).toBe(2);
       expect(db.$transaction).toHaveBeenCalledTimes(1);
-      expect(levelsWrite.writeLevelPrices).toHaveBeenCalledWith(
-        'top',
-        [
-          { serviceId: 'cut', price: d('66.00') },
-          { serviceId: 'nail', price: d('33.00') },
-        ],
-        tx,
-      );
+      expect(levelsWrite.writeLevelPrices).toHaveBeenCalledWith('top', [
+        { serviceId: 'cut', price: d('66.00') },
+        { serviceId: 'nail', price: d('33.00') },
+      ]);
       expect(cache.invalidate).toHaveBeenCalledTimes(1);
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'price-level.prices-filled' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -220,11 +216,9 @@ describe('PriceLevelFillService', () => {
         },
         actor,
       );
-      expect(levelsWrite.writeLevelPrices).toHaveBeenCalledWith(
-        'top',
-        [{ serviceId: 'color', price: null }],
-        tx,
-      );
+      expect(levelsWrite.writeLevelPrices).toHaveBeenCalledWith('top', [
+        { serviceId: 'color', price: null },
+      ]);
     });
 
     it('refuses an invalid selected row with PRICE_LEVEL_FILL_INVALID', async () => {

@@ -1,3 +1,4 @@
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { BookingPriceAnalyticsService } from './booking-price-analytics.service.js';
 
 const FROM = new Date('2026-11-01T00:00:00Z');
@@ -7,7 +8,7 @@ const query = { from: FROM, to: TO, now: NOW, changedOnly: true };
 
 describe('BookingPriceAnalyticsService', () => {
   const db = { bookingItem: { findMany: vi.fn(), count: vi.fn() } };
-  const service = new BookingPriceAnalyticsService(db as never);
+  const service = new BookingPriceAnalyticsService(testDb(db));
 
   beforeEach(() => {
     vi.resetAllMocks();

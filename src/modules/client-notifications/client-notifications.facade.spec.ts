@@ -7,6 +7,7 @@ import {
   SmsMessageStatus,
   SmsProviderKind,
 } from '@prisma/client';
+import { inTransaction } from '../../shared/database/transactions/testing/test-database.js';
 import { SmsConnectionFacade } from '../sms-connection/sms-connection.facade.js';
 import { ClientNotificationsFacade } from './client-notifications.facade.js';
 import { SmsBooking } from './interfaces/sms-booking.interface.js';
@@ -192,9 +193,8 @@ describe('ClientNotificationsFacade certificate SMS', () => {
 
   it('the link SMS has no switch: it is queued with the default text and the log of the account', async () => {
     const { facade, outbox } = setup();
-    await facade.queueCertificateSms(
-      input(SmsMessageKind.CERTIFICATE_LINK),
-      tx,
+    await inTransaction(tx, () =>
+      facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_LINK)),
     );
     expect(outbox.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -208,7 +208,6 @@ describe('ClientNotificationsFacade certificate SMS', () => {
         sender: 'Lotos',
         sendAt: minsk('2026-12-02T12:00'),
       }),
-      tx,
     );
   });
 
@@ -216,9 +215,8 @@ describe('ClientNotificationsFacade certificate SMS', () => {
     const { facade, outbox } = setup({
       row: rowWith({ textCertificateLink: '{salon}: ваш подарок {code}' }),
     });
-    await facade.queueCertificateSms(
-      input(SmsMessageKind.CERTIFICATE_LINK),
-      tx,
+    await inTransaction(tx, () =>
+      facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_LINK)),
     );
     expect(outbox.enqueue.mock.calls[0][0].text).toBe(
       'Лотос: ваш подарок K7M-4QX2',
@@ -228,7 +226,9 @@ describe('ClientNotificationsFacade certificate SMS', () => {
   it('the link SMS without a connection is 409 SMS_NOT_CONNECTED and queues nothing', async () => {
     const { facade, outbox } = setup({ connection: null });
     await expect(
-      facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_LINK), tx),
+      inTransaction(tx, () =>
+        facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_LINK)),
+      ),
     ).rejects.toMatchObject({ errorCode: 'SMS_NOT_CONNECTED' });
     expect(outbox.enqueue).not.toHaveBeenCalled();
   });
@@ -238,22 +238,22 @@ describe('ClientNotificationsFacade certificate SMS', () => {
       connection: { status: SmsConnectionStatus.ACTIVE, sender: null },
     });
     await expect(
-      facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_LINK), tx),
+      inTransaction(tx, () =>
+        facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_LINK)),
+      ),
     ).rejects.toMatchObject({ errorCode: 'SMS_NOT_CONNECTED' });
   });
 
   it('the automatic SMS are off by default: nothing is queued', async () => {
     const { facade, outbox } = setup();
     expect(
-      await facade.queueCertificateSms(
-        input(SmsMessageKind.CERTIFICATE_REDEEMED),
-        tx,
+      await inTransaction(tx, () =>
+        facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_REDEEMED)),
       ),
     ).toBeNull();
     expect(
-      await facade.queueCertificateSms(
-        input(SmsMessageKind.CERTIFICATE_EXPIRING),
-        tx,
+      await inTransaction(tx, () =>
+        facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_EXPIRING)),
       ),
     ).toBeNull();
     expect(outbox.enqueue).not.toHaveBeenCalled();
@@ -266,13 +266,11 @@ describe('ClientNotificationsFacade certificate SMS', () => {
         smsCertificateExpiring: true,
       }),
     });
-    await facade.queueCertificateSms(
-      input(SmsMessageKind.CERTIFICATE_REDEEMED),
-      tx,
+    await inTransaction(tx, () =>
+      facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_REDEEMED)),
     );
-    await facade.queueCertificateSms(
-      input(SmsMessageKind.CERTIFICATE_EXPIRING),
-      tx,
+    await inTransaction(tx, () =>
+      facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_EXPIRING)),
     );
     expect(outbox.enqueue.mock.calls[0][0].text).toBe(
       'Лотос: сертификатом оплачено 15 BYN, остаток 35 BYN',
@@ -288,9 +286,8 @@ describe('ClientNotificationsFacade certificate SMS', () => {
       connection: null,
     });
     expect(
-      await facade.queueCertificateSms(
-        input(SmsMessageKind.CERTIFICATE_REDEEMED),
-        tx,
+      await inTransaction(tx, () =>
+        facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_REDEEMED)),
       ),
     ).toBeNull();
     expect(outbox.enqueue).not.toHaveBeenCalled();
@@ -301,9 +298,8 @@ describe('ClientNotificationsFacade certificate SMS', () => {
     const { facade, outbox } = setup({
       row: rowWith({ smsCertificateRedeemed: true }),
     });
-    await facade.queueCertificateSms(
-      input(SmsMessageKind.CERTIFICATE_REDEEMED),
-      tx,
+    await inTransaction(tx, () =>
+      facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_REDEEMED)),
     );
     expect(outbox.enqueue.mock.calls[0][0].sendAt).toEqual(
       minsk('2026-12-03T09:00'),

@@ -1,10 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
-  Prisma,
   StaffNotificationScope,
   StaffNotificationSettings,
   StaffNotificationTopic,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -77,10 +77,9 @@ export class StaffNotificationSettingsService {
   async findManyInBrand(
     userIds: string[],
     brandId: string,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, StaffNotificationSettings>> {
     if (!userIds.length) return new Map();
-    const rows = await db.staffNotificationSettings.findMany({
+    const rows = await this.db.staffNotificationSettings.findMany({
       where: { userId: { in: userIds }, location: { brandId } },
       orderBy: { updatedAt: 'desc' },
     });
@@ -108,9 +107,8 @@ export class StaffNotificationSettingsService {
   find(
     userId: string,
     locationId: string,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<StaffNotificationSettings | null> {
-    return db.staffNotificationSettings.findUnique({
+    return this.db.staffNotificationSettings.findUnique({
       where: { userId_locationId: { userId, locationId } },
     });
   }
@@ -118,11 +116,8 @@ export class StaffNotificationSettingsService {
   async findInBrand(
     userId: string,
     brandId: string,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<StaffNotificationSettings | null> {
-    return (
-      (await this.findManyInBrand([userId], brandId, db)).get(userId) ?? null
-    );
+    return (await this.findManyInBrand([userId], brandId)).get(userId) ?? null;
   }
 
   /** Topics the person can get with their access now; the definitions decide which. */
@@ -173,8 +168,7 @@ export class StaffNotificationSettingsService {
     locationId: string,
     input: StaffNotificationSettingsInput,
   ): Promise<StaffNotificationSettingsView> {
-    const { scope, topics, tomorrowSchedule, daySummary, weekSummary } =
-      input;
+    const { scope, topics, tomorrowSchedule, daySummary, weekSummary } = input;
     const access = await this.access.staffNotificationAccess(
       userId,
       locationId,
@@ -191,15 +185,9 @@ export class StaffNotificationSettingsService {
       this.brandOf(locationId),
       this.brandLocations(userId, locationId),
     ]);
-    await this.db.$transaction(async (tx) => {
-      await AdvisoryLock.xact(tx, 'staff-notification-settings', userId);
-      const current = await this.current(
-        userId,
-        locationId,
-        brandId,
-        access,
-        tx,
-      );
+    await this.db.$transaction(async () => {
+      await AdvisoryLock.xact('staff-notification-settings', userId);
+      const current = await this.current(userId, locationId, brandId, access);
       const merged = mergeTopics(current, access, topics);
       const data = {
         scope: scope ?? current.scope,
@@ -208,13 +196,13 @@ export class StaffNotificationSettingsService {
         daySummary: daySummary ?? current.daySummary,
         weekSummary: weekSummary ?? current.weekSummary,
       };
-      await tx.staffNotificationSettings.upsert({
+      await this.db.staffNotificationSettings.upsert({
         where: { userId_locationId: { userId, locationId } },
         create: { userId, locationId, ...data },
         update: data,
       });
       for (const other of others)
-        await saveBrandTopics(userId, other, merged, brandWide, tx);
+        await saveBrandTopics(userId, other, merged, brandWide);
     });
     return this.view(userId, locationId);
   }
@@ -225,10 +213,9 @@ export class StaffNotificationSettingsService {
     locationId: string,
     brandId: string | undefined,
     access: StaffNotificationAccess | null,
-    db?: Prisma.TransactionClient,
   ): Promise<StaffNotificationPreferences> {
-    const saved = await this.find(userId, locationId, db);
-    const brand = brandId ? await this.findInBrand(userId, brandId, db) : null;
+    const saved = await this.find(userId, locationId);
+    const brand = brandId ? await this.findInBrand(userId, brandId) : null;
     return withBrandTopics(
       staffNotificationPreferences(saved, access),
       brand ?? saved,
@@ -285,8 +272,8 @@ async function saveBrandTopics(
   locationId: string,
   from: TopicChannels,
   topics: ReadonlySet<StaffNotificationTopic>,
-  tx: Prisma.TransactionClient,
 ): Promise<void> {
+  const tx = requireTransaction();
   const saved = await tx.staffNotificationSettings.findUnique({
     where: { userId_locationId: { userId, locationId } },
   });

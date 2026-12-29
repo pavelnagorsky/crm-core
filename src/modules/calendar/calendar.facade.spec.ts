@@ -15,6 +15,7 @@ import {
   CalendarEventType,
   StaffKind,
 } from '@prisma/client';
+import { testDb } from '../../shared/database/transactions/testing/test-database.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { TimeUtils } from '../../shared/time/time.utils.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
@@ -112,7 +113,7 @@ describe('CalendarFacade.update', () => {
         CalendarViewBuilderService,
         { provide: WorkingTimeService, useValue: { list: vi.fn() } },
         { provide: BlockIntervalService, useValue: {} },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: StaffService, useValue: {} },
         { provide: StaffScheduleService, useValue: {} },
         {
@@ -217,7 +218,7 @@ describe('CalendarFacade.moveOccurrence', () => {
         CalendarViewBuilderService,
         { provide: WorkingTimeService, useValue: { list: vi.fn() } },
         { provide: BlockIntervalService, useValue: {} },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: StaffService, useValue: {} },
         { provide: StaffScheduleService, useValue: {} },
         {
@@ -398,7 +399,7 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
         CalendarViewBuilderService,
         { provide: WorkingTimeService, useValue: { list: vi.fn() } },
         { provide: BlockIntervalService, useValue: {} },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: StaffService, useValue: staff },
         { provide: StaffScheduleService, useValue: schedule },
         { provide: LocationService, useValue: location },
@@ -539,7 +540,7 @@ describe('CalendarFacade.getCalendar', () => {
         { provide: WorkingTimeService, useValue: { list: vi.fn() } },
         { provide: BlockIntervalService, useValue: {} },
         CalendarCalculator,
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: StaffService, useValue: staff },
         { provide: StaffScheduleService, useValue: schedule },
         { provide: LocationService, useValue: business },

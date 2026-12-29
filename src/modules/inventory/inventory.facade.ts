@@ -55,9 +55,8 @@ export class InventoryFacade {
     note: string,
     actor: AuditActor,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<InventoryDocumentWithItems[]> {
-    return this.receipts.post(locationId, lines, note, actor, now, tx);
+    return this.receipts.post(locationId, lines, note, actor, now);
   }
 
   /**
@@ -67,12 +66,10 @@ export class InventoryFacade {
   lastPurchaseUnitCosts(
     locationId: string,
     productLocationIds: readonly string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<Map<string, Prisma.Decimal>> {
     return this.purchaseCosts.lastPurchaseUnitCosts(
       locationId,
       productLocationIds,
-      tx,
     );
   }
 
@@ -181,17 +178,9 @@ export class InventoryFacade {
     orderId: string,
     occurredAt: Date,
     lines: InventorySaleLine[],
-    tx: Prisma.TransactionClient,
     options: InventorySaleOptions = {},
   ): Promise<InventorySaleCost[]> {
-    return this.sales.postSale(
-      locationId,
-      orderId,
-      occurredAt,
-      lines,
-      tx,
-      options,
-    );
+    return this.sales.postSale(locationId, orderId, occurredAt, lines, options);
   }
 
   /**
@@ -199,11 +188,10 @@ export class InventoryFacade {
    * return), dated `occurredAt`.
    */
   reverse(
-    tx: Prisma.TransactionClient,
     orderId: string,
     lines?: readonly InventoryReverseLine[],
     occurredAt = actionNow(),
   ): Promise<void> {
-    return this.saleReversals.reverse(tx, orderId, lines, occurredAt);
+    return this.saleReversals.reverse(orderId, lines, occurredAt);
   }
 }

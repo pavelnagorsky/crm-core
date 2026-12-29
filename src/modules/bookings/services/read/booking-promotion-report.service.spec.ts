@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { BookingPromotionReportService } from './booking-promotion-report.service.js';
 
 const NOW = new Date('2026-11-23T10:00:00.000Z');
@@ -49,7 +50,7 @@ describe('BookingPromotionReportService', () => {
     bookingItemPriceAdjustment: { findMany: vi.fn() },
   };
   const staff = { listInLocation: vi.fn() };
-  const service = new BookingPromotionReportService(db as never, staff as never);
+  const service = new BookingPromotionReportService(testDb(db), staff as never);
 
   beforeEach(() => {
     vi.resetAllMocks();

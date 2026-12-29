@@ -49,11 +49,8 @@ export class OrdersFacade {
     private readonly priceAnalytics: OrderPriceAnalyticsService,
   ) {}
 
-  syncBookingClient(
-    booking: BookingWithItems,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    return this.bookingSync.syncBookingClient(booking, tx);
+  syncBookingClient(booking: BookingWithItems): Promise<void> {
+    return this.bookingSync.syncBookingClient(booking);
   }
 
   /**
@@ -62,11 +59,10 @@ export class OrdersFacade {
    * caller's transaction; the caller holds the booking lock. Returns the removed draft lines.
    */
   syncForBooking(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     actor: AuditActor,
   ): Promise<Record<string, unknown>[]> {
-    return this.bookingSync.syncForBooking(tx, booking, actor);
+    return this.bookingSync.syncForBooking(booking, actor);
   }
 
   /**
@@ -75,10 +71,9 @@ export class OrdersFacade {
    * For the payroll sync.
    */
   async soldLines(
-    tx: Prisma.TransactionClient,
     ref: { orderId: string } | { bookingId: string },
   ): Promise<OrderSoldLines | null> {
-    const order = await this.persistence.findAnyInTransaction(tx, ref);
+    const order = await this.persistence.findAnyInTransaction(ref);
     return order ? orderSoldLines(order) : null;
   }
 
@@ -87,10 +82,9 @@ export class OrdersFacade {
    * transaction; null when there is no such order. For the bonus purchases.
    */
   async purchaseLines(
-    tx: Prisma.TransactionClient,
     ref: { orderId: string } | { bookingId: string },
   ): Promise<OrderPurchaseLines | null> {
-    const order = await this.persistence.findAnyInTransaction(tx, ref);
+    const order = await this.persistence.findAnyInTransaction(ref);
     return order ? orderPurchaseLines(order) : null;
   }
 
@@ -103,25 +97,22 @@ export class OrdersFacade {
     booking: BookingWithItems,
     items: OrderProductItemDto[],
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
     canOverridePrice = false,
   ): Promise<DraftProductsAdded> {
     return this.bookingSync.addDraftProductsToBookingOrder(
       booking,
       items,
       actor,
-      tx,
       canOverridePrice,
     );
   }
 
   /** ORDER_UPDATED of draft products added to a visit order, in the transaction of the change. */
   publishDraftProductsAdded(
-    tx: Prisma.TransactionClient,
     added: DraftProductsAdded,
     actor: AuditActor,
   ): Promise<void> {
-    return this.bookingSync.publishDraftProductsAdded(tx, added, actor);
+    return this.bookingSync.publishDraftProductsAdded(added, actor);
   }
 
   /**
@@ -131,9 +122,8 @@ export class OrdersFacade {
   lockBookingOrder(
     booking: BookingWithItems,
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
   ): Promise<OrderWithItems> {
-    return this.bookingSync.lockBookingOrder(booking, actor, tx);
+    return this.bookingSync.lockBookingOrder(booking, actor);
   }
 
   /**
@@ -141,21 +131,18 @@ export class OrdersFacade {
    * on it such as a refund (lock order: payment key, order, journal). 404 for an unknown order.
    */
   async lockSaleOrder(
-    tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
   ): Promise<OrderWithItems> {
-    await this.persistence.lockOrder(tx, orderId);
-    return this.persistence.findInTransaction(tx, locationId, orderId);
+    await this.persistence.lockOrder(orderId);
+    return this.persistence.findInTransaction(locationId, orderId);
   }
 
   /** The visit order of a booking, or null. */
   findBookingOrder(
     booking: Pick<BookingWithItems, 'id' | 'locationId'>,
-    tx: Prisma.TransactionClient,
   ): Promise<OrderWithItems | null> {
     return this.persistence.findForBookingInTransaction(
-      tx,
       booking.locationId,
       booking.id,
     );
@@ -172,13 +159,11 @@ export class OrdersFacade {
     order: OrderWithItems,
     orderItemIds: string[],
     expectedProductTotal: Prisma.Decimal,
-    tx: Prisma.TransactionClient,
     occurredAt = actionNow(),
     stock: InventorySaleOptions = {},
   ): Promise<OrderTransition> {
     if (orderItemIds.length === 0) return { order, changed: false };
     return this.transitions.confirmProductItemsInTransaction(
-      tx,
       order,
       orderItemIds,
       { expectedTotal: expectedProductTotal },
@@ -193,21 +178,19 @@ export class OrdersFacade {
    */
   repriceBookingDrafts(
     booking: Pick<BookingWithItems, 'id' | 'locationId'>,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
-    return this.bookingSync.repriceBookingDrafts(booking, tx);
+    return this.bookingSync.repriceBookingDrafts(booking);
   }
 
   /** Order history entry of product lines confirmed with a visit, in the transaction of the change. */
   async recordProductsConfirmed(
-    tx: Prisma.TransactionClient,
     order: OrderWithItems,
     orderItemIds: string[],
     actor: AuditActor,
     repricedItemIds: string[] = [],
   ): Promise<void> {
     if (orderItemIds.length === 0) return;
-    await this.events.publish(tx, OrderItemsConfirmed, {
+    await this.events.publish(OrderItemsConfirmed, {
       order,
       actor,
       audit: {
@@ -234,9 +217,8 @@ export class OrdersFacade {
    */
   productTotalsByBookings(
     bookingIds: readonly string[],
-    client?: Prisma.TransactionClient,
   ): Promise<Map<string, BookingOrderProducts>> {
-    return this.persistence.productTotalsByBookings(bookingIds, client);
+    return this.persistence.productTotalsByBookings(bookingIds);
   }
 
   /**

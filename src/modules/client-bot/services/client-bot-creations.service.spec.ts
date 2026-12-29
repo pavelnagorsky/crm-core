@@ -1,5 +1,9 @@
 import { addMinutes, subMinutes } from 'date-fns';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { TelegramConnectStatus } from '../../telegram/enums/telegram-connect-status.enum.js';
 import { hashLinkToken } from '../../telegram/utils/link-token.js';
 import { ClientBotCreationStatus } from '../enums/client-bot-creation-status.enum.js';
@@ -30,7 +34,7 @@ describe('ClientBotCreations', () => {
   const people = { findByUser: vi.fn() };
   const connecting = { connectNow: vi.fn() };
   const creations = new ClientBotCreations(
-    { clientBotCreation, $transaction: vi.fn() } as never,
+    testDb({ clientBotCreation, $transaction: vi.fn() }),
     { enabled: true, values: { managerUsername: 'klendo_bot' } } as never,
     access as never,
     { findById: async () => ({ name: 'STUDIO 12' }) } as never,
@@ -131,7 +135,9 @@ describe('ClientBotCreations', () => {
   ])('is used once: %i row changed', async (count, expected) => {
     clientBotCreation.updateMany.mockResolvedValue({ count });
     expect(
-      await creations.use('creation', { clientBotCreation } as never, NOW),
+      await inTransaction({ clientBotCreation }, () =>
+        creations.use('creation', NOW),
+      ),
     ).toBe(expected);
   });
 });

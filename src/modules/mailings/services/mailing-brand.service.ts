@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
@@ -44,8 +43,8 @@ export class MailingBrandService {
   }
 
   /** «Не чаще раза в N дней» of the brand; the default without a settings row. */
-  async frequencyDays(brandId: string, tx: Prisma.TransactionClient = this.db): Promise<number> {
-    const row = await tx.mailingSettings.findUnique({
+  async frequencyDays(brandId: string): Promise<number> {
+    const row = await this.db.mailingSettings.findUnique({
       where: { brandId },
       select: { frequencyDays: true },
     });

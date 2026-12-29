@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AUTOMATIC_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -8,8 +9,6 @@ import { BonusLevelsPlan } from '../interfaces/bonus-levels-plan.interface.js';
 import { BonusProgramData } from '../interfaces/bonus-program-data.interface.js';
 import { BonusProgramSaved } from '../interfaces/bonus-program-saved.interface.js';
 import { BonusProgramWithLevels } from '../interfaces/bonus-program-with-levels.interface.js';
-
-type Tx = Prisma.TransactionClient;
 
 const WITH_LEVELS = {
   levels: { orderBy: { sortOrder: 'asc' } },
@@ -25,8 +24,8 @@ export class BonusProgramFacade {
   constructor(private readonly db: DatabaseService) {}
 
   /** The program with its levels by ascending threshold; null - never set up. */
-  find(brandId: string, tx?: Tx): Promise<BonusProgramWithLevels | null> {
-    return (tx ?? this.db).loyaltyBonusProgram.findUnique({
+  find(brandId: string): Promise<BonusProgramWithLevels | null> {
+    return this.db.loyaltyBonusProgram.findUnique({
       where: { brandId },
       include: WITH_LEVELS,
     });
@@ -57,13 +56,13 @@ export class BonusProgramFacade {
    * levels. `enabledAt` is set on a switch-on.
    */
   async replace(
-    tx: Tx,
     brandId: string,
     data: BonusProgramData,
     plan: BonusLevelsPlan,
     now: Date,
   ): Promise<BonusProgramSaved> {
-    const before = await this.find(brandId, tx);
+    requireTransaction();
+    const before = await this.find(brandId);
     const columns = {
       enabled: data.enabled,
       countPurchasesFrom: TimeUtils.dateOnly(data.countPurchasesFrom),
@@ -76,19 +75,19 @@ export class BonusProgramFacade {
       referralMonthlyLimit: data.referralMonthlyLimit,
       ...(data.enabled && !before?.enabled ? { enabledAt: now } : {}),
     };
-    await tx.loyaltyBonusProgram.upsert({
+    await this.db.loyaltyBonusProgram.upsert({
       where: { brandId },
       create: { brandId, ...columns },
       update: columns,
     });
     if (plan.deletedIds.length)
-      await tx.loyaltyLevel.deleteMany({
+      await this.db.loyaltyLevel.deleteMany({
         where: { brandId, id: { in: plan.deletedIds } },
       });
     // Kept levels move out of the way first: (brandId, sortOrder) is unique.
     for (const [index, level] of plan.levels.entries())
       if (level.id)
-        await tx.loyaltyLevel.update({
+        await this.db.loyaltyLevel.update({
           where: { id: level.id },
           data: { sortOrder: BONUS_LEVELS_MAX + index },
         });
@@ -102,10 +101,13 @@ export class BonusProgramFacade {
         productsPercent: level.productsPercent,
       };
       if (level.id)
-        await tx.loyaltyLevel.update({ where: { id: level.id }, data: values });
-      else await tx.loyaltyLevel.create({ data: { brandId, ...values } });
+        await this.db.loyaltyLevel.update({
+          where: { id: level.id },
+          data: values,
+        });
+      else await this.db.loyaltyLevel.create({ data: { brandId, ...values } });
     }
-    const after = await this.find(brandId, tx);
+    const after = await this.find(brandId);
     return { before, after: after!, deletedLevelIds: plan.deletedIds };
   }
 }

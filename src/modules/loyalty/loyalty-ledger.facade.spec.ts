@@ -1,4 +1,8 @@
 import { LoyaltyAccount, LoyaltyEntry, Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { BrandCounterService } from '../brand/counters/brand-counter.service.js';
 import { RecordingPublisher } from '../domain-events/testing/recording-publisher.js';
@@ -157,58 +161,68 @@ function setup() {
     next: vi.fn(async () => ++serial),
   } as unknown as BrandCounterService;
   const events = new RecordingPublisher();
-  const journalService = new LoyaltyJournalService();
-  const certificates = new CertificateLedgerService(counters, journalService);
+  const journalService = new LoyaltyJournalService(testDb(db));
+  const certificates = new CertificateLedgerService(
+    counters,
+    journalService,
+    testDb(db),
+  );
   const facade = new LoyaltyLedgerFacade(
     journalService,
     events.publisher,
     certificates,
-    new AbonementLedgerService(counters, journalService),
+    new AbonementLedgerService(counters, journalService, testDb(db)),
     {} as never,
+    testDb(db),
   );
-  type Tx = Prisma.TransactionClient;
   // The certificate journal: the certificate ledger and the ledger facade for type CERTIFICATE.
   const ledger = {
     issueCertificate: certificates.issue.bind(certificates),
     voidForSale: facade.voidForSale.bind(facade),
-    redeem: (tx: Tx, input: Omit<RedeemInput, 'brandId'>) =>
-      facade.redeem(tx, CERTIFICATE, { ...input, brandId: 'brand' }),
-    reverseRedeem: (tx: Tx, input: ReverseRedeemInput) =>
-      facade.reverseRedeem(tx, CERTIFICATE, input),
-    refund: (tx: Tx, input: RefundToAccountInput) => facade.refund(tx, CERTIFICATE, input),
-    voidAccount: (tx: Tx, input: VoidLoyaltyAccountInput) =>
-      facade.voidAccount(tx, CERTIFICATE, input),
-    expire: (tx: Tx, accountId: string, meta: LoyaltyEntryMeta) =>
-      facade.expire(tx, CERTIFICATE, accountId, meta),
-    extend: (tx: Tx, input: ExtendAccountInput) => facade.extend(tx, CERTIFICATE, input),
-    changeClient: (tx: Tx, input: ChangeAccountClientInput) =>
-      facade.changeClient(tx, CERTIFICATE, input),
+    redeem: (input: Omit<RedeemInput, 'brandId'>) =>
+      inTransaction(tx, () =>
+        facade.redeem(CERTIFICATE, { ...input, brandId: 'brand' }),
+      ),
+    reverseRedeem: (input: ReverseRedeemInput) =>
+      inTransaction(tx, () => facade.reverseRedeem(CERTIFICATE, input)),
+    refund: (input: RefundToAccountInput) =>
+      inTransaction(tx, () => facade.refund(CERTIFICATE, input)),
+    voidAccount: (input: VoidLoyaltyAccountInput) =>
+      inTransaction(tx, () => facade.voidAccount(CERTIFICATE, input)),
+    expire: (accountId: string, meta: LoyaltyEntryMeta) =>
+      inTransaction(tx, () => facade.expire(CERTIFICATE, accountId, meta)),
+    extend: (input: ExtendAccountInput) =>
+      inTransaction(tx, () => facade.extend(CERTIFICATE, input)),
+    changeClient: (input: ChangeAccountClientInput) =>
+      inTransaction(tx, () => facade.changeClient(CERTIFICATE, input)),
   };
   const tx = db.tx as unknown as Prisma.TransactionClient;
   const issue = (amount = '100.00') =>
-    ledger.issueCertificate(tx, {
-      brandId: 'brand',
-      terms: {
-        templateId: 't1',
-        name: 'Подарок',
-        amount: d(amount),
-        validityValue: 6,
-        validityUnit: ValidityUnit.MONTH,
-        forServices: true,
-        forProducts: true,
-        allLocations: false,
-        locationIds: ['l1', 'l2'],
-        terms: 'terms',
-      },
-      currency: 'BYN',
-      soldLocationId: 'l1',
-      timezone: 'Europe/Minsk',
-      orderId: 'sale',
-      orderItemId: `line-${db.accounts.length + 1}`,
-      sellerStaffId: null,
-      issuedAt: new Date('2026-11-25T09:00:00Z'),
-      actor,
-    });
+    inTransaction(tx, () =>
+      ledger.issueCertificate({
+        brandId: 'brand',
+        terms: {
+          templateId: 't1',
+          name: 'Подарок',
+          amount: d(amount),
+          validityValue: 6,
+          validityUnit: ValidityUnit.MONTH,
+          forServices: true,
+          forProducts: true,
+          allLocations: false,
+          locationIds: ['l1', 'l2'],
+          terms: 'terms',
+        },
+        currency: 'BYN',
+        soldLocationId: 'l1',
+        timezone: 'Europe/Minsk',
+        orderId: 'sale',
+        orderItemId: `line-${db.accounts.length + 1}`,
+        sellerStaffId: null,
+        issuedAt: new Date('2026-11-25T09:00:00Z'),
+        actor,
+      }),
+    );
   const payment = (
     accountId: string,
     paymentId: string,
@@ -302,16 +316,10 @@ describe('loyalty ledger: certificates', () => {
   it('redeems, links the order client once and becomes USED at zero', async () => {
     const s = setup();
     const account = await s.issue('60.00');
-    const first = await s.ledger.redeem(
-      s.tx,
-      s.payment(account.id, 'p1', 'anna'),
-    );
+    const first = await s.ledger.redeem(s.payment(account.id, 'p1', 'anna'));
     expect(first.linkedClient).toBe(true);
     expect(first.account.clientId).toBe('anna');
-    const second = await s.ledger.redeem(
-      s.tx,
-      s.payment(account.id, 'p2', 'boris'),
-    );
+    const second = await s.ledger.redeem(s.payment(account.id, 'p2', 'boris'));
     expect(second.linkedClient).toBe(false);
     expect(second.account.clientId).toBe('anna');
     expect(second.account.status).toBe(USED);
@@ -327,7 +335,7 @@ describe('loyalty ledger: certificates', () => {
   it('publishes loyalty.certificate-redeemed with the REDEEM line, in its transaction', async () => {
     const s = setup();
     const account = await s.issue();
-    await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', 'anna', '7.5'));
+    await s.ledger.redeem(s.payment(account.id, 'p1', 'anna', '7.5'));
     const event = s.events.expectPublished(CertificateRedeemed, {
       accountId: account.id,
       amount: '7.50',
@@ -344,12 +352,12 @@ describe('loyalty ledger: certificates', () => {
   it('a replacement that spends the same amount does not tell the client again', async () => {
     const s = setup();
     const account = await s.issue();
-    await s.ledger.redeem(s.tx, {
+    await s.ledger.redeem({
       ...s.payment(account.id, 'p2', 'anna'),
       replacedAmount: d('30.00'),
     });
     s.events.expectNotPublished(CertificateRedeemed);
-    await s.ledger.redeem(s.tx, {
+    await s.ledger.redeem({
       ...s.payment(account.id, 'p3', 'anna', '20.00'),
       replacedAmount: d('30.00'),
     });
@@ -359,10 +367,7 @@ describe('loyalty ledger: certificates', () => {
   it('does not link without an order client', async () => {
     const s = setup();
     const account = await s.issue();
-    const result = await s.ledger.redeem(
-      s.tx,
-      s.payment(account.id, 'p1', null),
-    );
+    const result = await s.ledger.redeem(s.payment(account.id, 'p1', null));
     expect(result.linkedClient).toBe(false);
     expect(result.account.clientId).toBeNull();
   });
@@ -370,11 +375,8 @@ describe('loyalty ledger: certificates', () => {
   it('reverses a payment back to ACTIVE and removes the link it made', async () => {
     const s = setup();
     const account = await s.issue('30.00');
-    await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', 'anna'));
-    const reversed = await s.ledger.reverseRedeem(
-      s.tx,
-      s.reversal(account.id, 'p1'),
-    );
+    await s.ledger.redeem(s.payment(account.id, 'p1', 'anna'));
+    const reversed = await s.ledger.reverseRedeem(s.reversal(account.id, 'p1'));
     expect(reversed.status).toBe(ACTIVE);
     expect(reversed.clientId).toBeNull();
     expect(kinds(s.journal(account.id)).slice(-2)).toEqual([
@@ -387,26 +389,22 @@ describe('loyalty ledger: certificates', () => {
   it('keeps the link when asked, after a manual link, or with another active payment of the client', async () => {
     const s = setup();
     const keep = await s.issue();
-    await s.ledger.redeem(s.tx, s.payment(keep.id, 'p1', 'anna'));
+    await s.ledger.redeem(s.payment(keep.id, 'p1', 'anna'));
     expect(
-      (
-        await s.ledger.reverseRedeem(
-          s.tx,
-          s.reversal(keep.id, 'p1', '30.00', true),
-        )
-      ).clientId,
+      (await s.ledger.reverseRedeem(s.reversal(keep.id, 'p1', '30.00', true)))
+        .clientId,
     ).toBe('anna');
 
     const manual = await s.issue();
-    await s.ledger.redeem(s.tx, s.payment(manual.id, 'p2', 'anna'));
-    await s.ledger.changeClient(s.tx, {
+    await s.ledger.redeem(s.payment(manual.id, 'p2', 'anna'));
+    await s.ledger.changeClient({
       accountId: manual.id,
       clientId: 'anna',
       reason: null,
       occurredAt: new Date(),
       actor,
     });
-    await s.ledger.changeClient(s.tx, {
+    await s.ledger.changeClient({
       accountId: manual.id,
       clientId: 'boris',
       reason: 'передарили',
@@ -414,19 +412,18 @@ describe('loyalty ledger: certificates', () => {
       actor,
     });
     expect(
-      (await s.ledger.reverseRedeem(s.tx, s.reversal(manual.id, 'p2')))
-        .clientId,
+      (await s.ledger.reverseRedeem(s.reversal(manual.id, 'p2'))).clientId,
     ).toBe('boris');
 
     const twice = await s.issue();
-    await s.ledger.redeem(s.tx, s.payment(twice.id, 'p3', 'anna'));
-    await s.ledger.redeem(s.tx, s.payment(twice.id, 'p4', 'anna'));
+    await s.ledger.redeem(s.payment(twice.id, 'p3', 'anna'));
+    await s.ledger.redeem(s.payment(twice.id, 'p4', 'anna'));
     expect(
-      (await s.ledger.reverseRedeem(s.tx, s.reversal(twice.id, 'p3'))).clientId,
+      (await s.ledger.reverseRedeem(s.reversal(twice.id, 'p3'))).clientId,
     ).toBe('anna');
     // p4 was made after the link; reversing it never unlinks.
     expect(
-      (await s.ledger.reverseRedeem(s.tx, s.reversal(twice.id, 'p4'))).clientId,
+      (await s.ledger.reverseRedeem(s.reversal(twice.id, 'p4'))).clientId,
     ).toBe('anna');
     for (const id of [keep.id, manual.id, twice.id]) s.assertInvariants(id);
   });
@@ -434,14 +431,13 @@ describe('loyalty ledger: certificates', () => {
   it('writes a reversal or refund into EXPIRED and VOIDED off at once', async () => {
     const s = setup();
     const account = await s.issue('50.00');
-    await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', null, '20.00'));
-    const expired = await s.ledger.expire(s.tx, account.id, {
+    await s.ledger.redeem(s.payment(account.id, 'p1', null, '20.00'));
+    const expired = await s.ledger.expire(account.id, {
       occurredAt: new Date('2027-05-25T00:00:00Z'),
       actor: { name: 'Автоматически', role: AuditActorRole.SYSTEM },
     });
     expect(expired.account.status).toBe(EXPIRED);
     const back = await s.ledger.reverseRedeem(
-      s.tx,
       s.reversal(account.id, 'p1', '20.00'),
     );
     expect(back.status).toBe(EXPIRED);
@@ -452,7 +448,7 @@ describe('loyalty ledger: certificates', () => {
       [EXPIRE, '-20.00'],
     ]);
     // extension returns everything burnt since the last extension
-    const extended = await s.ledger.extend(s.tx, {
+    const extended = await s.ledger.extend({
       accountId: account.id,
       validUntil: '2027-12-31',
       reason: 'просьба клиента',
@@ -466,7 +462,7 @@ describe('loyalty ledger: certificates', () => {
       validUntilTo: new Date('2027-12-31T00:00:00Z'),
     });
 
-    const voided = await s.ledger.voidAccount(s.tx, {
+    const voided = await s.ledger.voidAccount({
       accountId: account.id,
       reason: 'ошибка',
       occurredAt: new Date(),
@@ -475,7 +471,7 @@ describe('loyalty ledger: certificates', () => {
       actor,
     });
     expect(voided.account.status).toBe(VOIDED);
-    const refunded = await s.ledger.refund(s.tx, {
+    const refunded = await s.ledger.refund({
       accountId: account.id,
       amount: d('5.00'),
       paymentId: 'r1',
@@ -493,7 +489,7 @@ describe('loyalty ledger: certificates', () => {
     ]);
     expect(
       (
-        await s.ledger.voidAccount(s.tx, {
+        await s.ledger.voidAccount({
           accountId: account.id,
           reason: 'again',
           occurredAt: new Date(),
@@ -510,7 +506,7 @@ describe('loyalty ledger: certificates', () => {
     const s = setup();
     const account = await s.issue();
     await expect(
-      s.ledger.extend(s.tx, {
+      s.ledger.extend({
         accountId: account.id,
         validUntil: '2027-05-24',
         reason: 'x',
@@ -524,39 +520,45 @@ describe('loyalty ledger: certificates', () => {
     const s = setup();
     const untouched = await s.issue();
     const used = await s.issue();
-    await s.ledger.redeem(s.tx, s.payment(used.id, 'p1', null, '1.00'));
+    await s.ledger.redeem(s.payment(used.id, 'p1', null, '1.00'));
     await expect(
-      s.ledger.voidForSale(s.tx, {
-        orderId: 'sale',
-        reason: 'ошибка кассы',
-        occurredAt: new Date(),
-        actor,
-      }),
+      inTransaction(s.tx, () =>
+        s.ledger.voidForSale({
+          orderId: 'sale',
+          reason: 'ошибка кассы',
+          occurredAt: new Date(),
+          actor,
+        }),
+      ),
     ).rejects.toMatchObject({
       errorCode: 'CERTIFICATE_ALREADY_USED',
       payload: { accountIds: [used.id] },
     });
     expect(s.journal(untouched.id)).toHaveLength(1);
 
-    await s.ledger.reverseRedeem(s.tx, s.reversal(used.id, 'p1', '1.00'));
+    await s.ledger.reverseRedeem(s.reversal(used.id, 'p1', '1.00'));
     await expect(
-      s.ledger.voidForSale(s.tx, {
-        orderId: 'sale',
-        reason: 'ошибка кассы',
-        occurredAt: new Date(),
-        actor,
-      }),
+      inTransaction(s.tx, () =>
+        s.ledger.voidForSale({
+          orderId: 'sale',
+          reason: 'ошибка кассы',
+          occurredAt: new Date(),
+          actor,
+        }),
+      ),
     ).rejects.toMatchObject({ errorCode: 'CERTIFICATE_ALREADY_USED' });
 
     const s2 = setup();
     const a = await s2.issue();
     const b = await s2.issue('25.00');
-    const voided = await s2.ledger.voidForSale(s2.tx, {
-      orderId: 'sale',
-      reason: 'ошибка кассы',
-      occurredAt: new Date(),
-      actor,
-    });
+    const voided = await inTransaction(s2.tx, () =>
+      s2.ledger.voidForSale({
+        orderId: 'sale',
+        reason: 'ошибка кассы',
+        occurredAt: new Date(),
+        actor,
+      }),
+    );
     expect(voided.map((row) => row.status)).toEqual([VOIDED, VOIDED]);
     expect(kinds(s2.journal(b.id))).toEqual([
       [ISSUE, '25.00'],
@@ -570,7 +572,7 @@ describe('loyalty ledger: certificates', () => {
     const s = setup();
     const account = await s.issue();
     const change = (clientId: string | null) =>
-      s.ledger.changeClient(s.tx, {
+      s.ledger.changeClient({
         accountId: account.id,
         clientId,
         reason: null,
@@ -579,7 +581,7 @@ describe('loyalty ledger: certificates', () => {
       });
     expect((await change(null)).changed).toBe(false);
     expect((await change('anna')).account.clientId).toBe('anna');
-    await s.ledger.voidAccount(s.tx, {
+    await s.ledger.voidAccount({
       accountId: account.id,
       reason: 'x',
       occurredAt: new Date(),
@@ -609,9 +611,8 @@ describe('loyalty ledger: certificates', () => {
   it('expires a credit after the last valid day at once, with the credit date', async () => {
     const s = setup();
     const account = await s.issue('30.00');
-    await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', null));
+    await s.ledger.redeem(s.payment(account.id, 'p1', null));
     const refunded = await s.ledger.refund(
-      s.tx,
       refundAt(account.id, AFTER_LAST_DAY),
     );
     expect(refunded.status).toBe(EXPIRED);
@@ -624,11 +625,8 @@ describe('loyalty ledger: certificates', () => {
     for (const line of lines) expect(line.occurredAt).toEqual(AFTER_LAST_DAY);
     // A credit within the validity (a reversal of a payment of that day) stays usable.
     const second = await s.issue('30.00');
-    await s.ledger.redeem(s.tx, s.payment(second.id, 'p2', null));
-    const back = await s.ledger.reverseRedeem(
-      s.tx,
-      s.reversal(second.id, 'p2'),
-    );
+    await s.ledger.redeem(s.payment(second.id, 'p2', null));
+    const back = await s.ledger.reverseRedeem(s.reversal(second.id, 'p2'));
     expect(back.status).toBe(ACTIVE);
     s.assertInvariants(account.id);
     s.assertInvariants(second.id);
@@ -638,7 +636,7 @@ describe('loyalty ledger: certificates', () => {
     const s = setup();
     const account = await s.issue('30.00');
     const linkedAt = new Date('2027-06-01T08:00:00Z');
-    await s.ledger.changeClient(s.tx, {
+    await s.ledger.changeClient({
       accountId: account.id,
       clientId: 'anna',
       reason: null,
@@ -646,7 +644,7 @@ describe('loyalty ledger: certificates', () => {
       actor,
     });
     const system = { name: 'Автоматически', role: AuditActorRole.SYSTEM };
-    await s.ledger.expire(s.tx, account.id, {
+    await s.ledger.expire(account.id, {
       occurredAt: new Date('2027-05-24T21:00:00Z'),
       actor: system,
     });
@@ -655,7 +653,7 @@ describe('loyalty ledger: certificates', () => {
       occurredAt: linkedAt,
     });
     const plain = await s.issue('30.00');
-    await s.ledger.expire(s.tx, plain.id, {
+    await s.ledger.expire(plain.id, {
       occurredAt: new Date('2027-05-24T21:00:00Z'),
       actor: system,
     });
@@ -667,8 +665,8 @@ describe('loyalty ledger: certificates', () => {
   it('writes the refund amount on the VOID line, dated the refund, not before the latest line', async () => {
     const s = setup();
     const account = await s.issue('50.00');
-    await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', null, '10.00'));
-    await s.ledger.voidAccount(s.tx, {
+    await s.ledger.redeem(s.payment(account.id, 'p1', null, '10.00'));
+    await s.ledger.voidAccount({
       accountId: account.id,
       reason: 'возврат денег',
       occurredAt: new Date('2026-11-28T10:00:00Z'),
@@ -685,7 +683,7 @@ describe('loyalty ledger: certificates', () => {
     );
 
     const plain = await s.issue('30.00');
-    await s.ledger.voidAccount(s.tx, {
+    await s.ledger.voidAccount({
       accountId: plain.id,
       reason: 'ошибка',
       occurredAt: new Date('2026-11-28T10:00:00Z'),
@@ -704,15 +702,11 @@ describe('loyalty ledger: certificates', () => {
   it('removes the link of a payment kept through replacements when the last one is voided', async () => {
     const s = setup();
     const account = await s.issue();
-    await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', 'anna'));
+    await s.ledger.redeem(s.payment(account.id, 'p1', 'anna'));
     // p2 replaces p1 with the same certificate: the link stays, no line moves it.
-    await s.ledger.reverseRedeem(
-      s.tx,
-      s.reversal(account.id, 'p1', '30.00', true),
-    );
-    await s.ledger.redeem(s.tx, s.payment(account.id, 'p2', 'anna'));
+    await s.ledger.reverseRedeem(s.reversal(account.id, 'p1', '30.00', true));
+    await s.ledger.redeem(s.payment(account.id, 'p2', 'anna'));
     const voided = await s.ledger.reverseRedeem(
-      s.tx,
       s.reversal(account.id, 'p2', '30.00', false, ['p1']),
     );
     expect(voided.clientId).toBeNull();
@@ -723,13 +717,10 @@ describe('loyalty ledger: certificates', () => {
 
     // A manual link after the payment keeps the client.
     const manual = await s.issue();
-    await s.ledger.redeem(s.tx, s.payment(manual.id, 'p3', 'anna'));
-    await s.ledger.reverseRedeem(
-      s.tx,
-      s.reversal(manual.id, 'p3', '30.00', true),
-    );
-    await s.ledger.redeem(s.tx, s.payment(manual.id, 'p4', 'anna'));
-    await s.ledger.changeClient(s.tx, {
+    await s.ledger.redeem(s.payment(manual.id, 'p3', 'anna'));
+    await s.ledger.reverseRedeem(s.reversal(manual.id, 'p3', '30.00', true));
+    await s.ledger.redeem(s.payment(manual.id, 'p4', 'anna'));
+    await s.ledger.changeClient({
       accountId: manual.id,
       clientId: 'boris',
       reason: 'передарили',
@@ -739,7 +730,6 @@ describe('loyalty ledger: certificates', () => {
     expect(
       (
         await s.ledger.reverseRedeem(
-          s.tx,
           s.reversal(manual.id, 'p4', '30.00', false, ['p3']),
         )
       ).clientId,
@@ -752,12 +742,12 @@ describe('loyalty ledger: certificates', () => {
     const s = setup();
     const account = await s.issue('30.00');
     const early = new Date('2026-11-01T10:00:00Z');
-    const redeemed = await s.ledger.redeem(s.tx, {
+    const redeemed = await s.ledger.redeem({
       ...s.payment(account.id, 'p1', 'anna'),
       occurredAt: early,
     });
     expect(redeemed.account.clientLinkedAt).toEqual(account.issuedAt);
-    await s.ledger.reverseRedeem(s.tx, {
+    await s.ledger.reverseRedeem({
       ...s.reversal(account.id, 'p1'),
       occurredAt: early,
     });

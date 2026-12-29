@@ -28,7 +28,6 @@ function createService(options: { secret?: string; verified?: boolean } = {}) {
       // A trailing slash in the setting must not turn every guest into a guest of a widget.
       frontend: { domain: `${site}/` },
     }),
-    {} as never,
     verified as never,
   );
   return { service, verified };
@@ -207,11 +206,7 @@ describe('PhoneTokenService', () => {
       await expect(
         service.resolve(service.issue(onSite, now), 'b1', now),
       ).resolves.toBe(phone);
-      expect(verified.isVerified).toHaveBeenCalledWith(
-        phone,
-        expect.anything(),
-        now,
-      );
+      expect(verified.isVerified).toHaveBeenCalledWith(phone, now);
     });
 
     it('answers 401 PHONE_TOKEN_INVALID without a token', async () => {

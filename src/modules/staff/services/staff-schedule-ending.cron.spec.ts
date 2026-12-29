@@ -1,4 +1,5 @@
 import { ServiceStatus, StaffKind, StaffStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { StaffScheduleEnding } from '../events/staff.events.js';
 import { StaffScheduleEndingCron } from './staff-schedule-ending.cron.js';
@@ -35,7 +36,7 @@ function setup(rows: Row[]) {
     $transaction: vi.fn(async (cb: (t: typeof tx) => unknown) => cb(tx)),
   };
   const publisher = { publish: vi.fn().mockResolvedValue('event-1') };
-  const cron = new StaffScheduleEndingCron(db as never, publisher as never);
+  const cron = new StaffScheduleEndingCron(testDb(db), publisher as never);
   return { cron, db, tx, publisher };
 }
 
@@ -69,7 +70,7 @@ describe('StaffScheduleEndingCron', () => {
   });
 
   it('publishes one event per location with masters whose last shift is 7 days ahead', async () => {
-    const { cron, tx, publisher } = setup([
+    const { cron, publisher } = setup([
       member('olga', '2026-12-11'),
       // Works after the 7th day.
       member('ivan', '2026-12-12'),
@@ -79,7 +80,7 @@ describe('StaffScheduleEndingCron', () => {
 
     await expect(cron.announce(minsk10)).resolves.toBe(2);
 
-    expect(publisher.publish).toHaveBeenCalledWith(tx, StaffScheduleEnding, {
+    expect(publisher.publish).toHaveBeenCalledWith(StaffScheduleEnding, {
       locationId: 'loc-minsk',
       actor: SYSTEM_ACTOR,
       data: {
@@ -99,7 +100,7 @@ describe('StaffScheduleEndingCron', () => {
         ],
       },
     });
-    expect(publisher.publish.mock.calls[1][2].locationId).toBe('loc-2');
+    expect(publisher.publish.mock.calls[1][1].locationId).toBe('loc-2');
   });
 
   it('announces only in the 10:00 hour of the location', async () => {
@@ -124,7 +125,7 @@ describe('StaffScheduleEndingCron', () => {
     await expect(cron.announce(new Date('2026-12-05T01:00:00Z'))).resolves.toBe(
       1,
     );
-    expect(publisher.publish.mock.calls[0][2].data.staff[0].lastShiftDay).toBe(
+    expect(publisher.publish.mock.calls[0][1].data.staff[0].lastShiftDay).toBe(
       '2026-12-12',
     );
   });

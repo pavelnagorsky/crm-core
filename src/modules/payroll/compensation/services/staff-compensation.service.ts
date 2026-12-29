@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { LocationFeature, Prisma, StaffCompensationPlan } from '@prisma/client';
+import { LocationFeature, StaffCompensationPlan } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { PrismaErrorCode } from '../../../../shared/database/errors/prisma-error-codes.js';
@@ -61,10 +61,9 @@ export class StaffCompensationService {
   async resolveForDate(
     staffId: string,
     onDate: Date,
-    tx?: Prisma.TransactionClient,
   ): Promise<CompensationPlanWithRates | null> {
     const day = TimeUtils.dateOnly(TimeUtils.dateOnlyStr(onDate));
-    return (tx ?? this.db).staffCompensationPlan.findFirst({
+    return this.db.staffCompensationPlan.findFirst({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         staffId,
@@ -97,10 +96,9 @@ export class StaffCompensationService {
   /** Plans by id with their service rates; a line keeps the plan of its first commission. */
   async findByIds(
     planIds: readonly string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<Map<string, CompensationPlanWithRates>> {
     if (planIds.length === 0) return new Map();
-    const plans = await (tx ?? this.db).staffCompensationPlan.findMany({
+    const plans = await this.db.staffCompensationPlan.findMany({
       where: { id: { in: [...new Set(planIds)] } },
       include: { serviceRates: true },
     });
@@ -140,9 +138,9 @@ export class StaffCompensationService {
     const serviceRates = this.nextServiceRates(dto, latest);
 
     const { currency } = await this.locationService.getLocale(staff.locationId);
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async () => {
       if (latest && latest.effectiveTo === null) {
-        await tx.staffCompensationPlan.update({
+        await this.db.staffCompensationPlan.update({
           where: { id: latest.id },
           data: { effectiveTo: previousDay },
         });
@@ -150,7 +148,7 @@ export class StaffCompensationService {
 
       let plan: StaffCompensationPlan;
       try {
-        plan = await tx.staffCompensationPlan.create({
+        plan = await this.db.staffCompensationPlan.create({
           data: {
             locationId: staff.locationId,
             staffId,
@@ -187,7 +185,7 @@ export class StaffCompensationService {
         }
         throw e;
       }
-      await this.publisher.publish(tx, StaffCompensationUpdated, {
+      await this.publisher.publish(StaffCompensationUpdated, {
         locationId: staff.locationId,
         actor,
         subject: { type: AuditEntity.STAFF, id: staffId },

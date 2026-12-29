@@ -52,8 +52,8 @@ export class ServiceBundleReadService {
     return bundle;
   }
 
-  listActiveForBooking(locationId: string, db: Prisma.TransactionClient = this.db) {
-    return db.serviceBundle.findMany({
+  listActiveForBooking(locationId: string) {
+    return this.db.serviceBundle.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,
@@ -89,10 +89,9 @@ export class ServiceBundleReadService {
   async resolveCatalogEntries(
     locationId: string,
     ids: string[],
-    tx: Prisma.TransactionClient,
   ): Promise<ServiceBundleForCatalog[]> {
     if (ids.length === 0) return [];
-    return tx.serviceBundle.findMany({
+    return this.db.serviceBundle.findMany({
       where: { location: ACTIVE_LOCATION_WHERE, locationId, id: { in: ids } },
       include: serviceBundleCatalogInclude,
     });

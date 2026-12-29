@@ -6,6 +6,8 @@ import {
   Prisma,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -40,14 +42,14 @@ const COUNTED: Prisma.PhoneCodeSmsWhereInput = {
 /** Decides whether a code may be sent and takes its place in the limits. */
 @Injectable()
 export class PhoneCodeReservationService {
-  constructor(private readonly codes: PhoneCodeService) {}
+  constructor(
+    private readonly codes: PhoneCodeService,
+    private readonly db: DatabaseService,
+  ) {}
 
-  async reserve(
-    input: StartPhoneVerification,
-    tx: Prisma.TransactionClient,
-  ): Promise<ReservedPhoneCode> {
+  async reserve(input: StartPhoneVerification): Promise<ReservedPhoneCode> {
     // One lock for all: the limits are shared, the transaction is short and waits for no provider.
-    await AdvisoryLock.xact(tx, 'phone-code');
+    await AdvisoryLock.xact('phone-code');
     const now = new Date();
     const { phone } = input;
     // A verified phone starts a code like any other: that opens its certificates in a new browser.
@@ -56,13 +58,12 @@ export class PhoneCodeReservationService {
         input,
         PhoneVerificationReason.FOREIGN_PHONE,
         now,
-        tx,
       );
-    const current = await this.current(input, now, tx);
-    const pauseUntil = await this.pauseUntil(phone, now, tx);
+    const current = await this.current(input, now);
+    const pauseUntil = await this.pauseUntil(phone, now);
     if (pauseUntil) {
       // A reloaded page forgot its attempt: the live code of this phone and location shows again.
-      const live = current ? null : await this.live(input, now, tx);
+      const live = current ? null : await this.live(input, now);
       if (live) return this.resumed(live, pauseUntil);
       throw new AppException(
         ErrorCode.PHONE_CODE_TOO_EARLY,
@@ -70,12 +71,12 @@ export class PhoneCodeReservationService {
         { resendAt: pauseUntil.toISOString() },
       );
     }
-    const platform = await this.countPlatform(input, now, tx);
+    const platform = await this.countPlatform(input, now);
     if (platform === null)
       return current && this.staysOpen(current, input.purpose, now)
-        ? this.keepCode(current, input.purpose, now, tx)
-        : this.unavailable(input, PhoneVerificationReason.LIMIT, now, tx);
-    return this.newCode(input, current, platform + 1, now, tx);
+        ? this.keepCode(current, input.purpose, now)
+        : this.unavailable(input, PhoneVerificationReason.LIMIT, now);
+    return this.newCode(input, current, platform + 1, now);
   }
 
   /** Without SMS a booking still goes as a request; «Мои записи» opens only by a code that works. */
@@ -98,8 +99,8 @@ export class PhoneCodeReservationService {
     current: PhoneVerification | null,
     platformCount: number,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<ReservedPhoneCode> {
+    requireTransaction();
     const id = current?.id ?? randomUUID();
     const code = this.codes.generate();
     const resendAt = new Date(now.getTime() + RESEND_PAUSE_MS);
@@ -111,12 +112,12 @@ export class PhoneCodeReservationService {
       // The second SMS of one verification opens the way without the code.
       requestAllowedAt: current ? this.requestFrom(purpose, resendAt) : null,
     };
-    await tx.phoneVerification.upsert({
+    await this.db.phoneVerification.upsert({
       where: { id },
       create: { id, phone, locationId, ...data },
       update: data,
     });
-    const sms = await tx.phoneCodeSms.create({
+    const sms = await this.db.phoneCodeSms.create({
       data: { verificationId: id, phone, locationId, ip, purpose },
     });
     return {
@@ -134,10 +135,9 @@ export class PhoneCodeReservationService {
   private async current(
     { verificationId, phone, locationId }: StartPhoneVerification,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<PhoneVerification | null> {
     if (!verificationId) return null;
-    return tx.phoneVerification.findFirst({
+    return this.db.phoneVerification.findFirst({
       where: {
         id: verificationId,
         phone,
@@ -149,12 +149,8 @@ export class PhoneCodeReservationService {
   }
 
   /** The end of the pause after the last SMS to the phone, or null when a new SMS may go. */
-  private async pauseUntil(
-    phone: string,
-    now: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<Date | null> {
-    const last = await tx.phoneCodeSms.findFirst({
+  private async pauseUntil(phone: string, now: Date): Promise<Date | null> {
+    const last = await this.db.phoneCodeSms.findFirst({
       where: { ...COUNTED, phone },
       orderBy: { createdAt: 'desc' },
     });
@@ -167,9 +163,8 @@ export class PhoneCodeReservationService {
   private async live(
     { phone, locationId }: StartPhoneVerification,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<PhoneVerification | null> {
-    return tx.phoneVerification.findFirst({
+    return this.db.phoneVerification.findFirst({
       where: {
         phone,
         locationId,
@@ -199,12 +194,11 @@ export class PhoneCodeReservationService {
   private async countPlatform(
     { phone, ip, locationId, purpose }: StartPhoneVerification,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<number | null> {
     const hour = { gt: new Date(now.getTime() - HOUR_MS) };
     const day = { gt: new Date(now.getTime() - DAY_MS) };
     const count = (where: Prisma.PhoneCodeSmsWhereInput) =>
-      tx.phoneCodeSms.count({ where: { ...COUNTED, ...where } });
+      this.db.phoneCodeSms.count({ where: { ...COUNTED, ...where } });
     const platform = await count({ createdAt: day });
     const free =
       platform <
@@ -224,10 +218,10 @@ export class PhoneCodeReservationService {
     current: PhoneVerification,
     purpose: PhoneCodePurpose,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<ReservedPhoneCode> {
+    requireTransaction();
     const requestAllowedAt = this.requestFrom(purpose, now);
-    await tx.phoneVerification.update({
+    await this.db.phoneVerification.update({
       where: { id: current.id },
       data: { requestAllowedAt },
     });
@@ -246,10 +240,10 @@ export class PhoneCodeReservationService {
     { phone, locationId, purpose }: StartPhoneVerification,
     reason: PhoneVerificationReason,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<ReservedPhoneCode> {
+    requireTransaction();
     const requestAllowedAt = this.requestFrom(purpose, now);
-    const { id } = await tx.phoneVerification.create({
+    const { id } = await this.db.phoneVerification.create({
       data: {
         phone,
         locationId,

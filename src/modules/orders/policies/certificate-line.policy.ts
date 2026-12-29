@@ -9,9 +9,10 @@ import { FixedPriceLinePolicy } from '../interfaces/fixed-price-line-policy.inte
  * Gift certificates of a sale (docs/loyalty-stage1-api.md, section 3): the line costs its
  * nominal; each issues an ACTIVE certificate, not linked to the sale client.
  */
-export class CertificateLinePolicy
-  implements FixedPriceLinePolicy<OrderCertificateItemDto, CertificateSaleTerms>
-{
+export class CertificateLinePolicy implements FixedPriceLinePolicy<
+  OrderCertificateItemDto,
+  CertificateSaleTerms
+> {
   readonly type = OrderItemType.CERTIFICATE;
 
   constructor(private readonly loyalty: LoyaltyFacade) {}
@@ -20,13 +21,11 @@ export class CertificateLinePolicy
   resolveTerms(
     locationId: string,
     item: OrderCertificateItemDto,
-    tx?: Prisma.TransactionClient,
   ): Promise<CertificateSaleTerms> {
     return this.loyalty.resolveTemplateForSale(
       locationId,
       item.templateId,
       item.amount,
-      tx,
     );
   }
 
@@ -42,11 +41,8 @@ export class CertificateLinePolicy
     return terms.amount;
   }
 
-  async issue(
-    tx: Prisma.TransactionClient,
-    line: FixedPriceLineIssue<CertificateSaleTerms>,
-  ): Promise<void> {
-    await this.loyalty.issueCertificate(tx, {
+  async issue(line: FixedPriceLineIssue<CertificateSaleTerms>): Promise<void> {
+    await this.loyalty.issueCertificate({
       brandId: line.location.brandId,
       terms: line.terms,
       currency: line.order.currency,

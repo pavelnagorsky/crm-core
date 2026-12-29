@@ -1,5 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AbonementFreeze, BrandCounterKind, Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -51,8 +53,6 @@ import { clientLinkEntry } from '../rules/loyalty-ledger.rules.js';
 import { soldAccount } from '../rules/loyalty-sale.rules.js';
 import { LoyaltyJournalService } from './loyalty-journal.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /** Day "YYYY-MM-DD" of a date column. */
 const day = (date: Date): string => TimeUtils.dateOnlyStr(date);
 
@@ -67,6 +67,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
   constructor(
     private readonly counters: BrandCounterService,
     private readonly journal: LoyaltyJournalService,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -75,12 +76,17 @@ export class AbonementLedgerService implements AccountLedgerPart {
    * with ON_SALE, START on the sale day in the location zone. ON_FIRST_VISIT gets its start
    * deadline: the sale day + startWithinDays - 1.
    */
-  async issue(tx: Tx, input: IssueAbonementInput): Promise<LoyaltyAccountWithLocations> {
+  async issue(
+    input: IssueAbonementInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    requireTransaction();
     const { terms } = input;
-    const visits = terms.counters.reduce((sum, counter) => sum + counter.visits, 0);
+    const visits = terms.counters.reduce(
+      (sum, counter) => sum + counter.visits,
+      0,
+    );
     const plan = planAbonementIssue(terms.price, visits);
     const serialNumber = await this.counters.next(
-      tx,
       input.brandId,
       BrandCounterKind.ABONEMENT,
     );
@@ -93,7 +99,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
       !onSale && terms.startWithinDays
         ? TimeUtils.addDaysStr(saleDay, terms.startWithinDays - 1)
         : null;
-    const account = await tx.loyaltyAccount.create({
+    const account = await this.db.loyaltyAccount.create({
       data: {
         brandId: input.brandId,
         type: LoyaltyAccountType.ABONEMENT,
@@ -119,7 +125,9 @@ export class AbonementLedgerService implements AccountLedgerPart {
             counterMode: terms.counterMode,
             price: terms.price,
             startMode: terms.startMode,
-            startDeadline: startDeadline ? TimeUtils.dateOnly(startDeadline) : null,
+            startDeadline: startDeadline
+              ? TimeUtils.dateOnly(startDeadline)
+              : null,
             validFrom: onSale ? TimeUtils.dateOnly(saleDay) : null,
             validityValue: terms.validityValue,
             validityUnit: terms.validityUnit,
@@ -146,7 +154,11 @@ export class AbonementLedgerService implements AccountLedgerPart {
     const zero = new Prisma.Decimal(0);
     const lines: EntryLine[] = [
       ...plan.entries,
-      { ...clientLinkEntry(plan.balance), clientId: input.clientId, value: zero },
+      {
+        ...clientLinkEntry(plan.balance),
+        clientId: input.clientId,
+        value: zero,
+      },
     ];
     if (onSale)
       lines.push({
@@ -156,7 +168,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
         value: zero,
         validUntilTo: account.validUntil,
       });
-    await this.journal.writeEntries(tx, account, lines, {
+    await this.journal.writeEntries(account, lines, {
       occurredAt: input.issuedAt,
       actor: input.actor,
       locationId: input.soldLocationId,
@@ -169,13 +181,13 @@ export class AbonementLedgerService implements AccountLedgerPart {
    * START of the term of an ACTIVE abonement that has not started: validFrom is `startDay`, the
    * last day follows from the term snapshot. Nothing changes when the term already started.
    */
-  async start(tx: Tx, input: StartAbonementInput): Promise<LoyaltyAccountChange> {
-    const account = await this.lockAbonement(tx, input.accountId);
-    const details = await this.details(tx, account.id);
+  async start(input: StartAbonementInput): Promise<LoyaltyAccountChange> {
+    const account = await this.lockAbonement(input.accountId);
+    const details = await this.details(account.id);
     if (details.validFrom) return { account, changed: false };
-    const state = await this.state(tx, account);
+    const state = await this.state(account);
     return {
-      account: await this.writeStart(tx, account, state, details, input.startDay, {
+      account: await this.writeStart(account, state, details, input.startDay, {
         occurredAt: input.occurredAt,
         actor: input.actor,
       }),
@@ -188,11 +200,13 @@ export class AbonementLedgerService implements AccountLedgerPart {
    * that is left on the last visit of the account). The first visit of an abonement that has
    * not started starts its term on the visit day (START in the same transaction).
    */
-  async recordVisit(tx: Tx, input: AbonementVisitInput): Promise<AbonementVisitResult> {
-    let account: LoyaltyAccountWithLocations = await this.lockAbonement(tx, input.accountId);
-    const state = await this.state(tx, account);
+  async recordVisit(input: AbonementVisitInput): Promise<AbonementVisitResult> {
+    let account: LoyaltyAccountWithLocations = await this.lockAbonement(
+      input.accountId,
+    );
+    const state = await this.state(account);
     const plan = planAbonementVisit(state, input.counterId, input.visitPrice);
-    const details = await this.details(tx, account.id);
+    const details = await this.details(account.id);
     const meta: LoyaltyEntryMeta = {
       occurredAt: input.occurredAt,
       actor: input.actor,
@@ -202,15 +216,16 @@ export class AbonementLedgerService implements AccountLedgerPart {
     const started = !details.validFrom;
     if (started)
       account = await this.writeStart(
-        tx,
         account,
         state,
         details,
         certificateToday(input.occurredAt, soldAccount(account).timezone),
         meta,
       );
-    await this.writeLines(tx, account, plan, meta, { bookingItemId: input.bookingItemId });
-    return { account: await this.save(tx, account.id, state, plan, {}), started };
+    await this.writeLines(account, plan, meta, {
+      bookingItemId: input.bookingItemId,
+    });
+    return { account: await this.save(account.id, state, plan, {}), started };
   }
 
   /**
@@ -219,11 +234,10 @@ export class AbonementLedgerService implements AccountLedgerPart {
    * VOID). Nothing changes when the item has no visit written off (net of reversals).
    */
   async reverseVisit(
-    tx: Tx,
     input: AbonementVisitReversalInput,
   ): Promise<LoyaltyAccountChange> {
-    const account = await this.lockAbonement(tx, input.accountId);
-    const lines = await tx.loyaltyEntry.findMany({
+    const account = await this.lockAbonement(input.accountId);
+    const lines = await this.db.loyaltyEntry.findMany({
       where: {
         accountId: account.id,
         bookingItemId: input.bookingItemId,
@@ -238,7 +252,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
     );
     const visit = lines.find((line) => line.kind === LoyaltyEntryKind.VISIT);
     if (net <= 0 || !visit?.counterId) return { account, changed: false };
-    const state = await this.state(tx, account);
+    const state = await this.state(account);
     const plan = planAbonementVisitReversal(
       state,
       visit.counterId,
@@ -246,7 +260,6 @@ export class AbonementLedgerService implements AccountLedgerPart {
       isPastValidityAt(account, input.occurredAt),
     );
     await this.writeLines(
-      tx,
       account,
       plan,
       {
@@ -257,7 +270,10 @@ export class AbonementLedgerService implements AccountLedgerPart {
       },
       { bookingItemId: input.bookingItemId },
     );
-    return { account: await this.save(tx, account.id, state, plan, {}), changed: true };
+    return {
+      account: await this.save(account.id, state, plan, {}),
+      changed: true,
+    };
   }
 
   /**
@@ -265,26 +281,40 @@ export class AbonementLedgerService implements AccountLedgerPart {
    * counterId, 400). More than the free visits (balance - reserved) - 409
    * ABONEMENT_NOT_ENOUGH_VISITS `{ free }`.
    */
-  async writeOff(tx: Tx, input: AbonementWriteOffInput): Promise<LoyaltyAccountWithLocations> {
-    const account = await this.lockAbonement(tx, input.accountId);
-    const state = await this.state(tx, account);
-    const details = await this.details(tx, account.id);
+  async writeOff(
+    input: AbonementWriteOffInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    const account = await this.lockAbonement(input.accountId);
+    const state = await this.state(account);
+    const details = await this.details(account.id);
     const counterId =
       input.counterId ??
-      (details.counterMode === AbonementCounterMode.SHARED ? state.counters[0]?.id : undefined);
+      (details.counterMode === AbonementCounterMode.SHARED
+        ? state.counters[0]?.id
+        : undefined);
     if (!counterId)
-      throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, [
-        { field: 'counterId', error: 'counterId is required for a per-service abonement' },
-      ]);
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        HttpStatus.BAD_REQUEST,
+        [
+          {
+            field: 'counterId',
+            error: 'counterId is required for a per-service abonement',
+          },
+        ],
+      );
     const counter = state.counters.find((row) => row.id === counterId);
     const free = counter ? counter.balance - Math.max(0, input.reserved) : 0;
     if (counter && input.visits > free)
-      throw new AppException(ErrorCode.ABONEMENT_NOT_ENOUGH_VISITS, HttpStatus.CONFLICT, {
-        free: Math.max(0, free),
-      });
+      throw new AppException(
+        ErrorCode.ABONEMENT_NOT_ENOUGH_VISITS,
+        HttpStatus.CONFLICT,
+        {
+          free: Math.max(0, free),
+        },
+      );
     const plan = planAbonementWriteOff(state, counterId, input.visits);
     await this.writeLines(
-      tx,
       account,
       plan,
       {
@@ -295,12 +325,15 @@ export class AbonementLedgerService implements AccountLedgerPart {
       },
       { idempotencyKey: input.idempotencyKey },
     );
-    return this.save(tx, account.id, state, plan, {});
+    return this.save(account.id, state, plan, {});
   }
 
   /** A manual write-off with this request key was already written to the abonement. */
-  async writeOffDone(tx: Tx, accountId: string, idempotencyKey: string): Promise<boolean> {
-    const entry = await tx.loyaltyEntry.findUnique({
+  async writeOffDone(
+    accountId: string,
+    idempotencyKey: string,
+  ): Promise<boolean> {
+    const entry = await this.db.loyaltyEntry.findUnique({
       where: { accountId_idempotencyKey: { accountId, idempotencyKey } },
       select: { id: true },
     });
@@ -308,23 +341,27 @@ export class AbonementLedgerService implements AccountLedgerPart {
   }
 
   /** The freezes of the abonement as they stand (an early end shortens one), earliest first. */
-  async freezePeriods(tx: Tx, accountId: string): Promise<AbonementFreezePeriod[]> {
-    const rows = await tx.abonementFreeze.findMany({
+  async freezePeriods(accountId: string): Promise<AbonementFreezePeriod[]> {
+    const rows = await this.db.abonementFreeze.findMany({
       where: { accountId },
       orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
       select: { startDate: true, endDate: true },
     });
-    return rows.map((row) => ({ startDate: day(row.startDate), endDate: day(row.endDate) }));
+    return rows.map((row) => ({
+      startDate: day(row.startDate),
+      endDate: day(row.endDate),
+    }));
   }
 
   /**
    * A freeze from `startDate` to `endDate` (days of the account zone): checks of
    * `assertCanFreeze`, the freeze row, FREEZE moving the last day later by its days.
    */
-  async freeze(tx: Tx, input: FreezeAbonementInput): Promise<AbonementFreezeResult> {
-    const account = await this.lockAbonement(tx, input.accountId);
-    const details = await this.details(tx, account.id);
-    const freezes = await tx.abonementFreeze.findMany({
+  async freeze(input: FreezeAbonementInput): Promise<AbonementFreezeResult> {
+    requireTransaction();
+    const account = await this.lockAbonement(input.accountId);
+    const details = await this.details(account.id);
+    const freezes = await this.db.abonementFreeze.findMany({
       where: { accountId: account.id },
       orderBy: { startDate: 'asc' },
     });
@@ -346,7 +383,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
       input.endDate,
       certificateToday(input.occurredAt, soldAccount(account).timezone),
     );
-    const freeze = await tx.abonementFreeze.create({
+    const freeze = await this.db.abonementFreeze.create({
       data: {
         accountId: account.id,
         startDate: TimeUtils.dateOnly(input.startDate),
@@ -357,7 +394,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
         createdByName: input.actor.name,
       },
     });
-    const updated = await this.shiftValidity(tx, account, freeze, days, {
+    const updated = await this.shiftValidity(account, freeze, days, {
       occurredAt: input.occurredAt,
       actor: input.actor,
       reason: input.reason,
@@ -370,27 +407,43 @@ export class AbonementLedgerService implements AccountLedgerPart {
    * the days not used, with a FREEZE line of the negative shift. Bookings released by the freeze
    * do not come back. The same end changes nothing.
    */
-  async endFreeze(tx: Tx, input: EndAbonementFreezeInput): Promise<AbonementFreezeResult> {
-    const account = await this.lockAbonement(tx, input.accountId);
-    const current = await tx.abonementFreeze.findFirst({
+  async endFreeze(
+    input: EndAbonementFreezeInput,
+  ): Promise<AbonementFreezeResult> {
+    requireTransaction();
+    const account = await this.lockAbonement(input.accountId);
+    const current = await this.db.abonementFreeze.findFirst({
       where: { id: input.freezeId, accountId: account.id },
     });
     if (!current)
-      throw new AppException(ErrorCode.ABONEMENT_NOT_FOUND, HttpStatus.NOT_FOUND, {
-        freezeId: input.freezeId,
-      });
+      throw new AppException(
+        ErrorCode.ABONEMENT_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+        {
+          freezeId: input.freezeId,
+        },
+      );
     if (account.status !== LoyaltyAccountStatus.ACTIVE)
       throw new AppException(ErrorCode.ABONEMENT_CLOSED, HttpStatus.CONFLICT);
     const plan = planFreezeEnd(
-      { startDate: day(current.startDate), endDate: day(current.endDate), days: current.days },
+      {
+        startDate: day(current.startDate),
+        endDate: day(current.endDate),
+        days: current.days,
+      },
       input.endDate,
     );
-    if (plan.shiftDays === 0) return { account, freeze: current, changed: false };
-    const freeze = await tx.abonementFreeze.update({
+    if (plan.shiftDays === 0)
+      return { account, freeze: current, changed: false };
+    const freeze = await this.db.abonementFreeze.update({
       where: { id: current.id },
-      data: { endDate: TimeUtils.dateOnly(plan.endDate), days: plan.days, endedEarlyAt: new Date() },
+      data: {
+        endDate: TimeUtils.dateOnly(plan.endDate),
+        days: plan.days,
+        endedEarlyAt: new Date(),
+      },
     });
-    const updated = await this.shiftValidity(tx, account, freeze, plan.shiftDays, {
+    const updated = await this.shiftValidity(account, freeze, plan.shiftDays, {
       occurredAt: input.occurredAt,
       actor: input.actor,
     });
@@ -401,50 +454,50 @@ export class AbonementLedgerService implements AccountLedgerPart {
 
   /** Burns per counter only the visits not held by bookings; stays ACTIVE while any are held. */
   async expire(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     meta: LoyaltyEntryMeta,
     reserved: ReadonlyMap<string, number>,
   ): Promise<LoyaltyAccountChange> {
-    const state = await this.state(tx, account);
+    const state = await this.state(account);
     const plan = planAbonementExpire(state, reserved);
     if (!plan) return { account, changed: false };
-    await this.writeLines(tx, account, plan, meta);
-    return { account: await this.save(tx, account.id, state, plan, {}), changed: true };
+    await this.writeLines(account, plan, meta);
+    return {
+      account: await this.save(account.id, state, plan, {}),
+      changed: true,
+    };
   }
 
   /** EXTEND; an EXPIRED abonement gets back per counter the visits that burnt since its last extension. */
   async extend(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     validUntil: Date,
     meta: LoyaltyEntryMeta,
   ): Promise<LoyaltyAccountWithLocations> {
-    const state = await this.state(tx, account);
+    const state = await this.state(account);
     const burnt =
       account.status === LoyaltyAccountStatus.EXPIRED
-        ? await this.burntVisitsSinceLastExtend(tx, account.id)
+        ? await this.burntVisitsSinceLastExtend(account.id)
         : [];
     const plan = planAbonementExtend(state, burnt);
-    await this.writeLines(tx, account, plan, meta, {
+    await this.writeLines(account, plan, meta, {
       validUntilFrom: account.validUntil,
       validUntilTo: validUntil,
     });
-    return this.save(tx, account.id, state, plan, { validUntil });
+    return this.save(account.id, state, plan, { validUntil });
   }
 
   /** VOID per counter, the money left on the last line with the refund; null when already VOIDED. */
   async void(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     meta: LoyaltyEntryMeta,
     refundAmount: Prisma.Decimal | null,
   ): Promise<LoyaltyAccountWithLocations | null> {
-    const state = await this.state(tx, account);
+    const state = await this.state(account);
     const plan = planAbonementVoid(state);
     if (!plan) return null;
-    await this.writeLines(tx, account, plan, meta, {}, refundAmount);
-    return this.save(tx, account.id, state, plan, {
+    await this.writeLines(account, plan, meta, {}, refundAmount);
+    return this.save(account.id, state, plan, {
       voidedAt: new Date(),
       voidReason: meta.reason ?? null,
     });
@@ -455,21 +508,22 @@ export class AbonementLedgerService implements AccountLedgerPart {
    * client changes nothing.
    */
   async changeClient(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     clientId: string | null,
     meta: LoyaltyEntryMeta,
   ): Promise<LoyaltyAccountChange> {
     if (!clientId)
-      throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, [
-        { field: 'clientId', error: 'an abonement always has its client' },
-      ]);
-    const state = await this.state(tx, account);
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        HttpStatus.BAD_REQUEST,
+        [{ field: 'clientId', error: 'an abonement always has its client' }],
+      );
+    const state = await this.state(account);
     const plan = planAbonementMark(state, LoyaltyEntryKind.CLIENT_LINKED);
     if (account.clientId === clientId) return { account, changed: false };
-    await this.writeLines(tx, account, plan, meta, { clientId });
+    await this.writeLines(account, plan, meta, { clientId });
     return {
-      account: await this.save(tx, account.id, state, plan, {
+      account: await this.save(account.id, state, plan, {
         clientId,
         clientLinkedAt: new Date(),
       }),
@@ -479,30 +533,39 @@ export class AbonementLedgerService implements AccountLedgerPart {
 
   // ─── Internals ─────────────────────────────────────────────────────────────
 
-  private lockAbonement(tx: Tx, accountId: string): Promise<LoyaltyAccountWithLocations> {
-    return this.journal.lock(tx, ABONEMENT_POLICY, accountId);
+  private lockAbonement(
+    accountId: string,
+  ): Promise<LoyaltyAccountWithLocations> {
+    return this.journal.lock(ABONEMENT_POLICY, accountId);
   }
 
-  private async details(tx: Tx, accountId: string) {
-    const details = await tx.abonementDetails.findUnique({ where: { accountId } });
+  private async details(accountId: string) {
+    const details = await this.db.abonementDetails.findUnique({
+      where: { accountId },
+    });
     if (!details)
-      throw new AppException(ErrorCode.ABONEMENT_NOT_FOUND, HttpStatus.NOT_FOUND, {
-        accountId,
-      });
+      throw new AppException(
+        ErrorCode.ABONEMENT_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+        {
+          accountId,
+        },
+      );
     return details;
   }
 
   /** Counters and the money left of a locked abonement. */
-  private async state(
-    tx: Tx,
-    account: { id: string; status: LoyaltyAccountStatus; balance: Prisma.Decimal },
-  ): Promise<AbonementLedgerState> {
-    const counters = await tx.abonementCounter.findMany({
+  private async state(account: {
+    id: string;
+    status: LoyaltyAccountStatus;
+    balance: Prisma.Decimal;
+  }): Promise<AbonementLedgerState> {
+    const counters = await this.db.abonementCounter.findMany({
       where: { accountId: account.id },
       orderBy: { sortOrder: 'asc' },
       select: { id: true, balance: true, visitPrice: true },
     });
-    const { valueLeft } = await this.details(tx, account.id);
+    const { valueLeft } = await this.details(account.id);
     return {
       status: account.status,
       balance: account.balance,
@@ -513,58 +576,59 @@ export class AbonementLedgerService implements AccountLedgerPart {
 
   /** START on `startDay`: validFrom, validUntil from the term snapshot, the START line. */
   private async writeStart(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     state: AbonementLedgerState,
     details: { validityValue: number; validityUnit: ValidityUnit },
     startDay: string,
     meta: LoyaltyEntryMeta,
   ): Promise<LoyaltyAccountWithLocations> {
+    requireTransaction();
     const plan = planAbonementMark(state, LoyaltyEntryKind.START);
     const validUntil = TimeUtils.dateOnly(
       validUntilFrom(startDay, details.validityValue, details.validityUnit),
     );
-    await this.writeLines(tx, account, plan, meta, {
+    await this.writeLines(account, plan, meta, {
       validUntilFrom: account.validUntil,
       validUntilTo: validUntil,
     });
-    await tx.abonementDetails.update({
+    await this.db.abonementDetails.update({
       where: { accountId: account.id },
       data: { validFrom: TimeUtils.dateOnly(startDay) },
     });
-    return this.save(tx, account.id, state, plan, { validUntil });
+    return this.save(account.id, state, plan, { validUntil });
   }
 
   /** FREEZE moving the last day by `days` (negative after an early end). */
   private async shiftValidity(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     freeze: AbonementFreeze,
     days: number,
     meta: LoyaltyEntryMeta,
   ): Promise<LoyaltyAccountWithLocations> {
     if (!account.validUntil)
-      throw new AppException(ErrorCode.ABONEMENT_NOT_STARTED, HttpStatus.CONFLICT);
-    const state = await this.state(tx, account);
+      throw new AppException(
+        ErrorCode.ABONEMENT_NOT_STARTED,
+        HttpStatus.CONFLICT,
+      );
+    const state = await this.state(account);
     const plan = planAbonementMark(state, LoyaltyEntryKind.FREEZE);
     const validUntil = TimeUtils.dateOnly(
       TimeUtils.addDaysStr(day(account.validUntil), days),
     );
-    await this.writeLines(tx, account, plan, meta, {
+    await this.writeLines(account, plan, meta, {
       freezeId: freeze.id,
       validUntilFrom: account.validUntil,
       validUntilTo: validUntil,
     });
-    return this.save(tx, account.id, state, plan, { validUntil });
+    return this.save(account.id, state, plan, { validUntil });
   }
 
   /** Visits and money EXPIRE lines wrote off per counter since the last EXTEND, positive. */
   private async burntVisitsSinceLastExtend(
-    tx: Tx,
     accountId: string,
   ): Promise<AbonementBurntVisits[]> {
-    const since = await this.journal.lastExtendAt(tx, accountId);
-    const lines = await tx.loyaltyEntry.findMany({
+    const since = await this.journal.lastExtendAt(accountId);
+    const lines = await this.db.loyaltyEntry.findMany({
       where: {
         accountId,
         kind: LoyaltyEntryKind.EXPIRE,
@@ -589,7 +653,6 @@ export class AbonementLedgerService implements AccountLedgerPart {
 
   /** Plan lines with their counter and money; `refundAmount` goes on the last line. */
   private writeLines(
-    tx: Tx,
     account: { id: string; issuedAt: Date | null },
     plan: AbonementLedgerPlan,
     meta: LoyaltyEntryMeta,
@@ -597,7 +660,6 @@ export class AbonementLedgerService implements AccountLedgerPart {
     refundAmount: Prisma.Decimal | null = null,
   ): Promise<void> {
     return this.journal.writeEntries(
-      tx,
       account,
       plan.entries.map((entry, index) => ({
         ...extra,
@@ -610,24 +672,26 @@ export class AbonementLedgerService implements AccountLedgerPart {
 
   /** The account, the money left and every counter whose balance the plan changed. */
   private async save(
-    tx: Tx,
     accountId: string,
     before: AbonementLedgerState,
     plan: AbonementLedgerPlan,
     data: Prisma.LoyaltyAccountUncheckedUpdateInput,
   ): Promise<LoyaltyAccountWithLocations> {
-    const previous = new Map(before.counters.map((row) => [row.id, row.balance]));
+    requireTransaction();
+    const previous = new Map(
+      before.counters.map((row) => [row.id, row.balance]),
+    );
     for (const counter of plan.counters)
       if (previous.get(counter.id) !== counter.balance)
-        await tx.abonementCounter.update({
+        await this.db.abonementCounter.update({
           where: { id: counter.id },
           data: { balance: counter.balance },
         });
     if (!before.value.equals(plan.value))
-      await tx.abonementDetails.update({
+      await this.db.abonementDetails.update({
         where: { accountId },
         data: { valueLeft: plan.value },
       });
-    return this.journal.saveState(tx, accountId, plan, data);
+    return this.journal.saveState(accountId, plan, data);
   }
 }

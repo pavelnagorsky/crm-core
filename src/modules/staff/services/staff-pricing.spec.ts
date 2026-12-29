@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { StaffService } from './staff.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -36,13 +37,13 @@ function setup(options: { level?: { id: string; isDefault: boolean } | null }) {
   };
   const invalidate = vi.fn().mockResolvedValue(undefined);
   const service = new StaffService(
-    { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } as never,
+    testDb({ $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) }),
     { publish: vi.fn() } as never,
     {} as never,
     {} as never,
     {} as never,
     { invalidate } as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
   vi.spyOn(service, 'findWithServiceCountInLocation').mockResolvedValue(
     old as never,

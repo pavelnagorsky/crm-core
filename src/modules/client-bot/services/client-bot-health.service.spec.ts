@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { ManagedTokenStatus } from '../enums/managed-token-status.enum.js';
 import { ClientBotTroubled } from '../events/client-bot.events.js';
 import { ClientBotHealth } from './client-bot-health.service.js';
@@ -20,7 +25,7 @@ describe('ClientBotHealth', () => {
   const setup = { send: vi.fn() };
   const publisher = { publish: vi.fn() };
   const health = new ClientBotHealth(
-    db as never,
+    testDb(db),
     {
       open: () => 'old',
       seal: (token: string) => `sealed:${token}`,
@@ -43,19 +48,21 @@ describe('ClientBotHealth', () => {
       where: { id: 'bot' },
       data: { tokenCipher: 'sealed:new', brokenAt: null, errorCode: null },
     });
-    expect(setup.send).toHaveBeenCalledWith(
-      { botId: 'bot', task: 'setup' },
-      undefined,
-    );
+    expect(setup.send).toHaveBeenCalledWith({ botId: 'bot', task: 'setup' });
     expect(publisher.publish).not.toHaveBeenCalled();
   });
 
   it('asks for the webhook in the transaction of the caller', async () => {
     const tx = { clientBot: { update: vi.fn() } };
-    await health.saveToken('bot', 'new', {}, tx as never);
+    let sentIn: unknown;
+    setup.send.mockImplementation(async () => {
+      sentIn = activeTransaction()?.client;
+    });
+    await inTransaction(tx, () => health.saveToken('bot', 'new', {}));
     expect(tx.clientBot.update).toHaveBeenCalledOnce();
     expect(clientBot.update).not.toHaveBeenCalled();
-    expect(setup.send).toHaveBeenCalledWith(expect.anything(), tx);
+    expect(setup.send).toHaveBeenCalledWith({ botId: 'bot', task: 'setup' });
+    expect(sentIn).toBe(tx);
   });
 
   it.each([
@@ -65,7 +72,6 @@ describe('ClientBotHealth', () => {
     managed.current.mockResolvedValue(answer);
     expect(await health.renewToken(bot)).toBe(false);
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
       ClientBotTroubled,
       expect.objectContaining({
         brandId: 'brand',

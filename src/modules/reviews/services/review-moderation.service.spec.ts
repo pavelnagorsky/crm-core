@@ -1,6 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { Prisma, ReviewStatus } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -69,7 +69,7 @@ function setup(existing: typeof stored | null = stored) {
   };
   const events = { publish: vi.fn() };
   const service = new ReviewModerationService(
-    db as unknown as DatabaseService,
+    testDb(db),
     aggregates as unknown as ReviewAggregatesService,
     events as never,
     visits as unknown as BookingVisitsService,
@@ -208,7 +208,7 @@ describe('ReviewModerationService visits', () => {
   it('keeps the visit out of the audit snapshots', async () => {
     const { events, service } = setup();
     await service.saveReply('loc', 'review', 'Спасибо!', actor);
-    const payload = events.publish.mock.calls[0][2].audit;
+    const payload = events.publish.mock.calls[0][1].audit;
     expect(JSON.stringify(payload)).not.toContain('Окрашивание');
   });
 });
@@ -358,7 +358,6 @@ describe('ReviewModerationService.setVisibility', () => {
     expect(data.hiddenAt).toBeInstanceOf(Date);
     expect(aggregates.invalidateLocation).toHaveBeenCalledWith('loc');
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'review.visibility-changed' }),
       expect.objectContaining({
         locationId: 'loc',
@@ -433,7 +432,6 @@ describe('ReviewModerationService replies', () => {
     });
     expect(review.repliedAt).toBeInstanceOf(Date);
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'review.replied' }),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -503,7 +501,6 @@ describe('ReviewModerationService replies', () => {
       repliedByName: null,
     });
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'review.reply-deleted' }),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -545,7 +542,6 @@ describe('ReviewModerationService.delete', () => {
     expect(db.review.delete).toHaveBeenCalledWith({ where: { id: 'review' } });
     expect(aggregates.invalidateLocation).toHaveBeenCalledWith('loc');
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'review.deleted' }),
       expect.objectContaining({
         locationId: 'loc',

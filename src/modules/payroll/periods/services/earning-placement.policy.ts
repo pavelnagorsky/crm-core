@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { EarningPlacement } from '../../earnings/interfaces/earning-placement.interface.js';
 import { CoveringPayrollPeriod } from '../interfaces/covering-payroll-period.interface.js';
@@ -16,18 +17,19 @@ import { LOCKED_PAYROLL_STATUSES } from '../utils/locked-period.js';
  */
 @Injectable()
 export class EarningPlacementPolicy {
+  constructor(private readonly db: DatabaseService) {}
+
   async place(
-    tx: Prisma.TransactionClient,
     locationId: string,
     timezone: string,
     originalOn: Date,
     changedAt: Date,
   ): Promise<EarningPlacement> {
-    if (!(await this.closedOn(tx, locationId, originalOn)))
+    if (!(await this.closedOn(locationId, originalOn)))
       return { earnedOn: originalOn, correctsEarnedOn: null };
     let day = TimeUtils.zonedDateStr(changedAt, timezone);
     for (;;) {
-      const closed = await this.closedOn(tx, locationId, TimeUtils.dateOnly(day));
+      const closed = await this.closedOn(locationId, TimeUtils.dateOnly(day));
       if (!closed) break;
       day = TimeUtils.addDaysStr(TimeUtils.dateOnlyStr(closed.endDate), 1);
     }
@@ -36,18 +38,19 @@ export class EarningPlacementPolicy {
 
   /** The closed period covering the day, or null; every period covering it is held FOR SHARE. */
   private async closedOn(
-    tx: Prisma.TransactionClient,
     locationId: string,
     day: Date,
   ): Promise<CoveringPayrollPeriod | null> {
+    requireTransaction();
     const date = TimeUtils.dateOnlyStr(day);
-    const periods = await tx.$queryRaw<CoveringPayrollPeriod[]>`
+    const periods = await this.db.$queryRaw<CoveringPayrollPeriod[]>`
       SELECT "status", "endDate" FROM "PayrollPeriod"
       WHERE "locationId" = ${locationId} AND "startDate" <= ${date}::date AND "endDate" >= ${date}::date
       FOR SHARE`;
     return (
-      periods.find((period) => LOCKED_PAYROLL_STATUSES.includes(period.status)) ??
-      null
+      periods.find((period) =>
+        LOCKED_PAYROLL_STATUSES.includes(period.status),
+      ) ?? null
     );
   }
 }

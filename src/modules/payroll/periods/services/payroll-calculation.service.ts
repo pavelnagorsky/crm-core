@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { PayrollPeriodStatus, Prisma, StaffEarning } from '@prisma/client';
+import { PayrollPeriodStatus, StaffEarning } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -30,21 +31,18 @@ export class PayrollCalculationService {
   /** `inTransaction` runs in the transaction of the calculation, for the journal entry. */
   async calculate(
     period: PayrollPeriodWithResults,
-    inTransaction?: (
-      tx: Prisma.TransactionClient,
-      updated: PayrollPeriodWithResults,
-    ) => Promise<void>,
+    inTransaction?: (updated: PayrollPeriodWithResults) => Promise<void>,
   ): Promise<PayrollPeriodWithResults> {
     const context = await this.prepare(period);
     return this.db.$transaction(
-      async (tx) => {
-        await this.locks.lockUnchangedPeriod(period, tx);
-        await this.clearDraft(period, tx);
-        await this.materializeHourly(context, tx);
-        await this.materializeSalary(context, tx);
-        const unpaid = await this.unpaid(period, tx);
-        await this.createResults(context, unpaid, tx);
-        const updated = await tx.payrollPeriod.update({
+      async () => {
+        await this.locks.lockUnchangedPeriod(period);
+        await this.clearDraft(period);
+        await this.materializeHourly(context);
+        await this.materializeSalary(context);
+        const unpaid = await this.unpaid(period);
+        await this.createResults(context, unpaid);
+        const updated = await this.db.payrollPeriod.update({
           where: { id: period.id },
           data: {
             status: PayrollPeriodStatus.CALCULATED,
@@ -52,7 +50,7 @@ export class PayrollCalculationService {
           },
           include: { results: { orderBy: { staffName: 'asc' } } },
         });
-        await inTransaction?.(tx, updated);
+        await inTransaction?.(updated);
         return updated;
       },
       { timeout: 30_000 },
@@ -96,24 +94,20 @@ export class PayrollCalculationService {
     };
   }
 
-  private async clearDraft(
-    period: PayrollPeriodWithResults,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await this.earnings.detachPeriodEarnings(period.id, tx);
+  private async clearDraft(period: PayrollPeriodWithResults): Promise<void> {
+    requireTransaction();
+    await this.earnings.detachPeriodEarnings(period.id);
     await this.earnings.deleteDraftPeriodComponents(
       period.locationId,
       period.id,
       period.startDate,
       period.endDate,
-      tx,
     );
-    await tx.payrollResult.deleteMany({ where: { periodId: period.id } });
+    await this.db.payrollResult.deleteMany({ where: { periodId: period.id } });
   }
 
   private async materializeHourly(
     context: PayrollCalculationContext,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
     for (const shift of context.shifts) {
       const plan = this.compute.planOnDate(
@@ -125,19 +119,15 @@ export class PayrollCalculationService {
         context.period.currency,
         shift,
         plan ?? null,
-        tx,
       );
     }
   }
 
   private async materializeSalary(
     context: PayrollCalculationContext,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
     const { period } = context;
-    const unpaidByStaff = this.compute.groupByStaff(
-      await this.unpaid(period, tx),
-    );
+    const unpaidByStaff = this.compute.groupByStaff(await this.unpaid(period));
     for (const [staffId, staffPlans] of context.plansByStaff) {
       const salaryPlans = staffPlans.filter(
         (plan) => plan.fixedSalaryAmount !== null,
@@ -153,33 +143,25 @@ export class PayrollCalculationService {
         ),
       );
       if (amount.lte(0)) continue;
-      await this.earnings.materializeSalary(
-        {
-          locationId: period.locationId,
-          staffId,
-          periodId: period.id,
-          earnedOn: period.endDate,
-          currency: period.currency,
-          amount,
-          rateAmount: proration.lastSalary,
-          quantity: MoneyUtils.decimal(proration.daysCovered),
-          planId: proration.planId,
-        },
-        tx,
-      );
+      await this.earnings.materializeSalary({
+        locationId: period.locationId,
+        staffId,
+        periodId: period.id,
+        earnedOn: period.endDate,
+        currency: period.currency,
+        amount,
+        rateAmount: proration.lastSalary,
+        quantity: MoneyUtils.decimal(proration.daysCovered),
+        planId: proration.planId,
+      });
     }
   }
 
   private async unpaid(
     period: PayrollPeriodWithResults,
-    tx: Prisma.TransactionClient,
   ): Promise<StaffEarning[]> {
     return this.compute.matchingCurrency(
-      await this.earnings.listUnpaidThrough(
-        period.locationId,
-        period.endDate,
-        tx,
-      ),
+      await this.earnings.listUnpaidThrough(period.locationId, period.endDate),
       period.currency,
     );
   }
@@ -187,13 +169,13 @@ export class PayrollCalculationService {
   private async createResults(
     context: PayrollCalculationContext,
     unpaid: StaffEarning[],
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
+    requireTransaction();
     const { period } = context;
     for (const [staffId, rows] of this.compute.groupByStaff(unpaid)) {
       const member = context.staffById.get(staffId);
       if (!member || rows.length === 0) continue;
-      const result = await tx.payrollResult.create({
+      const result = await this.db.payrollResult.create({
         data: {
           periodId: period.id,
           locationId: period.locationId,
@@ -212,7 +194,6 @@ export class PayrollCalculationService {
       await this.earnings.attachToResult(
         rows.map((row) => row.id),
         result.id,
-        tx,
       );
     }
   }

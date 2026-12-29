@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { TelegramConnectStatus } from '../src/modules/telegram/enums/telegram-connect-status.enum.js';
 import { TelegramCabinetLinks } from '../src/modules/telegram/services/telegram-cabinet-links.service.js';
 import { TelegramConnectService } from '../src/modules/telegram/services/telegram-connect.service.js';
@@ -31,12 +32,13 @@ describe.skipIf(!url)('connecting a Telegram on PostgreSQL', () => {
     },
     frontend: { domain: 'https://klendo.test' },
   });
+  const database = testDb(db);
   const service = new TelegramConnectService(
-    db as never,
+    database,
     new TelegramSettings(config),
     {
-      findById: (id: string, tx: Prisma.TransactionClient) =>
-        tx.user.findUniqueOrThrow({ where: { id } }),
+      findById: (id: string) =>
+        database.user.findUniqueOrThrow({ where: { id } }),
     } as never,
     { userAccess: async () => null } as never,
     { enqueue } as never,

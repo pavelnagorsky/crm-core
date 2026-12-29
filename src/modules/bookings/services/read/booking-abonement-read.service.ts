@@ -3,8 +3,6 @@ import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { BookingAbonementItems } from '../../interfaces/booking-abonement-items.interface.js';
 
-type Db = Prisma.TransactionClient;
-
 /** Read models of bookings for abonements. Read-only. */
 @Injectable()
 export class BookingAbonementReadService {
@@ -13,9 +11,8 @@ export class BookingAbonementReadService {
   /** The booking (deleted ones too) and its items in order; null when gone. */
   async findWithItems(
     bookingId: string,
-    db: Db = this.db,
   ): Promise<BookingAbonementItems | null> {
-    const booking = await db.booking.findUnique({
+    const booking = await this.db.booking.findUnique({
       where: { id: bookingId },
       select: {
         id: true,

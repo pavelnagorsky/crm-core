@@ -16,12 +16,9 @@ export class PaymentsAggregatesService {
    * Money of active records whose `occurredAt` is in the range: net by method, plus the
    * refunds already subtracted from it. Uses the `Payment(locationId, occurredAt)` index.
    */
-  async moneyTotals(
-    range: PaymentMoneyRange,
-    client: Prisma.TransactionClient = this.db,
-  ): Promise<PaymentMoneyTotals> {
+  async moneyTotals(range: PaymentMoneyRange): Promise<PaymentMoneyTotals> {
     // occurredAt is a naive UTC timestamp: compare it with the bounds as timestamps.
-    const rows = await client.$queryRaw<
+    const rows = await this.db.$queryRaw<
       Array<{ type: PaymentType; method: PaymentMethod; amount: string }>
     >(Prisma.sql`
       SELECT p."type" AS type,

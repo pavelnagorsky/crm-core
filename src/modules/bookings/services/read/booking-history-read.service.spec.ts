@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { ServiceCatalogKind } from '../../../services/enums/service-catalog-kind.enum.js';
 import { ClientBookingSummaryResponseDto } from '../../dto/client-booking-summary-response.dto.js';
 import { StaffPopularServicesDto } from '../../dto/staff-popular-services.dto.js';
@@ -59,7 +60,7 @@ function setup() {
       .mockResolvedValue(new Map([['bundle-1', 'Стрижка и укладка']])),
   };
   const service = new BookingHistoryReadService(
-    db as never,
+    testDb(db),
     locations as never,
     clients as never,
     catalog as never,

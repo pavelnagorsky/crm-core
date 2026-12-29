@@ -6,6 +6,10 @@ import {
   SubscriptionPaymentProvider,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
@@ -41,7 +45,7 @@ describe('PaymentConfirmationService', () => {
   beforeEach(() => {
     m = paymentMocks();
     service = new PaymentConfirmationService(
-      m.db as never,
+      testDb(m.db),
       m.payments,
       m.subscriptions as never,
       m.events as never,
@@ -64,7 +68,6 @@ describe('PaymentConfirmationService', () => {
           billingPeriod: pendingPayment().billingPeriod,
           paidAt,
         },
-        m.tx,
         now,
         undefined,
       );
@@ -99,7 +102,6 @@ describe('PaymentConfirmationService', () => {
         expect.objectContaining({ status: SubscriptionPaymentStatus.PAID }),
         APPLIED_PROJECTION,
         admin,
-        m.tx,
         undefined,
       );
       expect(result.applied).toBe(true);
@@ -133,7 +135,9 @@ describe('PaymentConfirmationService', () => {
         plan: requested,
       });
       m.subscriptions.withLock.mockImplementation((_brandId, work) =>
-        work(paidSubscription({ planId: now_.id, plan: now_ }), m.tx),
+        inTransaction(m.tx, () =>
+          work(paidSubscription({ planId: now_.id, plan: now_ })),
+        ),
       );
       await expect(
         service.confirm('pay-1', input(), now),
@@ -246,9 +250,8 @@ describe('PaymentConfirmationService', () => {
           SubscriptionEventType.PAYMENT_MISMATCH,
           admin,
           expect.objectContaining({ paymentId: 'pay-1' }),
-          m.db,
         );
-        expect(m.db.$transaction).not.toHaveBeenCalled();
+        expect(m.subscriptions.withLock).not.toHaveBeenCalled();
         expect(error).toHaveBeenCalledTimes(1);
         error.mockRestore();
       },

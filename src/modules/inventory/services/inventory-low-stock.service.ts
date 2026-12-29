@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InventoryBalance, Prisma, ProductStatus } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
 import { QuantityUtils } from '../../../shared/quantity/quantity.utils.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
@@ -17,7 +18,10 @@ export type InventoryStockBefore = ReadonlyMap<string, Prisma.Decimal>;
  */
 @Injectable()
 export class InventoryLowStockService {
-  constructor(private readonly publisher: DomainEventPublisher) {}
+  constructor(
+    private readonly publisher: DomainEventPublisher,
+    private readonly db: DatabaseService,
+  ) {}
 
   stockBefore(
     balances: ReadonlyMap<string, InventoryBalance>,
@@ -32,7 +36,6 @@ export class InventoryLowStockService {
    * active products that fell to or below their minimum.
    */
   async announceDrops(
-    tx: Prisma.TransactionClient,
     before: InventoryStockBefore,
     balances: ReadonlyMap<string, InventoryBalance>,
   ): Promise<void> {
@@ -41,7 +44,7 @@ export class InventoryLowStockService {
       return was !== undefined && balance.quantityOnHand.lt(was);
     });
     if (!fallen.length) return;
-    const rows = await tx.productLocation.findMany({
+    const rows = await this.db.productLocation.findMany({
       where: {
         id: { in: fallen.map((balance) => balance.productLocationId) },
         trackInventory: true,
@@ -71,7 +74,7 @@ export class InventoryLowStockService {
       byLocation.set(row.locationId, products);
     }
     for (const [locationId, products] of byLocation)
-      await this.publisher.publish(tx, StockFell, {
+      await this.publisher.publish(StockFell, {
         locationId,
         actor: SYSTEM_ACTOR,
         data: {

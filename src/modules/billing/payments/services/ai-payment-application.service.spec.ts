@@ -3,6 +3,10 @@ import {
   BillingPeriod,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { AiAddonMonth } from '../../interfaces/ai-addon-month.interface.js';
@@ -30,24 +34,26 @@ function setup(months: AiAddonMonth[] = []) {
     requests as never,
     { record: vi.fn() } as never,
     { publish } as never,
+    testDb(),
   );
   const apply = (bought: Partial<AiPaymentTerms>) =>
-    service.apply(
-      terms.subscription,
-      {
-        terms: {
-          kind: AiAddonPaymentKind.PERIOD,
-          dialogs: 500,
-          billingPeriod: BillingPeriod.MONTH,
-          monthIds: [],
-          paidAt: NOW,
-          ...bought,
+    inTransaction(tx, () =>
+      service.apply(
+        terms.subscription,
+        {
+          terms: {
+            kind: AiAddonPaymentKind.PERIOD,
+            dialogs: 500,
+            billingPeriod: BillingPeriod.MONTH,
+            monthIds: [],
+            paidAt: NOW,
+            ...bought,
+          },
+          persist,
         },
-        persist,
-      },
-      admin,
-      tx as never,
-      NOW,
+        admin,
+        NOW,
+      ),
     );
   return { apply, tx, requests, publish, persist };
 }
@@ -70,7 +76,7 @@ describe('AiPaymentApplicationService', () => {
     expect(requests.cancelPending.mock.calls[0][1]).toBe(
       SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
     );
-    expect(publish.mock.calls[0][2].data.purpose).toBe(
+    expect(publish.mock.calls[0][1].data.purpose).toBe(
       SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
     );
   });

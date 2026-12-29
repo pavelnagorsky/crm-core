@@ -6,6 +6,10 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../src/modules/audit/enums/audit-entity.enum.js';
 import { ClientAcquisitionReadService } from '../src/modules/bookings/aggregates/services/client-acquisition-read.service.js';
@@ -80,15 +84,15 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
           ? (run: (client: Prisma.TransactionClient) => unknown) => run(tx)
           : (target as unknown as Record<PropertyKey, unknown>)[key],
     }) as never;
-    const publisher = new DomainEventPublisher({} as never);
+    const publisher = new DomainEventPublisher({} as never, testDb(db));
     const subscriber = new ClientAcquisitionSubscriber(
-      inTx,
+      testDb(inTx),
       new ClientsService(
-        inTx,
+        testDb(inTx),
         publisher,
-        new ClientAcquisitionReadService(inTx),
+        new ClientAcquisitionReadService(testDb(inTx)),
       ),
-      new ClientAcquisitionReadService(inTx),
+      new ClientAcquisitionReadService(testDb(inTx)),
     );
     const bus = new DomainEventTestBus(tx, [subscriber]);
     const brand = await tx.brand.create({
@@ -121,18 +125,20 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
       bookingId: string,
       data: Record<string, unknown> = {},
     ) =>
-      publisher.publish(tx, type, {
-        brandId: brand.id,
-        locationId: location.id,
-        actor,
-        subject: { type: AuditEntity.BOOKING, id: bookingId },
-        data: {
-          bookingId,
-          status: BookingStatus.CONFIRMED,
-          after: { ...before, servicesTotal: '0.00' },
-          ...data,
-        },
-      });
+      inTransaction(tx, () =>
+        publisher.publish(type, {
+          brandId: brand.id,
+          locationId: location.id,
+          actor,
+          subject: { type: AuditEntity.BOOKING, id: bookingId },
+          data: {
+            bookingId,
+            status: BookingStatus.CONFIRMED,
+            after: { ...before, servicesTotal: '0.00' },
+            ...data,
+          },
+        }),
+      );
     /** A booking created as the create path does it: the row and `booking.created`. */
     const booking = async (
       clientId: string,

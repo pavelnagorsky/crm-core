@@ -1,4 +1,8 @@
 import { InventoryDocumentType, Prisma, ProductUnit } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { InventoryDocumentItemCalculator } from '../calculators/inventory-document-item.calculator.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
@@ -28,25 +32,27 @@ describe('documents created posted write their poster (W1)', () => {
       new InventoryValuationCalculator(),
       { publish: vi.fn() } as never,
       counters as never,
+      testDb(),
     );
 
-    await service.post(
-      'location-1',
-      [
-        {
-          id: 'product-1',
-          productLocationId: 'pl-1',
-          name: 'Шампунь',
-          sku: null,
-          unit: ProductUnit.PIECE,
-          quantity: '3',
-          unitCost: '2.00',
-        },
-      ],
-      'Импорт',
-      actor,
-      new Date(),
-      tx as never,
+    await inTransaction(tx, () =>
+      service.post(
+        'location-1',
+        [
+          {
+            id: 'product-1',
+            productLocationId: 'pl-1',
+            name: 'Шампунь',
+            sku: null,
+            unit: ProductUnit.PIECE,
+            quantity: '3',
+            unitCost: '2.00',
+          },
+        ],
+        'Импорт',
+        actor,
+        new Date(),
+      ),
     );
 
     expect(created[0]).toMatchObject({
@@ -70,33 +76,38 @@ describe('documents created posted write their poster (W1)', () => {
       },
     };
     const service = new InventoryShortfallReceiptService(
-      new InventoryDocumentMovementService(new InventoryValuationCalculator()),
+      new InventoryDocumentMovementService(
+        new InventoryValuationCalculator(),
+        testDb(),
+      ),
       { lastPurchaseUnitCosts: vi.fn().mockResolvedValue(new Map()) } as never,
       { publish: publisher.publish } as never,
       counters as never,
+      testDb(),
     );
 
-    await service.receive(
-      tx as never,
-      'location-1',
-      [
-        {
-          balance: {
-            id: 'b-1',
-            productLocationId: 'pl-1',
-            quantityOnHand: new Prisma.Decimal(2),
-            averageUnitCost: new Prisma.Decimal(3),
-            stockValue: new Prisma.Decimal(6),
-          } as never,
-          productId: 'product-1',
-          productName: 'Шампунь',
-          productSku: null,
-          productUnit: ProductUnit.PIECE,
-          quantity: new Prisma.Decimal(1),
-        },
-      ],
-      new Date(),
-      actor,
+    await inTransaction(tx, () =>
+      service.receive(
+        'location-1',
+        [
+          {
+            balance: {
+              id: 'b-1',
+              productLocationId: 'pl-1',
+              quantityOnHand: new Prisma.Decimal(2),
+              averageUnitCost: new Prisma.Decimal(3),
+              stockValue: new Prisma.Decimal(6),
+            } as never,
+            productId: 'product-1',
+            productName: 'Шампунь',
+            productSku: null,
+            productUnit: ProductUnit.PIECE,
+            quantity: new Prisma.Decimal(1),
+          },
+        ],
+        new Date(),
+        actor,
+      ),
     );
 
     expect(tx.inventoryDocument.create.mock.calls[0][0].data).toMatchObject({

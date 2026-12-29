@@ -1,10 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  BookingStatus,
-  ClientBotChat,
-  Prisma,
-  SmsMessageKind,
-} from '@prisma/client';
+import { BookingStatus, ClientBotChat, SmsMessageKind } from '@prisma/client';
 import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
 import { smsEventSetting } from '../constants/sms-event-settings.constants.js';
 import { ClientNoticeChannel } from '../enums/client-notice-channel.enum.js';
@@ -44,27 +39,25 @@ export class BookingMessengerService {
 
   /** Under the lock of the booking. The caller delivers `messageId` after its transaction. */
   async queueEvent(
-    tx: Prisma.TransactionClient,
     booking: SmsBooking,
     kind: BookingEventSmsKind,
     cause: NoticeCause,
     now = new Date(),
   ): Promise<ToldNotice> {
     const known = cause.known ?? null;
-    const target = await this.telegram(booking, kind, known, now, tx);
+    const target = await this.telegram(booking, kind, known, now);
     if (!target) {
-      const isQueued = await this.sms.queueEvent(tx, booking, kind);
+      const isQueued = await this.sms.queueEvent(booking, kind);
       return {
         channel: isQueued ? ClientNoticeChannel.SMS : null,
         messageId: null,
       };
     }
-    return this.toBot(tx, booking, target, cause, now);
+    return this.toBot(booking, target, cause, now);
   }
 
   /** A cancelled visit is back. Only the bot tells it: there is no such SMS, and no switch either. */
   async queueRestored(
-    tx: Prisma.TransactionClient,
     booking: SmsBooking,
     cause: NoticeCause,
     now = new Date(),
@@ -72,22 +65,21 @@ export class BookingMessengerService {
     const kind = BookingMessageKind.RESTORED;
     const chat =
       isStillTrue(booking, VISIT_MESSAGE_RULES[kind].statuses, now) &&
-      (await this.chats.ofBooking(booking, tx));
+      (await this.chats.ofBooking(booking));
     return chat
-      ? this.toBot(tx, booking, { chat, kind }, cause, now)
+      ? this.toBot(booking, { chat, kind }, cause, now)
       : { channel: null, messageId: null };
   }
 
   private async toBot(
-    tx: Prisma.TransactionClient,
     booking: SmsBooking,
     target: { chat: ClientBotChat; kind: VisitMessageKind },
     cause: NoticeCause,
     now: Date,
   ): Promise<ToldNotice> {
     // An SMS still waiting for the morning tells an older state.
-    await this.smsMessages.deleteWaitingEvents(booking.id, tx);
-    const { timezone } = await this.locations.profile(booking.locationId, tx);
+    await this.smsMessages.deleteWaitingEvents(booking.id);
+    const { timezone } = await this.locations.profile(booking.locationId);
     const messageId = await this.bot.queue(
       {
         chatId: target.chat.id,
@@ -98,7 +90,6 @@ export class BookingMessengerService {
         silent: isNight(now, timezone),
         expiresAt: booking.startAt,
       },
-      tx,
       now,
     );
     return { channel: ClientNoticeChannel.TELEGRAM, messageId };
@@ -110,11 +101,10 @@ export class BookingMessengerService {
     kind: BookingEventSmsKind,
     known: KnownBooking | null,
     at: Date,
-    tx?: Prisma.TransactionClient,
   ): Promise<ClientNoticeChannel | null> {
-    if (await this.telegram(booking, kind, known, at, tx))
+    if (await this.telegram(booking, kind, known, at))
       return ClientNoticeChannel.TELEGRAM;
-    return (await this.sms.canQueue(booking, kind, at, tx))
+    return (await this.sms.canQueue(booking, kind, at))
       ? ClientNoticeChannel.SMS
       : null;
   }
@@ -124,13 +114,12 @@ export class BookingMessengerService {
     event: BookingEventSmsKind,
     known: KnownBooking | null,
     now: Date,
-    tx?: Prisma.TransactionClient,
   ): Promise<{ chat: ClientBotChat; kind: VisitMessageKind } | null> {
     const kind = visitMessageKind(event, booking.status, known?.status ?? null);
     if (!isStillTrue(booking, VISIT_MESSAGE_RULES[kind].statuses, now))
       return null;
-    if (!(await this.isOn(booking.locationId, event, known, tx))) return null;
-    const chat = await this.chats.ofBooking(booking, tx);
+    if (!(await this.isOn(booking.locationId, event, known))) return null;
+    const chat = await this.chats.ofBooking(booking);
     return chat && { chat, kind };
   }
 
@@ -139,7 +128,6 @@ export class BookingMessengerService {
     locationId: string,
     event: BookingEventSmsKind,
     known: KnownBooking | null,
-    tx?: Prisma.TransactionClient,
   ): Promise<boolean> {
     const isAnswer =
       event === SmsMessageKind.REQUEST_CONFIRMED ||
@@ -149,6 +137,6 @@ export class BookingMessengerService {
     if (isAnswer) return true;
     const { telegram } = smsEventSetting(event);
     if (!telegram) return false;
-    return (await this.settings.get(locationId, tx))[telegram];
+    return (await this.settings.get(locationId))[telegram];
   }
 }

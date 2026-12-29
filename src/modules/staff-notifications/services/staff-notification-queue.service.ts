@@ -1,7 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
-import { fromPrisma, JobWithMetadata } from 'pg-boss';
+import { JobWithMetadata } from 'pg-boss';
 import { runsBackgroundWork } from '../../../config/app-role.config.js';
 import { IAppConfig } from '../../../config/interfaces/app-config.interface.js';
 import { ensureQueue } from '../../../shared/queue/ensure-queue.js';
@@ -84,13 +83,12 @@ export class StaffNotificationQueueService implements OnApplicationBootstrap {
     }
   }
 
-  /** Jobs exist only if `tx` commits. */
+  /** Inside a transaction the jobs exist only if it commits. */
   async send(
     jobs: { notificationId: string; startAfter: Date }[],
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
     if (!jobs.length) return;
-    await this.jobQueue.boss.insert(
+    await this.jobQueue.insert(
       STAFF_NOTIFICATION_QUEUE,
       jobs.map((job) => ({
         data: {
@@ -98,7 +96,6 @@ export class StaffNotificationQueueService implements OnApplicationBootstrap {
         } satisfies StaffNotificationJobData,
         startAfter: job.startAfter,
       })),
-      { db: fromPrisma(tx) },
     );
   }
 }

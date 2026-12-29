@@ -55,9 +55,8 @@ export class ClientBotHealth {
     botId: string,
     token: string,
     data: Prisma.ClientBotUpdateInput = {},
-    db: Prisma.TransactionClient = this.db,
   ): Promise<void> {
-    await db.clientBot.update({
+    await this.db.clientBot.update({
       where: { id: botId },
       data: {
         ...data,
@@ -66,10 +65,7 @@ export class ClientBotHealth {
         errorCode: null,
       },
     });
-    await this.setup.send(
-      { botId, task: 'setup' },
-      db === this.db ? undefined : db,
-    );
+    await this.setup.send({ botId, task: 'setup' });
   }
 
   async markWorking(botIds: string[], now = new Date()): Promise<void> {
@@ -86,17 +82,17 @@ export class ClientBotHealth {
     errorCode: string,
     now = new Date(),
   ): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      const { count } = await tx.clientBot.updateMany({
+    await this.db.$transaction(async () => {
+      const { count } = await this.db.clientBot.updateMany({
         where: { id: botId, brokenAt: null, status: { not: 'REPLACED' } },
         data: { brokenAt: now, checkedAt: now, errorCode },
       });
       if (!count) return;
-      const { brandId } = await tx.clientBot.findUniqueOrThrow({
+      const { brandId } = await this.db.clientBot.findUniqueOrThrow({
         where: { id: botId },
         select: { brandId: true },
       });
-      await this.publisher.publish(tx, ClientBotTroubled, {
+      await this.publisher.publish(ClientBotTroubled, {
         brandId,
         actor: SYSTEM_ACTOR,
         subject: { type: AuditEntity.CLIENT_BOT, id: botId },

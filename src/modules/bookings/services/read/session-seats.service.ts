@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { GroupSession, Prisma } from '@prisma/client';
+import { GroupSession } from '@prisma/client';
+import { isInTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
 import { GroupSessionOccupancyService } from '../../../group-sessions/services/read/group-session-occupancy.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
@@ -10,7 +11,7 @@ const NOBODY = { entries: 0, seats: 0 };
 
 /**
  * Seats of group sessions of one location (docs/companies-groups-tech.md, 6.2): two reads for any
- * number of sessions. Pass `tx` under the lock of the sessions.
+ * number of sessions.
  */
 @Injectable()
 export class SessionSeatsReader {
@@ -23,17 +24,16 @@ export class SessionSeatsReader {
 
   async read(
     sessions: readonly GroupSession[],
-    tx?: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<Map<string, SessionSeats>> {
     if (sessions.length === 0) return new Map();
     const ids = sessions.map((session) => session.id);
-    // In a transaction the cutoff is read in it: no second connection while rows are locked.
-    const { waitlistCutoffMinutes } = tx
-      ? await this.locations.bookingWindowIn(tx, sessions[0].locationId)
+    // A booking of a location closed meanwhile is still written: in a transaction the location is not checked again.
+    const { waitlistCutoffMinutes } = isInTransaction()
+      ? await this.locations.bookingWindowIn(sessions[0].locationId)
       : await this.locations.getBookingSettings(sessions[0].locationId);
-    const taken = await this.bookings.sessionSeats(ids, tx);
-    const waiting = await this.waitlists.waiting(ids, tx);
+    const taken = await this.bookings.sessionSeats(ids);
+    const waiting = await this.waitlists.waiting(ids);
     return new Map(
       sessions.map((session) => {
         const seats = taken.get(session.id)?.seats ?? 0;

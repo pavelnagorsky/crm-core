@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { ProductStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { createTestCache } from '../../../shared/cache/testing/create-test-cache.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ProductsService } from './products.service.js';
@@ -12,7 +13,7 @@ function setup() {
   };
   const locations = { getBookingSettings: vi.fn() };
   const service = new ProductsService(
-    db as never,
+    testDb(db),
     locations as unknown as LocationService,
     createTestCache(false),
   );

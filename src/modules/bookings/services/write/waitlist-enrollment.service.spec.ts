@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { GroupSessionStatus, GroupWaitlistStatus } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { WaitlistEnrollmentService } from './waitlist-enrollment.service.js';
@@ -27,7 +28,7 @@ function setup(line: { id: string; seats: number }[], free: number) {
       },
     ),
   };
-  const facade = new GroupWaitlistFacade({} as never, {} as never, {} as never);
+  const facade = new GroupWaitlistFacade(testDb(), {} as never, {} as never);
   const waitlists = {
     isOpen: facade.isOpen.bind(facade),
     first: vi.fn(async () => waiting[0] ?? null),
@@ -39,7 +40,7 @@ function setup(line: { id: string; seats: number }[], free: number) {
     }),
   };
   const service = new WaitlistEnrollmentService(
-    { $transaction: (run: (tx: unknown) => unknown) => run({}) } as never,
+    testDb({ $transaction: (run: (tx: unknown) => unknown) => run({}) }),
     commands as never,
     { lock: vi.fn(async () => session) } as never,
     {

@@ -5,6 +5,7 @@ import {
   SubscriptionEvent,
   SubscriptionEventType,
 } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { stableOrderBy } from '../../../../shared/database/pagination/stable-order-by.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
@@ -16,8 +17,6 @@ import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { SubscriptionEventEntry } from '../../interfaces/subscription-event-entry.interface.js';
 import { MONEY_EVENT_TYPES } from '../../rules/platform-money.rules.js';
 
-type Tx = Prisma.TransactionClient;
-
 /** Owns SubscriptionEvent: the audit trail of every subscription change. */
 @Injectable()
 export class SubscriptionEventService {
@@ -28,9 +27,9 @@ export class SubscriptionEventService {
     type: SubscriptionEventType,
     actor: BillingActor,
     payload: Record<string, unknown>,
-    tx: Tx,
   ): Promise<void> {
-    await tx.subscriptionEvent.create({
+    requireTransaction();
+    await this.db.subscriptionEvent.create({
       data: this.row(subscription, type, actor, payload),
     });
   }
@@ -40,10 +39,10 @@ export class SubscriptionEventService {
     entries: SubscriptionEventEntry[],
     type: SubscriptionEventType,
     actor: BillingActor,
-    tx: Tx,
   ): Promise<void> {
+    requireTransaction();
     if (!entries.length) return;
-    await tx.subscriptionEvent.createMany({
+    await this.db.subscriptionEvent.createMany({
       data: entries.map((e) =>
         this.row(e.subscription, type, actor, e.payload),
       ),

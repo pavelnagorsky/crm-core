@@ -4,7 +4,6 @@ import {
   PlatformRequest,
   PlatformRequestChannel,
   PlatformRequestKind,
-  Prisma,
   User,
 } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
@@ -63,8 +62,8 @@ export class RequestIntakeService {
     const author = userId
       ? await this.people.byUser(userId)
       : await this.people.byConfirmedContact({ email, phone: null });
-    return this.db.$transaction(async (tx) => {
-      const request = await tx.platformRequest.create({
+    return this.db.$transaction(async () => {
+      const request = await this.db.platformRequest.create({
         data: {
           channel: PlatformRequestChannel.QUESTION,
           ...author,
@@ -75,8 +74,8 @@ export class RequestIntakeService {
         },
       });
       if (userId && fileIds.length) {
-        await this.privateFiles.attach(fileIds, userId, tx);
-        await tx.platformRequestAttachment.createMany({
+        await this.privateFiles.attach(fileIds, userId);
+        await this.db.platformRequestAttachment.createMany({
           data: fileIds.map((privateFileId, position) => ({
             requestId: request.id,
             privateFileId,
@@ -84,17 +83,14 @@ export class RequestIntakeService {
           })),
         });
       }
-      await this.notifyQuestion(
-        {
-          requestId: request.id,
-          email,
-          userName: accountName(user),
-          message: dto.message,
-          attachmentCount: fileIds.length,
-          adminLink: this.adminLink(request),
-        },
-        tx,
-      );
+      await this.notifyQuestion({
+        requestId: request.id,
+        email,
+        userName: accountName(user),
+        message: dto.message,
+        attachmentCount: fileIds.length,
+        adminLink: this.adminLink(request),
+      });
       return request.id;
     });
   }
@@ -111,8 +107,8 @@ export class RequestIntakeService {
         HttpStatus.BAD_REQUEST,
       );
     const author = await this.people.byConfirmedContact(contacts);
-    return this.db.$transaction(async (tx) => {
-      const request = await tx.platformRequest.create({
+    return this.db.$transaction(async () => {
+      const request = await this.db.platformRequest.create({
         data: {
           channel: PlatformRequestChannel.SITE_FORM,
           kind: dto.kind ?? PlatformRequestKind.DEMO,
@@ -125,52 +121,39 @@ export class RequestIntakeService {
           waitingSince: now,
         },
       });
-      await this.notifySiteRequest(
-        {
-          requestId: request.id,
-          variant: request.kind!,
-          name: dto.name,
-          company: request.company,
-          phone: request.phone,
-          email: request.email,
-          message: request.message,
-          adminLink: this.adminLink(request),
-        },
-        tx,
-      );
+      await this.notifySiteRequest({
+        requestId: request.id,
+        variant: request.kind!,
+        name: dto.name,
+        company: request.company,
+        phone: request.phone,
+        email: request.email,
+        message: request.message,
+        adminLink: this.adminLink(request),
+      });
       return request.id;
     });
   }
 
-  private async notifyQuestion(
-    data: SupportRequestEmailData,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
+  private async notifyQuestion(data: SupportRequestEmailData): Promise<void> {
     await this.notifications.enqueue(
       new SupportRequestReceivedNotification(data),
-      tx,
     );
     await this.notifications.enqueue(
       new SupportRequestForwardedNotification(
         this.mailboxes.supportEmail,
         data,
       ),
-      tx,
     );
   }
 
-  private async notifySiteRequest(
-    data: FeedbackEmailData,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
+  private async notifySiteRequest(data: FeedbackEmailData): Promise<void> {
     if (data.email)
       await this.notifications.enqueue(
         new FeedbackReceivedNotification(data.email, data),
-        tx,
       );
     await this.notifications.enqueue(
       new FeedbackForwardedNotification(this.mailboxes.salesEmail, data),
-      tx,
     );
   }
 

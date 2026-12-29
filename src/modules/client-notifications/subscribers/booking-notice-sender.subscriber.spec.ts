@@ -5,6 +5,7 @@ import {
   SmsMessageKind,
   StaffKind,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { ClientNoticeChannel } from '../enums/client-notice-channel.enum.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
@@ -91,7 +92,7 @@ function setup({
   };
   const bot = { deliver: vi.fn() };
   const sender = new BookingNoticeSender(
-    store.db as never,
+    testDb(store.db),
     store.inbox as never,
     { findForNotice: vi.fn().mockResolvedValue(booking) } as never,
     store.notices,
@@ -119,7 +120,6 @@ describe('BookingNoticeSender', () => {
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueCreated).toHaveBeenCalledOnce();
     expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       SmsMessageKind.STAFF_CREATED,
       expect.objectContaining({ eventId: expect.any(String) }),
@@ -140,13 +140,11 @@ describe('BookingNoticeSender', () => {
     });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       'RESCHEDULED',
       { previousStartAt: FROM, previousServicesTotal: '45.00' },
     );
     expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       SmsMessageKind.STAFF_RESCHEDULED,
       expect.objectContaining({ eventId: expect.any(String) }),
@@ -164,7 +162,6 @@ describe('BookingNoticeSender', () => {
     });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       'CANCELLED',
       { cancellationReason: 'Мастер заболел' },
@@ -309,13 +306,11 @@ describe('BookingNoticeSender: a group session', () => {
     });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       'SESSION_CANCELLED',
       { cancellationReason: 'Тренер заболел' },
     );
     expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       SmsMessageKind.SESSION_CANCELLED,
       expect.objectContaining({ eventId: expect.any(String) }),
@@ -330,12 +325,10 @@ describe('BookingNoticeSender: a group session', () => {
     });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       'STAFF_CHANGED',
     );
     expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       SmsMessageKind.SESSION_STAFF_CHANGED,
       expect.objectContaining({ eventId: expect.any(String) }),
@@ -360,7 +353,6 @@ describe('BookingNoticeSender: a seat from the waitlist', () => {
     });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       SmsMessageKind.WAITLIST_ENROLLED,
       expect.objectContaining({ eventId: expect.any(String) }),
@@ -379,7 +371,6 @@ describe('BookingNoticeSender: a seat from the waitlist', () => {
     });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-      ctx.store.tx,
       expect.anything(),
       'WAITLIST_ENROLLED',
     );

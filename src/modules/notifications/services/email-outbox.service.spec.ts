@@ -1,15 +1,21 @@
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import {
   EmailAudience,
   EmailMessage,
   EmailSkipReason,
   EmailStatus,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { EmailOutboxService } from './email-outbox.service.js';
 
 const tx = {};
 const db = {
   $transaction: vi.fn(async (run: (t: object) => unknown) => run(tx)),
 };
+let loggedIn: unknown;
 const log = {
   create: vi.fn(),
   requeue: vi.fn(),
@@ -21,7 +27,7 @@ const delivery = {
 };
 const locations = { getBookingSettings: vi.fn() };
 const service = new EmailOutboxService(
-  db as never,
+  testDb(db),
   log as never,
   queue as never,
   delivery as never,
@@ -41,31 +47,34 @@ beforeEach(() => {
   vi.clearAllMocks();
   delivery.clientNotificationsEnabled = true;
   delivery.isMuted.mockReturnValue(false);
-  log.create.mockImplementation(async (input) => ({ id: 'm1', ...input }));
+  log.create.mockImplementation(async (input) => {
+    loggedIn = activeTransaction()?.client;
+    return { id: 'm1', ...input };
+  });
   locations.getBookingSettings.mockResolvedValue({ brandId: 'brand-1' });
 });
 
 describe('EmailOutboxService.enqueue', () => {
   it('logs and queues in one transaction, listed under the brand', async () => {
     await service.enqueue(content, meta);
-    const [input, writeTx] = log.create.mock.calls[0];
-    expect(writeTx).toBe(tx);
+    const [input] = log.create.mock.calls[0];
+    expect(loggedIn).toBe(tx);
     expect(input).toMatchObject({
       status: EmailStatus.QUEUED,
       reference: { locationId: 'l1', bookingId: 'b1', brandId: 'brand-1' },
       jobId: expect.any(String),
     });
-    expect(queue.send).toHaveBeenCalledWith(
-      [{ messageId: 'm1', jobId: input.jobId }],
-      tx,
-    );
+    expect(queue.send).toHaveBeenCalledWith([
+      { messageId: 'm1', jobId: input.jobId },
+    ]);
   });
 
   it('joins the caller transaction', async () => {
     const callerTx = {};
-    await service.enqueue(content, meta, callerTx as never);
+    await inTransaction(callerTx, () => service.enqueue(content, meta));
     expect(db.$transaction).not.toHaveBeenCalled();
-    expect(queue.send).toHaveBeenCalledWith(expect.any(Array), callerTx);
+    expect(queue.send).toHaveBeenCalledWith(expect.any(Array));
+    expect(loggedIn).toBe(callerTx);
   });
 
   it('logs a muted client email as skipped without a job', async () => {
@@ -105,11 +114,9 @@ describe('EmailOutboxService.retry', () => {
       'm1',
       expect.any(String),
       'admin-1',
-      tx,
     );
-    expect(queue.send).toHaveBeenCalledWith(
-      [{ messageId: 'm1', jobId: expect.any(String) }],
-      tx,
-    );
+    expect(queue.send).toHaveBeenCalledWith([
+      { messageId: 'm1', jobId: expect.any(String) },
+    ]);
   });
 });

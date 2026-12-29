@@ -1,5 +1,9 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { BusinessType } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { BrandService } from './brand.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -38,7 +42,7 @@ describe('BrandService first location', () => {
   };
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
   const service = new BrandService(
-    db as never,
+    testDb(db),
     events as never,
     bookingDeletionPolicy as never,
     access as never,
@@ -69,12 +73,11 @@ describe('BrandService first location', () => {
       data: { deletedAt: expect.any(Date) },
     });
     expect(db.brand.delete).not.toHaveBeenCalled();
-    expect(billing.cancelOpenPayments).toHaveBeenCalledWith('brand-1', db);
+    expect(billing.cancelOpenPayments).toHaveBeenCalledWith('brand-1');
     expect(
       bookingDeletionPolicy.assertBrandDeletionAllowed,
-    ).toHaveBeenCalledWith('brand-1', db);
+    ).toHaveBeenCalledWith('brand-1');
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'brand.deleted' }),
       expect.objectContaining({
         brandId: 'brand-1',
@@ -102,9 +105,11 @@ describe('BrandService first location', () => {
   });
 
   it('creates the first location with normalized locale, business type and owner access', async () => {
-    const brand = await service.create('user-1', dto, db as never, 'salon');
+    const brand = await inTransaction(db, () =>
+      service.create('user-1', dto, 'salon'),
+    );
     expect(events.publish).not.toHaveBeenCalled();
-    await service.publishCreated(db as never, brand, actor);
+    await inTransaction(db, () => service.publishCreated(brand, actor));
 
     expect(db.brand.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -121,22 +126,16 @@ describe('BrandService first location', () => {
         }),
       }),
     );
-    expect(access.assignInitialOwner).toHaveBeenCalledWith(
-      'brand-1',
-      'user-1',
-      db,
-    );
+    expect(access.assignInitialOwner).toHaveBeenCalledWith('brand-1', 'user-1');
     expect(billing.startSubscription).toHaveBeenCalledWith(
       'brand-1',
       'user-1',
       { countryCode: 'BY', timezone: 'Europe/Minsk' },
-      db,
     );
     expect(
       db.brand.create.mock.calls[0][0].data.locations.create,
     ).not.toHaveProperty('staff');
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'brand.created' }),
       expect.objectContaining({
         brandId: 'brand-1',
@@ -150,7 +149,6 @@ describe('BrandService first location', () => {
       }),
     );
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'location.created' }),
       expect.objectContaining({
         brandId: 'brand-1',
@@ -174,14 +172,15 @@ describe('BrandService first location', () => {
     'rejects an invalid first location before creating the brand: %j',
     async (overrides) => {
       await expect(
-        service.create(
-          'user-1',
-          {
-            ...dto,
-            location: { ...dto.location, ...overrides },
-          },
-          db as never,
-          'salon',
+        inTransaction(db, () =>
+          service.create(
+            'user-1',
+            {
+              ...dto,
+              location: { ...dto.location, ...overrides },
+            },
+            'salon',
+          ),
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
 
@@ -214,7 +213,6 @@ describe('BrandService first location', () => {
     });
     await service.update('brand-1', { logoFileId: 'logo-1' }, actor);
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'brand.updated' }),
       expect.objectContaining({
         actor,

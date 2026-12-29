@@ -6,6 +6,10 @@ import {
   SubscriptionPayment,
   SubscriptionPaymentProvider,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { ComplimentaryLength } from '../../interfaces/complimentary-length.type.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { CUSTOM_TERMS_RESET } from '../../constants/custom-terms-reset.js';
@@ -41,9 +45,10 @@ describe('SubscriptionPeriodService', () => {
     settings.read.mockResolvedValue({ ...BILLING_SETTINGS });
     plans.findAllCached.mockResolvedValue([START, PRO, NO_PRICES]);
     service = new SubscriptionPeriodService(
-      new SubscriptionEventService(clients.db as never),
+      new SubscriptionEventService(testDb(clients.db)),
       settings as never,
       plans as never,
+      testDb(),
     );
   });
 
@@ -57,24 +62,20 @@ describe('SubscriptionPeriodService', () => {
       now: Date,
       complimentary?: ComplimentaryLength,
     ) {
-      const projection = await service.project(
-        sub,
-        {
-          planId: paid.planId!,
-          billingPeriod: paid.billingPeriod!,
-          paidAt: paid.paidAt ?? now,
-        },
-        tx as never,
-        now,
-        complimentary,
+      const projection = await inTransaction(tx, () =>
+        service.project(
+          sub,
+          {
+            planId: paid.planId!,
+            billingPeriod: paid.billingPeriod!,
+            paidAt: paid.paidAt ?? now,
+          },
+          now,
+          complimentary,
+        ),
       );
-      await service.applyPayment(
-        sub,
-        paid,
-        projection,
-        actor,
-        tx as never,
-        complimentary,
+      await inTransaction(tx, () =>
+        service.applyPayment(sub, paid, projection, actor, complimentary),
       );
       return projection.period;
     }
@@ -287,7 +288,9 @@ describe('SubscriptionPeriodService', () => {
     it('extends the grace once per access cycle in PAST_DUE', async () => {
       const sub = subscription();
       await expect(
-        service.extendGraceForRequest(sub, actor, tx as never, pastDueAt),
+        inTransaction(tx, () =>
+          service.extendGraceForRequest(sub, actor, pastDueAt),
+        ),
       ).resolves.toBe(true);
       expect(tx.subscription.update).toHaveBeenCalledWith({
         where: { id: 'sub-1' },
@@ -303,11 +306,8 @@ describe('SubscriptionPeriodService', () => {
         graceExtendedFor: minsk('2026-12-01'),
       });
       await expect(
-        service.extendGraceForRequest(
-          extended,
-          actor,
-          tx as never,
-          minsk('2026-12-05'),
+        inTransaction(tx, () =>
+          service.extendGraceForRequest(extended, actor, minsk('2026-12-05')),
         ),
       ).resolves.toBe(false);
       expect(tx.subscription.update).toHaveBeenCalledTimes(1);
@@ -317,19 +317,13 @@ describe('SubscriptionPeriodService', () => {
       const trial = minsk('2026-11-20');
       const expired = minsk('2026-12-05');
       await expect(
-        service.extendGraceForRequest(
-          subscription(),
-          actor,
-          tx as never,
-          trial,
+        inTransaction(tx, () =>
+          service.extendGraceForRequest(subscription(), actor, trial),
         ),
       ).resolves.toBe(false);
       await expect(
-        service.extendGraceForRequest(
-          subscription(),
-          actor,
-          tx as never,
-          expired,
+        inTransaction(tx, () =>
+          service.extendGraceForRequest(subscription(), actor, expired),
         ),
       ).resolves.toBe(false);
       expect(tx.subscription.update).not.toHaveBeenCalled();
@@ -341,11 +335,8 @@ describe('SubscriptionPeriodService', () => {
         pendingRequestGraceDays: 0,
       });
       await expect(
-        service.extendGraceForRequest(
-          subscription(),
-          actor,
-          tx as never,
-          pastDueAt,
+        inTransaction(tx, () =>
+          service.extendGraceForRequest(subscription(), actor, pastDueAt),
         ),
       ).resolves.toBe(false);
     });

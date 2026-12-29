@@ -66,13 +66,12 @@ export class PaymentsFacade {
    * key: 409 PAYMENT_IDEMPOTENCY_CONFLICT.
    */
   async lockKeyForReplay(
-    tx: Prisma.TransactionClient,
     locationId: string,
     idempotencyKey: string,
     requestHash: string,
   ): Promise<PaymentOperationWithPayments | null> {
-    await this.ledger.lockKey(tx, locationId, idempotencyKey);
-    return this.ledger.findReplay(tx, locationId, idempotencyKey, requestHash);
+    await this.ledger.lockKey(locationId, idempotencyKey);
+    return this.ledger.findReplay(locationId, idempotencyKey, requestHash);
   }
 
   /**
@@ -81,21 +80,19 @@ export class PaymentsFacade {
    * PAYMENT_IDEMPOTENCY_CONFLICT).
    */
   async lockUnusedKey(
-    tx: Prisma.TransactionClient,
     locationId: string,
     idempotencyKey: string,
   ): Promise<void> {
-    await this.ledger.lockKey(tx, locationId, idempotencyKey);
-    await this.ledger.assertKeyUnused(tx, locationId, idempotencyKey);
+    await this.ledger.lockKey(locationId, idempotencyKey);
+    await this.ledger.assertKeyUnused(locationId, idempotencyKey);
   }
 
   findOperation(
-    tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
     operationId: string,
   ): Promise<PaymentOperationWithPayments | null> {
-    return this.ledger.findOperation(tx, locationId, orderId, operationId);
+    return this.ledger.findOperation(locationId, orderId, operationId);
   }
 
   /**
@@ -104,27 +101,20 @@ export class PaymentsFacade {
    * a payment without them), which rolls the caller's whole write back. Refunds, voids and
    * undos stay allowed: they fix money already on record.
    */
-  async record(
-    tx: Prisma.TransactionClient,
-    command: PaymentCommand,
-  ): Promise<PaymentChange> {
+  async record(command: PaymentCommand): Promise<PaymentChange> {
     const tracking = await this.locations.getPaymentTracking(
       command.locationId,
-      tx,
     );
     assertPaymentAllowedByTracking(tracking, command.request);
-    const { brandId } = await this.locations.findById(command.locationId, tx);
-    const change = await this.ledger.record(tx, command, { brandId });
-    await this.publishChange(tx, change, command.actor, command.bookingId);
+    const { brandId } = await this.locations.findById(command.locationId);
+    const change = await this.ledger.record(command, { brandId });
+    await this.publishChange(change, command.actor, command.bookingId);
     return change;
   }
 
-  async refund(
-    tx: Prisma.TransactionClient,
-    command: RefundCommand,
-  ): Promise<PaymentChange> {
-    const change = await this.ledger.refund(tx, command);
-    await this.publishChange(tx, change, command.actor, command.bookingId);
+  async refund(command: RefundCommand): Promise<PaymentChange> {
+    const change = await this.ledger.refund(command);
+    await this.publishChange(change, command.actor, command.bookingId);
     return change;
   }
 
@@ -133,77 +123,63 @@ export class PaymentsFacade {
    * refund): only the part marks cover is recorded, the rest goes back unmarked. Null when no
    * mark covers any of it.
    */
-  async refundMarked(
-    tx: Prisma.TransactionClient,
-    command: RefundCommand,
-  ): Promise<PaymentChange | null> {
-    const change = await this.ledger.refundMarked(tx, command);
+  async refundMarked(command: RefundCommand): Promise<PaymentChange | null> {
+    const change = await this.ledger.refundMarked(command);
     if (change)
-      await this.publishChange(tx, change, command.actor, command.bookingId);
+      await this.publishChange(change, command.actor, command.bookingId);
     return change;
   }
 
   async void(
-    tx: Prisma.TransactionClient,
     command: VoidPaymentCommand,
     currency: string,
   ): Promise<PaymentChange | null> {
-    const change = await this.ledger.void(tx, command, currency);
+    const change = await this.ledger.void(command, currency);
     if (change)
-      await this.publishChange(tx, change, command.actor, command.bookingId);
+      await this.publishChange(change, command.actor, command.bookingId);
     return change;
   }
 
   /** Undo of a first payment by its author within minutes. Null when nothing is active. */
   async undo(
-    tx: Prisma.TransactionClient,
     command: UndoPaymentCommand,
     currency: string,
   ): Promise<PaymentChange | null> {
-    const change = await this.ledger.undo(tx, command, currency);
+    const change = await this.ledger.undo(command, currency);
     if (change)
-      await this.publishChange(tx, change, command.actor, command.bookingId);
+      await this.publishChange(change, command.actor, command.bookingId);
     return change;
   }
 
-  paidAmount(
-    tx: Prisma.TransactionClient,
-    orderId: string,
-  ): Promise<Prisma.Decimal> {
-    return this.ledger.paidAmount(tx, orderId);
+  paidAmount(orderId: string): Promise<Prisma.Decimal> {
+    return this.ledger.paidAmount(orderId);
   }
 
-  hasOperations(
-    tx: Prisma.TransactionClient,
-    orderId: string,
-  ): Promise<boolean> {
-    return this.ledger.hasOperations(tx, orderId);
+  hasOperations(orderId: string): Promise<boolean> {
+    return this.ledger.hasOperations(orderId);
   }
 
   /** How a refund of `amount` would go back now (`refundSplit`), with the certificate codes. */
   refundSplit(
     orderId: string,
     amount: Prisma.Decimal,
-    client?: Prisma.TransactionClient,
   ): Promise<RefundSplitPreview> {
-    return this.reads.refundSplit(orderId, amount, client);
+    return this.reads.refundSplit(orderId, amount);
   }
 
   totalsByOrders(
     orderIds: readonly string[],
-    client?: Prisma.TransactionClient,
   ): Promise<Map<string, OrderPaymentTotals>> {
-    return this.reads.totalsByOrders(orderIds, client);
+    return this.reads.totalsByOrders(orderIds);
   }
 
   /** The payment event with the order history entry of a journal write, in the transaction of the write. */
   private async publishChange(
-    tx: Prisma.TransactionClient,
     change: PaymentChange,
     actor: AuditActor,
     bookingId: string | null,
   ): Promise<void> {
-    await this.publisher.publish(tx, DOMAIN_EVENT_BY_CHANGE[change.kind], {
+    await this.publisher.publish(DOMAIN_EVENT_BY_CHANGE[change.kind], {
       locationId: change.locationId,
       actor,
       subject: { type: AuditEntity.ORDER, id: change.orderId },

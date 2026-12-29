@@ -1,4 +1,8 @@
 import { AuditEvent, LoyaltyAccountStatus, LoyaltyAccountType } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AccountPublication } from '../../loyalty-cabinet/interfaces/account-publication.interface.js';
 import { AbonementExpired, AbonementStarted } from '../events/abonement.events.js';
 import { abonementAccount, d } from '../testing/abonement.factory.js';
@@ -6,12 +10,17 @@ import { AbonementTermService } from './abonement-term.service.js';
 
 function setup(reserved = new Map<string, number>()) {
   const loyalty = {
-    start: vi.fn(async (_tx: unknown, input: { startDay: string }) => ({
-      account: abonementAccount({ validUntil: new Date(`${input.startDay}T00:00:00Z`) }),
+    start: vi.fn(async (input: { startDay: string }) => ({
+      account: abonementAccount({
+        validUntil: new Date(`${input.startDay}T00:00:00Z`),
+      }),
       changed: true,
     })),
     expire: vi.fn(),
-    abonementReserve: vi.fn(async (..._args: unknown[]) => ({ held: [], byCounter: reserved })),
+    abonementReserve: vi.fn(async (..._args: unknown[]) => ({
+      held: [],
+      byCounter: reserved,
+    })),
   };
   const events = { publish: vi.fn() };
   const tx = { abonementDetails: { findUnique: vi.fn() } };
@@ -21,8 +30,10 @@ function setup(reserved = new Map<string, number>()) {
     loyalty as never,
     loyalty as never,
     events as never,
+    testDb(),
   );
-  const published = (n = 0) => events.publish.mock.calls[n][3] as AccountPublication;
+  const published = (n = 0) =>
+    events.publish.mock.calls[n][2] as AccountPublication;
   return { service, loyalty, events, tx, published };
 }
 
@@ -36,9 +47,11 @@ describe('AbonementTermService.startIfDue', () => {
       validFrom: null,
       startDeadline: new Date('2027-03-30T00:00:00Z'),
     });
-    const started = await t.service.startIfDue(t.tx as never, notStarted, new Date('2027-03-31T09:00:00Z'));
+    const started = await inTransaction(t.tx, () =>
+      t.service.startIfDue(notStarted, new Date('2027-03-31T09:00:00Z')),
+    );
     expect(started).toBe(true);
-    expect(t.loyalty.start.mock.calls[0][1]).toMatchObject({
+    expect(t.loyalty.start.mock.calls[0][0]).toMatchObject({
       startDay: '2027-03-31',
       occurredAt: new Date('2027-03-30T21:00:00Z'),
     });
@@ -53,8 +66,19 @@ describe('AbonementTermService.startIfDue', () => {
       validFrom: null,
       startDeadline: new Date('2027-03-30T00:00:00Z'),
     });
-    expect(await t.service.startIfDue(t.tx as never, notStarted, new Date('2027-03-30T20:00:00Z'))).toBe(false);
-    expect(await t.service.startIfDue(t.tx as never, abonementAccount(), new Date('2027-04-30T20:00:00Z'))).toBe(false);
+    expect(
+      await inTransaction(t.tx, () =>
+        t.service.startIfDue(notStarted, new Date('2027-03-30T20:00:00Z')),
+      ),
+    ).toBe(false);
+    expect(
+      await inTransaction(t.tx, () =>
+        t.service.startIfDue(
+          abonementAccount(),
+          new Date('2027-04-30T20:00:00Z'),
+        ),
+      ),
+    ).toBe(false);
     expect(t.loyalty.start).not.toHaveBeenCalled();
   });
 });
@@ -66,9 +90,11 @@ describe('AbonementTermService.expireIfDue', () => {
     const reserved = new Map([['k1', 1]]);
     const t = setup(reserved);
     t.loyalty.expire.mockResolvedValue({ account: { ...ended, balance: d('1') }, changed: true });
-    const after = await t.service.expireIfDue({} as never, ended, new Date('2027-01-31T09:00:00Z'));
+    const after = await inTransaction({}, () =>
+      t.service.expireIfDue(ended, new Date('2027-01-31T09:00:00Z')),
+    );
     expect(after?.balance.toNumber()).toBe(1);
-    const [, type, accountId, meta, passed] = t.loyalty.expire.mock.calls[0];
+    const [type, accountId, meta, passed] = t.loyalty.expire.mock.calls[0];
     expect(type).toBe(LoyaltyAccountType.ABONEMENT);
     expect(accountId).toBe('a1');
     expect(meta.occurredAt).toEqual(new Date('2027-01-30T21:00:00Z'));
@@ -80,12 +106,17 @@ describe('AbonementTermService.expireIfDue', () => {
 
   it('nothing before the day after the last day, nothing for a closed abonement', async () => {
     const t = setup();
-    expect(await t.service.expireIfDue({} as never, ended, new Date('2027-01-30T20:00:00Z'))).toBeNull();
     expect(
-      await t.service.expireIfDue(
-        {} as never,
-        { ...ended, status: LoyaltyAccountStatus.USED },
-        new Date('2027-02-10T09:00:00Z'),
+      await inTransaction({}, () =>
+        t.service.expireIfDue(ended, new Date('2027-01-30T20:00:00Z')),
+      ),
+    ).toBeNull();
+    expect(
+      await inTransaction({}, () =>
+        t.service.expireIfDue(
+          { ...ended, status: LoyaltyAccountStatus.USED },
+          new Date('2027-02-10T09:00:00Z'),
+        ),
       ),
     ).toBeNull();
     expect(t.loyalty.expire).not.toHaveBeenCalled();
@@ -94,7 +125,11 @@ describe('AbonementTermService.expireIfDue', () => {
   it('all visits held: the ledger changes nothing and no event goes out', async () => {
     const t = setup(new Map([['k1', 3]]));
     t.loyalty.expire.mockResolvedValue({ account: ended, changed: false });
-    expect(await t.service.expireIfDue({} as never, ended, new Date('2027-01-31T09:00:00Z'))).toBeNull();
+    expect(
+      await inTransaction({}, () =>
+        t.service.expireIfDue(ended, new Date('2027-01-31T09:00:00Z')),
+      ),
+    ).toBeNull();
     expect(t.events.publish).not.toHaveBeenCalled();
   });
 });

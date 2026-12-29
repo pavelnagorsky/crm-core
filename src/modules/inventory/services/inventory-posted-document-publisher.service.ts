@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -22,13 +21,12 @@ export class InventoryPostedDocumentPublisher {
   constructor(private readonly publisher: DomainEventPublisher) {}
 
   async publish(
-    tx: Prisma.TransactionClient,
     document: InventoryDocumentWithItems,
     actor: AuditActor,
   ): Promise<void> {
     const subject = { type: AuditEntity.INVENTORY, id: document.id };
     const snapshot = inventoryDocumentAudit(document);
-    await this.publisher.publish(tx, InventoryDocumentCreated, {
+    await this.publisher.publish(InventoryDocumentCreated, {
       locationId: document.locationId,
       actor,
       subject,
@@ -50,7 +48,7 @@ export class InventoryPostedDocumentPublisher {
         } as Record<string, unknown> as AuditPayload,
       },
     });
-    await this.publisher.publish(tx, InventoryDocumentPosted, {
+    await this.publisher.publish(InventoryDocumentPosted, {
       locationId: document.locationId,
       actor,
       subject,

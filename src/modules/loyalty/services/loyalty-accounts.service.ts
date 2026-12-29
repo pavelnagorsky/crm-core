@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { LoyaltyAccountType, Prisma } from '@prisma/client';
+import { LoyaltyAccountType } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import {
   CERTIFICATE_NOTICE_INCLUDE,
@@ -12,8 +12,6 @@ import { SOLD_ACCOUNT_TYPES } from '../constants/loyalty.constants.js';
 import { normalizeCertificateCode } from '../rules/certificate-code.rules.js';
 import { soldAccount } from '../rules/loyalty-sale.rules.js';
 
-type Tx = Prisma.TransactionClient;
-
 /** Reads of LoyaltyAccount without locks. Writes go through the ledger (`LoyaltyLedgerFacade`). */
 @Injectable()
 export class LoyaltyAccountsService {
@@ -22,9 +20,8 @@ export class LoyaltyAccountsService {
   /** A certificate or an abonement by id; null for an unknown id or an account without a sale. */
   async findSoldById(
     accountId: string,
-    tx: Tx = this.db,
   ): Promise<Sold<LoyaltyAccountWithLocations> | null> {
-    const account = await tx.loyaltyAccount.findFirst({
+    const account = await this.db.loyaltyAccount.findFirst({
       where: { id: accountId, type: { in: [...SOLD_ACCOUNT_TYPES] } },
       include: LOYALTY_ACCOUNT_INCLUDE,
     });
@@ -38,11 +35,10 @@ export class LoyaltyAccountsService {
   async findByCode(
     brandId: string,
     input: string,
-    tx: Tx = this.db,
   ): Promise<Sold<LoyaltyAccountWithLocations> | null> {
     const code = normalizeCertificateCode(input);
     if (!code) return null;
-    const account = await tx.loyaltyAccount.findUnique({
+    const account = await this.db.loyaltyAccount.findUnique({
       where: { code },
       include: LOYALTY_ACCOUNT_INCLUDE,
     });
@@ -52,9 +48,8 @@ export class LoyaltyAccountsService {
   /** The certificate with its client for a notice; null when there is none. */
   async findCertificateForNotice(
     accountId: string,
-    tx: Tx = this.db,
   ): Promise<Sold<CertificateNoticeRow> | null> {
-    const account = await tx.loyaltyAccount.findFirst({
+    const account = await this.db.loyaltyAccount.findFirst({
       where: { id: accountId, type: LoyaltyAccountType.CERTIFICATE },
       include: CERTIFICATE_NOTICE_INCLUDE,
     });

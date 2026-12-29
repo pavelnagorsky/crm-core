@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { BookingStatus, BundlePricingMode, Prisma } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { BundlePricingMode } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -33,7 +32,6 @@ import { PriceChangeWriter } from './price-change-writer.service.js';
 @Injectable()
 export class ServicePriceChangePreviewService {
   constructor(
-    private readonly db: DatabaseService,
     private readonly catalog: ServiceCatalogFacade,
     private readonly levels: PriceLevelReadService,
     private readonly staff: StaffService,
@@ -60,19 +58,18 @@ export class ServicePriceChangePreviewService {
     locationId: string,
     spec: PriceChangeSpec,
     now: Date,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<PriceChangePreview> {
-    const { timezone } = await this.locations.getLocale(locationId, db);
+    const { timezone } = await this.locations.getLocale(locationId);
     const today = TimeUtils.zonedDateStr(now, timezone);
     assertPriceChangeDate(spec.effectiveDate, today);
     const date = spec.effectiveDate ?? today;
     const [price, levels, levelPrices, assignments, entries] =
       await Promise.all([
-        this.catalog.loadPriceCatalog(locationId, db),
-        this.levels.listLevels(locationId, db),
-        this.levels.listLevelPrices(locationId, db),
-        this.staff.listActiveAssignments(locationId, db),
-        this.scheduled.listForSnapshot(locationId, db),
+        this.catalog.loadPriceCatalog(locationId),
+        this.levels.listLevels(locationId),
+        this.levels.listLevelPrices(locationId),
+        this.staff.listActiveAssignments(locationId),
+        this.scheduled.listForSnapshot(locationId),
       ]);
     this.assertScope(spec, price);
     const scope = selectPriceChangeScope(
@@ -161,23 +158,18 @@ export class ServicePriceChangePreviewService {
     const [affectedBookingsCount, conflicts] = await Promise.all([
       spec.effectiveDate === null
         ? Promise.resolve(0)
-        : this.bookings.countForPriceChange(
-            {
-              locationId,
-              from: TimeUtils.zonedDateStart(spec.effectiveDate, timezone),
-              serviceIds: groupServiceIds,
-              bundleIds: groupBundleIds,
-            },
-            db,
-          ),
+        : this.bookings.countForPriceChange({
+            locationId,
+            from: TimeUtils.zonedDateStart(spec.effectiveDate, timezone),
+            serviceIds: groupServiceIds,
+            bundleIds: groupBundleIds,
+          }),
       spec.effectiveDate === null
         ? Promise.resolve([])
-        : this.writer.findConflicts(
-            db,
-            locationId,
-            spec.effectiveDate,
-            { serviceIds: groupServiceIds, bundleIds: groupBundleIds },
-          ),
+        : this.writer.findConflicts(locationId, spec.effectiveDate, {
+            serviceIds: groupServiceIds,
+            bundleIds: groupBundleIds,
+          }),
     ]);
     return { date, groups, counts, affectedBookingsCount, conflicts };
   }
@@ -220,6 +212,4 @@ export class ServicePriceChangePreviewService {
       spec.bundleIds.every((id) => fixed.has(id)),
     );
   }
-
-
 }

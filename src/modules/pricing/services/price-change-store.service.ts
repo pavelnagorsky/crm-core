@@ -6,6 +6,8 @@ import {
   PriceChangeSkip,
   PriceChangeTarget,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ProductsService } from '../../products/services/products.service.js';
 import { PriceChangeItemMark } from '../interfaces/price-change-item-mark.interface.js';
@@ -27,7 +29,10 @@ const apiPrice = (price: number | null) =>
  */
 @Injectable()
 export class PriceChangeStore {
-  constructor(private readonly products: ProductsService) {}
+  constructor(
+    private readonly products: ProductsService,
+    private readonly db: DatabaseService,
+  ) {}
 
   /**
    * The stored price of every row's target, or why the row cannot be written. The target
@@ -35,9 +40,9 @@ export class PriceChangeStore {
    * between the decision and the write.
    */
   async loadStates(
-    tx: Prisma.TransactionClient,
     items: readonly PriceChangeItem[],
   ): Promise<Map<string, PriceChangeTargetState>> {
+    requireTransaction();
     const states = new Map<string, PriceChangeTargetState>();
     const deleted = (id: string) =>
       states.set(id, {
@@ -48,21 +53,31 @@ export class PriceChangeStore {
       items.filter((item) => item.targetType === target);
 
     const base = of(PriceChangeTarget.BASE);
-    const baseIds = base.flatMap((item) => (item.serviceId ? [item.serviceId] : []));
-    const services = await tx.$queryRaw<{ id: string; price: Prisma.Decimal }[]>`
+    const baseIds = base.flatMap((item) =>
+      item.serviceId ? [item.serviceId] : [],
+    );
+    const services = await this.db.$queryRaw<
+      { id: string; price: Prisma.Decimal }[]
+    >`
       SELECT "id", "price" FROM "Service" WHERE "id" = ANY(${baseIds}::text[])
       ORDER BY "id" FOR UPDATE`;
     const servicePrice = new Map(services.map((row) => [row.id, row.price]));
     for (const item of base) {
-      const price = item.serviceId ? servicePrice.get(item.serviceId) : undefined;
+      const price = item.serviceId
+        ? servicePrice.get(item.serviceId)
+        : undefined;
       if (price === undefined) deleted(item.id);
       else states.set(item.id, { skip: null, current: toMinor(price) });
     }
 
     const level = of(PriceChangeTarget.LEVEL);
-    const levelServiceIds = level.flatMap((item) => (item.serviceId ? [item.serviceId] : []));
-    const levelIds = level.flatMap((item) => (item.priceLevelId ? [item.priceLevelId] : []));
-    const levelRows = await tx.$queryRaw<
+    const levelServiceIds = level.flatMap((item) =>
+      item.serviceId ? [item.serviceId] : [],
+    );
+    const levelIds = level.flatMap((item) =>
+      item.priceLevelId ? [item.priceLevelId] : [],
+    );
+    const levelRows = await this.db.$queryRaw<
       { serviceId: string; priceLevelId: string; price: Prisma.Decimal }[]
     >`
       SELECT "serviceId", "priceLevelId", "price" FROM "ServiceLevelPrice"
@@ -71,14 +86,17 @@ export class PriceChangeStore {
       ORDER BY "serviceId", "priceLevelId" FOR UPDATE`;
     const defaultLevels = new Set(
       (
-        await tx.priceLevel.findMany({
+        await this.db.priceLevel.findMany({
           where: { id: { in: levelIds }, isDefault: true },
           select: { id: true },
         })
       ).map((row) => row.id),
     );
     const levelPrice = new Map(
-      levelRows.map((row) => [pairKey(row.serviceId, row.priceLevelId), row.price]),
+      levelRows.map((row) => [
+        pairKey(row.serviceId, row.priceLevelId),
+        row.price,
+      ]),
     );
     for (const item of level) {
       if (!item.serviceId || !item.priceLevelId) deleted(item.id);
@@ -98,9 +116,13 @@ export class PriceChangeStore {
     }
 
     const staff = of(PriceChangeTarget.STAFF);
-    const staffServiceIds = staff.flatMap((item) => (item.serviceId ? [item.serviceId] : []));
-    const staffIds = staff.flatMap((item) => (item.staffId ? [item.staffId] : []));
-    const staffRows = await tx.$queryRaw<
+    const staffServiceIds = staff.flatMap((item) =>
+      item.serviceId ? [item.serviceId] : [],
+    );
+    const staffIds = staff.flatMap((item) =>
+      item.staffId ? [item.staffId] : [],
+    );
+    const staffRows = await this.db.$queryRaw<
       { serviceId: string; staffId: string; price: Prisma.Decimal | null }[]
     >`
       SELECT "serviceId", "staffId", "price" FROM "StaffService"
@@ -122,12 +144,17 @@ export class PriceChangeStore {
           current: null,
         });
       else
-        states.set(item.id, { skip: null, current: toMinor(staffPrice.get(key)!) });
+        states.set(item.id, {
+          skip: null,
+          current: toMinor(staffPrice.get(key)!),
+        });
     }
 
     const bundle = of(PriceChangeTarget.BUNDLE);
-    const bundleIds = bundle.flatMap((item) => (item.bundleId ? [item.bundleId] : []));
-    const bundles = await tx.$queryRaw<
+    const bundleIds = bundle.flatMap((item) =>
+      item.bundleId ? [item.bundleId] : [],
+    );
+    const bundles = await this.db.$queryRaw<
       { id: string; pricingMode: string; fixedPrice: Prisma.Decimal | null }[]
     >`
       SELECT "id", "pricingMode"::text AS "pricingMode", "fixedPrice" FROM "ServiceBundle"
@@ -141,12 +168,12 @@ export class PriceChangeStore {
           skip: PriceChangeSkip.BUNDLE_NOT_FIXED,
           current: null,
         });
-      else states.set(item.id, { skip: null, current: toMinor(row.fixedPrice) });
+      else
+        states.set(item.id, { skip: null, current: toMinor(row.fixedPrice) });
     }
 
     const product = of(PriceChangeTarget.PRODUCT);
     const refs = await this.products.lockLocationRefs(
-      tx,
       product.flatMap((item) =>
         item.productLocationId ? [item.productLocationId] : [],
       ),
@@ -162,28 +189,35 @@ export class PriceChangeStore {
           skip: PriceChangeSkip.NOT_FOR_SALE,
           current: null,
         });
-      else states.set(item.id, { skip: null, current: toMinor(ref.retailPrice) });
+      else
+        states.set(item.id, { skip: null, current: toMinor(ref.retailPrice) });
     }
     return states;
   }
 
   /** Writes the prices; the rows must be ones `loadStates` found writable. */
   async writePrices(
-    tx: Prisma.TransactionClient,
     items: ReadonlyMap<string, PriceChangeItem>,
     writes: readonly PriceChangeWrite[],
   ): Promise<void> {
+    requireTransaction();
     const pick = (target: PriceChangeTarget) =>
       writes.flatMap((write) => {
         const item = items.get(write.itemId);
-        return item?.targetType === target ? [{ item, price: write.price }] : [];
+        return item?.targetType === target
+          ? [{ item, price: write.price }]
+          : [];
       });
     const base = pick(PriceChangeTarget.BASE);
     if (base.length > 0) {
       const json = JSON.stringify(
-        base.map(({ item, price }) => ({ a: item.serviceId, p: apiPrice(price) })),
+        base.map(({ item, price }) => ({
+          a: item.serviceId,
+          p: apiPrice(price),
+        })),
       );
-      await tx.$executeRaw`UPDATE "Service" AS t SET "price" = v.p, "updatedAt" = now()
+      await this.db
+        .$executeRaw`UPDATE "Service" AS t SET "price" = v.p, "updatedAt" = now()
         FROM jsonb_to_recordset(${json}::jsonb) AS v(a text, p numeric) WHERE t."id" = v.a`;
     }
     const level = pick(PriceChangeTarget.LEVEL);
@@ -191,9 +225,12 @@ export class PriceChangeStore {
     const set = level.filter(({ price }) => price !== null);
     if (removed.length > 0) {
       const json = JSON.stringify(
-        removed.map(({ item }) => ({ a: item.serviceId, b: item.priceLevelId })),
+        removed.map(({ item }) => ({
+          a: item.serviceId,
+          b: item.priceLevelId,
+        })),
       );
-      await tx.$executeRaw`DELETE FROM "ServiceLevelPrice" AS t
+      await this.db.$executeRaw`DELETE FROM "ServiceLevelPrice" AS t
         USING jsonb_to_recordset(${json}::jsonb) AS v(a text, b text)
         WHERE t."serviceId" = v.a AND t."priceLevelId" = v.b`;
     }
@@ -205,7 +242,8 @@ export class PriceChangeStore {
           p: apiPrice(price),
         })),
       );
-      await tx.$executeRaw`INSERT INTO "ServiceLevelPrice" ("serviceId", "priceLevelId", "price")
+      await this.db
+        .$executeRaw`INSERT INTO "ServiceLevelPrice" ("serviceId", "priceLevelId", "price")
         SELECT v.a, v.b, v.p FROM jsonb_to_recordset(${json}::jsonb) AS v(a text, b text, p numeric)
         ON CONFLICT ("serviceId", "priceLevelId") DO UPDATE SET "price" = EXCLUDED."price"`;
     }
@@ -218,20 +256,23 @@ export class PriceChangeStore {
           p: apiPrice(price),
         })),
       );
-      await tx.$executeRaw`UPDATE "StaffService" AS t SET "price" = v.p
+      await this.db.$executeRaw`UPDATE "StaffService" AS t SET "price" = v.p
         FROM jsonb_to_recordset(${json}::jsonb) AS v(a text, b text, p numeric)
         WHERE t."serviceId" = v.a AND t."staffId" = v.b`;
     }
     const bundle = pick(PriceChangeTarget.BUNDLE);
     if (bundle.length > 0) {
       const json = JSON.stringify(
-        bundle.map(({ item, price }) => ({ a: item.bundleId, p: apiPrice(price) })),
+        bundle.map(({ item, price }) => ({
+          a: item.bundleId,
+          p: apiPrice(price),
+        })),
       );
-      await tx.$executeRaw`UPDATE "ServiceBundle" AS t SET "fixedPrice" = v.p, "updatedAt" = now()
+      await this.db
+        .$executeRaw`UPDATE "ServiceBundle" AS t SET "fixedPrice" = v.p, "updatedAt" = now()
         FROM jsonb_to_recordset(${json}::jsonb) AS v(a text, p numeric) WHERE t."id" = v.a`;
     }
     await this.products.setRetailPrices(
-      tx,
       pick(PriceChangeTarget.PRODUCT).flatMap(({ item, price }) =>
         item.productLocationId && price !== null
           ? [
@@ -246,10 +287,8 @@ export class PriceChangeStore {
   }
 
   /** Stores "before" and the skip reason on the rows of an applied change. */
-  async markApplied(
-    tx: Prisma.TransactionClient,
-    marks: readonly PriceChangeItemMark[],
-  ): Promise<void> {
+  async markApplied(marks: readonly PriceChangeItemMark[]): Promise<void> {
+    requireTransaction();
     if (marks.length === 0) return;
     const json = JSON.stringify(
       marks.map((mark) => ({
@@ -258,7 +297,7 @@ export class PriceChangeStore {
         s: mark.skip,
       })),
     );
-    await tx.$executeRaw`UPDATE "PriceChangeItem" AS t
+    await this.db.$executeRaw`UPDATE "PriceChangeItem" AS t
       SET "beforePrice" = CASE WHEN v.s IS NULL THEN v.b ELSE t."beforePrice" END,
           "applySkip" = v.s::"PriceChangeSkip"
       FROM jsonb_to_recordset(${json}::jsonb) AS v(a text, b numeric, s text)
@@ -266,10 +305,8 @@ export class PriceChangeStore {
   }
 
   /** Stores the rollback result on the rows. */
-  async markRolledBack(
-    tx: Prisma.TransactionClient,
-    marks: readonly PriceChangeItemMark[],
-  ): Promise<void> {
+  async markRolledBack(marks: readonly PriceChangeItemMark[]): Promise<void> {
+    requireTransaction();
     if (marks.length === 0) return;
     const json = JSON.stringify(
       marks.map((mark) => ({
@@ -278,7 +315,7 @@ export class PriceChangeStore {
         s: mark.skip,
       })),
     );
-    await tx.$executeRaw`UPDATE "PriceChangeItem" AS t
+    await this.db.$executeRaw`UPDATE "PriceChangeItem" AS t
       SET "rolledBack" = v.r, "rollbackSkip" = v.s::"PriceChangeSkip"
       FROM jsonb_to_recordset(${json}::jsonb) AS v(a text, r boolean, s text)
       WHERE t."id" = v.a`;

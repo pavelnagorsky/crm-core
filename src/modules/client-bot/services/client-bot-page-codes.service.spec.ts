@@ -1,3 +1,7 @@
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientBotPageCodes } from './client-bot-page-codes.service.js';
 
 const NOW = new Date('2026-12-30T09:00:00Z');
@@ -12,7 +16,7 @@ describe('ClientBotPageCodes', () => {
     clientBotBookingAccess: { create: vi.fn() },
   };
   const phones = { guestOf: vi.fn() };
-  const codes = new ClientBotPageCodes(db as never, phones as never);
+  const codes = new ClientBotPageCodes(testDb(db), phones as never);
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -43,8 +47,8 @@ describe('ClientBotPageCodes', () => {
     db.clientBotPageCode.updateManyAndReturn
       .mockResolvedValueOnce([{ chatId: 'chat' }])
       .mockResolvedValue([]);
-    await codes.redeem('code', booking, db as never, NOW);
-    await codes.redeem('code', booking, db as never, NOW);
+    await inTransaction(db, () => codes.redeem('code', booking, NOW));
+    await inTransaction(db, () => codes.redeem('code', booking, NOW));
     expect(db.clientBotBookingAccess.create).toHaveBeenCalledOnce();
     expect(db.clientBotBookingAccess.create).toHaveBeenCalledWith({
       data: { chatId: 'chat', bookingId: 'booking' },

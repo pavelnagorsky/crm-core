@@ -1,4 +1,8 @@
 import { Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { customTimeTimingsStub } from '../../testing/custom-time-timings.stub.js';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
@@ -46,7 +50,7 @@ function setup() {
     lockActive: vi.fn(),
   };
   const service = new BookingRescheduleService(
-    db as never,
+    testDb(db),
     staff as never,
     location as never,
     {} as never,
@@ -62,7 +66,9 @@ function setup() {
   /** A staff move as the booking update runs it: planned, then applied in the transaction. */
   const move = async (dto: UpdateBookingDto) => {
     const planned = await service.planMove(old, dto);
-    return db.$transaction((tx: never) => service.applyMove(tx, old, planned));
+    return db.$transaction((tx: never) =>
+      inTransaction(tx, () => service.applyMove(old, planned)),
+    );
   };
   return { old, service, move, calendar, db, staff };
 }
@@ -89,7 +95,6 @@ describe('Parallel booking rescheduling', () => {
         expect.objectContaining({ id: 'second', staffId: 'boris' }),
       ],
       'UTC',
-      db,
     );
     expect(interval).toEqual({
       startAt: new Date('2026-11-10T12:00:00.000Z'),
@@ -115,7 +120,6 @@ describe('Parallel booking rescheduling', () => {
       old.locationId,
       'b',
       'carol',
-      undefined,
     );
     for (const [args] of db.bookingItem.update.mock.calls)
       expect(args.data).not.toHaveProperty('chargedPrice');
@@ -134,7 +138,6 @@ describe('Parallel booking rescheduling', () => {
       old.locationId,
       'b',
       'boris',
-      db,
     );
   });
 

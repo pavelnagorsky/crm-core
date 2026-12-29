@@ -4,6 +4,8 @@ import {
   InventoryMovementType,
   Prisma,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -18,6 +20,7 @@ export class InventorySaleReversalService {
   constructor(
     private readonly compute: InventoryValuationCalculator,
     private readonly balanceLocks: InventoryBalanceLockService,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -25,17 +28,17 @@ export class InventorySaleReversalService {
    * its lines (a return). Lines without a sale movement (untracked) are skipped.
    */
   async reverse(
-    tx: Prisma.TransactionClient,
     orderId: string,
     lines?: readonly InventoryReverseLine[],
     occurredAt = actionNow(),
   ): Promise<void> {
+    requireTransaction();
     const requested = lines
       ? new Map(lines.map((line) => [line.orderItemId, line]))
       : null;
     const orderItemId = requested ? { in: [...requested.keys()] } : undefined;
     if (requested?.size === 0) return;
-    const originals = await tx.inventoryMovement.findMany({
+    const originals = await this.db.inventoryMovement.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         orderId,
@@ -46,7 +49,7 @@ export class InventorySaleReversalService {
     });
     if (originals.length === 0) return;
 
-    const reversed = await tx.inventoryMovement.findMany({
+    const reversed = await this.db.inventoryMovement.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         orderId,
@@ -93,7 +96,6 @@ export class InventorySaleReversalService {
     if (pending.length === 0) return;
 
     const balances = await this.balanceLocks.lock(
-      tx,
       pending.map((row) => row.movement.productLocationId),
     );
     for (const pendingMovement of pending) {
@@ -118,7 +120,7 @@ export class InventorySaleReversalService {
         movement.unitCost,
         totalCost,
       );
-      await tx.inventoryBalance.update({
+      await this.db.inventoryBalance.update({
         where: { id: balance.id },
         data: {
           quantityOnHand: next.quantity,
@@ -126,7 +128,7 @@ export class InventorySaleReversalService {
           stockValue: next.stockValue,
         },
       });
-      await tx.inventoryMovement.create({
+      await this.db.inventoryMovement.create({
         data: {
           locationId: movement.locationId,
           productLocationId: movement.productLocationId,

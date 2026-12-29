@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AssistantRequest, Prisma } from '@prisma/client';
+import { AssistantRequest } from '@prisma/client';
 import { subMinutes } from 'date-fns';
+import { isInTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { StaffNoticeCardPayload } from '../../staff-notifications/interfaces/staff-notice-card-payload.interface.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { TelegramRecipient } from '../../telegram/interfaces/telegram-recipient.interface.js';
@@ -74,22 +75,15 @@ export class AssistantTelegramService {
   }
 
   /** `recipient` for a transaction: the person is writing to the bot right now. */
-  async writer(
-    userId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<TelegramRecipient | null> {
-    const link = await this.links.ofWriter(userId, tx);
+  async writer(userId: string): Promise<TelegramRecipient | null> {
+    const link = await this.links.ofWriter(userId);
     return link && { linkId: link.id, userId };
   }
 
   /** The person opened a screen of the bot after the moment. */
-  async openedSince(
-    userId: string,
-    at: Date,
-    tx?: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    const link = await (tx
-      ? this.links.ofWriter(userId, tx)
+  async openedSince(userId: string, at: Date): Promise<boolean> {
+    const link = await (isInTransaction()
+      ? this.links.ofWriter(userId)
       : this.links.findByUser(userId));
     return !!link?.screenOpenedAt && link.screenOpenedAt > at;
   }
@@ -129,31 +123,27 @@ export class AssistantTelegramService {
   async sendEnd(
     { id, brandId }: Pick<AssistantRequest, 'id' | 'brandId'>,
     { linkId }: TelegramRecipient,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
-    await this.cards.create(
-      [
-        {
-          linkId,
-          kind: TelegramCardKind.ASSISTANT,
-          dedupeKey: `assistant:${id}`,
-          brandId,
-          locationId: null,
-          bookingId: null,
-          sourceId: id,
-          payload: {},
-          silent: false,
-          sendAt: new Date(),
-          expiresAt: null,
-        },
-      ],
-      tx,
-    );
+    await this.cards.create([
+      {
+        linkId,
+        kind: TelegramCardKind.ASSISTANT,
+        dedupeKey: `assistant:${id}`,
+        brandId,
+        locationId: null,
+        bookingId: null,
+        sourceId: id,
+        payload: {},
+        silent: false,
+        sendAt: new Date(),
+        expiresAt: null,
+      },
+    ]);
   }
 
   /** The same message as it is now: its action was closed not by a press under it. */
-  redrawEnd(requestId: string, tx: Prisma.TransactionClient): Promise<void> {
-    return this.cards.refreshSource(TelegramCardKind.ASSISTANT, requestId, tx);
+  redrawEnd(requestId: string): Promise<void> {
+    return this.cards.refreshSource(TelegramCardKind.ASSISTANT, requestId);
   }
 
   /** The review a card of the person is about; null for another card and one that is gone. */

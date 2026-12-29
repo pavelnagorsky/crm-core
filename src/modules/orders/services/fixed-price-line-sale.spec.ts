@@ -1,5 +1,6 @@
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { OrderItemStatus, OrderItemType, Prisma } from '@prisma/client';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { AbonementCounterMode } from '../../loyalty/enums/abonement-counter-mode.enum.js';
 import { AbonementStartMode } from '../../loyalty/enums/abonement-start-mode.enum.js';
 import { ValidityUnit } from '../../loyalty/enums/validity-unit.enum.js';
@@ -103,18 +104,15 @@ describe('FixedPriceLineSale of abonements', () => {
       loyalty.resolveAbonementTemplateForSale.mockResolvedValue(
         terms(AbonementStartMode.ON_SALE),
       );
-      const lines = await service.resolve(
-        'loc-1',
-        [
+      const lines = await inTransaction(tx, () =>
+        service.resolve('loc-1', [
           { templateId: 'tpl-1', sellerStaffId: 's-1' },
           { templateId: 'tpl-1' },
-        ],
-        tx,
+        ]),
       );
       expect(loyalty.resolveAbonementTemplateForSale).toHaveBeenCalledWith(
         'loc-1',
         'tpl-1',
-        tx,
       );
       expect(lines.map((line) => line.sellerName)).toEqual(['Анна', null]);
       expect(service.total(lines).toFixed(2)).toBe('800.00');
@@ -189,15 +187,16 @@ describe('FixedPriceLineSale of abonements', () => {
           sellerStaffId: null,
           sellerName: null,
         };
-        await service.issue(
-          tx,
-          sale([abonementItem('item-1')]),
-          location,
-          [line],
-          actor,
+        await inTransaction(tx, () =>
+          service.issue(
+            sale([abonementItem('item-1')]),
+            location,
+            [line],
+            actor,
+          ),
         );
         expect(loyalty.issueAbonement).toHaveBeenCalledTimes(1);
-        expect(loyalty.issueAbonement).toHaveBeenCalledWith(tx, {
+        expect(loyalty.issueAbonement).toHaveBeenCalledWith({
           brandId: 'brand-1',
           clientId: 'client-1',
           terms: line.terms,
@@ -220,26 +219,28 @@ describe('FixedPriceLineSale of abonements', () => {
         sellerStaffId: null,
         sellerName: null,
       };
-      await service.issue(
-        tx,
-        sale([abonementItem('item-1'), abonementItem('item-2')]),
-        location,
-        [line, line],
-        actor,
+      await inTransaction(tx, () =>
+        service.issue(
+          sale([abonementItem('item-1'), abonementItem('item-2')]),
+          location,
+          [line, line],
+          actor,
+        ),
       );
       expect(
-        loyalty.issueAbonement.mock.calls.map(([, input]) => input.orderItemId),
+        loyalty.issueAbonement.mock.calls.map(([input]) => input.orderItemId),
       ).toEqual(['item-1', 'item-2']);
     });
 
     it('does nothing for a sale without abonement lines', async () => {
       const { service, loyalty } = setup();
-      await service.issue(
-        tx,
-        sale([{ id: 'p', type: OrderItemType.PRODUCT }], null),
-        location,
-        [],
-        actor,
+      await inTransaction(tx, () =>
+        service.issue(
+          sale([{ id: 'p', type: OrderItemType.PRODUCT }], null),
+          location,
+          [],
+          actor,
+        ),
       );
       expect(loyalty.issueAbonement).not.toHaveBeenCalled();
     });
@@ -247,7 +248,9 @@ describe('FixedPriceLineSale of abonements', () => {
     it('rejects an abonement line without terms', async () => {
       const { service } = setup();
       await expect(
-        service.issue(tx, sale([abonementItem('item-1')]), location, [], actor),
+        inTransaction(tx, () =>
+          service.issue(sale([abonementItem('item-1')]), location, [], actor),
+        ),
       ).rejects.toThrow('No ABONEMENT terms');
     });
   });

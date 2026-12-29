@@ -6,6 +6,7 @@ import {
   SmsMessageStatus,
   SmsProviderKind,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import {
   isPhoneSearchable,
@@ -23,8 +24,6 @@ import { SMS_MAILING_KINDS } from '../constants/sms-default-texts.js';
 /** SMS ids read at once. */
 const STATUS_CHUNK = 5000;
 
-type Db = Prisma.TransactionClient;
-
 const PROBLEM_STATUSES: SmsMessageStatus[] = [
   SmsMessageStatus.FAILED,
   SmsMessageStatus.NOT_DELIVERED,
@@ -36,12 +35,12 @@ const PROBLEM_STATUSES: SmsMessageStatus[] = [
 export class SmsMessageService {
   constructor(private readonly db: DatabaseService) {}
 
-  transaction<T>(work: (tx: Db) => Promise<T>): Promise<T> {
+  transaction<T>(work: () => Promise<T>): Promise<T> {
     return this.db.$transaction(work);
   }
 
-  create(message: NewSmsMessage, tx: Db = this.db): Promise<SmsMessage> {
-    return tx.smsMessage.create({
+  create(message: NewSmsMessage): Promise<SmsMessage> {
+    return this.db.smsMessage.create({
       data: {
         ...message,
         segments: smsLength(message.text).segments,
@@ -68,8 +67,9 @@ export class SmsMessageService {
    * The rows are deleted; their jobs find nothing and do nothing. A waiting review request
    * stays: the delivery checks it on its own.
    */
-  async deleteWaitingEvents(bookingId: string, tx: Db): Promise<number> {
-    const { count } = await tx.smsMessage.deleteMany({
+  async deleteWaitingEvents(bookingId: string): Promise<number> {
+    requireTransaction();
+    const { count } = await this.db.smsMessage.deleteMany({
       where: {
         bookingId,
         status: SmsMessageStatus.QUEUED,
@@ -105,12 +105,9 @@ export class SmsMessageService {
   }
 
   /** Reminder keys already used by these bookings. */
-  async reminderKeys(
-    bookingIds: string[],
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<Set<string>> {
+  async reminderKeys(bookingIds: string[]): Promise<Set<string>> {
     if (!bookingIds.length) return new Set();
-    const rows = await db.smsMessage.findMany({
+    const rows = await this.db.smsMessage.findMany({
       where: {
         bookingId: { in: bookingIds },
         kind: SmsMessageKind.REMINDER,
@@ -163,9 +160,8 @@ export class SmsMessageService {
     id: string,
     status: SmsMessageStatus,
     errorCode: string | null,
-    tx: Db = this.db,
   ): Promise<boolean> {
-    const { count } = await tx.smsMessage.updateMany({
+    const { count } = await this.db.smsMessage.updateMany({
       where: { id, status: SmsMessageStatus.QUEUED },
       data: { status, errorCode, finishedAt: new Date() },
     });
@@ -289,9 +285,8 @@ export class SmsMessageService {
     id: string,
     status: SmsMessageStatus,
     finishedAt: Date,
-    tx: Db = this.db,
   ): Promise<boolean> {
-    const { count } = await tx.smsMessage.updateMany({
+    const { count } = await this.db.smsMessage.updateMany({
       where: { id, status: SmsMessageStatus.SENT },
       data: { status, finishedAt },
     });

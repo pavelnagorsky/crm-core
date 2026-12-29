@@ -1,4 +1,5 @@
 import { BookingPalette, BookingVisibility } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { resolveBookingPresetTheme } from '../rendering/booking-form.js';
 import { ClientBookingChannelService } from './client-booking-channel.service.js';
 
@@ -30,7 +31,7 @@ function setup() {
   return {
     db,
     links,
-    service: new ClientBookingChannelService(db as never, links as never),
+    service: new ClientBookingChannelService(testDb(db), links as never),
   };
 }
 

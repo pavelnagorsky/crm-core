@@ -1,3 +1,7 @@
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AccessService } from './access.service.js';
 import { AuditService } from '../../audit/services/audit.service.js';
 
@@ -10,9 +14,9 @@ describe('Access changes in the shared audit', () => {
   };
   const users = { findById: vi.fn() };
   const service = new AccessService(
+    testDb(),
     {} as never,
-    {} as never,
-    new AuditService({} as never, {} as never),
+    new AuditService(testDb(), {} as never),
     users as never,
     {} as never,
   );
@@ -38,16 +42,17 @@ describe('Access changes in the shared audit', () => {
   });
 
   it('writes both journals using the same transaction and a stable event ID', async () => {
-    await service.recordChange(
-      'brand',
-      'owner',
-      change.action,
-      change.targetId,
-      change.payload,
-      tx as never,
-      'location',
+    await inTransaction(tx, () =>
+      service.recordChange(
+        'brand',
+        'owner',
+        change.action,
+        change.targetId,
+        change.payload,
+        'location',
+      ),
     );
-    expect(users.findById).toHaveBeenCalledWith('owner', tx);
+    expect(users.findById).toHaveBeenCalledWith('owner');
     expect(tx.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         id: change.id,
@@ -74,13 +79,14 @@ describe('Access changes in the shared audit', () => {
   it('propagates an audit insert failure to the calling transaction', async () => {
     tx.auditLog.create.mockRejectedValue(new Error('Audit insert failed'));
     await expect(
-      service.recordChange(
-        'brand',
-        'owner',
-        change.action,
-        change.targetId,
-        change.payload,
-        tx as never,
+      inTransaction(tx, () =>
+        service.recordChange(
+          'brand',
+          'owner',
+          change.action,
+          change.targetId,
+          change.payload,
+        ),
       ),
     ).rejects.toThrow('Audit insert failed');
   });

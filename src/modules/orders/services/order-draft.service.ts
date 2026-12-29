@@ -40,11 +40,10 @@ export class OrderDraftService {
     dto: CreateOrderDto,
     actor: AuditActor,
     existing?: OrderWithItems,
-    tx?: Prisma.TransactionClient,
     options: { allowEmptyItems?: boolean } = {},
     canOverridePrice = false,
   ): Promise<ResolvedOrderDraft> {
-    const location = await this.locations.findById(locationId, tx);
+    const location = await this.locations.findById(locationId);
     const occurredAt = dto.occurredAt
       ? new Date(dto.occurredAt)
       : (existing?.occurredAt ?? actionNow());
@@ -65,14 +64,13 @@ export class OrderDraftService {
     this.assertUniqueProducts(productIds);
     const clientId = dto.clientId ?? null;
     const client = clientId
-      ? await this.clients.findInBrand(location.brandId, clientId, tx)
+      ? await this.clients.findInBrand(location.brandId, clientId)
       : null;
     const items = await this.resolveProductItems(
       locationId,
       dto.items,
       actor,
       existing,
-      tx,
       canOverridePrice,
     );
     return {
@@ -116,7 +114,6 @@ export class OrderDraftService {
     order: OrderWithItems,
     items: OrderProductItemDto[],
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
     canOverridePrice = false,
   ): Promise<{
     created: Prisma.OrderItemUncheckedCreateWithoutOrderInput[];
@@ -151,7 +148,6 @@ export class OrderDraftService {
       additions.map((addition) => addition.item),
       actor,
       { ...order, items: draftItems },
-      tx,
       canOverridePrice,
     );
     return additions.reduce<{
@@ -183,7 +179,6 @@ export class OrderDraftService {
     items: OrderProductItemDto[],
     actor: AuditActor,
     existing?: OrderWithItems,
-    tx?: Prisma.TransactionClient,
     canOverridePrice = false,
   ): Promise<Prisma.OrderItemUncheckedCreateWithoutOrderInput[]> {
     this.assertCustomPriceAccess(canOverridePrice, items, existing);
@@ -191,7 +186,6 @@ export class OrderDraftService {
     const productRows = await this.products.resolveForSale(
       locationId,
       productIds,
-      tx,
     );
     if (productRows.length !== productIds.length) {
       throw new AppException(
@@ -209,7 +203,6 @@ export class OrderDraftService {
     const sellers = await this.staff.resolveForProductSale(
       locationId,
       sellerIds,
-      tx,
     );
     if (sellers.length !== sellerIds.length) {
       throw new AppException(
@@ -311,9 +304,7 @@ export class OrderDraftService {
       };
     const choice = requestedChoice(item.promotion);
     return {
-      discountChoice: choice
-        ? (choice.mode as PrismaDiscountChoiceMode)
-        : null,
+      discountChoice: choice ? (choice.mode as PrismaDiscountChoiceMode) : null,
       discountChoiceRuleId: choice?.ruleId ?? null,
     };
   }

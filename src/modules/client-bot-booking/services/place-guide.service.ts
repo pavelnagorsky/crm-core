@@ -98,7 +98,7 @@ export class PlaceGuide {
     if (!place) return this.answer(step, placesAnswer(all, 'contacts'));
     const [salon, guest, today] = await Promise.all([
       this.brands.findName(brandId),
-      this.phones.guestOf(chat.id, undefined, now),
+      this.phones.guestOf(chat.id, now),
       this.today(place, now),
     ]);
     await this.answer(step, {

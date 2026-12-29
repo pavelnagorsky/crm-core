@@ -35,7 +35,7 @@ export class AdminClientAiService {
   ) {}
 
   async find(brandId: string, now = new Date()): Promise<AdminClientAi> {
-    const terms = await this.addons.terms(brandId, FEATURE, undefined, now);
+    const terms = await this.addons.terms(brandId, FEATURE, now);
     if (!terms) throw new NotFoundException('Subscription not found');
     const scope = { brandId, feature: FEATURE };
     const [usage, used, cost, payments, brandName] = await Promise.all([
@@ -114,10 +114,10 @@ export class AdminClientAiService {
     actorId: string,
     now = new Date(),
   ): Promise<AdminClientAi> {
-    await this.db.$transaction(async (tx) => {
-      const terms = await this.addons.lockTerms(brandId, FEATURE, tx, now);
+    await this.db.$transaction(async () => {
+      const terms = await this.addons.lockTerms(brandId, FEATURE, now);
       if (!terms) throw new NotFoundException('Subscription not found');
-      const source = await this.clients.source(terms, tx, now);
+      const source = await this.clients.source(terms, now);
       if (!source)
         throw new AppException(ErrorCode.AI_NO_PERIOD, HttpStatus.CONFLICT);
       const { isTrial, period } = source;
@@ -126,14 +126,12 @@ export class AdminClientAiService {
           { brandId, feature: FEATURE },
           period,
           dialogs,
-          tx,
         );
       await this.addons.giveDialogs(
         terms,
         FEATURE,
         { periodId: isTrial ? null : period, dialogs, reason },
         BillingActors.admin(actorId),
-        tx,
       );
     });
     return this.find(brandId, now);

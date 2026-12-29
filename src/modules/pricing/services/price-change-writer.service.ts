@@ -6,6 +6,8 @@ import {
   PriceChangeSource,
   PriceChangeStatus,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -22,7 +24,6 @@ import {
   PriceChangeImported,
   PriceChangeScheduled,
 } from '../events/price-change.events.js';
-import { PriceChangeApplyResult } from '../interfaces/price-change-apply-result.interface.js';
 import { PriceChangeConflict } from '../interfaces/price-change-conflict.interface.js';
 import { PriceChangeItemDraft } from '../interfaces/price-change-item-draft.interface.js';
 import { PriceChangeTargetIds } from '../interfaces/price-change-target-ids.interface.js';
@@ -57,6 +58,7 @@ export class PriceChangeWriter {
     private readonly locations: LocationService,
     private readonly cache: AppCacheService,
     private readonly publisher: DomainEventPublisher,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -65,7 +67,6 @@ export class PriceChangeWriter {
    * `Product.id` (`targets.productIds`).
    */
   async findConflicts(
-    db: Prisma.TransactionClient,
     locationId: string,
     effectiveDate: string,
     targets: PriceChangeTargetIds,
@@ -84,7 +85,7 @@ export class PriceChangeWriter {
     ];
     if (or.length === 0) return [];
     const where: Prisma.PriceChangeItemWhereInput = { OR: or };
-    const changes = await db.priceChange.findMany({
+    const changes = await this.db.priceChange.findMany({
       where: {
         locationId,
         status: PriceChangeStatus.SCHEDULED,
@@ -123,9 +124,9 @@ export class PriceChangeWriter {
    * 409 PRICE_CHANGE_DATE_CONFLICT / PRICE_CHANGE_LIMIT (per catalog) for a dated change.
    */
   async write(
-    tx: Prisma.TransactionClient,
     input: PriceChangeWriteInput,
   ): Promise<PriceChangeWriteResult | null> {
+    requireTransaction();
     const items = input.items.filter(
       (item) => !sameDecimal(item.beforePrice, item.afterPrice),
     );
@@ -144,7 +145,6 @@ export class PriceChangeWriter {
         productLocationIds.map((id) => [id, input.productIds?.get(id) ?? id]),
       );
       const [conflict] = await this.findConflicts(
-        tx,
         input.locationId,
         input.effectiveDate,
         { serviceIds, bundleIds, productIds },
@@ -155,7 +155,7 @@ export class PriceChangeWriter {
           HttpStatus.CONFLICT,
           conflict,
         );
-      const scheduled = await tx.priceChange.count({
+      const scheduled = await this.db.priceChange.count({
         where: {
           locationId: input.locationId,
           catalog: input.catalog,
@@ -169,7 +169,7 @@ export class PriceChangeWriter {
           { max: PRICE_CHANGE_MAX_SCHEDULED },
         );
     }
-    const change = await tx.priceChange.create({
+    const change = await this.db.priceChange.create({
       data: {
         locationId: input.locationId,
         catalog: input.catalog,
@@ -189,14 +189,12 @@ export class PriceChangeWriter {
       },
     });
     const applied = input.effectiveDate === null;
-    await this.publishStored(tx, input, change, applied);
-    if (applied)
-      await this.applier.apply(tx, change.id, input.now, input.actor);
+    await this.publishStored(input, change, applied);
+    if (applied) await this.applier.apply(change.id, input.now, input.actor);
     return {
       changeId: change.id,
       catalog: input.catalog,
       applied,
-      dueApplied: this.applier.takeDueApplied(tx),
     };
   }
 
@@ -205,25 +203,11 @@ export class PriceChangeWriter {
     locationId: string,
     result: PriceChangeWriteResult,
   ): Promise<void> {
-    await this.afterCommitDue(locationId, result.dueApplied ?? []);
     await this.cache.invalidate(CacheDependency.pricing(locationId));
     if (result.applied)
       await this.cache.invalidate(
         priceChangeCatalogCache(result.catalog, locationId),
       );
-  }
-
-  /**
-   * After commit, for the changes `applyDue` applied in the caller's transaction when `write`
-   * gave null (nothing to store): drops their caches.
-   */
-  async afterCommitDue(
-    locationId: string,
-    dueApplied: readonly PriceChangeApplyResult[],
-  ): Promise<void> {
-    if (dueApplied.length === 0) return;
-    for (const applied of dueApplied) await this.applier.announce(applied);
-    await this.cache.invalidate(CacheDependency.pricing(locationId));
   }
 
   private title(input: PriceChangeWriteInput, currency: string): string {
@@ -249,7 +233,6 @@ export class PriceChangeWriter {
    * the catalog's PRICES_IMPORTED event.
    */
   private async publishStored(
-    tx: Prisma.TransactionClient,
     input: PriceChangeWriteInput,
     change: PriceChange,
     applied: boolean,
@@ -260,7 +243,6 @@ export class PriceChangeWriter {
     const products = input.catalog === PriceChangeCatalog.PRODUCTS;
     const effectiveDate = TimeUtils.dateOnlyStr(change.effectiveDate);
     await this.publisher.publish(
-      tx,
       imported ? PriceChangeImported : PriceChangeScheduled,
       {
         locationId: input.locationId,

@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Client, GroupSession, Prisma } from '@prisma/client';
+import { Client, GroupSession } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
@@ -46,23 +46,18 @@ export class VisitGuards {
    * picks again among the staff free now (their days are locked with the first pick); 409
    * BOOKING_SLOT_UNAVAILABLE only when nobody is free or a named staff member is taken.
    */
-  async holdTeam(
-    tx: Prisma.TransactionClient,
-    prepared: PreparedBookingCreate,
-  ): Promise<HeldVisitTeam> {
+  async holdTeam(prepared: PreparedBookingCreate): Promise<HeldVisitTeam> {
     const { locationId, timezone, scheduled } = prepared;
-    await this.pricing.lockLimits(tx, locationId);
-    await prepared.holdLimits(tx, scheduled.items);
-    const items =
-      (await prepared.holdAbonements(tx, scheduled)) ?? scheduled.items;
+    await this.pricing.lockLimits(locationId);
+    await prepared.holdLimits(scheduled.items);
+    const items = (await prepared.holdAbonements(scheduled)) ?? scheduled.items;
     if (prepared.session)
       return {
         scheduled,
         items,
-        session: await this.holdSeats(tx, prepared, prepared.session),
+        session: await this.holdSeats(prepared, prepared.session),
       };
     await this.staffDays.lock(
-      tx,
       this.slotsToLock(items, scheduled.anyStaff),
       timezone,
     );
@@ -81,14 +76,12 @@ export class VisitGuards {
       locationId,
       items,
       timezone,
-      tx,
     );
     if (!taken) return { scheduled, items, session: null };
     if (scheduled.anyStaff[items.indexOf(taken)] === null)
       this.slotTaken(locationId, taken);
     const again = await this.scheduling.scheduleUnderLock(
       prepared.scheduleRequest,
-      tx,
     );
     if (!again || hasStaffOverlap(again.items))
       this.slotTaken(locationId, taken);
@@ -96,10 +89,10 @@ export class VisitGuards {
       `any staff picked again: locationId=${locationId} taken=${taken.staffId} staff=${again.items.map((item) => item.staffId).join(',')}`,
     );
     prepared.checkTeam(again);
-    await prepared.holdLimits(tx, again.items);
+    await prepared.holdLimits(again.items);
     return {
       scheduled: again,
-      items: (await prepared.holdAbonements(tx, again)) ?? again.items,
+      items: (await prepared.holdAbonements(again)) ?? again.items,
       session: null,
     };
   }
@@ -109,33 +102,34 @@ export class VisitGuards {
    * its staff member, so no slot is locked or checked, only the session and its seats.
    */
   private async holdSeats(
-    tx: Prisma.TransactionClient,
     prepared: PreparedBookingCreate,
     expected: GroupSession,
   ): Promise<GroupSession> {
-    const session = await this.seats.lockPrepared(tx, expected);
+    const session = await this.seats.lockPrepared(expected);
     const { waitlist } = prepared;
-    await this.seats.assertOpen(session, !prepared.internal && !waitlist, tx);
-    if (waitlist) await this.seats.holdWaitlistTurn(tx, session, waitlist);
-    await this.seats.assertRoom(tx, session, {
+    await this.seats.assertOpen(session, !prepared.internal && !waitlist);
+    if (waitlist) await this.seats.holdWaitlistTurn(session, waitlist);
+    await this.seats.assertRoom(session, {
       seats: partySizeOf(prepared.scheduled.items),
       held: 0,
       allowOverbook: prepared.allowOverbook,
       fromWaitlist: waitlist !== null,
     });
     if (prepared.seriesMemberId)
-      await this.series.holdMember(tx, prepared.seriesMemberId);
+      await this.series.holdMember(prepared.seriesMemberId);
     return session;
   }
 
   /** What the session would refuse in the transaction, read without its lock: for a draft. */
-  async checkSeats(
-    db: Prisma.TransactionClient,
-    { session, client, scheduled, allowOverbook }: PreparedBookingCreate,
-  ): Promise<void> {
+  async checkSeats({
+    session,
+    client,
+    scheduled,
+    allowOverbook,
+  }: PreparedBookingCreate): Promise<void> {
     if (!session) return;
-    await this.seats.assertClientFree(db, session.id, client.known.id);
-    await this.seats.assertRoom(db, session, {
+    await this.seats.assertClientFree(session.id, client.known.id);
+    await this.seats.assertRoom(session, {
       seats: partySizeOf(scheduled.items),
       held: 0,
       allowOverbook,
@@ -145,20 +139,18 @@ export class VisitGuards {
 
   /** A guest of the waitlist leaves it with the booking just written. */
   async leaveWaitlist(
-    tx: Prisma.TransactionClient,
     { waitlist }: PreparedBookingCreate,
     bookingId: string,
   ): Promise<void> {
-    if (waitlist) await this.seats.leaveWaitlist(tx, waitlist, bookingId);
+    if (waitlist) await this.seats.leaveWaitlist(waitlist, bookingId);
   }
 
   /** 409 BOOKING_GROUP_CLIENT_EXISTS: the client already has a booking in the session. */
   async assertNewToSession(
-    tx: Prisma.TransactionClient,
     { session }: PreparedBookingCreate,
     clientId: string | null,
   ): Promise<void> {
-    if (session) await this.seats.assertClientFree(tx, session.id, clientId);
+    if (session) await this.seats.assertClientFree(session.id, clientId);
   }
 
   /**
@@ -167,28 +159,22 @@ export class VisitGuards {
    * meanwhile is refused. An email typed for a picked client without one is saved.
    */
   async resolveClient(
-    tx: Prisma.TransactionClient,
     prepared: PreparedBookingCreate,
   ): Promise<ResolvedBookingClient> {
     const { client } = prepared;
     const resolved = client.byPhone
       ? bookingClient(
-          await this.clientByPhone(tx, prepared.brandId, client.byPhone),
+          await this.clientByPhone(prepared.brandId, client.byPhone),
         )
       : client.known;
     if (isSelfBookingBlocked(prepared.attribution.channel, resolved.bannedAt))
       throw new AppException(ErrorCode.CLIENT_BANNED, HttpStatus.FORBIDDEN);
     const emailToFill = prepared.clientEmailToFill;
     if (!emailToFill || !resolved.id || !client.picked) return resolved;
-    const email = await this.clients.fillMissingEmail(
-      resolved.id,
-      emailToFill,
-      tx,
-    );
+    const email = await this.clients.fillMissingEmail(resolved.id, emailToFill);
     // A picked client exists only on manual bookings, which have an actor.
     if (email === emailToFill && prepared.actor)
       await this.clients.publishEmailFilled(
-        tx,
         prepared.brandId,
         client.picked,
         email,
@@ -202,7 +188,6 @@ export class VisitGuards {
    * one way a new or edited booking links a client by phone, so a failed write leaves none.
    */
   clientByPhone(
-    tx: Prisma.TransactionClient,
     brandId: string,
     byPhone: NonNullable<BookingClientDraft['byPhone']>,
   ): Promise<Client> {
@@ -212,7 +197,6 @@ export class VisitGuards {
       byPhone.firstName,
       byPhone.lastName,
       byPhone.email ?? undefined,
-      tx,
     );
   }
 

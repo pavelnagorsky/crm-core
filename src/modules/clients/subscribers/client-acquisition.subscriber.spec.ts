@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { BookingChange } from '../../bookings/enums/booking-change.enum.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { ClientAcquisitionSubscriber } from './client-acquisition.subscriber.js';
@@ -28,7 +29,7 @@ function setup({
     ),
   };
   const subscriber = new ClientAcquisitionSubscriber(
-    db as never,
+    testDb(db),
     clients as never,
     bookings as never,
   );
@@ -39,15 +40,16 @@ const message = <T>(data: T) => ({ data }) as never;
 
 describe('ClientAcquisitionSubscriber', () => {
   it('a new booking syncs its client to the first booking', async () => {
-    const { subscriber, clients, tx } = setup();
+    const { subscriber, clients } = setup();
 
     await subscriber.onBookingAddedOrRemoved(message({ bookingId: 'b2' }));
 
-    expect(clients.syncAcquisition).toHaveBeenCalledExactlyOnceWith(
-      tx,
-      'maria',
-      { bookingId: 'b1', source: TrafficSource.VK, detail: null, acquiredAt: createdAt },
-    );
+    expect(clients.syncAcquisition).toHaveBeenCalledExactlyOnceWith('maria', {
+      bookingId: 'b1',
+      source: TrafficSource.VK,
+      detail: null,
+      acquiredAt: createdAt,
+    });
   });
 
   it('a moved booking syncs the client it acquired first, then its client now', async () => {
@@ -57,11 +59,11 @@ describe('ClientAcquisitionSubscriber', () => {
       message({ bookingId: 'b1', changed: [BookingChange.CLIENT] }),
     );
 
-    expect(clients.syncAcquisition.mock.calls.map((call) => call[1])).toEqual([
+    expect(clients.syncAcquisition.mock.calls.map((call) => call[0])).toEqual([
       'olga',
       'maria',
     ]);
-    expect(clients.syncAcquisition.mock.calls[0][2]).toBeNull();
+    expect(clients.syncAcquisition.mock.calls[0][1]).toBeNull();
   });
 
   it('an edit of other fields changes nothing', async () => {

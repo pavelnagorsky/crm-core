@@ -19,7 +19,7 @@ export class BotGuests {
     now = new Date(),
   ): Promise<BotGuest> {
     const [shared, bookingIds] = await Promise.all([
-      this.phones.guestOf(chatId, undefined, now),
+      this.phones.guestOf(chatId, now),
       this.chats.openedBookingIds(chatId),
     ]);
     const byPhone =

@@ -209,10 +209,9 @@ export class ReviewModerationService {
   ): Promise<void> {
     const before = await this.findOwned(locationId, id);
     try {
-      await this.db.$transaction(async (tx) => {
-        await tx.review.delete({ where: { id } });
+      await this.db.$transaction(async () => {
+        await this.db.review.delete({ where: { id } });
         await this.publisher.publish(
-          tx,
           ReviewDeleted,
           reviewChangeEvent(
             { reviewId: id },
@@ -244,26 +243,25 @@ export class ReviewModerationService {
   ): Promise<ReviewWithStaff> {
     let review: ReviewWithStaff;
     try {
-      review = await this.db.$transaction(async (tx) => {
+      review = await this.db.$transaction(async () => {
         if (guard) {
-          const { count } = await tx.review.updateMany({
+          const { count } = await this.db.review.updateMany({
             where: { id: before.id, ...guard },
             data,
           });
           if (count === 0) throw this.alreadyReplied();
         }
         const updated = guard
-          ? await tx.review.findUniqueOrThrow({
+          ? await this.db.review.findUniqueOrThrow({
               where: { id: before.id },
               include: { staff: true },
             })
-          : await tx.review.update({
+          : await this.db.review.update({
               where: { id: before.id },
               data,
               include: { staff: true },
             });
         await this.publisher.publish(
-          tx,
           event,
           reviewChangeEvent(eventData, {
             actor,

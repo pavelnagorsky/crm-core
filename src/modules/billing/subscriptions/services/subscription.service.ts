@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -11,8 +12,6 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { SUBSCRIPTION_WITH_PLAN_INCLUDE } from '../../constants/billing-plan-select.js';
 import { PageWindow } from '../../interfaces/page-window.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
-
-type Tx = Prisma.TransactionClient;
 
 /**
  * Owns the Subscription row: reads, the row lock and the brand cache. Changes
@@ -39,16 +38,17 @@ export class SubscriptionService {
    * Locks the row for the rest of the transaction; null in FREE. NO KEY: rows that only point
    * at the subscription (events of the hourly job) do not wait for it, so nothing deadlocks.
    */
-  async lock(brandId: string, tx: Tx): Promise<SubscriptionWithPlan | null> {
-    const rows = await tx.$queryRaw<
+  async lock(brandId: string): Promise<SubscriptionWithPlan | null> {
+    requireTransaction();
+    const rows = await this.db.$queryRaw<
       { id: string }[]
     >`SELECT "id" FROM "Subscription" WHERE "brandId" = ${brandId} FOR NO KEY UPDATE`;
     if (!rows.length) return null;
-    return this.findByBrand(brandId, tx);
+    return this.findByBrand(brandId);
   }
 
-  async lockOrThrow(brandId: string, tx: Tx): Promise<SubscriptionWithPlan> {
-    const subscription = await this.lock(brandId, tx);
+  async lockOrThrow(brandId: string): Promise<SubscriptionWithPlan> {
+    const subscription = await this.lock(brandId);
     if (!subscription)
       throw new AppException(
         ErrorCode.SUBSCRIPTION_NOT_STARTED,
@@ -60,10 +60,10 @@ export class SubscriptionService {
   /** Locks the started subscription, runs the change and resets the brand cache after commit. */
   async withLock<T>(
     brandId: string,
-    change: (subscription: SubscriptionWithPlan, tx: Tx) => Promise<T>,
+    change: (subscription: SubscriptionWithPlan) => Promise<T>,
   ): Promise<T> {
-    const result = await this.db.$transaction(async (tx) =>
-      change(await this.lockOrThrow(brandId, tx), tx),
+    const result = await this.db.$transaction(async () =>
+      change(await this.lockOrThrow(brandId)),
     );
     await this.invalidate(brandId);
     return result;
@@ -71,11 +71,8 @@ export class SubscriptionService {
 
   // ─── Reads ───────────────────────────────────────────────────────────────
 
-  findByBrand(
-    brandId: string,
-    tx: Tx = this.db,
-  ): Promise<SubscriptionWithPlan | null> {
-    return tx.subscription.findUnique({
+  findByBrand(brandId: string): Promise<SubscriptionWithPlan | null> {
+    return this.db.subscription.findUnique({
       where: { brandId },
       include: SUBSCRIPTION_WITH_PLAN_INCLUDE,
     });
@@ -88,11 +85,8 @@ export class SubscriptionService {
   }
 
   /** Brand whose subscription spent the trial of this user, deleted ones included. */
-  async findTrialBrandId(
-    userId: string,
-    tx: Tx = this.db,
-  ): Promise<string | null> {
-    const row = await tx.subscription.findFirst({
+  async findTrialBrandId(userId: string): Promise<string | null> {
+    const row = await this.db.subscription.findFirst({
       where: { trialUserId: userId },
       select: { brandId: true },
     });

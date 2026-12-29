@@ -125,7 +125,7 @@ sequenceDiagram
   Transition->>Inventory: postSale()
   Transition->>Persistence: refresh totals/state
   Transition->>Events: OrderItemsConfirmed
-  Events->>Publisher: publish(tx)
+  Events->>Publisher: publish() в той же транзакции
 ```
 
 ## Возврат По Заказу
@@ -146,7 +146,7 @@ sequenceDiagram
   Return->>Payments: refund
   Return->>Persistence: refresh totals
   Return->>Events: OrderItemsReturned
-  Events->>Publisher: publish(tx)
+  Events->>Publisher: publish() в той же транзакции
 ```
 
 ## Расчет Зарплаты

@@ -48,7 +48,7 @@ export class AdminSubscriptionBillingService {
   ): Promise<AdminSubscriptionDetails> {
     const actor = BillingActors.admin(actorId);
     const plan = await this.plans.findByCode(dto.planCode);
-    await this.subscriptions.withLock(brandId, async (subscription, tx) => {
+    await this.subscriptions.withLock(brandId, async (subscription) => {
       const planChanged = plan.id !== subscription.planId;
       if (planChanged && plan.status === BillingPlanStatus.ARCHIVED)
         throw new AppException(
@@ -66,7 +66,6 @@ export class AdminSubscriptionBillingService {
           SubscriptionPaymentPurpose.PLAN,
           actor,
           planChanged ? 'plan_changed' : 'terms_changed',
-          tx,
         );
       return this.subscriptionPlans.assignPlan(
         subscription,
@@ -80,7 +79,6 @@ export class AdminSubscriptionBillingService {
           reason: dto.reason,
         },
         actor,
-        tx,
         now,
       );
     });

@@ -4,6 +4,7 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { BusinessType, LocationFeature, StaffKind } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { CreateLocationDto } from '../dto/create-location.dto.js';
 import { UpdateLocationDto } from '../dto/update-location.dto.js';
 import { PaymentTrackingMode } from '../enums/payment-tracking-mode.enum.js';
@@ -57,7 +58,7 @@ describe('LocationService locale and business type', () => {
   const events = { publish: vi.fn() };
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
   const service = new LocationService(
-    db as never,
+    testDb(db),
     brands as never,
     bookingDeletionPolicy as never,
     cache as never,
@@ -248,7 +249,7 @@ describe('LocationService locale and business type', () => {
         LocationFeature.RESOURCES,
         LocationFeature.GROUPS,
       ]);
-      const events_ = events.publish.mock.calls.map(([, , e]) => e.audit);
+      const events_ = events.publish.mock.calls.map(([, e]) => e.audit);
       expect(events_).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -288,7 +289,6 @@ describe('LocationService locale and business type', () => {
       expect(data.paymentTrackingMode).toBe(PaymentTrackingMode.MANUAL);
       expect(data.paymentTrackingSince).toBeInstanceOf(Date);
       expect(events.publish).toHaveBeenCalledWith(
-        db,
         expect.objectContaining({ type: 'location.updated' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -534,9 +534,8 @@ describe('LocationService locale and business type', () => {
     expect(db.location.delete).not.toHaveBeenCalled();
     expect(
       bookingDeletionPolicy.assertLocationDeletionAllowed,
-    ).toHaveBeenCalledWith('location-1', db);
+    ).toHaveBeenCalledWith('location-1');
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'location.deleted' }),
       expect.objectContaining({
         brandId: 'brand-1',
@@ -590,7 +589,6 @@ describe('LocationService locale and business type', () => {
       CacheDependency.brandAccess('brand-1'),
     );
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'location.created' }),
       expect.objectContaining({
         brandId: 'brand-1',
@@ -672,7 +670,6 @@ describe('LocationService locale and business type', () => {
     });
     await service.update('location-1', dto, dto, actor);
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'location.updated' }),
       expect.objectContaining({
         brandId: 'brand-1',

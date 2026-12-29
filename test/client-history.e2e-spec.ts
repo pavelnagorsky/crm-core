@@ -15,6 +15,10 @@ import {
   ProductUnit,
   UserRole,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { BookingStatus as BookingStatusEnum } from '../src/modules/bookings/enums/booking-status.enum.js';
 import { BookingVisitsService } from '../src/modules/bookings/visits/services/booking-visits.service.js';
 import { BookingPaymentReadService } from '../src/modules/bookings/services/read/booking-payment-read.service.js';
@@ -498,19 +502,19 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
         };
       },
     };
-    const journal = new PaymentReadService(
-      tx as never,
-      { certificateCodes: async () => new Map() } as never,
-    );
+    const journal = new PaymentReadService(testDb(tx), {
+      certificateCodes: async () => new Map(),
+    } as never);
     const payments = {
-      totalsByOrders: (ids: string[]) => journal.totalsByOrders(ids, tx),
+      totalsByOrders: (ids: string[]) =>
+        inTransaction(tx, () => journal.totalsByOrders(ids)),
     };
-    const persistence = new OrderPersistenceService(tx as never, {} as never);
+    const persistence = new OrderPersistenceService(testDb(tx), {} as never);
     const bookingPayments = new BookingPaymentReadService(
       locations as never,
       {
         productTotalsByBookings: (ids: string[]) =>
-          persistence.productTotalsByBookings(ids, tx),
+          inTransaction(tx, () => persistence.productTotalsByBookings(ids)),
       } as never,
       payments as never,
     );
@@ -519,7 +523,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
       {} as never,
       new OrderPaymentTrackingService(
         locations as never,
-        new BookingVisitsService(tx as never),
+        new BookingVisitsService(testDb(tx)),
       ),
       payments as never,
       {
@@ -529,7 +533,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
       {} as never,
     );
     const bookingHistory = new ClientBookingHistoryService(
-      tx as never,
+      testDb(tx),
       bookingPayments,
     );
     const staff = {
@@ -543,14 +547,14 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
       staffIdsByBookings,
       service: new ClientHistoryService(
         new ClientsService(
-          tx as never,
+          testDb(tx),
           { emit: () => true } as never,
           {} as never,
         ),
         locations as never,
         bookingHistory,
-        new ClientOrderHistoryService(tx as never, orderPayments),
-        new ClientPaymentHistoryService(tx as never),
+        new ClientOrderHistoryService(testDb(tx), orderPayments),
+        new ClientPaymentHistoryService(testDb(tx)),
         new ClientHistoryAccessService(staff as never, bookingHistory),
       ),
     };

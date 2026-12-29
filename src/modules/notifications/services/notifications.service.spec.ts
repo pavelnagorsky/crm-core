@@ -1,5 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { EmailAudience, EmailCancelReason } from '@prisma/client';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AccessInvitationNotification } from '../messages/access-invitation.notification.js';
 import { BookingConfirmedNotification } from '../messages/booking-confirmed.notification.js';
 import { ConfirmEmailNotification } from '../messages/confirm-email.notification.js';
@@ -59,7 +61,6 @@ describe('NotificationsService', () => {
           validUntil: new Date('2026-11-20T10:00:00Z'),
         },
       },
-      undefined,
     );
     expect(delivery.sendDirect).not.toHaveBeenCalled();
   });
@@ -98,11 +99,15 @@ describe('NotificationsService', () => {
 
   it('queues inside the caller transaction', async () => {
     const tx = {};
-    await service.enqueue(invitation, tx as never);
+    let queuedIn: unknown;
+    outbox.enqueue.mockImplementation(async () => {
+      queuedIn = activeTransaction()?.client;
+    });
+    await inTransaction(tx, () => service.enqueue(invitation));
+    expect(queuedIn).toBe(tx);
     expect(outbox.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ template: 'access-invitation' }),
       expect.objectContaining({ audience: EmailAudience.ACCOUNT }),
-      tx,
     );
   });
 
@@ -124,18 +129,26 @@ describe('NotificationsService', () => {
   it('cancels client emails queued before the booking change, in the transaction', async () => {
     const tx = {};
     const changedAt = new Date('2026-12-05T10:00:00.000Z');
-    log.findPendingClientIds.mockResolvedValue(['m1', 'm2']);
-    await service.cancelPendingForBooking('booking-1', changedAt, tx as never);
+    const clients: unknown[] = [];
+    log.findPendingClientIds.mockImplementation(async () => {
+      clients.push(activeTransaction()?.client);
+      return ['m1', 'm2'];
+    });
+    log.cancel.mockImplementation(async () => {
+      clients.push(activeTransaction()?.client);
+    });
+    await inTransaction(tx, () =>
+      service.cancelPendingForBooking('booking-1', changedAt),
+    );
+    expect(clients).toEqual([tx, tx]);
     expect(log.findPendingClientIds).toHaveBeenCalledWith(
       'booking-1',
       changedAt,
-      tx,
     );
     expect(log.cancel).toHaveBeenCalledWith(
       ['m1', 'm2'],
       EmailCancelReason.BOOKING_CHANGED,
       null,
-      tx,
     );
   });
 });

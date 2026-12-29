@@ -5,6 +5,8 @@ import {
   OrderStatus,
   Prisma,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -46,6 +48,7 @@ export class OrderProductPricingService {
     private readonly pricing: PricingFacade,
     private readonly visits: BookingVisitsService,
     private readonly persistence: OrderPersistenceService,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -55,8 +58,11 @@ export class OrderProductPricingService {
   async scopeOfOrder(
     order: OrderWithItems,
     locationId: string,
-    client: Prisma.TransactionClient,
-    sale: { at?: Date; clientId?: string | null; promoCode?: string | null } = {},
+    sale: {
+      at?: Date;
+      clientId?: string | null;
+      promoCode?: string | null;
+    } = {},
   ): Promise<ProductPricingScope> {
     const base = {
       locationId,
@@ -64,11 +70,7 @@ export class OrderProductPricingService {
       confirmedListTotal: confirmedProductListTotal(order.items),
     };
     if (order.bookingId) {
-      const facts = await this.visits.pricingFacts(
-        client,
-        locationId,
-        order.bookingId,
-      );
+      const facts = await this.visits.pricingFacts(locationId, order.bookingId);
       if (facts)
         return {
           ...base,
@@ -99,8 +101,8 @@ export class OrderProductPricingService {
    * Locks the limited promotions of the location before the order (and the booking) of a
    * confirmation: see PricingFacade.lockLimits for the lock order.
    */
-  lockLimits(tx: Prisma.TransactionClient, locationId: string): Promise<void> {
-    return this.pricing.lockLimits(tx, locationId);
+  lockLimits(locationId: string): Promise<void> {
+    return this.pricing.lockLimits(locationId);
   }
 
   /**
@@ -114,8 +116,8 @@ export class OrderProductPricingService {
     bookingId: string,
     servicesListTotal: Prisma.Decimal,
   ): Promise<ProductPriceQuote | null> {
-    const order = await this.persistence.inTransaction((tx) =>
-      this.persistence.findForBookingInTransaction(tx, locationId, bookingId),
+    const order = await this.persistence.inTransaction(() =>
+      this.persistence.findForBookingInTransaction(locationId, bookingId),
     );
     if (!order || order.status !== OrderStatus.ACTIVE) return null;
     const book = await pricing.book();
@@ -197,14 +199,14 @@ export class OrderProductPricingService {
    * refreshed: the caller does that once after all of its writes.
    */
   async repriceDrafts(
-    tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
     options: DraftRepricingOptions = {},
   ): Promise<RepricedDrafts> {
+    requireTransaction();
     const order =
       options.order ??
-      (await this.persistence.findInTransaction(tx, locationId, orderId));
+      (await this.persistence.findInTransaction(locationId, orderId));
     const unchanged: RepricedDrafts = {
       order,
       after: order,
@@ -219,7 +221,12 @@ export class OrderProductPricingService {
     );
     if (products.length === 0) return unchanged;
     const mode = options.mode ?? PricingMode.PREVIEW;
-    const pricing = this.pricing.open(locationId, mode, null, tx);
+    const pricing = this.pricing.open(
+      locationId,
+      mode,
+      null,
+      mode === PricingMode.STORE,
+    );
     const book = await pricing.book();
     const drafts = products.filter(
       (item) =>
@@ -227,7 +234,7 @@ export class OrderProductPricingService {
         book.hasProduct(item.productLocationId),
     );
     if (drafts.length === 0) return unchanged;
-    const scope = await this.scopeOfOrder(order, locationId, tx, {
+    const scope = await this.scopeOfOrder(order, locationId, {
       at: options.saleAt,
     });
     const inputs = drafts.map((item) =>
@@ -242,7 +249,7 @@ export class OrderProductPricingService {
     const quote = await this.withRequestIndex(
       () =>
         this.quote(
-          pricing.forSubject(this.subjectOf(scope), tx),
+          pricing.forSubject(this.subjectOf(scope)),
           inputs,
           this.otherListTotal(scope),
         ),
@@ -256,16 +263,16 @@ export class OrderProductPricingService {
     }
     const repricedIds = [...changed.keys()];
     if (repricedIds.length > 0) {
-      await tx.orderItemPriceAdjustment.deleteMany({
+      await this.db.orderItemPriceAdjustment.deleteMany({
         where: { orderItemId: { in: repricedIds } },
       });
-      await tx.orderItemPriceAdjustment.createMany({
+      await this.db.orderItemPriceAdjustment.createMany({
         data: [...changed].flatMap(([orderItemId, data]) =>
           data.adjustments.map((layer) => ({ ...layer, orderItemId })),
         ),
       });
       for (const [id, data] of changed)
-        await tx.orderItem.update({ where: { id }, data: data.fields });
+        await this.db.orderItem.update({ where: { id }, data: data.fields });
     }
     return {
       order,
@@ -273,7 +280,9 @@ export class OrderProductPricingService {
       after: {
         ...order,
         items: order.items.map((item) =>
-          changed.has(item.id) ? { ...item, ...changed.get(item.id)!.fields } : item,
+          changed.has(item.id)
+            ? { ...item, ...changed.get(item.id)!.fields }
+            : item,
         ),
       },
       quote,
@@ -289,7 +298,6 @@ export class OrderProductPricingService {
    * the new prices and the ids of confirmed lines whose total differs from the draft.
    */
   async priceForConfirmation(
-    tx: Prisma.TransactionClient,
     order: OrderWithItems,
     confirmedIds: readonly string[],
     expectedTotal: Prisma.Decimal,
@@ -298,7 +306,7 @@ export class OrderProductPricingService {
     const storedTotals = new Map(
       order.items.map((item) => [item.id, item.lineTotal]),
     );
-    const repriced = await this.repriceDrafts(tx, order.locationId, order.id, {
+    const repriced = await this.repriceDrafts(order.locationId, order.id, {
       ...options,
       order,
       mode: PricingMode.STORE,
@@ -379,5 +387,4 @@ export class OrderProductPricingService {
       throw error;
     }
   }
-
 }

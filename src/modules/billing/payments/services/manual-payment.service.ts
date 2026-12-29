@@ -6,6 +6,7 @@ import {
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { AdminAiPaymentInput } from '../../interfaces/admin-ai-payment-input.interface.js';
@@ -23,8 +24,6 @@ import { AiPaymentApplicationService } from './ai-payment-application.service.js
 import { PaymentApplicationService } from './payment-application.service.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /** Payments an admin creates already PAID: money that came past the requests. */
 @Injectable()
 export class ManualPaymentService {
@@ -35,6 +34,7 @@ export class ManualPaymentService {
     private readonly plans: BillingPlanService,
     private readonly aiApplication: AiPaymentApplicationService,
     private readonly payments: SubscriptionPaymentService,
+    private readonly db: DatabaseService,
   ) {}
 
   /** «Записать оплату»: an OFFLINE payment created PAID and applied at once. */
@@ -50,19 +50,13 @@ export class ManualPaymentService {
     ]);
     const purpose = SubscriptionPaymentPurpose.PLAN;
     const seen = await this.payments.findPendingByBrand(brandId, purpose);
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      const recorded = await this.recorded(brandId, input, tx);
+    return this.subscriptions.withLock(brandId, async (subscription) => {
+      const recorded = await this.recorded(brandId, input);
       if (recorded) return recorded;
       assertPlanAgreed(input.plan, subscription);
-      await this.assertNoPending(
-        brandId,
-        purpose,
-        seen,
-        input.replacePending,
-        tx,
-      );
+      await this.assertNoPending(brandId, purpose, seen, input.replacePending);
       const persist: PaymentToApply['persist'] = (period) =>
-        tx.subscriptionPayment.create({
+        this.db.subscriptionPayment.create({
           data: {
             ...period,
             subscriptionId: subscription.id,
@@ -91,7 +85,6 @@ export class ManualPaymentService {
           persist,
         },
         input.actor,
-        tx,
         now,
       );
     });
@@ -106,20 +99,13 @@ export class ManualPaymentService {
     const amount = paidAmount(input, now);
     const purpose = SubscriptionPaymentPurpose.AI_CLIENT_BOOKING;
     const seen = await this.payments.findPendingByBrand(brandId, purpose);
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      const recorded = await this.recorded(brandId, input, tx);
+    return this.subscriptions.withLock(brandId, async (subscription) => {
+      const recorded = await this.recorded(brandId, input);
       if (recorded) return recorded;
-      await this.assertNoPending(
-        brandId,
-        purpose,
-        seen,
-        input.replacePending,
-        tx,
-      );
+      await this.assertNoPending(brandId, purpose, seen, input.replacePending);
       const terms = await this.aiApplication.termsByHand(
         subscription,
         input,
-        tx,
         now,
       );
       return this.aiApplication.apply(
@@ -127,7 +113,7 @@ export class ManualPaymentService {
         {
           terms,
           persist: (period) =>
-            tx.subscriptionPayment.create({
+            this.db.subscriptionPayment.create({
               data: {
                 ...period,
                 subscriptionId: subscription.id,
@@ -144,7 +130,6 @@ export class ManualPaymentService {
             }),
         },
         input.actor,
-        tx,
         now,
       );
     });
@@ -154,9 +139,8 @@ export class ManualPaymentService {
   private recorded(
     brandId: string,
     { operationId }: RecordedPayment,
-    tx: Tx,
   ): Promise<SubscriptionPayment | null> {
-    return tx.subscriptionPayment.findUnique({
+    return this.db.subscriptionPayment.findUnique({
       where: { id: operationId, brandId },
     });
   }
@@ -170,15 +154,14 @@ export class ManualPaymentService {
     purpose: SubscriptionPaymentPurpose,
     seen: SubscriptionPayment | null,
     replacePending: boolean,
-    tx: Tx,
   ): Promise<void> {
-    const open = await this.payments.findPendingByBrand(brandId, purpose, tx);
+    const open = await this.payments.findPendingByBrand(brandId, purpose);
     if (open) {
       if (replacePending && open.id === seen?.id) return;
       throw paymentPending(open);
     }
     if (!seen) return;
-    const current = await this.payments.findById(seen.id, tx);
+    const current = await this.payments.findById(seen.id);
     if (current.status === SubscriptionPaymentStatus.PAID)
       throw paymentPending(current);
   }

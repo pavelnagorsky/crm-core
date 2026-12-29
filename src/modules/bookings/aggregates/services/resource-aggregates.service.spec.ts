@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { ResourceAggregatesService } from './resource-aggregates.service.js';
 
 describe('ResourceAggregatesService', () => {
@@ -8,7 +9,7 @@ describe('ResourceAggregatesService', () => {
         .fn()
         .mockResolvedValue([{ staffId: 'r1', visits: 3n, revenue: '90.5' }]),
     };
-    const service = new ResourceAggregatesService(db as never);
+    const service = new ResourceAggregatesService(testDb(db));
     const rows = await service.performance({
       locationIds: ['l1'],
       from: new Date('2026-12-01T00:00:00Z'),

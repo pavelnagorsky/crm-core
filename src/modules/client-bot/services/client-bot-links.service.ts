@@ -78,8 +78,8 @@ export class ClientBotLinks {
     });
     if (!link?.bookingId) return link;
     const { bookingId } = link;
-    return this.db.$transaction(async (tx) => {
-      const { count } = await tx.clientBotLink.updateMany({
+    return this.db.$transaction(async () => {
+      const { count } = await this.db.clientBotLink.updateMany({
         where: {
           code,
           OR: [{ usedByChatId: null }, { usedByChatId: chat.id }],
@@ -87,7 +87,7 @@ export class ClientBotLinks {
         data: { usedByChatId: chat.id },
       });
       if (!count) return null;
-      await tx.clientBotBookingAccess.createMany({
+      await this.db.clientBotBookingAccess.createMany({
         data: [{ chatId: chat.id, bookingId }],
         skipDuplicates: true,
       });

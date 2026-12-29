@@ -4,6 +4,10 @@ import {
   PriceChangeSkip,
   PriceChangeTarget,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -66,6 +70,7 @@ function setup() {
     {} as never,
     cache as never,
     publisher as never,
+    testDb(),
   );
   return { applier, tx, store, cache, publisher };
 }
@@ -73,16 +78,13 @@ function setup() {
 describe('PriceChangeApplier with product rows', () => {
   it('writes the sold products and skips NOT_FOR_SALE and TARGET_DELETED, "before" is the stored price', async () => {
     const { applier, tx, store, publisher } = setup();
-    const applied = await applier.apply(
-      tx as never,
-      'ch1',
-      new Date(),
-      PRICE_CHANGE_SYSTEM_ACTOR,
+    const applied = await inTransaction(tx, () =>
+      applier.apply('ch1', new Date(), PRICE_CHANGE_SYSTEM_ACTOR),
     );
-    expect(store.writePrices.mock.calls[0][2]).toEqual([
+    expect(store.writePrices.mock.calls[0][1]).toEqual([
       { itemId: 'i1', price: 6000 },
     ]);
-    expect(store.markApplied.mock.calls[0][1]).toEqual([
+    expect(store.markApplied.mock.calls[0][0]).toEqual([
       { itemId: 'i1', before: 5500, skip: null, rolledBack: false },
       {
         itemId: 'i2',
@@ -110,7 +112,6 @@ describe('PriceChangeApplier with product rows', () => {
       applySkippedCount: 2,
     });
     expect(publisher.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'price-change.applied' }),
       expect.objectContaining({
         locationId: 'loc',

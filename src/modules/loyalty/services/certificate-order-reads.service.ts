@@ -25,13 +25,10 @@ export class CertificateOrderReadsService {
   }
 
   /** Displayed codes of certificate accounts by id; unknown ids are absent. */
-  async codes(
-    accountIds: readonly string[],
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<Map<string, string>> {
+  async codes(accountIds: readonly string[]): Promise<Map<string, string>> {
     const ids = [...new Set(accountIds)];
     if (!ids.length) return new Map();
-    const accounts = await db.loyaltyAccount.findMany({
+    const accounts = await this.db.loyaltyAccount.findMany({
       where: { id: { in: ids } },
       select: { id: true, code: true },
     });
@@ -71,11 +68,16 @@ export class CertificateOrderReadsService {
                 {
                   id: account.id,
                   code: account.code ? formatCertificateCode(account.code) : '',
-          serialNumber: account.serialNumber ?? 0,
-          publicUrl: account.publicToken
-            ? certificatePublicUrl(this.frontendDomain, account.publicToken)
-            : '',
-                  validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
+                  serialNumber: account.serialNumber ?? 0,
+                  publicUrl: account.publicToken
+                    ? certificatePublicUrl(
+                        this.frontendDomain,
+                        account.publicToken,
+                      )
+                    : '',
+                  validUntil: TimeUtils.dateOnlyStr(
+                    certificateValidUntilOf(account),
+                  ),
                 },
               ] as const,
             ],
@@ -91,7 +93,13 @@ export class CertificateOrderReadsService {
     if (!ids.length) return new Map();
     const accounts = await this.db.loyaltyAccount.findMany({
       where: { orderItemId: { in: ids }, type: LoyaltyAccountType.ABONEMENT },
-      select: { id: true, orderItemId: true, serialNumber: true, name: true, status: true },
+      select: {
+        id: true,
+        orderItemId: true,
+        serialNumber: true,
+        name: true,
+        status: true,
+      },
     });
     return new Map(
       accounts.flatMap((account) =>
@@ -118,23 +126,28 @@ export class CertificateOrderReadsService {
    */
   async refundedByOrderItems(
     orderItemIds: readonly string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<Map<string, Prisma.Decimal>> {
     const ids = [...new Set(orderItemIds)];
     if (!ids.length) return new Map();
-    const entries = await (tx ?? this.db).loyaltyEntry.findMany({
+    const entries = await this.db.loyaltyEntry.findMany({
       where: {
         kind: LoyaltyEntryKind.VOID,
         refundAmount: { not: null },
         account: { orderItemId: { in: ids } },
       },
-      select: { refundAmount: true, account: { select: { orderItemId: true } } },
+      select: {
+        refundAmount: true,
+        account: { select: { orderItemId: true } },
+      },
     });
     const refunded = new Map<string, Prisma.Decimal>();
     for (const entry of entries) {
       const itemId = entry.account.orderItemId;
       if (!itemId || !entry.refundAmount) continue;
-      refunded.set(itemId, (refunded.get(itemId) ?? new Prisma.Decimal(0)).add(entry.refundAmount));
+      refunded.set(
+        itemId,
+        (refunded.get(itemId) ?? new Prisma.Decimal(0)).add(entry.refundAmount),
+      );
     }
     return refunded;
   }

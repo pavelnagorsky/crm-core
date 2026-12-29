@@ -133,7 +133,8 @@ export class DialogGate {
     const { chat, isTest, now } = step;
     if (needsPerson(fresh)) return this.passOn(step, answerAt);
     if (asksChange(fresh)) {
-      if (await this.intake.drop(chat.id, answerAt)) await this.own.list(step);
+      await this.own.list(step);
+      await this.intake.drop(chat.id, answerAt);
       return;
     }
     const waiting =
@@ -160,8 +161,8 @@ export class DialogGate {
     const waiting = isTest
       ? null
       : await this.conversations.waitingAnswer(chat.id, now);
-    if (!(await this.isJustSaid(chat.id, waiting?.kind)))
-      await this.conversations.ask(step);
+    const isSaid = await this.isJustSaid(chat.id, waiting?.kind);
+    await this.conversations.ask(step, { isSaid });
     await this.intake.drop(chat.id, answerAt);
   }
 

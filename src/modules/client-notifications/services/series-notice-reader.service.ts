@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ClientBotMessage, Prisma } from '@prisma/client';
+import { ClientBotMessage } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { GroupSeriesFacade } from '../../group-sessions/group-series.facade.js';
@@ -31,9 +31,8 @@ export class SeriesNoticeReader {
   /** The series as it is now; null for an unknown one or one of a deleted location. */
   async series(
     id: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<Omit<SeriesNotice, 'kind' | 'fromStartAt' | 'reason'> | null> {
-    const row = await this.groupSeries.findForNotice(id, tx);
+    const row = await this.groupSeries.findForNotice(id);
     if (!row) return null;
     return {
       seriesId: id,
@@ -47,15 +46,17 @@ export class SeriesNoticeReader {
   }
 
   /** What a message of the bot tells, the series as it is now; null: not about a series, or the series is gone. */
-  async ofMessage(
-    { kind, payload }: Pick<ClientBotMessage, 'kind' | 'payload'>,
-    tx?: Prisma.TransactionClient,
-  ): Promise<(SeriesNotice & { clientId: string }) | null> {
+  async ofMessage({
+    kind,
+    payload,
+  }: Pick<ClientBotMessage, 'kind' | 'payload'>): Promise<
+    (SeriesNotice & { clientId: string }) | null
+  > {
     const smsKind = SMS_KINDS.get(kind);
     if (!smsKind) return null;
     const { seriesId, clientId, fromStartAt, reason } =
       payload as unknown as SeriesMessagePayload;
-    const series = await this.series(seriesId, tx);
+    const series = await this.series(seriesId);
     return (
       series && {
         ...series,
@@ -67,11 +68,8 @@ export class SeriesNoticeReader {
     );
   }
 
-  client(
-    id: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<SeriesNoticeClient | null> {
-    return tx.client.findUnique({
+  client(id: string): Promise<SeriesNoticeClient | null> {
+    return this.db.client.findUnique({
       where: { id },
       select: {
         id: true,

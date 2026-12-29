@@ -91,7 +91,7 @@ export class PublicBookingCreateController {
         origin: requestOrigin(req),
         phoneToken,
         onInserted: botChatCode
-          ? (made, tx) => this.pageCodes.redeem(botChatCode, made, tx)
+          ? (made) => this.pageCodes.redeem(botChatCode, made)
           : undefined,
       },
     );

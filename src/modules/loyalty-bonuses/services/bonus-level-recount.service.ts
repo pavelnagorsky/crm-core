@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
@@ -43,10 +42,10 @@ export class BonusLevelRecountService {
     const today = TimeUtils.zonedDateStr(input.now, locale.timezone);
     let after: string | null = null;
     do
-      after = await withTransactionRetry('bonus-level-recount', () =>
-        this.db.$transaction(async (tx) => {
-          await AdvisoryLock.xact(tx, BONUS_PROGRAM_LOCK, input.brandId);
-          const program = await this.programs.find(input.brandId, tx);
+      after = await this.db.$transaction(
+        async () => {
+          await AdvisoryLock.xact(BONUS_PROGRAM_LOCK, input.brandId);
+          const program = await this.programs.find(input.brandId);
           if (!program?.enabled || program.levels.length < 2) return null;
           const window = levelWindow(
             today,
@@ -54,14 +53,12 @@ export class BonusLevelRecountService {
             locale.timezone,
           );
           const page = await this.purchases.spendPage(
-            tx,
             input.brandId,
             window,
             after,
             BONUS_LEVEL_RECOUNT_BATCH,
           );
           const current = await this.loyalty.bonusLevelsOf(
-            tx,
             input.brandId,
             page.map((row) => row.clientId),
           );
@@ -73,7 +70,7 @@ export class BonusLevelRecountService {
             const levelId = current.get(clientId)?.levelId ?? null;
             if (target.sortOrder <= (levelId ? (rank.get(levelId) ?? 0) : 0))
               continue;
-            const before = await this.loyalty.setBonusLevel(tx, {
+            const before = await this.loyalty.setBonusLevel({
               brandId: input.brandId,
               clientId,
               currency: locale.currency,
@@ -81,17 +78,19 @@ export class BonusLevelRecountService {
               reachedOn: today,
               reviewOn: levelReviewDay(today),
             });
-            await this.publisher.publish(tx, LevelChanged, {
+            await this.publisher.publish(LevelChanged, {
               brandId: input.brandId,
               // The notice goes from this location, as the daily review sends it.
               locationId: await this.noticeLocations.locationFor(
-                tx,
                 input.brandId,
                 clientId,
                 locale,
               ),
               actor: input.actor,
-              subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: before.accountId },
+              subject: {
+                type: AuditEntity.LOYALTY_ACCOUNT,
+                id: before.accountId,
+              },
               data: {
                 accountId: before.accountId,
                 fromLevelId: before.levelId,
@@ -104,7 +103,8 @@ export class BonusLevelRecountService {
           return page.length === BONUS_LEVEL_RECOUNT_BATCH
             ? page[page.length - 1].clientId
             : null;
-        }),
+        },
+        { retryLabel: 'bonus-level-recount' },
       );
     while (after);
   }

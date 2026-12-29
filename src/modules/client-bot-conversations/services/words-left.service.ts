@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ClientBotConversation, Prisma } from '@prisma/client';
+import { ClientBotConversation } from '@prisma/client';
 import { ClientBotQuestions } from '../../client-bot/services/client-bot-questions.service.js';
 import { ClientBotWords } from '../../client-bot/services/client-bot-words.service.js';
 import { leftSince } from '../rules/words-left.js';
@@ -16,15 +16,14 @@ export class WordsLeft {
   async giveBack(
     { chatId, waitingSince }: ClientBotConversation,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<boolean> {
     if (!waitingSince) return false;
-    const texts = await this.words.forBot(chatId, waitingSince, tx);
+    const texts = await this.words.forBot(chatId, waitingSince);
     const since = leftSince(
       texts.map(({ createdAt }) => createdAt),
       waitingSince,
     );
-    if (since) await this.questions.giveBack(chatId, since, now, tx);
+    if (since) await this.questions.giveBack(chatId, since, now);
     return since !== null;
   }
 }

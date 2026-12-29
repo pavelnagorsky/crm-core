@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { subDays } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PROMPT_DAYS } from '../constants/conversation.constants.js';
@@ -39,12 +38,8 @@ export class ReplyPrompts {
   }
 
   /** The Telegram of a person who has answered this conversation there; null: they do it in the cabinet. */
-  async linkOf(
-    conversationId: string,
-    userId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<string | null> {
-    const prompt = await tx.clientBotReplyPrompt.findFirst({
+  async linkOf(conversationId: string, userId: string): Promise<string | null> {
+    const prompt = await this.db.clientBotReplyPrompt.findFirst({
       where: { conversationId, link: { userId } },
       select: { linkId: true },
     });

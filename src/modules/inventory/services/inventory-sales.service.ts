@@ -4,6 +4,8 @@ import {
   InventoryMovementType,
   Prisma,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
@@ -23,6 +25,7 @@ export class InventorySalesService {
     private readonly balanceLocks: InventoryBalanceLockService,
     private readonly lowStock: InventoryLowStockService,
     private readonly shortfalls: InventoryShortfallReceiptService,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -35,9 +38,9 @@ export class InventorySalesService {
     orderId: string,
     occurredAt: Date,
     lines: InventorySaleLine[],
-    tx: Prisma.TransactionClient,
     options: InventorySaleOptions = {},
   ): Promise<InventorySaleCost[]> {
+    requireTransaction();
     const tracked = lines.filter((line) => line.trackInventory);
     const costs = new Map<string, InventorySaleCost>(
       lines.map((line) => [
@@ -47,7 +50,6 @@ export class InventorySalesService {
     );
     if (tracked.length === 0) return [...costs.values()];
     const balances = await this.balanceLocks.lock(
-      tx,
       tracked.map((line) => line.productLocationId),
     );
     const stockBefore = this.lowStock.stockBefore(balances);
@@ -59,18 +61,15 @@ export class InventorySalesService {
           ErrorCode.INVENTORY_INSUFFICIENT_STOCK,
           HttpStatus.CONFLICT,
           {
-            lines: missing.map(
-              (line): StockShortfallLine => ({
-                productId: line.productId,
-                productName: line.productName,
-                unit: line.productUnit,
-                missingQuantity: line.quantity.toString(),
-              }),
-            ),
+            lines: missing.map((line): StockShortfallLine => ({
+              productId: line.productId,
+              productName: line.productName,
+              unit: line.productUnit,
+              missingQuantity: line.quantity.toString(),
+            })),
           },
         );
       await this.shortfalls.receive(
-        tx,
         locationId,
         missing,
         occurredAt,
@@ -126,12 +125,12 @@ export class InventorySalesService {
       });
     }
     // Movements keep their line order: one insert, sequence follows the rows.
-    await tx.inventoryMovement.createMany({ data: movements });
+    await this.db.inventoryMovement.createMany({ data: movements });
     for (const productLocationId of new Set(
       tracked.map((line) => line.productLocationId),
     )) {
       const balance = balances.get(productLocationId)!;
-      await tx.inventoryBalance.update({
+      await this.db.inventoryBalance.update({
         where: { id: balance.id },
         data: {
           quantityOnHand: balance.quantityOnHand,
@@ -140,7 +139,7 @@ export class InventorySalesService {
         },
       });
     }
-    await this.lowStock.announceDrops(tx, stockBefore, balances);
+    await this.lowStock.announceDrops(stockBefore, balances);
     return [...costs.values()];
   }
 }

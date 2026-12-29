@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DatabaseService } from '../../../database/database.service.js';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientAiRefusal } from '../../ai-allowance/enums/client-ai-refusal.enum.js';
 import { ClientAiAllowanceService } from '../../ai-allowance/services/client-ai-allowance.service.js';
 import { ClientBotQuestions } from '../../client-bot/services/client-bot-questions.service.js';
@@ -31,7 +34,7 @@ const allowance = {
   returnDialog: vi.fn(),
 };
 const dialogs = new DialogSessions(
-  db as unknown as DatabaseService,
+  testDb(db),
   allowance as unknown as ClientAiAllowanceService,
   questions as unknown as ClientBotQuestions,
 );
@@ -56,7 +59,7 @@ describe('DialogSessions', () => {
 
   it('counts a new dialogue once and takes the question', async () => {
     expect(await open()).toMatchObject({ dialog: { id: 'new' } });
-    expect(questions.hold).toHaveBeenCalledWith('chat', db);
+    expect(questions.hold).toHaveBeenCalledWith('chat');
     expect(allowance.takeDialog).toHaveBeenCalledTimes(1);
   });
 
@@ -160,10 +163,10 @@ describe('DialogSessions', () => {
         chat: { bot: { brandId: 'brand' } },
       },
     ]);
-    await dialogs.giveBackEmpty('new', db as never, NOW);
+    await inTransaction(db, () => dialogs.giveBackEmpty('new', NOW));
     expect(allowance.returnDialog).toHaveBeenCalledTimes(1);
     db.clientBotDialog.updateManyAndReturn.mockResolvedValue([]);
-    await dialogs.giveBackEmpty('new', db as never, NOW);
+    await inTransaction(db, () => dialogs.giveBackEmpty('new', NOW));
     expect(allowance.returnDialog).toHaveBeenCalledTimes(1);
   });
 });

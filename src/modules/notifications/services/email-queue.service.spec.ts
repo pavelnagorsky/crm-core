@@ -1,10 +1,12 @@
 import { ConfigService } from '@nestjs/config';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { AppRole } from '../../../shared/enums/app-role.enum.js';
 import {
   EMAIL_DEAD_LETTER_OPTIONS,
   EMAIL_DEAD_LETTER_QUEUE,
   EMAIL_QUEUE,
 } from '../constants/email-queue.constants.js';
+import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import { EmailQueueService } from './email-queue.service.js';
 
 const boss = {
@@ -16,6 +18,7 @@ const boss = {
 const jobQueue = {
   ready: true,
   boss,
+  insert: JobQueueService.prototype.insert,
   onReady: vi.fn(async (listener: (b: typeof boss) => Promise<void>) =>
     listener(boss),
   ),
@@ -73,7 +76,9 @@ describe('EmailQueueService', () => {
 
   it('inserts jobs through the caller transaction', async () => {
     const tx = { $queryRawUnsafe: vi.fn().mockResolvedValue([]) };
-    await service.send([{ messageId: 'm1', jobId: 'job-1' }], tx as never);
+    await inTransaction(tx, () =>
+      service.send([{ messageId: 'm1', jobId: 'job-1' }]),
+    );
     const [name, jobs, options] = boss.insert.mock.calls[0];
     expect(name).toBe(EMAIL_QUEUE);
     expect(jobs).toEqual([{ id: 'job-1', data: { messageId: 'm1' } }]);

@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
@@ -35,12 +34,12 @@ export class BookingLatenessService {
     now: Date,
   ): Promise<LateTold> {
     const subject = { type: AuditEntity.BOOKING, id: bookingId };
-    return withTransactionRetry('client is late', () =>
-      this.db.$transaction(async (tx) => {
-        if (!(await this.visits.holdExpected(tx, { id: bookingId, startAt })))
+    return this.db.$transaction(
+      async () => {
+        if (!(await this.visits.holdExpected({ id: bookingId, startAt })))
           return LateTold.NOT_EXPECTED;
-        await withSubjectLock(tx, subject);
-        const told = await tx.bookingLateness.findUnique({
+        await withSubjectLock(subject);
+        const told = await this.db.bookingLateness.findUnique({
           where: { bookingId },
         });
         const before =
@@ -57,19 +56,20 @@ export class BookingLatenessService {
           answeredAt: null,
           answeredByName: null,
         };
-        await tx.bookingLateness.upsert({
+        await this.db.bookingLateness.upsert({
           where: { bookingId },
           create: { bookingId, ...data },
           update: data,
         });
-        await this.events.publish(tx, BookingClientLate, {
+        await this.events.publish(BookingClientLate, {
           locationId,
           actor,
           subject,
           data: { bookingId, minutes, startAt: startAt.toISOString() },
         });
         return LateTold.TOLD;
-      }),
+      },
+      { retryLabel: 'client is late' },
     );
   }
 
@@ -84,25 +84,26 @@ export class BookingLatenessService {
     now: Date,
   ): Promise<boolean> {
     const subject = { type: AuditEntity.BOOKING, id: bookingId };
-    return withTransactionRetry('answer to a late client', () =>
-      this.db.$transaction(async (tx) => {
-        if (!(await this.visits.holdExpected(tx, { id: bookingId, startAt })))
+    return this.db.$transaction(
+      async () => {
+        if (!(await this.visits.holdExpected({ id: bookingId, startAt })))
           return false;
-        await withSubjectLock(tx, subject);
-        const [answered] = await tx.bookingLateness.updateManyAndReturn({
+        await withSubjectLock(subject);
+        const [answered] = await this.db.bookingLateness.updateManyAndReturn({
           where: { bookingId, startAt, minutes, answeredAt: null },
           data: { answeredAt: now, answeredByName: actor.name.slice(0, 200) },
           select: { chatId: true, minutes: true },
         });
         if (!answered) return false;
-        await this.events.publish(tx, BookingLateAnswered, {
+        await this.events.publish(BookingLateAnswered, {
           locationId,
           actor,
           subject,
           data: { bookingId, ...answered },
         });
         return true;
-      }),
+      },
+      { retryLabel: 'answer to a late client' },
     );
   }
 

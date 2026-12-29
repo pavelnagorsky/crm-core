@@ -1,3 +1,4 @@
+import { inTransaction } from '../../../../shared/database/transactions/testing/test-database.js';
 import { StaffDayLock } from './staff-day-lock.service.js';
 
 describe('StaffDayLock', () => {
@@ -12,7 +13,7 @@ describe('StaffDayLock', () => {
     timezone = 'UTC',
   ): Promise<string[]> => {
     const tx = { $executeRaw: vi.fn() };
-    await lock.lock(tx as never, items, timezone);
+    await inTransaction(tx, () => lock.lock(items, timezone));
     return tx.$executeRaw.mock.calls.map((call) => call[1] as string);
   };
 

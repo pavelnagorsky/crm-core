@@ -1,4 +1,5 @@
 import { LoyaltyEntryKind } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { CertificateOrderBy } from '../enums/certificate-order-by.enum.js';
 import { CertificateStatusFilter } from '../enums/certificate-status-filter.enum.js';
 import { certificateRow, d } from '../testing/certificate.factory.js';
@@ -32,8 +33,10 @@ function setup() {
   const payments = { totalsByOrders: vi.fn().mockResolvedValue(new Map()) };
   const clients = { findInBrand: vi.fn().mockResolvedValue({ id: 'c1' }) };
   const service = new CertificateReadService(
-    db as never,
-    { publicUrl: vi.fn((token: string) => `https://klendo.by/c/${token}`) } as never,
+    testDb(db),
+    {
+      publicUrl: vi.fn((token: string) => `https://klendo.by/c/${token}`),
+    } as never,
     { listByBrand: vi.fn().mockResolvedValue([]) } as never,
     { findById: vi.fn() } as never,
     clients as never,

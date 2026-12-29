@@ -1,5 +1,6 @@
 import { subDays } from 'date-fns';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { CHECK_BATCH } from '../constants/client-bot.constants.js';
 import { ClientBotCheckStatus } from '../enums/client-bot-check-status.enum.js';
 import { ClientBotTroubled } from '../events/client-bot.events.js';
@@ -28,7 +29,7 @@ describe('ClientBotLivenessCron', () => {
   const access = { findOwnerIdsByBrands: vi.fn() };
   const publisher = { publish: vi.fn() };
   const cron = new ClientBotLivenessCron(
-    db as never,
+    testDb(db),
     { enabled: true } as never,
     bots as never,
     { of: ({ id }: { id: string }) => ({ id }) } as never,
@@ -94,7 +95,6 @@ describe('ClientBotLivenessCron', () => {
       expect(publisher.publish).toHaveBeenCalledTimes(told);
       if (told)
         expect(publisher.publish).toHaveBeenCalledWith(
-          expect.anything(),
           ClientBotTroubled,
           expect.objectContaining({
             brandId: 'brand',

@@ -1,4 +1,8 @@
 import { StaffKind, StaffStatus } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { createTestCache } from '../../../shared/cache/testing/create-test-cache.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -32,12 +36,18 @@ describe('StaffScheduleService', () => {
   let service: StaffScheduleService;
   const build = () =>
     new StaffScheduleService(
-      { staffShift: { findMany: shiftFind }, staff: { findMany: staffFind } } as never,
+      testDb({
+        staffShift: { findMany: shiftFind },
+        staff: { findMany: staffFind },
+      }),
       cache,
       { getBookingSettings: async () => settings } as never,
-      Object.assign(new LocationHoursService({} as never, {} as never, {} as never), {
-        read: async () => hours,
-      }),
+      Object.assign(
+        new LocationHoursService(testDb(), {} as never, {} as never),
+        {
+          read: async () => hours,
+        },
+      ),
       { listActiveWithServices: directory } as never,
     );
   const readDay = (locationId: string, staffId: string, date: string) =>
@@ -138,11 +148,12 @@ describe('StaffScheduleService', () => {
 
   it('reads fresh inside a transaction, never from the cache', async () => {
     const tx = { staffShift: { findMany: vi.fn().mockResolvedValue([]) }, staff: { findMany: vi.fn().mockResolvedValue([]) } };
-    await service.effectiveShifts('location', '2026-10-27', '2026-10-27', {
-      staffIds: ['anna'],
-      tx: tx as never,
-      cached: true,
-    });
+    await inTransaction(tx, () =>
+      service.effectiveShifts('location', '2026-10-27', '2026-10-27', {
+        staffIds: ['anna'],
+        cached: true,
+      }),
+    );
     expect(tx.staffShift.findMany).toHaveBeenCalledTimes(1);
     expect(shiftFind).not.toHaveBeenCalled();
   });

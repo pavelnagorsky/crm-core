@@ -7,6 +7,10 @@ import {
   StaffKind,
   StaffStatus,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { locationTerms } from '../src/modules/location/terms/rules/location-terms.rules.js';
 import { StaffCreationService } from '../src/modules/staff/services/staff-creation.service.js';
@@ -83,9 +87,12 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
     };
     const publisher = { publish: vi.fn() };
     const cache = { invalidate: vi.fn() };
-    const seatsService = new StaffSeatsService(database as never, billing as never);
+    const seatsService = new StaffSeatsService(
+      testDb(database),
+      billing as never,
+    );
     const staff = new StaffService(
-      database as never,
+      testDb(database),
       publisher as never,
       locations as never,
       { lockBrand: vi.fn() } as never,
@@ -94,7 +101,7 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
       seatsService,
     );
     const creation = new StaffCreationService(
-      database as never,
+      testDb(database),
       publisher as never,
       locations as never,
       cache as never,
@@ -319,9 +326,11 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
           durationMinutes: 60,
         },
       });
-      expect(await staff.assignAllResources(w.locationId, snooker.id, tx)).toBe(
-        2,
-      );
+      expect(
+        await inTransaction(tx, () =>
+          staff.assignAllResources(w.locationId, snooker.id),
+        ),
+      ).toBe(2);
       for (const table of tables)
         expect(await servicesOf(tx, table.id)).toContain(snooker.id);
     });

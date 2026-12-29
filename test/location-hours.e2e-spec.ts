@@ -1,5 +1,9 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient, StaffKind, StaffStatus } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { LocationHoursService } from '../src/modules/location/hours/services/location-hours.service.js';
 import { StaffScheduleService } from '../src/modules/staff/services/staff-schedule.service.js';
@@ -58,16 +62,16 @@ describe.skipIf(!url)('location hours on PostgreSQL', () => {
   function services(client: Prisma.TransactionClient | PrismaClient) {
     const published: unknown[] = [];
     const hours = new LocationHoursService(
-      client as never,
+      testDb(client),
       cache as never,
       {
-        publish: async (_tx: unknown, _event: unknown, payload: unknown) => {
+        publish: async (_event: unknown, payload: unknown) => {
           published.push(payload);
         },
       } as never,
     );
     const schedule = new StaffScheduleService(
-      client as never,
+      testDb(client),
       cache as never,
       {} as never,
       hours,
@@ -120,7 +124,12 @@ describe.skipIf(!url)('location hours on PostgreSQL', () => {
         data: [shift(anna.id, MONDAY, 600, 1080), shift(table.id, TUESDAY, 600, 1380)],
       });
 
-      const work = await schedule.effectiveShifts(locationId, MONDAY, TUESDAY, { tx });
+      const work = await schedule.effectiveShifts(
+        locationId,
+        MONDAY,
+        TUESDAY,
+        {},
+      );
 
       expect(sortWork(work)).toEqual(
         sortWork([
@@ -146,7 +155,9 @@ describe.skipIf(!url)('location hours on PostgreSQL', () => {
         ACTOR,
       );
 
-      expect(await schedule.effectiveShifts(locationId, MONDAY, MONDAY, { tx })).toEqual([]);
+      expect(
+        await schedule.effectiveShifts(locationId, MONDAY, MONDAY, {}),
+      ).toEqual([]);
     });
   });
 
@@ -168,11 +179,23 @@ describe.skipIf(!url)('location hours on PostgreSQL', () => {
       );
 
       expect(
-        sortWork(await schedule.effectiveShifts(locationId, MONDAY, TUESDAY, { tx })),
+        sortWork(
+          await schedule.effectiveShifts(locationId, MONDAY, TUESDAY, {}),
+        ),
       ).toEqual(
         sortWork([
-          { staffId: table.id, date: MONDAY, startMinute: 840, endMinute: 1080 },
-          { staffId: table.id, date: TUESDAY, startMinute: 600, endMinute: 1200 },
+          {
+            staffId: table.id,
+            date: MONDAY,
+            startMinute: 840,
+            endMinute: 1080,
+          },
+          {
+            staffId: table.id,
+            date: TUESDAY,
+            startMinute: 600,
+            endMinute: 1200,
+          },
         ]),
       );
 
@@ -180,7 +203,9 @@ describe.skipIf(!url)('location hours on PostgreSQL', () => {
         where: { id: table.id },
         data: { status: StaffStatus.INACTIVE },
       });
-      expect(await schedule.effectiveShifts(locationId, MONDAY, TUESDAY, { tx })).toEqual([]);
+      expect(
+        await schedule.effectiveShifts(locationId, MONDAY, TUESDAY, {}),
+      ).toEqual([]);
     });
   });
 
@@ -216,7 +241,9 @@ describe.skipIf(!url)('location hours on PostgreSQL', () => {
       });
 
       await hours.deleteOverride(locationId, created.id, ACTOR);
-      expect((await hours.read(locationId, tx)).overrides).toEqual([]);
+      expect(
+        (await inTransaction(tx, () => hours.read(locationId))).overrides,
+      ).toEqual([]);
       expect(published).toHaveLength(3);
       expect(published[2]).toMatchObject({
         audit: {
@@ -260,7 +287,7 @@ describe.skipIf(!url)('location hours on PostgreSQL', () => {
         hours.replaceWeek(locationId, week('11:00'), ACTOR),
       ]);
 
-      const saved = await hours.read(locationId, db);
+      const saved = await inTransaction(db, () => hours.read(locationId));
       expect(saved.week).toHaveLength(7);
       expect(new Set(saved.week.map((day) => day.openMinute)).size).toBe(1);
     } finally {

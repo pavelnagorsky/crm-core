@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 
 /**
@@ -10,12 +10,10 @@ import { DatabaseService } from '../../../database/database.service.js';
 export class BookingReachService {
   constructor(private readonly db: DatabaseService) {}
 
-  async markNotReached(
-    bookingId: string,
-    tx: Prisma.TransactionClient,
-    now = new Date(),
-  ): Promise<void> {
-    await tx.$executeRaw`UPDATE "Booking" SET "clientNotReachedAt" = ${now} WHERE "id" = ${bookingId}`;
+  async markNotReached(bookingId: string, now = new Date()): Promise<void> {
+    requireTransaction();
+    await this.db
+      .$executeRaw`UPDATE "Booking" SET "clientNotReachedAt" = ${now} WHERE "id" = ${bookingId}`;
   }
 
   /** A later message got through. */

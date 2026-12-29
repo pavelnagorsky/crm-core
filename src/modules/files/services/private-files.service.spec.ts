@@ -1,6 +1,9 @@
 import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { FileBucket } from '../enums/file-bucket.enum.js';
@@ -36,7 +39,7 @@ function setup() {
     delete: vi.fn().mockResolvedValue(undefined),
   };
   const service = new PrivateFilesService(
-    db as unknown as DatabaseService,
+    testDb(db),
     storage as unknown as FileStorageService,
   );
   return { db, storage, service };
@@ -139,7 +142,9 @@ describe('PrivateFilesService', () => {
   it('attaches only own unattached files through the given transaction', async () => {
     const { db, service } = setup();
     db.privateFile.updateMany.mockResolvedValue({ count: 2 });
-    await service.attach([FILE_A, FILE_B], 'user-id', tx(db));
+    await inTransaction(tx(db), () =>
+      service.attach([FILE_A, FILE_B], 'user-id'),
+    );
     const args = db.privateFile.updateMany.mock.calls[0][0];
     expect(args.where).toEqual({
       id: { in: [FILE_A, FILE_B] },
@@ -153,7 +158,7 @@ describe('PrivateFilesService', () => {
     const { db, service } = setup();
     db.privateFile.updateMany.mockResolvedValue({ count: 1 });
     await expectAppError(
-      service.attach([FILE_A, FILE_B], 'user-id', tx(db)),
+      inTransaction(tx(db), () => service.attach([FILE_A, FILE_B], 'user-id')),
       'FILE_NOT_FOUND',
       HttpStatus.NOT_FOUND,
     );

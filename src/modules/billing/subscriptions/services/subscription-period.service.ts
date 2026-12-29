@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
-  Prisma,
   Subscription,
   SubscriptionEventType,
   SubscriptionPayment,
 } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { AccessDatesCalculator } from '../../compute/access-dates.calculator.js';
 import { EventPayload } from '../../compute/event-payload.js';
@@ -22,8 +23,6 @@ import { BillingPlanService } from '../../plans/services/billing-plan.service.js
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /** Moves the paid end of a subscription: applied payments and grace for an open request. */
 @Injectable()
 export class SubscriptionPeriodService {
@@ -33,6 +32,7 @@ export class SubscriptionPeriodService {
     private readonly events: SubscriptionEventService,
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -43,11 +43,10 @@ export class SubscriptionPeriodService {
   async project(
     subscription: SubscriptionWithPlan,
     terms: PaymentTerms,
-    tx: Tx,
     now = new Date(),
     complimentary?: ComplimentaryLength,
   ): Promise<PaymentProjection> {
-    const settings = await this.settings.read(tx);
+    const settings = await this.settings.read();
     const plans = await this.plans.findAllCached();
     const projection = PaymentProjectionCalculator.project(
       subscription,
@@ -77,10 +76,10 @@ export class SubscriptionPeriodService {
     payment: SubscriptionPayment,
     { period, convertedPaidUntil, conversionFailed }: PaymentProjection,
     actor: BillingActor,
-    tx: Tx,
     complimentary?: ComplimentaryLength,
   ): Promise<void> {
-    await tx.subscription.update({
+    requireTransaction();
+    await this.db.subscription.update({
       where: { id: subscription.id },
       data: {
         planId: payment.planId,
@@ -111,7 +110,6 @@ export class SubscriptionPeriodService {
         conversionFailed: conversionFailed || undefined,
         adminNote: complimentary ? payment.adminNote : undefined,
       },
-      tx,
     );
   }
 
@@ -122,10 +120,10 @@ export class SubscriptionPeriodService {
   async extendGraceForRequest(
     subscription: Subscription,
     actor: BillingActor,
-    tx: Tx,
     now = new Date(),
   ): Promise<boolean> {
-    const settings = await this.settings.read(tx);
+    requireTransaction();
+    const settings = await this.settings.read();
     const state = SubscriptionStateCalculator.state(
       subscription,
       settings.graceDays,
@@ -147,7 +145,7 @@ export class SubscriptionPeriodService {
       settings.pendingRequestGraceDays,
       subscription.timezone,
     );
-    await tx.subscription.update({
+    await this.db.subscription.update({
       where: { id: subscription.id },
       data: { graceExtendedUntil, graceExtendedFor: subscription.accessEndsAt },
     });
@@ -156,7 +154,6 @@ export class SubscriptionPeriodService {
       SubscriptionEventType.GRACE_EXTENDED,
       actor,
       { graceExtendedUntil, accessEndsAt: subscription.accessEndsAt },
-      tx,
     );
     return true;
   }

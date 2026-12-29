@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { cardBooking } from '../testing/card-booking.js';
 import { StaffNoticeReader } from './staff-notice-reader.service.js';
 
@@ -6,7 +7,7 @@ describe('StaffNoticeReader', () => {
     const row = (id: string) => ({ ...cardBooking({ id }), deletedAt: null });
     const bookings = { findMany: vi.fn(async () => [row('b1'), row('b3')]) };
     const reader = new StaffNoticeReader(
-      {} as never,
+      testDb(),
       bookings as never,
       {} as never,
       {} as never,
@@ -19,7 +20,7 @@ describe('StaffNoticeReader', () => {
   it('the cards that exist already', async () => {
     const findMany = vi.fn(async () => [{ dedupeKey: 'a' }]);
     const reader = new StaffNoticeReader(
-      { telegramCard: { findMany } } as never,
+      testDb({ telegramCard: { findMany } }),
       {} as never,
       {} as never,
       {} as never,

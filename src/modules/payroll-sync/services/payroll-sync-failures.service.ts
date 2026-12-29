@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
@@ -41,9 +40,9 @@ export class PayrollSyncFailuresService {
     );
     if (!locale) return [];
     const sources = new Map<string, PayrollFailedSource>();
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       for (const event of failed) {
-        const source = await this.describe(tx, event, locale.timezone);
+        const source = await this.describe(event, locale.timezone);
         const key = `${source.kind}:${source.sourceId}`;
         const known = sources.get(key);
         if (!known) sources.set(key, source);
@@ -68,31 +67,29 @@ export class PayrollSyncFailuresService {
   }
 
   private async describe(
-    tx: Prisma.TransactionClient,
     event: DomainEventMessage,
     timezone: string,
   ): Promise<PayrollFailedSource> {
     const data = (event.data ?? {}) as Record<string, unknown>;
     if (typeof data.bookingId === 'string')
-      return this.visit(tx, data.bookingId, event, timezone);
+      return this.visit(data.bookingId, event, timezone);
     if (typeof data.sessionId === 'string')
-      return this.groupSession(tx, data.sessionId, event, timezone);
+      return this.groupSession(data.sessionId, event, timezone);
     if (typeof data.orderId === 'string')
-      return this.order(tx, data.orderId, event, timezone);
+      return this.order(data.orderId, event, timezone);
     if (typeof data.accountId === 'string') {
-      const account = await this.loyalty.findAccount(data.accountId, tx);
-      if (account) return this.order(tx, account.orderId, event, timezone);
+      const account = await this.loyalty.findAccount(data.accountId);
+      if (account) return this.order(account.orderId, event, timezone);
     }
     return this.unknown(event, PayrollSyncFailureKind.SALE, timezone);
   }
 
   private async visit(
-    tx: Prisma.TransactionClient,
     bookingId: string,
     event: DomainEventMessage,
     timezone: string,
   ): Promise<PayrollFailedSource> {
-    const booking = await this.bookings.findIncludingDeleted(tx, bookingId);
+    const booking = await this.bookings.findIncludingDeleted(bookingId);
     if (!booking)
       return {
         ...this.unknown(event, PayrollSyncFailureKind.VISIT, timezone),
@@ -107,12 +104,11 @@ export class PayrollSyncFailuresService {
   }
 
   private async groupSession(
-    tx: Prisma.TransactionClient,
     sessionId: string,
     event: DomainEventMessage,
     timezone: string,
   ): Promise<PayrollFailedSource> {
-    const session = await this.groupSessions.findForPayroll(tx, sessionId);
+    const session = await this.groupSessions.findForPayroll(sessionId);
     if (!session)
       return {
         ...this.unknown(event, PayrollSyncFailureKind.GROUP_SESSION, timezone),
@@ -127,19 +123,17 @@ export class PayrollSyncFailuresService {
   }
 
   private async order(
-    tx: Prisma.TransactionClient,
     orderId: string,
     event: DomainEventMessage,
     timezone: string,
   ): Promise<PayrollFailedSource> {
-    const order = await this.orders.soldLines(tx, { orderId });
+    const order = await this.orders.soldLines({ orderId });
     if (!order)
       return {
         ...this.unknown(event, PayrollSyncFailureKind.SALE, timezone),
         sourceId: orderId,
       };
-    if (order.bookingId)
-      return this.visit(tx, order.bookingId, event, timezone);
+    if (order.bookingId) return this.visit(order.bookingId, event, timezone);
     const soldAt = order.lines
       .map((line) => line.occurredAt)
       .sort((a, b) => a.getTime() - b.getTime())[0];

@@ -153,7 +153,7 @@ function setup(current: StaffNoticeBooking | null = booking('dmitry')) {
   };
   const claimed = new Set<string>();
   const inbox = {
-    claim: vi.fn(async (_tx: unknown, { id }: { id: string }, by: string) => {
+    claim: vi.fn(async ({ id }: { id: string }, by: string) => {
       const isNew = !claimed.has(`${id} ${by}`);
       claimed.add(`${id} ${by}`);
       return isNew;
@@ -206,7 +206,7 @@ describe('StaffNotificationsSubscriber', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
     try {
-      const { subscriber, rows, queue, tx } = setup();
+      const { subscriber, rows, queue } = setup();
       rows.findWaitingChanges.mockResolvedValue([
         { id: 'row-olga', userId: 'olga' },
       ]);
@@ -214,7 +214,7 @@ describe('StaffNotificationsSubscriber', () => {
         event('booking.updated', { bookingId: 'b1', before }, maria),
       );
       const deliverAt = new Date('2026-12-02T09:02:00Z');
-      expect(rows.postpone).toHaveBeenCalledWith(['row-olga'], deliverAt, tx);
+      expect(rows.postpone).toHaveBeenCalledWith(['row-olga'], deliverAt);
       expect(rows.createChange).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           userId: 'dmitry',
@@ -230,22 +230,18 @@ describe('StaffNotificationsSubscriber', () => {
           },
         }),
         deliverAt,
-        tx,
       );
-      expect(queue.send).toHaveBeenCalledWith(
-        [
-          { notificationId: 'row-olga', startAfter: deliverAt },
-          { notificationId: 'row-dmitry', startAfter: deliverAt },
-        ],
-        tx,
-      );
+      expect(queue.send).toHaveBeenCalledWith([
+        { notificationId: 'row-olga', startAfter: deliverAt },
+        { notificationId: 'row-dmitry', startAfter: deliverAt },
+      ]);
     } finally {
       vi.useRealTimers();
     }
   });
 
   it('a folded change keeps the state before the FIRST change, whatever order the events came in', async () => {
-    const { subscriber, rows, tx } = setup();
+    const { subscriber, rows } = setup();
     rows.findWaitingChanges.mockResolvedValue([
       { id: 'row-olga', userId: 'olga' },
     ]);
@@ -260,12 +256,10 @@ describe('StaffNotificationsSubscriber', () => {
       ['row-olga'],
       expect.objectContaining({ staffUserIds: ['olga'] }),
       2,
-      tx,
     );
     expect(rows.createChange).toHaveBeenCalledWith(
       expect.objectContaining({ baselineVersion: 2 }),
       expect.any(Date),
-      tx,
     );
   });
 
@@ -358,7 +352,6 @@ describe('StaffNotificationsSubscriber', () => {
         baseline: expect.objectContaining({ status: BookingStatus.CANCELLED }),
       }),
       expect.any(Date),
-      expect.anything(),
     );
   });
 
@@ -394,7 +387,6 @@ describe('StaffNotificationsSubscriber', () => {
       },
       expect.any(Array),
       expect.any(Date),
-      expect.anything(),
     );
     expect(addressed(rows)).toEqual([
       { userId: 'dmitry', ...content },
@@ -435,9 +427,8 @@ describe('StaffNotificationsSubscriber', () => {
       }),
       expect.any(Array),
       expect.any(Date),
-      expect.anything(),
     );
-    expect(queue.send).toHaveBeenCalledWith([], expect.anything());
+    expect(queue.send).toHaveBeenCalledWith([]);
   });
 
   it('a client action on a deleted booking tells nobody', async () => {
@@ -525,7 +516,6 @@ describe('StaffNotificationsSubscriber', () => {
       expect.objectContaining({ byClient: true }),
       expect.any(Array),
       expect.any(Date),
-      expect.anything(),
     );
     expect(users(rows)).toEqual(['irina', 'maria', 'olga']);
     expect(addressed(rows)[0]).toMatchObject({
@@ -573,7 +563,6 @@ describe('StaffNotificationsSubscriber', () => {
         }),
         expect.any(Array),
         expect.any(Date),
-        expect.anything(),
       );
       expect(addressed(rows)).toEqual([
         {

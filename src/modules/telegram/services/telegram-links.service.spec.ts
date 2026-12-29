@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { BusinessRole, TelegramLink, UserRole } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { linkRow } from '../testing/telegram-rows.js';
 import { TelegramLinksService } from './telegram-links.service.js';
 
@@ -35,7 +36,7 @@ function setup(
   return {
     telegramLink,
     service: new TelegramLinksService(
-      { telegramLink } as never,
+      testDb({ telegramLink }),
       access as never,
       brands as never,
       {

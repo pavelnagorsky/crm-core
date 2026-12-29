@@ -10,7 +10,6 @@ import {
   payment,
   rejection,
   subscription,
-  TX,
 } from '../../testing/owner-billing.fixtures.js';
 import { ownerBillingHarness } from '../../testing/owner-billing.harness.js';
 import { BrandPaymentRequestService } from './brand-payment-request.service.js';
@@ -18,13 +17,12 @@ import { BrandPaymentRequestService } from './brand-payment-request.service.js';
 function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
   const h = ownerBillingHarness(options);
   const requests = {
-    create: vi.fn(
-      async (_sub: unknown, input: PaymentRequestInput, _tx: unknown) =>
-        payment({
-          amount: input.price.amount,
-          currency: input.price.currency,
-          countryCode: input.price.countryCode,
-        }),
+    create: vi.fn(async (_sub: unknown, input: PaymentRequestInput) =>
+      payment({
+        amount: input.price.amount,
+        currency: input.price.currency,
+        countryCode: input.price.countryCode,
+      }),
     ),
   };
   const service = new BrandPaymentRequestService(
@@ -74,7 +72,7 @@ describe('BrandPaymentRequestService', () => {
       expect(input.price.countryCode).toBe('BY');
       expect(input.price.currency).toBe('BYN');
       expect(input.price.amount.toString()).toBe('25');
-      expect(requests.create.mock.calls[0][2]).toBe(TX);
+      expect(requests.create).toHaveBeenCalledOnce();
     });
 
     it('uses the own country when it has prices', async () => {

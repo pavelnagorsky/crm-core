@@ -1,4 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { PaymentInputMethod } from '../../../payments/enums/payment-input-method.enum.js';
 import { booking } from '../../testing/factories/booking.factory.js';
@@ -25,7 +29,7 @@ describe('BookingPaymentService.pay', () => {
     };
     const lifecycle = { completeInTransaction: vi.fn() };
     const service = new BookingPaymentService(
-      db as never,
+      testDb(db),
       {
         getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
         getPaymentTracking: vi.fn().mockResolvedValue({
@@ -75,7 +79,7 @@ describe('BookingPaymentService lock order', () => {
       }),
     };
     const service = new BookingPaymentService(
-      {} as never,
+      testDb(),
       {} as never,
       {} as never,
       {} as never,
@@ -103,21 +107,25 @@ describe('BookingPaymentService lock order', () => {
 
   it('locks the limited promotions after the payment key when products are confirmed', async () => {
     const { service, order } = setup();
-    await service.lockForBooking(
-      {} as never,
-      { id: 'booking-1', locationId: 'location-1' },
-      plan(true),
+    await inTransaction({}, () =>
+      service.lockForBooking(
+        { id: 'booking-1', locationId: 'location-1' },
+        plan(true),
+      ),
     );
-    await service.lockForNewBooking({} as never, 'location-1', plan(true));
+    await inTransaction({}, () =>
+      service.lockForNewBooking('location-1', plan(true)),
+    );
     expect(order).toEqual(['payment key', 'limits', 'payment key', 'limits']);
   });
 
   it('takes no promotion lock without products to confirm', async () => {
     const { service, pricingContext } = setup();
-    await service.lockForBooking(
-      {} as never,
-      { id: 'booking-1', locationId: 'location-1' },
-      plan(false),
+    await inTransaction({}, () =>
+      service.lockForBooking(
+        { id: 'booking-1', locationId: 'location-1' },
+        plan(false),
+      ),
     );
     expect(pricingContext.lockLimits).not.toHaveBeenCalled();
   });

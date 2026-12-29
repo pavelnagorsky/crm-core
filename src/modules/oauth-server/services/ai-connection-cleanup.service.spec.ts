@@ -1,5 +1,5 @@
 import { AiConnectionKind } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { aiConnectionRow } from '../testing/ai-connection-row.js';
 import { createFakeOAuthDb } from '../testing/fake-oauth-db.js';
 import { AiConnectionCleanupService } from './ai-connection-cleanup.service.js';
@@ -13,7 +13,7 @@ function setup() {
   const db = createFakeOAuthDb();
   const connections = { dropCache: vi.fn(async () => undefined) };
   const service = new AiConnectionCleanupService(
-    db as unknown as DatabaseService,
+    testDb(db),
     connections as unknown as AiConnectionService,
   );
   const revokedIds = () =>

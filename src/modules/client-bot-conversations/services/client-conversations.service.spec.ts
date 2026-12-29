@@ -144,6 +144,15 @@ describe('ClientConversations', () => {
     expect(notices.tellTeam).toHaveBeenCalledOnce();
   });
 
+  it('calls the team again without repeating it to the client', async () => {
+    const { service, notices, said } = setup([
+      conversation({ remindedAt: after(15) }),
+    ]);
+    await service.ask(step({}, after(40)), { isSaid: true });
+    expect(notices.tellTeam).toHaveBeenCalledOnce();
+    expect(said()).not.toContain('Передал');
+  });
+
   it('a question of a location gone from the bot does not hold the client', async () => {
     const places = [place({ id: 'north' }), place({ id: 'south' })];
     const { service, rows, said } = setup([conversation()], { places });

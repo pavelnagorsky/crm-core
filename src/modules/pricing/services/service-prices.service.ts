@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -76,12 +75,11 @@ export class ServicePricesService {
     actor: AuditActor,
   ): Promise<ServicePricesView> {
     const service = await this.catalog.findServiceById(locationId, serviceId);
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       const { before, names } = await this.levelsWrite.setServiceLevelPrices(
         locationId,
         serviceId,
         dto.items,
-        tx,
       );
       const levelChanges = priceChanges(
         names,
@@ -89,7 +87,7 @@ export class ServicePricesService {
         new Map(dto.items.map((item) => [item.levelId, item.price])),
       );
       if (levelChanges.length > 0)
-        await this.publishServicePrices(tx, locationId, serviceId, actor, {
+        await this.publishServicePrices(locationId, serviceId, actor, {
           title: service.title,
           levelChanges,
         });
@@ -107,12 +105,11 @@ export class ServicePricesService {
     const service = await this.catalog.findServiceById(locationId, serviceId);
     const rows = await this.staff.listServicePriceRows(locationId, serviceId);
     const prices = new Map(dto.items.map((item) => [item.staffId, item.price]));
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       const before = await this.staff.setPricesForService(
         locationId,
         serviceId,
         prices,
-        tx,
       );
       const staffChanges = priceChanges(
         new Map(rows.map(({ staff }) => [staff.id, staff.name])),
@@ -120,7 +117,7 @@ export class ServicePricesService {
         prices,
       );
       if (staffChanges.length > 0)
-        await this.publishServicePrices(tx, locationId, serviceId, actor, {
+        await this.publishServicePrices(locationId, serviceId, actor, {
           title: service.title,
           staffChanges,
         });
@@ -161,12 +158,11 @@ export class ServicePricesService {
     const prices = new Map(
       dto.items.map((item) => [item.serviceId, item.price]),
     );
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       const before = await this.staff.setServicePrices(
         locationId,
         staffId,
         prices,
-        tx,
       );
       const [services, staffName] = await Promise.all([
         this.catalog.findServicePriceEntries(locationId, [...prices.keys()]),
@@ -179,7 +175,6 @@ export class ServicePricesService {
       );
       if (changes.length > 0)
         await this.publish(
-          tx,
           StaffPricesUpdated,
           { staffId },
           locationId,
@@ -218,13 +213,12 @@ export class ServicePricesService {
       staffId,
       { priceLevelId: dto.priceLevelId, serviceIds },
       actor,
-      async (tx) => {
+      async () => {
         if (prices.size === 0) return [];
         const before = await this.staff.setServicePrices(
           locationId,
           staffId,
           prices,
-          tx,
         );
         const services = await this.catalog.findServicePriceEntries(
           locationId,
@@ -240,14 +234,12 @@ export class ServicePricesService {
   }
 
   private publishServicePrices(
-    tx: Prisma.TransactionClient,
     locationId: string,
     serviceId: string,
     actor: AuditActor,
     payload: ServicePricesUpdatedPayload,
   ): Promise<void> {
     return this.publish(
-      tx,
       ServicePricesUpdated,
       { serviceId },
       locationId,
@@ -258,7 +250,6 @@ export class ServicePricesService {
   }
 
   private async publish<TData>(
-    tx: Prisma.TransactionClient,
     event: DomainEventType<TData>,
     data: TData,
     locationId: string,
@@ -266,7 +257,7 @@ export class ServicePricesService {
     actor: AuditActor,
     audit: { eventType: AuditEvent; payload: AuditPayload },
   ): Promise<void> {
-    await this.publisher.publish(tx, event, {
+    await this.publisher.publish(event, {
       locationId,
       actor,
       subject,

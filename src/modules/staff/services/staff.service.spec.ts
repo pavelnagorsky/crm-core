@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { StaffResponseDto } from '../dto/staff-response.dto.js';
 import { StaffSearchRequestDto } from '../dto/staff-search-request.dto.js';
 import { StaffService } from './staff.service.js';
@@ -8,16 +9,16 @@ describe('StaffService.search', () => {
   const findMany = vi.fn();
   const count = vi.fn();
   const service = new StaffService(
-    {
+    testDb({
       staff: { findMany, count },
       $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
-    } as never,
+    }),
     { publish: vi.fn() } as never,
     {} as never,
     {} as never,
     {} as never,
     { invalidate: vi.fn() } as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
 
   beforeEach(() => {
@@ -98,13 +99,13 @@ describe('StaffService.search', () => {
 describe('StaffService.matchActiveByNames', () => {
   const findMany = vi.fn();
   const service = new StaffService(
-    { staff: { findMany } } as never,
+    testDb({ staff: { findMany } }),
     { publish: vi.fn() } as never,
     {} as never,
     {} as never,
     {} as never,
     { invalidate: vi.fn() } as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
 
   beforeEach(() => {

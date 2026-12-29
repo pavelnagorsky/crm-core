@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { BusinessRole, Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { PermissionAccess } from '../enums/permission-access.enum.js';
 import { Claim } from '../enums/claim.enum.js';
 import { Write, hasGrant } from '../utils/permission.js';
@@ -69,8 +70,8 @@ export class AccessAdministrationService {
     );
   }
 
-  async version(brandId: string, tx: Prisma.TransactionClient = this.db) {
-    const state = await tx.accessState.findUnique({ where: { brandId } });
+  async version(brandId: string) {
+    const state = await this.db.accessState.findUnique({ where: { brandId } });
     return state?.revision ?? 0;
   }
 
@@ -138,15 +139,15 @@ export class AccessAdministrationService {
     locationId: string | undefined,
     expectedVersion: number,
     changes: PermissionChangeDto[],
-    tx: Prisma.TransactionClient,
   ) {
+    requireTransaction();
     assertPermission(
       actor,
       Write(Claim.ACCESS_POLICY),
       locationId ?? brandId,
       !!locationId,
     );
-    this.assertVersion(await this.version(brandId, tx), expectedVersion);
+    this.assertVersion(await this.version(brandId), expectedVersion);
     const seen = new Set<string>();
     for (const change of changes) {
       if (
@@ -179,11 +180,11 @@ export class AccessAdministrationService {
           },
         };
         if (change.effect === PermissionEffect.INHERIT)
-          await tx.locationPermissionOverride.deleteMany({
+          await this.db.locationPermissionOverride.deleteMany({
             where: where.locationId_role_claim_access,
           });
         else
-          await tx.locationPermissionOverride.upsert({
+          await this.db.locationPermissionOverride.upsert({
             where,
             create: {
               ...where.locationId_role_claim_access,
@@ -201,11 +202,11 @@ export class AccessAdministrationService {
           },
         };
         if (change.effect === PermissionEffect.INHERIT)
-          await tx.brandPermissionOverride.deleteMany({
+          await this.db.brandPermissionOverride.deleteMany({
             where: where.brandId_role_claim_access,
           });
         else
-          await tx.brandPermissionOverride.upsert({
+          await this.db.brandPermissionOverride.upsert({
             where,
             create: {
               ...where.brandId_role_claim_access,
@@ -221,7 +222,6 @@ export class AccessAdministrationService {
       'POLICY_CHANGED',
       locationId ?? brandId,
       { changes },
-      tx,
       locationId,
     );
   }
@@ -232,8 +232,8 @@ export class AccessAdministrationService {
     locationId: string | undefined,
     role: BusinessRole,
     expectedVersion: number,
-    tx: Prisma.TransactionClient,
   ) {
+    requireTransaction();
     assertPermission(
       actor,
       Write(Claim.ACCESS_POLICY),
@@ -242,20 +242,21 @@ export class AccessAdministrationService {
     );
     if (role !== BusinessRole.MANAGER && role !== BusinessRole.STAFF)
       this.invalidPolicy();
-    this.assertVersion(await this.version(brandId, tx), expectedVersion);
+    this.assertVersion(await this.version(brandId), expectedVersion);
     if (locationId)
-      await tx.locationPermissionOverride.deleteMany({
+      await this.db.locationPermissionOverride.deleteMany({
         where: { locationId, role },
       });
     else
-      await tx.brandPermissionOverride.deleteMany({ where: { brandId, role } });
+      await this.db.brandPermissionOverride.deleteMany({
+        where: { brandId, role },
+      });
     await this.access.recordChange(
       brandId,
       actor.sub,
       'POLICY_RESET',
       locationId ?? brandId,
       { role },
-      tx,
       locationId,
     );
   }
@@ -313,11 +314,12 @@ export class AccessAdministrationService {
     brandId: string,
     locationId: string | undefined,
     id: string,
-    tx: Prisma.TransactionClient = this.db,
   ) {
     const row = locationId
-      ? await tx.locationMembership.findFirst({ where: { id, locationId } })
-      : await tx.brandMembership.findFirst({ where: { id, brandId } });
+      ? await this.db.locationMembership.findFirst({
+          where: { id, locationId },
+        })
+      : await this.db.brandMembership.findFirst({ where: { id, brandId } });
     if (!row) throw new NotFoundException('Membership not found');
     return row;
   }
@@ -329,10 +331,10 @@ export class AccessAdministrationService {
     id: string,
     role: BusinessRole | null,
     expectedVersion: number,
-    tx: Prisma.TransactionClient,
   ) {
-    this.assertVersion(await this.version(brandId, tx), expectedVersion);
-    const row = await this.membership(brandId, locationId, id, tx);
+    requireTransaction();
+    this.assertVersion(await this.version(brandId), expectedVersion);
+    const row = await this.membership(brandId, locationId, id);
     this.assertRole(actor, brandId, row.role, locationId);
     if (role) this.assertRole(actor, brandId, role, locationId);
     if (
@@ -351,7 +353,7 @@ export class AccessAdministrationService {
       !locationId &&
       row.role === BusinessRole.OWNER &&
       role !== BusinessRole.OWNER &&
-      (await tx.brandMembership.count({
+      (await this.db.brandMembership.count({
         where: { brandId, role: BusinessRole.OWNER },
       })) <= 1
     ) {
@@ -359,18 +361,23 @@ export class AccessAdministrationService {
     }
     const result = locationId
       ? role
-        ? await tx.locationMembership.update({ where: { id }, data: { role } })
-        : await tx.locationMembership.delete({ where: { id } })
+        ? await this.db.locationMembership.update({
+            where: { id },
+            data: { role },
+          })
+        : await this.db.locationMembership.delete({ where: { id } })
       : role
-        ? await tx.brandMembership.update({ where: { id }, data: { role } })
-        : await tx.brandMembership.delete({ where: { id } });
+        ? await this.db.brandMembership.update({
+            where: { id },
+            data: { role },
+          })
+        : await this.db.brandMembership.delete({ where: { id } });
     await this.access.recordChange(
       brandId,
       actor.sub,
       role ? 'MEMBERSHIP_CHANGED' : 'MEMBERSHIP_REVOKED',
       id,
       { previousRole: row.role, role, userId: row.userId },
-      tx,
       locationId,
     );
     return result;
@@ -380,8 +387,8 @@ export class AccessAdministrationService {
     actor: TokenPayloadDto,
     brandId: string,
     grants: InvitationGrantDto[],
-    tx: Prisma.TransactionClient,
   ) {
+    requireTransaction();
     const scopes = new Set<string>();
     for (const grant of grants) {
       const local = grant.scope === AccessScope.LOCATION;
@@ -400,7 +407,7 @@ export class AccessAdministrationService {
       this.assertRole(actor, brandId, grant.role, grant.locationId);
     }
     const { token, tokenHash, tokenEncrypted } = this.invitationTokens.create();
-    const invitation = await tx.accessInvitation.create({
+    const invitation = await this.db.accessInvitation.create({
       data: {
         brandId,
         issuerId: actor.sub,
@@ -424,24 +431,19 @@ export class AccessAdministrationService {
       'INVITATION_CREATED',
       invitation.id,
       { grants },
-      tx,
     );
     return { invitation, token };
   }
 
-  invitationByToken(token: string, tx: Prisma.TransactionClient = this.db) {
-    return tx.accessInvitation.findUnique({
+  invitationByToken(token: string) {
+    return this.db.accessInvitation.findUnique({
       where: { tokenHash: this.invitationTokens.hash(token) },
       include: { grants: true },
     });
   }
 
-  async invitation(
-    brandId: string,
-    id: string,
-    tx: Prisma.TransactionClient = this.db,
-  ) {
-    const row = await tx.accessInvitation.findFirst({
+  async invitation(brandId: string, id: string) {
+    const row = await this.db.accessInvitation.findFirst({
       where: { id, brandId },
       include: { grants: true },
     });
@@ -491,13 +493,8 @@ export class AccessAdministrationService {
       );
   }
 
-  async invitationLink(
-    actor: TokenPayloadDto,
-    brandId: string,
-    id: string,
-    tx: Prisma.TransactionClient,
-  ) {
-    const row = await this.invitation(brandId, id, tx);
+  async invitationLink(actor: TokenPayloadDto, brandId: string, id: string) {
+    const row = await this.invitation(brandId, id);
     for (const grant of row.grants)
       this.assertRole(
         actor,
@@ -509,13 +506,9 @@ export class AccessAdministrationService {
     return { invitation: row, token: this.invitationTokens.restore(row) };
   }
 
-  async revokeInvitation(
-    actor: TokenPayloadDto,
-    brandId: string,
-    id: string,
-    tx: Prisma.TransactionClient,
-  ) {
-    const row = await this.invitation(brandId, id, tx);
+  async revokeInvitation(actor: TokenPayloadDto, brandId: string, id: string) {
+    requireTransaction();
+    const row = await this.invitation(brandId, id);
     for (const grant of row.grants)
       this.assertRole(
         actor,
@@ -529,7 +522,7 @@ export class AccessAdministrationService {
         HttpStatus.CONFLICT,
       );
     if (row.revokedAt) return;
-    await tx.accessInvitation.update({
+    await this.db.accessInvitation.update({
       where: { id },
       data: { revokedAt: new Date() },
     });
@@ -539,7 +532,6 @@ export class AccessAdministrationService {
       'INVITATION_REVOKED',
       id,
       {},
-      tx,
     );
   }
 
@@ -548,15 +540,15 @@ export class AccessAdministrationService {
     userId: string,
     role: BusinessRole,
     locationId: string | null,
-    tx: Prisma.TransactionClient,
   ) {
+    requireTransaction();
     const rank = { OWNER: 3, MANAGER: 2, STAFF: 1 };
     if (locationId) {
       const key = { userId, locationId };
-      const existing = await tx.locationMembership.findUnique({
+      const existing = await this.db.locationMembership.findUnique({
         where: { userId_locationId: key },
       });
-      return tx.locationMembership.upsert({
+      return this.db.locationMembership.upsert({
         where: { userId_locationId: key },
         create: { ...key, role },
         update: {
@@ -567,10 +559,10 @@ export class AccessAdministrationService {
     }
     if (role === BusinessRole.STAFF) this.invalidGrant();
     const key = { userId, brandId };
-    const existing = await tx.brandMembership.findUnique({
+    const existing = await this.db.brandMembership.findUnique({
       where: { userId_brandId: key },
     });
-    return tx.brandMembership.upsert({
+    return this.db.brandMembership.upsert({
       where: { userId_brandId: key },
       create: { ...key, role },
       update: {
@@ -580,13 +572,9 @@ export class AccessAdministrationService {
     });
   }
 
-  async markAccepted(
-    brandId: string,
-    id: string,
-    userId: string,
-    tx: Prisma.TransactionClient,
-  ) {
-    const row = await tx.accessInvitation.update({
+  async markAccepted(brandId: string, id: string, userId: string) {
+    requireTransaction();
+    const row = await this.db.accessInvitation.update({
       where: { id },
       data: { acceptedAt: new Date(), acceptedById: userId },
       include: { grants: true },
@@ -597,9 +585,8 @@ export class AccessAdministrationService {
       'INVITATION_ACCEPTED',
       id,
       {},
-      tx,
     );
-    await this.publishAccepted(brandId, row, userId, tx);
+    await this.publishAccepted(brandId, row, userId);
     return row;
   }
 
@@ -613,9 +600,8 @@ export class AccessAdministrationService {
       include: { grants: true };
     }>,
     userId: string,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
-    const user = await this.users.findById(userId, tx);
+    const user = await this.users.findById(userId);
     const name =
       [user.firstName, user.lastName].filter(Boolean).join(' ') ||
       user.email ||
@@ -629,7 +615,7 @@ export class AccessAdministrationService {
         : AuditActorRole.STAFF,
     };
     for (const grant of brandGrant ? [brandGrant] : invitation.grants)
-      await this.publisher.publish(tx, InvitationAccepted, {
+      await this.publisher.publish(InvitationAccepted, {
         brandId,
         locationId: grant.locationId,
         actor,
@@ -650,9 +636,9 @@ export class AccessAdministrationService {
     previousUserId: string,
     newUserId: string,
     reason: string,
-    tx: Prisma.TransactionClient,
   ) {
-    const previous = await tx.brandMembership.findUnique({
+    requireTransaction();
+    const previous = await this.db.brandMembership.findUnique({
       where: { userId_brandId: { userId: previousUserId, brandId } },
     });
     if (
@@ -661,21 +647,14 @@ export class AccessAdministrationService {
       previousUserId === newUserId
     )
       this.invalidGrant();
-    await this.grantMembership(
-      brandId,
-      newUserId,
-      BusinessRole.OWNER,
-      null,
-      tx,
-    );
-    await tx.brandMembership.delete({ where: { id: previous.id } });
+    await this.grantMembership(brandId, newUserId, BusinessRole.OWNER, null);
+    await this.db.brandMembership.delete({ where: { id: previous.id } });
     await this.access.recordChange(
       brandId,
       actorId,
       'OWNER_REPLACED',
       newUserId,
       { previousUserId, reason },
-      tx,
     );
   }
 

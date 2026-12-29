@@ -1,13 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   EmailDeliveryMode,
   EmailMessage,
   EmailSkipReason,
   EmailStatus,
-  Prisma,
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../../database/database.service.js';
+import { isInTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { EmailContent } from '../interfaces/email-content.interface.js';
 import { EmailMessageMeta } from '../interfaces/email-message-meta.interface.js';
@@ -30,36 +30,32 @@ export class EmailOutboxService {
     private readonly locations: LocationService,
   ) {}
 
-  /** Logs the email and queues it. Inside `tx` both happen only if the transaction commits. */
+  /** Logs the email and queues it. Inside a transaction both happen only if the transaction commits. */
   async enqueue(
     content: EmailContent,
     meta: EmailMessageMeta,
-    tx?: Prisma.TransactionClient,
   ): Promise<EmailMessage> {
-    const reference = await this.withBrand(meta.reference, tx);
+    const reference = await this.withBrand(meta.reference);
     const muted = this.delivery.isMuted(meta.audience);
-    const write = async (db: Prisma.TransactionClient) => {
+    const write = async () => {
       const jobId = muted ? null : randomUUID();
-      const message = await this.log.create(
-        {
-          content,
-          audience: meta.audience,
-          reference,
-          deliveryMode: EmailDeliveryMode.QUEUED,
-          status: muted ? EmailStatus.SKIPPED : EmailStatus.QUEUED,
-          ...(muted
-            ? { skipReason: EmailSkipReason.CLIENT_NOTIFICATIONS_DISABLED }
-            : {}),
-          jobId,
-        },
-        db,
-      );
-      if (jobId) await this.queue.send([{ messageId: message.id, jobId }], db);
+      const message = await this.log.create({
+        content,
+        audience: meta.audience,
+        reference,
+        deliveryMode: EmailDeliveryMode.QUEUED,
+        status: muted ? EmailStatus.SKIPPED : EmailStatus.QUEUED,
+        ...(muted
+          ? { skipReason: EmailSkipReason.CLIENT_NOTIFICATIONS_DISABLED }
+          : {}),
+        jobId,
+      });
+      if (jobId) await this.queue.send([{ messageId: message.id, jobId }]);
       return message;
     };
-    const message = await (tx ? write(tx) : this.db.$transaction(write));
+    const message = await this.db.$transaction(write);
     this.logger.log(
-      `email ${muted ? 'skipped (client notifications disabled)' : 'queued'}: messageId=${message.id} template=${content.template}${tx ? ' (in transaction)' : ''}`,
+      `email ${muted ? 'skipped (client notifications disabled)' : 'queued'}: messageId=${message.id} template=${content.template}${isInTransaction() ? ' (in transaction)' : ''}`,
     );
     return message;
   }
@@ -79,14 +75,14 @@ export class EmailOutboxService {
         ) === null,
     );
     if (retryable.length) {
-      await this.db.$transaction(async (tx) => {
+      await this.db.$transaction(async () => {
         const jobs = retryable.map((message) => ({
           messageId: message.id,
           jobId: randomUUID(),
         }));
         for (const job of jobs)
-          await this.log.requeue(job.messageId, job.jobId, actorId, tx);
-        await this.queue.send(jobs, tx);
+          await this.log.requeue(job.messageId, job.jobId, actorId);
+        await this.queue.send(jobs);
       });
     }
     this.logger.log(
@@ -99,14 +95,14 @@ export class EmailOutboxService {
   }
 
   /** Location emails are listed under their brand too. */
-  private async withBrand(
-    reference: EmailReference,
-    tx?: Prisma.TransactionClient,
-  ): Promise<EmailReference> {
+  private async withBrand(reference: EmailReference): Promise<EmailReference> {
     if (reference.brandId || !reference.locationId) return reference;
     const location = await this.locations
-      .getBookingSettings(reference.locationId, tx)
-      .catch(() => null);
+      .getBookingSettings(reference.locationId)
+      .catch((error) => {
+        if (error instanceof NotFoundException) return null;
+        throw error;
+      });
     return { ...reference, brandId: location?.brandId ?? null };
   }
 }

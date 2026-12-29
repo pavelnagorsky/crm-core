@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { BookingStaffLoadService } from './booking-staff-load.service.js';
 
 function setup(
@@ -19,7 +20,7 @@ function setup(
   };
   const groupSessions = { listHeld: vi.fn(async () => sessions) };
   return {
-    service: new BookingStaffLoadService(db as never, groupSessions as never),
+    service: new BookingStaffLoadService(testDb(db), groupSessions as never),
     db,
   };
 }

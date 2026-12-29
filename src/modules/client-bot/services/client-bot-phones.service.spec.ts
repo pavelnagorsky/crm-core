@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { ClientBotPhones } from './client-bot-phones.service.js';
 
@@ -21,7 +22,7 @@ describe('ClientBotPhones', () => {
     $executeRaw: vi.fn(),
     $transaction: vi.fn(),
   };
-  const phones = new ClientBotPhones(db as never);
+  const phones = new ClientBotPhones(testDb(db));
   const chat = { id: 'chat', botId: 'bot' };
 
   beforeEach(() => {
@@ -72,7 +73,7 @@ describe('ClientBotPhones', () => {
 
   it('does not count a phone nobody used for a year', async () => {
     rows.findFirst.mockResolvedValue(null);
-    await expect(phones.guestOf('chat', undefined, NOW)).resolves.toBeNull();
+    await expect(phones.guestOf('chat', NOW)).resolves.toBeNull();
     expect(rows.findFirst.mock.calls[0][0].where).toEqual({
       chatId: 'chat',
       lastUsedAt: { gt: new Date('2025-12-30T09:00:00Z') },

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, SmsMessageKind } from '@prisma/client';
+import { SmsMessageKind } from '@prisma/client';
 import { IFrontendConfig } from '../../../../config/interfaces/frontend-config.interface.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -48,8 +48,6 @@ import {
   levelRewardLabel,
 } from '../rules/bonus-notice.rules.js';
 
-type Tx = Prisma.TransactionClient;
-
 const EMAIL_TEMPLATES = {
   [SmsMessageKind.BONUS_EARNED]: EmailTemplate.BONUS_EARNED,
   [SmsMessageKind.BONUS_REFERRAL]: EmailTemplate.BONUS_REFERRAL,
@@ -90,22 +88,40 @@ export class BonusNoticesService {
   }
 
   @OnDomainEvent(BonusesEarned)
-  onEarned(message: DomainEventMessage<DomainEventData<typeof BonusesEarned>>): Promise<void> {
+  onEarned(
+    message: DomainEventMessage<DomainEventData<typeof BonusesEarned>>,
+  ): Promise<void> {
     return this.handle(message, (_account, currency) =>
       Promise.resolve(
-        this.earned(SmsMessageKind.BONUS_EARNED, message.data.amount, message.data.balance, currency),
+        this.earned(
+          SmsMessageKind.BONUS_EARNED,
+          message.data.amount,
+          message.data.balance,
+          currency,
+        ),
       ),
     );
   }
 
   @OnDomainEvent(BonusesAdjusted)
-  onAdjusted(message: DomainEventMessage<DomainEventData<typeof BonusesAdjusted>>): Promise<void> {
+  onAdjusted(
+    message: DomainEventMessage<DomainEventData<typeof BonusesAdjusted>>,
+  ): Promise<void> {
     const { data } = message;
-    if (!data.notify || data.kind !== BonusAdjustmentKind.GRANT || data.amount <= 0)
+    if (
+      !data.notify ||
+      data.kind !== BonusAdjustmentKind.GRANT ||
+      data.amount <= 0
+    )
       return Promise.resolve();
     return this.handle(message, (_account, currency) =>
       Promise.resolve({
-        ...this.earned(SmsMessageKind.BONUS_EARNED, data.amount, data.balance, currency),
+        ...this.earned(
+          SmsMessageKind.BONUS_EARNED,
+          data.amount,
+          data.balance,
+          currency,
+        ),
         manual: true,
       }),
     );
@@ -117,11 +133,20 @@ export class BonusNoticesService {
   ): Promise<void> {
     const { data } = message;
     return this.handle(message, async (account, currency) => {
-      const friend = (await this.clients.contactsInBrand(account.brandId, [data.referredClientId]))
+      const friend = (
+        await this.clients.contactsInBrand(account.brandId, [
+          data.referredClientId,
+        ])
+      )
         .get(data.referredClientId)
         ?.firstName.trim();
       if (!friend) return null;
-      const content = this.earned(SmsMessageKind.BONUS_REFERRAL, data.amount, data.balance, currency);
+      const content = this.earned(
+        SmsMessageKind.BONUS_REFERRAL,
+        data.amount,
+        data.balance,
+        currency,
+      );
       return {
         ...content,
         sms: { ...content.sms, friend },
@@ -131,13 +156,22 @@ export class BonusNoticesService {
   }
 
   @OnDomainEvent(BonusesExpiring)
-  onExpiring(message: DomainEventMessage<DomainEventData<typeof BonusesExpiring>>): Promise<void> {
+  onExpiring(
+    message: DomainEventMessage<DomainEventData<typeof BonusesExpiring>>,
+  ): Promise<void> {
     const { data } = message;
-    return this.handle(message, async (account, currency, tx) => {
-      if (!sameDay(account.expiringNoticeFor, data.burnOn) || account.balance <= 0) return null;
-      const program = await this.program.find(account.brandId, tx);
-      const locale = brandBonusLocale(await this.locations.listByBrand(account.brandId, tx));
-      if (bonusBurnDay(account, program, locale.timezone) !== data.burnOn) return null;
+    return this.handle(message, async (account, currency) => {
+      if (
+        !sameDay(account.expiringNoticeFor, data.burnOn) ||
+        account.balance <= 0
+      )
+        return null;
+      const program = await this.program.find(account.brandId);
+      const locale = brandBonusLocale(
+        await this.locations.listByBrand(account.brandId),
+      );
+      if (bonusBurnDay(account, program, locale.timezone) !== data.burnOn)
+        return null;
       return {
         kind: SmsMessageKind.BONUS_EXPIRING,
         sms: {
@@ -161,9 +195,9 @@ export class BonusNoticesService {
     const { data } = message;
     const toLevelId = data.toLevelId;
     if (!data.notify || !toLevelId) return Promise.resolve();
-    return this.handle(message, async (account, _currency, tx) => {
+    return this.handle(message, async (account, _currency) => {
       if (account.levelId !== toLevelId || !account.levelReviewOn) return null;
-      const level = await this.level(account, toLevelId, tx);
+      const level = await this.level(account, toLevelId);
       if (!level) return null;
       return {
         kind: SmsMessageKind.LEVEL_UP,
@@ -182,16 +216,19 @@ export class BonusNoticesService {
     message: DomainEventMessage<DomainEventData<typeof LevelExpiring>>,
   ): Promise<void> {
     const { data } = message;
-    return this.handle(message, async (account, currency, tx) => {
+    return this.handle(message, async (account, currency) => {
       if (
         account.levelId !== data.levelId ||
         !sameDay(account.levelReviewOn, data.reviewOn) ||
         !sameDay(account.levelNoticeFor, data.reviewOn)
       )
         return null;
-      const level = await this.level(account, data.levelId, tx);
+      const level = await this.level(account, data.levelId);
       if (!level) return null;
-      const remaining = MoneyUtils.formatCurrencyShort(data.keepRemaining, currency);
+      const remaining = MoneyUtils.formatCurrencyShort(
+        data.keepRemaining,
+        currency,
+      );
       return {
         kind: SmsMessageKind.LEVEL_EXPIRING,
         sms: {
@@ -216,7 +253,10 @@ export class BonusNoticesService {
    */
   private async handle(
     message: DomainEventMessage<{ accountId: string }>,
-    build: (account: BonusNoticeAccount, currency: string, tx: Tx) => Promise<BonusNoticeContent | null>,
+    build: (
+      account: BonusNoticeAccount,
+      currency: string,
+    ) => Promise<BonusNoticeContent | null>,
   ): Promise<void> {
     const { accountId } = message.data;
     const locationId = message.locationId;
@@ -225,19 +265,23 @@ export class BonusNoticesService {
       : undefined;
     if (!locationId || !locale) {
       // Every bonus event names an active location; without one the claim stays free.
-      this.logger.warn(`bonus notice without a location: accountId=${accountId} eventId=${message.id}`);
+      this.logger.warn(
+        `bonus notice without a location: accountId=${accountId} eventId=${message.id}`,
+      );
       return;
     }
-    const sent = await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, message, BONUS_NOTICES_QUEUE))) return null;
-      const account = await this.ledger.bonusNoticeAccount(accountId, tx);
+    const sent = await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(message, BONUS_NOTICES_QUEUE))) return null;
+      const account = await this.ledger.bonusNoticeAccount(accountId);
       if (!account) return { sms: false, email: false };
-      const content = await build(account, locale.currency, tx);
+      const content = await build(account, locale.currency);
       if (!content) return { sms: false, email: false };
-      return this.send(tx, locationId, account, content);
+      return this.send(locationId, account, content);
     });
     if (!sent) {
-      this.logger.log(`bonus notice already handled: accountId=${accountId} eventId=${message.id}`);
+      this.logger.log(
+        `bonus notice already handled: accountId=${accountId} eventId=${message.id}`,
+      );
       return;
     }
     this.logger.log(
@@ -246,35 +290,36 @@ export class BonusNoticesService {
   }
 
   private async send(
-    tx: Tx,
     locationId: string,
     account: BonusNoticeAccount,
     content: BonusNoticeContent,
   ): Promise<{ sms: boolean; email: boolean }> {
     const { client } = account;
-    const path = (await this.bookingLinks.pathsByLocation([locationId], tx)).get(locationId)?.path;
+    const path = (await this.bookingLinks.pathsByLocation([locationId])).get(
+      locationId,
+    )?.path;
     const sms = client.phone
-      ? await this.clientNotifications.queueBonusSms(
-          {
-            kind: content.kind,
-            accountId: account.id,
-            locationId,
-            phone: client.phone,
-            clientName: `${client.firstName} ${client.lastName}`.trim(),
-            values: {
-              ...content.sms,
-              link: bookingPageLink(this.host, BOOKING_PAGE_PATH, path) ?? '',
-            },
-            ignoreSwitch: content.manual,
+      ? await this.clientNotifications.queueBonusSms({
+          kind: content.kind,
+          accountId: account.id,
+          locationId,
+          phone: client.phone,
+          clientName: `${client.firstName} ${client.lastName}`.trim(),
+          values: {
+            ...content.sms,
+            link: bookingPageLink(this.host, BOOKING_PAGE_PATH, path) ?? '',
           },
-          tx,
-        )
+          ignoreSwitch: content.manual,
+        })
       : null;
     let email = false;
     if (
       !content.manual &&
       client.email &&
-      (await this.clientNotifications.bonusEmailEnabled(locationId, content.kind, tx))
+      (await this.clientNotifications.bonusEmailEnabled(
+        locationId,
+        content.kind,
+      ))
     ) {
       await this.notifications.enqueue(
         new BonusNotification(EMAIL_TEMPLATES[content.kind], client.email, {
@@ -284,7 +329,6 @@ export class BonusNoticesService {
           recipientFirstName: client.firstName,
           link: bookingPageLink(this.origin, BOOKING_PAGE_PATH, path),
         }),
-        tx,
       );
       email = true;
     }
@@ -292,14 +336,18 @@ export class BonusNoticesService {
   }
 
   private earned(
-    kind: typeof SmsMessageKind.BONUS_EARNED | typeof SmsMessageKind.BONUS_REFERRAL,
+    kind:
+      typeof SmsMessageKind.BONUS_EARNED | typeof SmsMessageKind.BONUS_REFERRAL,
     amount: number,
     balance: number,
     currency: string,
   ): BonusNoticeContent {
     return {
       kind,
-      sms: { amount: bonusCountLabel(amount), balance: bonusNumberLabel(balance) },
+      sms: {
+        amount: bonusCountLabel(amount),
+        balance: bonusNumberLabel(balance),
+      },
       email: {
         amount: bonusCountLabel(amount),
         balance: bonusCountLabel(balance),
@@ -308,9 +356,11 @@ export class BonusNoticesService {
     };
   }
 
-  private async level(account: BonusNoticeAccount, levelId: string, tx: Tx) {
-    const program = await this.program.find(account.brandId, tx);
-    return program?.enabled ? program.levels.find((level) => level.id === levelId) : undefined;
+  private async level(account: BonusNoticeAccount, levelId: string) {
+    const program = await this.program.find(account.brandId);
+    return program?.enabled
+      ? program.levels.find((level) => level.id === levelId)
+      : undefined;
   }
 }
 

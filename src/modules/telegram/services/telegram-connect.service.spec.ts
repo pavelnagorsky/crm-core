@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TelegramLink, TelegramLinkToken, UserRole } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { TelegramConnectStatus } from '../enums/telegram-connect-status.enum.js';
 import { linkRow, NOW } from '../testing/telegram-rows.js';
 import { hashLinkToken } from '../utils/link-token.js';
@@ -101,7 +102,7 @@ function setup(
     frontend: { domain: 'https://klendo.by' },
   });
   const service = new TelegramConnectService(
-    db as never,
+    testDb(db),
     new TelegramSettings(config),
     users as never,
     {

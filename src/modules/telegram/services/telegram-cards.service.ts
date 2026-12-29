@@ -5,6 +5,7 @@ import {
   TelegramCardStatus,
   TelegramLink,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { subDays, subMinutes } from 'date-fns';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../../database/database.service.js';
@@ -56,14 +57,12 @@ export class TelegramCardsService {
    * Rows and jobs in the transaction of the owner. Returns how many cards are new: a repeated `dedupeKey` and a link
    * disconnected meanwhile are skipped.
    */
-  async create(
-    drafts: TelegramCardDraft[],
-    tx: Prisma.TransactionClient,
-  ): Promise<number> {
+  async create(drafts: TelegramCardDraft[]): Promise<number> {
+    requireTransaction();
     if (!this.settings.enabled || !drafts.length) return 0;
     // Holds the links until commit: a foreign key error would lose the whole transaction of the owner.
     const linkIds = [...new Set(drafts.map((draft) => draft.linkId))];
-    const kept = await tx.$queryRaw<{ id: string }[]>`
+    const kept = await this.db.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "TelegramLink" WHERE "id" IN (${Prisma.join(linkIds)})
       ORDER BY "id" FOR KEY SHARE`;
     const linked = new Set(kept.map((link) => link.id));
@@ -72,18 +71,18 @@ export class TelegramCardsService {
       // One order for all writers: two of them with the same keys wait for each other only one way.
       .sort((a, b) => compareKeys(a.dedupeKey, b.dedupeKey));
     if (!data.length) return 0;
-    const cards = await tx.telegramCard.createManyAndReturn({
+    const cards = await this.db.telegramCard.createManyAndReturn({
       data,
       skipDuplicates: true,
       select: { id: true, sendAt: true },
     });
-    await this.queue.send(cards.map(jobOf), tx);
+    await this.queue.send(cards.map(jobOf));
     return cards.length;
   }
 
   /** One card with no other work in its transaction. */
   async sendOne(draft: TelegramCardDraft): Promise<void> {
-    await this.db.$transaction((tx) => this.create([draft], tx));
+    await this.db.$transaction(() => this.create([draft]));
   }
 
   /**
@@ -92,7 +91,7 @@ export class TelegramCardsService {
    * then the screen comes as a new message, as without `messageId`.
    */
   open(draft: TelegramCardDraft, messageId: number | null): Promise<void> {
-    return this.db.$transaction((tx) => this.openIn(draft, messageId, tx));
+    return this.db.$transaction(() => this.openIn(draft, messageId));
   }
 
   /** The bot shows a screen of its own in the message of the opened card. */
@@ -110,20 +109,13 @@ export class TelegramCardsService {
    * Jobs for the cards of the booking. A card not sent yet gets one too: it may be on its way with the old state right
    * now, and otherwise the extra job finds nothing to change.
    */
-  refreshBooking(
-    bookingId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    return this.refresh({ bookingId }, tx);
+  refreshBooking(bookingId: string): Promise<void> {
+    return this.refresh({ bookingId });
   }
 
   /** The same for cards about anything else, by `sourceId`. */
-  refreshSource(
-    kind: TelegramCardKind,
-    sourceId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    return this.refresh({ kind, sourceId }, tx);
+  refreshSource(kind: TelegramCardKind, sourceId: string): Promise<void> {
+    return this.refresh({ kind, sourceId });
   }
 
   /** Shows for a while what is being done; nothing to a person without Telegram. */
@@ -208,13 +200,13 @@ export class TelegramCardsService {
 
   /** Draws the cards with clients again. */
   async refreshClients(linkId: string, accessHash: string): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      const cards = await tx.telegramCard.findMany({
+    await this.db.$transaction(async () => {
+      const cards = await this.db.telegramCard.findMany({
         where: { linkId, ...clientsLive() },
         select: { id: true, sendAt: true },
       });
-      await this.queue.send(cards.map(jobOf), tx);
-      await tx.telegramLink.updateMany({
+      await this.queue.send(cards.map(jobOf));
+      await this.db.telegramLink.updateMany({
         where: { id: linkId },
         data: { accessHash },
       });
@@ -232,11 +224,11 @@ export class TelegramCardsService {
   private async openIn(
     draft: TelegramCardDraft,
     messageId: number | null,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
+    requireTransaction();
     const id = randomUUID();
     // The link is held until commit: two presses in one message go one after another.
-    const { count } = await tx.telegramLink.updateMany({
+    const { count } = await this.db.telegramLink.updateMany({
       where: { id: draft.linkId },
       data: {
         screenOpenedAt: draft.sendAt,
@@ -257,31 +249,30 @@ export class TelegramCardsService {
     };
     const isTaken =
       place &&
-      (await tx.telegramCard.count({
+      (await this.db.telegramCard.count({
         where: { ...place, kind: { notIn: OPENED_CARD_KINDS } },
       })) > 0;
     if (!place || isTaken) {
-      await this.create([{ ...draft, id }], tx);
+      await this.create([{ ...draft, id }]);
       return;
     }
-    await tx.telegramCard.updateMany({
+    await this.db.telegramCard.updateMany({
       where: place,
       data: { status: TelegramCardStatus.CLOSED },
     });
-    const card = await tx.telegramCard.create({
+    const card = await this.db.telegramCard.create({
       data: { ...draft, id, messageId },
       select: { id: true, sendAt: true },
     });
-    await this.queue.send([jobOf(card)], tx);
+    await this.queue.send([jobOf(card)]);
   }
 
   private async refresh(
     about:
       Pick<TelegramCard, 'bookingId'> | Pick<TelegramCard, 'kind' | 'sourceId'>,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
     if (!this.settings.enabled) return;
-    const cards = await tx.telegramCard.findMany({
+    const cards = await this.db.telegramCard.findMany({
       where: {
         ...about,
         status: { not: TelegramCardStatus.CLOSED },
@@ -289,7 +280,7 @@ export class TelegramCardsService {
       },
       select: { id: true, sendAt: true },
     });
-    await this.queue.send(cards.map(jobOf), tx);
+    await this.queue.send(cards.map(jobOf));
   }
 }
 

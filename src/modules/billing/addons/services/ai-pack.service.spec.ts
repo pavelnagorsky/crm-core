@@ -1,4 +1,5 @@
 import { BillingPeriod, Prisma } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AI_PACKS } from '../../testing/ai-addon.fixtures.js';
 import { AiPackService } from './ai-pack.service.js';
@@ -34,7 +35,7 @@ function setup({ inUse = [] as number[], requested = [] as number[] } = {}) {
   const addons = {
     countByPack: vi.fn(async () => new Map(inUse.map((size) => [size, 2]))),
   };
-  const service = new AiPackService(db as never, addons as never);
+  const service = new AiPackService(testDb(db), addons as never);
   return { service, tx };
 }
 

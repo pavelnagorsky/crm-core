@@ -33,8 +33,8 @@ export class ProductCategoriesService {
     actor: AuditActor,
   ): Promise<ProductCategory> {
     try {
-      const category = await this.db.$transaction(async (tx) => {
-        const created = await tx.productCategory.create({
+      const category = await this.db.$transaction(async () => {
+        const created = await this.db.productCategory.create({
           data: {
             brandId,
             name: dto.name.trim(),
@@ -43,7 +43,6 @@ export class ProductCategoriesService {
           },
         });
         await this.audit.publishAudit(
-          tx,
           ProductCategoryCreated,
           { categoryId: created.id },
           brandId,
@@ -75,8 +74,8 @@ export class ProductCategoriesService {
   ): Promise<ProductCategory> {
     const old = await this.findById(brandId, categoryId);
     try {
-      const category = await this.db.$transaction(async (tx) => {
-        const updated = await tx.productCategory.update({
+      const category = await this.db.$transaction(async () => {
+        const updated = await this.db.productCategory.update({
           where: { id: categoryId },
           data: {
             name: dto.name?.trim(),
@@ -88,7 +87,6 @@ export class ProductCategoriesService {
           },
         });
         await this.audit.publishChanges(
-          tx,
           ProductCategoryUpdated,
           { categoryId },
           brandId,
@@ -116,10 +114,9 @@ export class ProductCategoriesService {
     actor: AuditActor,
   ): Promise<void> {
     const category = await this.findById(brandId, categoryId);
-    await this.db.$transaction(async (tx) => {
-      await tx.productCategory.delete({ where: { id: categoryId } });
+    await this.db.$transaction(async () => {
+      await this.db.productCategory.delete({ where: { id: categoryId } });
       await this.audit.publishAudit(
-        tx,
         ProductCategoryDeleted,
         { categoryId },
         brandId,

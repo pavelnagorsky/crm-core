@@ -1,3 +1,4 @@
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { BookingSlotLockService } from './booking-slot-lock.service.js';
 
 describe('BookingSlotLockService', () => {
@@ -13,11 +14,8 @@ describe('BookingSlotLockService', () => {
     const calendar = { findUnavailableSlot: vi.fn() };
     const service = new BookingSlotLockService(calendar as never);
     await expect(
-      service.assertSlotsAvailable(
-        'location',
-        [items[0], items[0]],
-        'UTC',
-        {} as never,
+      inTransaction({}, () =>
+        service.assertSlotsAvailable('location', [items[0], items[0]], 'UTC'),
       ),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_SLOT_UNAVAILABLE' });
     expect(calendar.findUnavailableSlot).not.toHaveBeenCalled();
@@ -30,12 +28,13 @@ describe('BookingSlotLockService', () => {
     const moved = items
       .slice(0, 2)
       .map((item, index) => ({ ...item, id: `item-${index}` }));
-    await service.assertSlotsAvailable('location', moved, 'UTC', tx);
+    await inTransaction(tx, () =>
+      service.assertSlotsAvailable('location', moved, 'UTC'),
+    );
     expect(calendar.findUnavailableSlot).toHaveBeenCalledWith(
       'location',
       moved,
       'UTC',
-      tx,
     );
   });
 
@@ -45,11 +44,8 @@ describe('BookingSlotLockService', () => {
     };
     const service = new BookingSlotLockService(calendar as never);
     await expect(
-      service.assertSlotsAvailable(
-        'location-1',
-        [items[0]],
-        'UTC',
-        {} as never,
+      inTransaction({}, () =>
+        service.assertSlotsAvailable('location-1', [items[0]], 'UTC'),
       ),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_SLOT_UNAVAILABLE' });
   });

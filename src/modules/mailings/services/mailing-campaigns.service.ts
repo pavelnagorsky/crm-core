@@ -65,13 +65,19 @@ export class MailingCampaignsService {
     const now = new Date();
     const context = await this.brand.context(brandId);
     await this.rules.assertSavable(context, dto, now);
-    if (!dto.scheduledAt && (await this.rules.preview(brandId, dto.filters)).recipients === 0)
-      throw new AppException(ErrorCode.MAILING_AUDIENCE_EMPTY, HttpStatus.BAD_REQUEST);
+    if (
+      !dto.scheduledAt &&
+      (await this.rules.preview(brandId, dto.filters)).recipients === 0
+    )
+      throw new AppException(
+        ErrorCode.MAILING_AUDIENCE_EMPTY,
+        HttpStatus.BAD_REQUEST,
+      );
 
     let campaign: MailingCampaign;
     try {
-      campaign = await this.db.$transaction(async (tx) => {
-        const created = await tx.mailingCampaign.create({
+      campaign = await this.db.$transaction(async () => {
+        const created = await this.db.mailingCampaign.create({
           data: {
             brandId,
             authorId,
@@ -79,30 +85,44 @@ export class MailingCampaignsService {
             filters: this.json(normalizedCampaignFilters(dto.filters)),
             text: dto.text.trim(),
             promotions: this.json(this.choices(dto.promotions)),
-            status: dto.scheduledAt ? MailingCampaignStatus.SCHEDULED : MailingCampaignStatus.SENDING,
+            status: dto.scheduledAt
+              ? MailingCampaignStatus.SCHEDULED
+              : MailingCampaignStatus.SENDING,
             scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : null,
             idempotencyKey,
           },
         });
-        if (created.scheduledAt) await this.publishScheduled(tx, context, created, actor, now);
+        if (created.scheduledAt)
+          await this.publishScheduled(context, created, actor, now);
         return created;
       });
     } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION)
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION
+      )
         throw error;
       const first = await this.byKey(brandId, idempotencyKey);
       if (!first) throw error;
       return this.dto(brandId, first);
     }
-    this.logger.log(`mailing campaign created: id=${campaign.id} brandId=${brandId} status=${campaign.status}`);
+    this.logger.log(
+      `mailing campaign created: id=${campaign.id} brandId=${brandId} status=${campaign.status}`,
+    );
     await this.sender.send(campaign, actor);
     return this.dto(brandId, await this.find(brandId, campaign.id));
   }
 
-  async page(brandId: string, page: number, pageSize: number): Promise<MailingCampaignSearchResponseDto> {
+  async page(
+    brandId: string,
+    page: number,
+    pageSize: number,
+  ): Promise<MailingCampaignSearchResponseDto> {
     const offset = (page - 1) * pageSize;
     const [scheduledTotal, total] = await Promise.all([
-      this.db.mailingCampaign.count({ where: { brandId, status: MailingCampaignStatus.SCHEDULED } }),
+      this.db.mailingCampaign.count({
+        where: { brandId, status: MailingCampaignStatus.SCHEDULED },
+      }),
       this.db.mailingCampaign.count({ where: { brandId } }),
     ]);
     const scheduled =
@@ -117,7 +137,10 @@ export class MailingCampaignsService {
     const others =
       scheduled.length < pageSize
         ? await this.db.mailingCampaign.findMany({
-            where: { brandId, status: { not: MailingCampaignStatus.SCHEDULED } },
+            where: {
+              brandId,
+              status: { not: MailingCampaignStatus.SCHEDULED },
+            },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             skip: Math.max(0, offset - scheduledTotal),
             take: pageSize - scheduled.length,
@@ -143,7 +166,10 @@ export class MailingCampaignsService {
     const now = new Date();
     const context = await this.brand.context(brandId);
     if (!dto.scheduledAt)
-      throw new AppException(ErrorCode.MAILING_CAMPAIGN_SCHEDULE_INVALID, HttpStatus.BAD_REQUEST);
+      throw new AppException(
+        ErrorCode.MAILING_CAMPAIGN_SCHEDULE_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
     await this.rules.assertSavable(context, dto, now);
     const filters = normalizedCampaignFilters(dto.filters);
     const promotions = this.choices(dto.promotions);
@@ -160,16 +186,24 @@ export class MailingCampaignsService {
       filters: filters as unknown as Prisma.JsonValue,
       promotions: promotions as unknown as Prisma.JsonValue,
     };
-    const [beforeShape, afterShape] = await this.auditShapes(context, [before, after], now);
-    const changes = diffFields(beforeShape, afterShape, MAILING_CAMPAIGN_AUDIT_FIELDS);
-    await this.db.$transaction(async (tx) => {
-      const { count } = await tx.mailingCampaign.updateMany({
+    const [beforeShape, afterShape] = await this.auditShapes(
+      context,
+      [before, after],
+      now,
+    );
+    const changes = diffFields(
+      beforeShape,
+      afterShape,
+      MAILING_CAMPAIGN_AUDIT_FIELDS,
+    );
+    await this.db.$transaction(async () => {
+      const { count } = await this.db.mailingCampaign.updateMany({
         where: { id, brandId, status: MailingCampaignStatus.SCHEDULED },
         data,
       });
       if (!count) throw this.notScheduled();
       if (changes.length)
-        await this.publisher.publish(tx, MailingCampaignUpdated, {
+        await this.publisher.publish(MailingCampaignUpdated, {
           brandId,
           actor,
           subject: { type: AuditEntity.MAILING_CAMPAIGN, id },
@@ -187,19 +221,24 @@ export class MailingCampaignsService {
   }
 
   /** Cancels a planned mailing; 409 MAILING_CAMPAIGN_NOT_SCHEDULED once it went out or was cancelled. */
-  async cancel(brandId: string, id: string, actor: AuditActor): Promise<MailingCampaignDto> {
+  async cancel(
+    brandId: string,
+    id: string,
+    actor: AuditActor,
+  ): Promise<MailingCampaignDto> {
     const campaign = await this.find(brandId, id);
     this.assertScheduled(campaign);
     const now = new Date();
     const context = await this.brand.context(brandId);
-    const audience = (await this.rules.labels(context, [campaign], now)).get(id) ?? '';
-    await this.db.$transaction(async (tx) => {
-      const { count } = await tx.mailingCampaign.updateMany({
+    const audience =
+      (await this.rules.labels(context, [campaign], now)).get(id) ?? '';
+    await this.db.$transaction(async () => {
+      const { count } = await this.db.mailingCampaign.updateMany({
         where: { id, brandId, status: MailingCampaignStatus.SCHEDULED },
         data: { status: MailingCampaignStatus.CANCELLED },
       });
       if (!count) throw this.notScheduled();
-      await this.publisher.publish(tx, MailingCampaignCancelled, {
+      await this.publisher.publish(MailingCampaignCancelled, {
         brandId,
         actor,
         subject: { type: AuditEntity.MAILING_CAMPAIGN, id },
@@ -224,10 +263,17 @@ export class MailingCampaignsService {
     const due = await this.db.mailingCampaign.findMany({
       where: {
         OR: [
-          { status: MailingCampaignStatus.SCHEDULED, scheduledAt: { lte: now } },
+          {
+            status: MailingCampaignStatus.SCHEDULED,
+            scheduledAt: { lte: now },
+          },
           {
             status: MailingCampaignStatus.SENDING,
-            updatedAt: { lt: new Date(now.getTime() - MAILING_CAMPAIGN_STALE_MINUTES * MINUTE_MS) },
+            updatedAt: {
+              lt: new Date(
+                now.getTime() - MAILING_CAMPAIGN_STALE_MINUTES * MINUTE_MS,
+              ),
+            },
           },
         ],
       },
@@ -242,14 +288,23 @@ export class MailingCampaignsService {
           });
           if (!count) continue;
         }
-        await this.sender.send({ ...campaign, status: MailingCampaignStatus.SENDING }, SYSTEM_ACTOR);
+        await this.sender.send(
+          { ...campaign, status: MailingCampaignStatus.SENDING },
+          SYSTEM_ACTOR,
+        );
       } catch (error) {
-        this.logger.error(`mailing campaign send failed: id=${campaign.id}`, error instanceof Error ? error.stack : String(error));
+        this.logger.error(
+          `mailing campaign send failed: id=${campaign.id}`,
+          error instanceof Error ? error.stack : String(error),
+        );
       }
     }
   }
 
-  private async dtos(brandId: string, rows: readonly MailingCampaign[]): Promise<MailingCampaignDto[]> {
+  private async dtos(
+    brandId: string,
+    rows: readonly MailingCampaign[],
+  ): Promise<MailingCampaignDto[]> {
     if (!rows.length) return [];
     const now = new Date();
     const context = await this.brand.context(brandId);
@@ -267,14 +322,20 @@ export class MailingCampaignsService {
         createdAt: row.createdAt.toISOString(),
         audience: labels.get(row.id) ?? '',
         stats:
-          row.status === MailingCampaignStatus.SENT || row.status === MailingCampaignStatus.SENDING
-            ? MailingStatsDto.fromStats(await this.stats.stats(brandId, { campaignId: row.id }, now))
+          row.status === MailingCampaignStatus.SENT ||
+          row.status === MailingCampaignStatus.SENDING
+            ? MailingStatsDto.fromStats(
+                await this.stats.stats(brandId, { campaignId: row.id }, now),
+              )
             : null,
       })),
     );
   }
 
-  private async dto(brandId: string, row: MailingCampaign): Promise<MailingCampaignDto> {
+  private async dto(
+    brandId: string,
+    row: MailingCampaign,
+  ): Promise<MailingCampaignDto> {
     return (await this.dtos(brandId, [row]))[0];
   }
 
@@ -288,29 +349,37 @@ export class MailingCampaignsService {
       rows.map((row, index) => ({ ...row, id: String(index) })),
       now,
     );
-    const choices = rows.map((row) => row.promotions as unknown as MailingPromotionChoice[]);
+    const choices = rows.map(
+      (row) => row.promotions as unknown as MailingPromotionChoice[],
+    );
     const names = await this.promotions.names(choices.flat());
-    const locationName = new Map(context.locations.map((location) => [location.id, location.name]));
+    const locationName = new Map(
+      context.locations.map((location) => [location.id, location.name]),
+    );
     return rows.map((row, index) => ({
       campaignAudience: labels.get(String(index)) ?? '',
       campaignText: row.text,
       campaignPromotions: choices[index]
-        .map((choice) => `${locationName.get(choice.locationId) ?? ''}: «${names.get(choice.priceRuleId) ?? ''}»`)
+        .map(
+          (choice) =>
+            `${locationName.get(choice.locationId) ?? ''}: «${names.get(choice.priceRuleId) ?? ''}»`,
+        )
         .join('; '),
       scheduledAt: row.scheduledAt?.toISOString() ?? null,
     }));
   }
 
   private async publishScheduled(
-    tx: Prisma.TransactionClient,
     context: MailingBrandContext,
     campaign: MailingCampaign,
     actor: AuditActor,
     now: Date,
   ): Promise<void> {
-    const audience = (await this.rules.labels(context, [campaign], now)).get(campaign.id) ?? '';
+    const audience =
+      (await this.rules.labels(context, [campaign], now)).get(campaign.id) ??
+      '';
     const scheduledAt = campaign.scheduledAt!.toISOString();
-    await this.publisher.publish(tx, MailingCampaignScheduled, {
+    await this.publisher.publish(MailingCampaignScheduled, {
       brandId: campaign.brandId,
       actor,
       subject: { type: AuditEntity.MAILING_CAMPAIGN, id: campaign.id },
@@ -325,28 +394,42 @@ export class MailingCampaignsService {
     });
   }
 
-  private byKey(brandId: string, idempotencyKey: string): Promise<MailingCampaign | null> {
+  private byKey(
+    brandId: string,
+    idempotencyKey: string,
+  ): Promise<MailingCampaign | null> {
     return this.db.mailingCampaign.findUnique({
       where: { brandId_idempotencyKey: { brandId, idempotencyKey } },
     });
   }
 
   private async find(brandId: string, id: string): Promise<MailingCampaign> {
-    const row = await this.db.mailingCampaign.findFirst({ where: { id, brandId } });
+    const row = await this.db.mailingCampaign.findFirst({
+      where: { id, brandId },
+    });
     if (!row) throw new NotFoundException('Mailing not found');
     return row;
   }
 
   private assertScheduled(campaign: MailingCampaign): void {
-    if (campaign.status !== MailingCampaignStatus.SCHEDULED) throw this.notScheduled();
+    if (campaign.status !== MailingCampaignStatus.SCHEDULED)
+      throw this.notScheduled();
   }
 
   private notScheduled(): AppException {
-    return new AppException(ErrorCode.MAILING_CAMPAIGN_NOT_SCHEDULED, HttpStatus.CONFLICT);
+    return new AppException(
+      ErrorCode.MAILING_CAMPAIGN_NOT_SCHEDULED,
+      HttpStatus.CONFLICT,
+    );
   }
 
-  private choices(list: readonly MailingPromotionChoice[]): MailingPromotionChoice[] {
-    return list.map(({ locationId, priceRuleId }) => ({ locationId, priceRuleId }));
+  private choices(
+    list: readonly MailingPromotionChoice[],
+  ): MailingPromotionChoice[] {
+    return list.map(({ locationId, priceRuleId }) => ({
+      locationId,
+      priceRuleId,
+    }));
   }
 
   private json(value: object): Prisma.InputJsonValue {

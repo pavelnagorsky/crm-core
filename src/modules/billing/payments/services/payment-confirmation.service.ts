@@ -74,9 +74,9 @@ export class PaymentConfirmationService {
       return { payment, applied: false };
     }
 
-    return this.subscriptions.withLock(payment.brandId, async (locked, tx) => {
+    return this.subscriptions.withLock(payment.brandId, async (locked) => {
       // Read again under the lock: a concurrent confirmation may have applied it already.
-      const current = await this.payments.findWithPlan(id, tx);
+      const current = await this.payments.findWithPlan(id);
       if (!CONFIRMABLE_STATUSES.includes(current.status))
         return { payment: current, applied: false };
       if (byAdmin) {
@@ -89,7 +89,7 @@ export class PaymentConfirmationService {
         assertRequestPlanAgreed(current, locked);
       }
       const persist: PaymentToApply['persist'] = (period) =>
-        tx.subscriptionPayment.update({
+        this.db.subscriptionPayment.update({
           where: { id, status: { in: CONFIRMABLE_STATUSES } },
           data: {
             ...period,
@@ -114,7 +114,6 @@ export class PaymentConfirmationService {
                 persist,
               },
               input.actor,
-              tx,
               now,
             )
           : await this.aiApplication.apply(
@@ -124,7 +123,6 @@ export class PaymentConfirmationService {
                 persist,
               },
               input.actor,
-              tx,
               now,
             );
       return { payment: applied, applied: true };
@@ -149,17 +147,18 @@ export class PaymentConfirmationService {
     this.logger.error(
       `Payment ${PaymentReference.format(payment.number)} (${payment.id}) mismatch: expected ${MoneyUtils.format(payment.amount)} ${payment.currency}, got ${MoneyUtils.format(amount)} ${input.currency}`,
     );
-    await this.events.record(
-      { id: payment.subscriptionId, brandId: payment.brandId },
-      SubscriptionEventType.PAYMENT_MISMATCH,
-      input.actor,
-      {
-        ...EventPayload.payment(payment),
-        receivedAmount: amount,
-        receivedCurrency: input.currency.toUpperCase(),
-        externalId: input.externalId,
-      },
-      this.db,
+    await this.db.$transaction(() =>
+      this.events.record(
+        { id: payment.subscriptionId, brandId: payment.brandId },
+        SubscriptionEventType.PAYMENT_MISMATCH,
+        input.actor,
+        {
+          ...EventPayload.payment(payment),
+          receivedAmount: amount,
+          receivedCurrency: input.currency.toUpperCase(),
+          externalId: input.externalId,
+        },
+      ),
     );
   }
 }

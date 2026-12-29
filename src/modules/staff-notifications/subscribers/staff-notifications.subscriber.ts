@@ -1,5 +1,4 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AccessService } from '../../access/services/access.service.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
 import {
@@ -109,8 +108,8 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
     });
     if (!addressed.length) return;
     const now = new Date();
-    const created = await this.rows.transaction(async (tx) => {
-      if (!(await this.claim(tx, definition, event))) return 0;
+    const created = await this.rows.transaction(async () => {
+      if (!(await this.claim(definition, event))) return 0;
       const rows = await this.rows.createRows(
         draft,
         {
@@ -121,11 +120,9 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
         },
         addressed,
         now,
-        tx,
       );
       await this.queue.send(
         rows.map((row) => ({ notificationId: row.id, startAfter: now })),
-        tx,
       );
       return rows.length;
     });
@@ -172,25 +169,19 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
     };
     const baselineVersion = event.subject?.version ?? null;
     const deliverAt = new Date(Date.now() + STAFF_CHANGE_DELAY_MS);
-    const touched = await this.rows.transaction(async (tx) => {
-      await this.rows.lockBooking(booking.id, tx);
-      if (!(await this.claim(tx, definition, event))) return 0;
-      const waiting = await this.rows.findWaitingChanges(
-        booking.id,
-        userIds,
-        tx,
-      );
+    const touched = await this.rows.transaction(async () => {
+      await this.rows.lockBooking(booking.id);
+      if (!(await this.claim(definition, event))) return 0;
+      const waiting = await this.rows.findWaitingChanges(booking.id, userIds);
       await this.rows.postpone(
         waiting.map((row) => row.id),
         deliverAt,
-        tx,
       );
       if (baseline && baselineVersion !== null)
         await this.rows.rebase(
           waiting.map((row) => row.id),
           baseline,
           baselineVersion,
-          tx,
         );
       const waitingUsers = new Set(waiting.map((row) => row.userId));
       const created = await Promise.all(
@@ -209,7 +200,6 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
                 link: bookingLink(booking.locationId, booking.id),
               },
               deliverAt,
-              tx,
             ),
           ),
       );
@@ -218,7 +208,6 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
           notificationId: row.id,
           startAfter: deliverAt,
         })),
-        tx,
       );
       return waiting.length + created.length;
     });
@@ -230,12 +219,10 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
 
   /** Definitions of one event commit apart, so each claims it for itself. */
   private claim(
-    tx: Prisma.TransactionClient,
     { name }: StaffNotificationDefinitionBase,
     event: DomainEventMessage,
   ): Promise<boolean> {
     return this.inbox.claim(
-      tx,
       event,
       `${STAFF_NOTIFICATION_EVENTS_QUEUE}:${name}`,
     );

@@ -12,6 +12,7 @@ import {
   ServiceStatus,
   StaffKind,
 } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -66,9 +67,9 @@ export class ServiceWriteService {
   createStarterServices(
     locationId: string,
     services: readonly StarterServiceInput[],
-    tx: Prisma.TransactionClient,
   ): Promise<Service[]> {
-    return tx.service.createManyAndReturn({
+    requireTransaction();
+    return this.db.service.createManyAndReturn({
       data: services.map((service) => ({
         ...service,
         locationId,
@@ -142,8 +143,8 @@ export class ServiceWriteService {
     const resources = forResources
       ? (await this.locationService.getTerms(locationId)).resource
       : null;
-    const service = await this.db.$transaction(async (tx) => {
-      const created = await tx.service.create({
+    const service = await this.db.$transaction(async () => {
+      const created = await this.db.service.create({
         data: {
           locationId,
           ...group,
@@ -169,7 +170,7 @@ export class ServiceWriteService {
         },
         include: serviceAuditInclude,
       });
-      await this.publisher.publish(tx, ServiceCreated, {
+      await this.publisher.publish(ServiceCreated, {
         locationId,
         actor,
         subject: { type: AuditEntity.SERVICE, id: created.id },
@@ -203,7 +204,7 @@ export class ServiceWriteService {
         },
       });
       if (forResources)
-        await this.staff.assignAllResources(locationId, created.id, tx);
+        await this.staff.assignAllResources(locationId, created.id);
       return created;
     });
     await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
@@ -289,17 +290,17 @@ export class ServiceWriteService {
       dto.price === undefined && dto.extraPersonPrice === undefined
         ? undefined
         : (await this.locationService.getLocale(locationId)).currency;
-    const { service, changes } = await this.db.$transaction(async (tx) => {
+    const { service, changes } = await this.db.$transaction(async () => {
       // In the transaction: a bundle that takes the service meanwhile is seen.
       if (
         (dto.peopleMax ?? 0) > 1 &&
-        (await tx.serviceBundleItem.count({ where: { serviceId } })) > 0
+        (await this.db.serviceBundleItem.count({ where: { serviceId } })) > 0
       )
         throw new AppException(
           ErrorCode.SERVICE_BUNDLE_GUESTS,
           HttpStatus.CONFLICT,
         );
-      const updated = await tx.service.update({
+      const updated = await this.db.service.update({
         where: { id: serviceId },
         data: {
           categoryId: dto.categoryId,
@@ -333,7 +334,7 @@ export class ServiceWriteService {
           (change) =>
             change.field === 'price' || change.field === 'extraPersonPrice',
         );
-        await this.publisher.publish(tx, ServiceUpdated, {
+        await this.publisher.publish(ServiceUpdated, {
           locationId,
           actor,
           subject: { type: AuditEntity.SERVICE, id: serviceId },
@@ -373,8 +374,8 @@ export class ServiceWriteService {
     const wanted = new Map(
       items.map((item) => [item.serviceId, item.repeatIntervalDays]),
     );
-    const changed = await this.db.$transaction(async (tx) => {
-      const services = await tx.service.findMany({
+    const changed = await this.db.$transaction(async () => {
+      const services = await this.db.service.findMany({
         where: {
           location: ACTIVE_LOCATION_WHERE,
           locationId,
@@ -389,12 +390,12 @@ export class ServiceWriteService {
       for (const old of services) {
         const repeatIntervalDays = wanted.get(old.id) ?? null;
         if (old.repeatIntervalDays === repeatIntervalDays) continue;
-        const updated = await tx.service.update({
+        const updated = await this.db.service.update({
           where: { id: old.id },
           data: { repeatIntervalDays },
           include: serviceAuditInclude,
         });
-        await this.publisher.publish(tx, ServiceUpdated, {
+        await this.publisher.publish(ServiceUpdated, {
           locationId,
           actor,
           subject: { type: AuditEntity.SERVICE, id: old.id },
@@ -446,12 +447,12 @@ export class ServiceWriteService {
         HttpStatus.CONFLICT,
       );
     }
-    await this.db.$transaction(async (tx) => {
-      await tx.service.update({
+    await this.db.$transaction(async () => {
+      await this.db.service.update({
         where: { id: serviceId },
         data: { status },
       });
-      await this.publisher.publish(tx, ServiceStatusChanged, {
+      await this.publisher.publish(ServiceStatusChanged, {
         locationId,
         actor,
         subject: { type: AuditEntity.SERVICE, id: serviceId },
@@ -480,9 +481,9 @@ export class ServiceWriteService {
   ): Promise<void> {
     const service = await this.findInLocation(locationId, serviceId);
     try {
-      await this.db.$transaction(async (tx) => {
-        await tx.service.delete({ where: { id: serviceId } });
-        await this.publisher.publish(tx, ServiceDeleted, {
+      await this.db.$transaction(async () => {
+        await this.db.service.delete({ where: { id: serviceId } });
+        await this.publisher.publish(ServiceDeleted, {
           locationId,
           actor,
           subject: { type: AuditEntity.SERVICE, id: serviceId },

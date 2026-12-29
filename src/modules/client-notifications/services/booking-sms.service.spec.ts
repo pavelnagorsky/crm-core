@@ -5,6 +5,7 @@ import {
   SmsMessageKind,
   SmsProviderKind,
 } from '@prisma/client';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import { SmsBooking } from '../interfaces/sms-booking.interface.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
@@ -105,10 +106,12 @@ describe('BookingSmsService', () => {
   it('queues the event SMS now in the day, with the rendered text', async () => {
     vi.setSystemTime(minsk('2026-12-02T12:00'));
     const { service, outbox, messages, shortLinks } = setup();
-    await service.queueEvent(tx, booking(), SmsMessageKind.SELF_BOOKED);
-    expect(messages.deleteWaitingEvents).toHaveBeenCalledWith('b1', tx);
+    await inTransaction(tx, () =>
+      service.queueEvent(booking(), SmsMessageKind.SELF_BOOKED),
+    );
+    expect(messages.deleteWaitingEvents).toHaveBeenCalledWith('b1');
     // The default text carries the booking link.
-    expect(shortLinks.url).toHaveBeenCalledWith('b1', tx);
+    expect(shortLinks.url).toHaveBeenCalledWith('b1');
     expect(outbox.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: SmsMessageKind.SELF_BOOKED,
@@ -120,14 +123,15 @@ describe('BookingSmsService', () => {
         sender: 'Lotos',
         reminderKey: null,
       }),
-      tx,
     );
   });
 
   it('at night waits for 9:00', async () => {
     vi.setSystemTime(minsk('2026-12-02T23:10'));
     const { service, outbox } = setup();
-    await service.queueEvent(tx, booking(), SmsMessageKind.SELF_BOOKED);
+    await inTransaction(tx, () =>
+      service.queueEvent(booking(), SmsMessageKind.SELF_BOOKED),
+    );
     expect(outbox.enqueue.mock.calls[0][0].sendAt).toEqual(
       minsk('2026-12-03T09:00'),
     );
@@ -136,10 +140,11 @@ describe('BookingSmsService', () => {
   it('a night message for a visit before 9:00 is not sent', async () => {
     vi.setSystemTime(minsk('2026-12-02T23:10'));
     const { service, outbox } = setup();
-    await service.queueEvent(
-      tx,
-      booking({ startAt: minsk('2026-12-03T08:30') }),
-      SmsMessageKind.SELF_BOOKED,
+    await inTransaction(tx, () =>
+      service.queueEvent(
+        booking({ startAt: minsk('2026-12-03T08:30') }),
+        SmsMessageKind.SELF_BOOKED,
+      ),
     );
     expect(outbox.enqueue).not.toHaveBeenCalled();
   });
@@ -168,7 +173,9 @@ describe('BookingSmsService', () => {
       { ...setup({ connection: null }), b: booking() },
     ];
     for (const { service, outbox, b } of cases) {
-      await service.queueEvent(tx, b, SmsMessageKind.SELF_BOOKED);
+      await inTransaction(tx, () =>
+        service.queueEvent(b, SmsMessageKind.SELF_BOOKED),
+      );
       expect(outbox.enqueue).not.toHaveBeenCalled();
     }
   });
@@ -176,17 +183,16 @@ describe('BookingSmsService', () => {
   it('a staff cancel needs a cancelled booking', async () => {
     vi.setSystemTime(minsk('2026-12-02T12:00'));
     const confirmed = setup();
-    await confirmed.service.queueEvent(
-      tx,
-      booking(),
-      SmsMessageKind.STAFF_CANCELLED,
+    await inTransaction(tx, () =>
+      confirmed.service.queueEvent(booking(), SmsMessageKind.STAFF_CANCELLED),
     );
     expect(confirmed.outbox.enqueue).not.toHaveBeenCalled();
     const cancelled = setup();
-    await cancelled.service.queueEvent(
-      tx,
-      booking({ status: BookingStatus.CANCELLED }),
-      SmsMessageKind.STAFF_CANCELLED,
+    await inTransaction(tx, () =>
+      cancelled.service.queueEvent(
+        booking({ status: BookingStatus.CANCELLED }),
+        SmsMessageKind.STAFF_CANCELLED,
+      ),
     );
     expect(cancelled.outbox.enqueue.mock.calls[0][0].text).toBe(
       'Лотос: запись на 05.12 в 15:00 отменена',
@@ -202,7 +208,9 @@ describe('BookingSmsService', () => {
         textStaffCreated: '{salon}, {staff}: {time}',
       },
     });
-    await service.queueEvent(tx, booking(), SmsMessageKind.STAFF_CREATED);
+    await inTransaction(tx, () =>
+      service.queueEvent(booking(), SmsMessageKind.STAFF_CREATED),
+    );
     expect(outbox.enqueue.mock.calls[0][0]).toMatchObject({
       sendAt: minsk('2026-12-03T09:00'),
       text: 'Лотос, Ольга: 15:00',
@@ -218,8 +226,10 @@ describe('BookingSmsService', () => {
         textSelfBooked: '{salon}: {date} {link}',
       },
     });
-    await service.queueEvent(tx, booking(), SmsMessageKind.SELF_BOOKED);
-    expect(shortLinks.url).toHaveBeenCalledWith('b1', tx);
+    await inTransaction(tx, () =>
+      service.queueEvent(booking(), SmsMessageKind.SELF_BOOKED),
+    );
+    expect(shortLinks.url).toHaveBeenCalledWith('b1');
     expect(outbox.enqueue.mock.calls[0][0].text).toBe(
       'Лотос: 05.12 klendo.by/v/Ab3dE7k',
     );
@@ -241,8 +251,8 @@ describe('BookingSmsService', () => {
       const { service, outbox, messages, shortLinks } = setup({
         row: reviewRow,
       });
-      await service.queueReviewRequest(tx, done());
-      expect(shortLinks.url).toHaveBeenCalledWith('b1', tx);
+      await inTransaction(tx, () => service.queueReviewRequest(done()));
+      expect(shortLinks.url).toHaveBeenCalledWith('b1');
       // Waiting event SMS of the booking are left alone.
       expect(messages.deleteWaitingEvents).not.toHaveBeenCalled();
       expect(outbox.enqueue).toHaveBeenCalledWith(
@@ -253,14 +263,13 @@ describe('BookingSmsService', () => {
           sendAt: minsk('2026-12-02T14:00'),
           reminderKey: null,
         }),
-        tx,
       );
     });
 
     it('at night waits for 9:00', async () => {
       vi.setSystemTime(minsk('2026-12-02T22:00'));
       const { service, outbox } = setup({ row: reviewRow });
-      await service.queueReviewRequest(tx, done());
+      await inTransaction(tx, () => service.queueReviewRequest(done()));
       expect(outbox.enqueue.mock.calls[0][0].sendAt).toEqual(
         minsk('2026-12-03T09:00'),
       );
@@ -274,7 +283,7 @@ describe('BookingSmsService', () => {
           textReviewRequest: '{clientName}, оцените {salon}',
         },
       });
-      await service.queueReviewRequest(tx, done());
+      await inTransaction(tx, () => service.queueReviewRequest(done()));
       expect(shortLinks.url).not.toHaveBeenCalled();
       expect(outbox.enqueue.mock.calls[0][0].text).toBe('Анна, оцените Лотос');
     });
@@ -298,7 +307,7 @@ describe('BookingSmsService', () => {
         { ...setup({ row: reviewRow, connection: null }), b: done() },
       ];
       for (const { service, outbox, b } of cases) {
-        await service.queueReviewRequest(tx, b);
+        await inTransaction(tx, () => service.queueReviewRequest(b));
         expect(outbox.enqueue).not.toHaveBeenCalled();
       }
     });

@@ -1,10 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import {
-  EmailAudience,
-  EmailCancelReason,
-  EmailMessage,
-  Prisma,
-} from '@prisma/client';
+import { EmailAudience, EmailCancelReason, EmailMessage } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { EmailTemplate } from '../enums/email-template.enum.js';
@@ -45,18 +40,14 @@ export class NotificationsService {
   }
 
   /**
-   * Logs and queues the email for delivery with retries. Inside `tx` it is queued only if the
+   * Logs and queues the email for delivery with retries. Inside a transaction it is queued only if the
    * transaction commits, so marking a booking as notified and queueing its email go together.
    * A muted client email is logged as skipped.
    */
-  async enqueue(
-    notification: EmailNotification,
-    tx?: Prisma.TransactionClient,
-  ): Promise<EmailMessage> {
+  async enqueue(notification: EmailNotification): Promise<EmailMessage> {
     return this.outbox.enqueue(
       this.content(notification),
       this.meta(notification),
-      tx,
     );
   }
 
@@ -86,11 +77,10 @@ export class NotificationsService {
   async cancelPendingForBooking(
     bookingId: string,
     changedAt: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
-    const ids = await this.log.findPendingClientIds(bookingId, changedAt, tx);
+    const ids = await this.log.findPendingClientIds(bookingId, changedAt);
     if (!ids.length) return;
-    await this.log.cancel(ids, EmailCancelReason.BOOKING_CHANGED, null, tx);
+    await this.log.cancel(ids, EmailCancelReason.BOOKING_CHANGED, null);
     this.logger.log(
       `pending client emails cancelled: bookingId=${bookingId} count=${ids.length}`,
     );

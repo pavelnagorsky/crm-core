@@ -6,7 +6,7 @@ import {
   BusinessRole,
   UserRole,
 } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { createTestCache } from '../../../shared/cache/testing/create-test-cache.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { authorizeTestToken } from '../../auth/testing/factories/token-payload.factory.js';
@@ -60,7 +60,7 @@ function setup() {
   const connections = { dropCache: vi.fn(async () => undefined) };
   const tokens = new McpAccessTokens(jwt, urls, testConfig());
   const facade = new OAuthConnectionsFacade(
-    db as unknown as DatabaseService,
+    testDb(db),
     createTestCache(false),
     access as unknown as AccessService,
     users as unknown as UserService,

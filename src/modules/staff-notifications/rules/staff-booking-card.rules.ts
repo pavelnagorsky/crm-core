@@ -84,7 +84,8 @@ export function bookingCardView(
   if (
     sent.kind === StaffNotificationKind.CLIENT_LATE &&
     booking.late &&
-    isExpected(booking)
+    (isExpected(booking) ||
+      (!booking.deleted && booking.status === BookingStatus.COMPLETED))
   )
     return lateView(state, booking, booking.late, context);
   switch (state) {

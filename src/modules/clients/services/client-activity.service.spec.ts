@@ -1,4 +1,8 @@
 import { Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientActivitySnapshot } from '../../bookings/interfaces/client-activity-snapshot.interface.js';
 import { ClientActivityService } from './client-activity.service.js';
 
@@ -42,7 +46,7 @@ function setup(existing: string[] = ['c1', 'c2']) {
       .mockResolvedValue([{ currency: 'BYN', total: new Prisma.Decimal('150') }]),
   };
   const service = new ClientActivityService(
-    {} as never,
+    testDb(),
     bookings as never,
     orders as never,
   );
@@ -53,7 +57,9 @@ describe('ClientActivityService.sync', () => {
   it('writes the visits, the segment days and the money of each client once, in id order', async () => {
     const { service, tx, bookings } = setup();
 
-    const synced = await service.sync(tx as never, ['c2', null, 'c1', 'c2'], NOW);
+    const synced = await inTransaction(tx, () =>
+      service.sync(['c2', null, 'c1', 'c2'], NOW),
+    );
 
     expect(synced).toEqual(['c1', 'c2']);
     expect(bookings.activitySnapshot.mock.calls.map(([id]) => id)).toEqual([
@@ -85,7 +91,9 @@ describe('ClientActivityService.sync', () => {
 
   it('skips a deleted client', async () => {
     const { service, tx } = setup(['c1']);
-    expect(await service.sync(tx as never, ['gone'], NOW)).toEqual([]);
+    expect(await inTransaction(tx, () => service.sync(['gone'], NOW))).toEqual(
+      [],
+    );
     expect(tx.clientActivity.upsert).not.toHaveBeenCalled();
   });
 });

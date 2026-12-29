@@ -8,6 +8,10 @@ import {
   PrismaClient,
 } from '@prisma/client';
 import { addSeconds, subDays, subMinutes } from 'date-fns';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { ClientBotEventType } from '../src/modules/client-bot/enums/client-bot-event-type.enum.js';
 import { ClientBotMessageKind } from '../src/modules/client-bot/enums/client-bot-message-kind.enum.js';
 import { ClientBotHistory } from '../src/modules/client-bot/services/client-bot-history.service.js';
@@ -36,8 +40,8 @@ describe.skipIf(!url)('Talks of clients with the salon', () => {
     adapter: new PrismaPg({ connectionString: url }),
   });
   const words = new WordsLeft(
-    new ClientBotQuestions(db as never),
-    new ClientBotWords(db as never),
+    new ClientBotQuestions(testDb(db)),
+    new ClientBotWords(testDb(db)),
   );
   const timers = { send: vi.fn(async () => undefined) };
   const cards = { refreshSource: vi.fn(async () => undefined) };
@@ -49,7 +53,7 @@ describe.skipIf(!url)('Talks of clients with the salon', () => {
     byLocation: async () => new Map(),
   };
   const store = new ConversationStore(
-    db as never,
+    testDb(db),
     schedules as never,
     timers as never,
     cards as never,
@@ -142,7 +146,9 @@ describe.skipIf(!url)('Talks of clients with the salon', () => {
     });
 
   async function left(conversation: ClientBotConversation): Promise<string[]> {
-    await db.$transaction((tx) => words.giveBack(conversation, at(600), tx));
+    await db.$transaction((tx) =>
+      inTransaction(tx, () => words.giveBack(conversation, at(600))),
+    );
     const rows = await db.clientBotMessage.findMany({
       where: { chatId, status: ClientBotMessageStatus.UNANSWERED },
       orderBy: { createdAt: 'asc' },
@@ -197,8 +203,8 @@ describe.skipIf(!url)('Talks of clients with the salon', () => {
       contactsByPhone: async () => new Map(),
     };
     const dialogs = new ClientDialogs(
-      new DialogChats(db as never, none as never),
-      new ClientBotHistory(db as never),
+      new DialogChats(testDb(db), none as never),
+      new ClientBotHistory(testDb(db)),
       { findById: async () => ({ brandId }) } as never,
       schedules as never,
       none as never,

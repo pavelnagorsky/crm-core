@@ -1,4 +1,5 @@
 import { SmsConnectionStatus, SmsMessageStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { SmsBalanceLow } from '../events/sms-connection.events.js';
 import { SmsConnectionService } from './sms-connection.service.js';
@@ -20,7 +21,7 @@ describe('SmsConnectionService balance', () => {
   };
   const publisher = { publish: vi.fn().mockResolvedValue('event-1') };
   const service = new SmsConnectionService(
-    db as never,
+    testDb(db),
     {} as never,
     publisher as never,
   );
@@ -80,7 +81,7 @@ describe('SmsConnectionService balance', () => {
       data: { lowBalanceNotifiedAt: NOW },
     });
     expect(publisher.publish).toHaveBeenCalledTimes(1);
-    expect(publisher.publish).toHaveBeenCalledWith(tx, SmsBalanceLow, {
+    expect(publisher.publish).toHaveBeenCalledWith(SmsBalanceLow, {
       locationId: 'loc-1',
       actor: SYSTEM_ACTOR,
       data,

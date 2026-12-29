@@ -34,24 +34,23 @@ describe('AuditService lifecycle persistence', () => {
     'records $eventType in the caller transaction',
     async ({ entityType, eventType, actionType }) => {
       const create = vi.fn();
-      const service = new AuditService(
-        {} as never,
-        {} as never,
-      );
+      const service = new AuditService(testDb(), {} as never);
       const locationId =
         entityType === AuditEntity.LOCATION ? 'location-1' : undefined;
       const occurredAt = new Date();
-      await service.record({ auditLog: { create } } as never, {
-        brandId: 'brand-1',
-        locationId,
-        entityType,
-        entityId: locationId ?? 'brand-1',
-        eventType,
-        actionType,
-        occurredAt,
-        actor: { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER },
-        payload: { name: 'Studio' },
-      });
+      await inTransaction({ auditLog: { create } }, () =>
+        service.record({
+          brandId: 'brand-1',
+          locationId,
+          entityType,
+          entityId: locationId ?? 'brand-1',
+          eventType,
+          actionType,
+          occurredAt,
+          actor: { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER },
+          payload: { name: 'Studio' },
+        }),
+      );
       expect(create).toHaveBeenCalledWith({
         data: {
           brandId: 'brand-1',
@@ -72,20 +71,21 @@ describe('AuditService lifecycle persistence', () => {
 
   it('logs access changes as staged inside the caller transaction', async () => {
     const create = vi.fn().mockResolvedValue({ id: 'audit-1' });
-    const service = new AuditService({} as never, {} as never);
-    await service.recordAccessChange(
-      {
-        id: 'audit-1',
-        brandId: 'brand-1',
-        locationId: null,
-        actorId: 'user-1',
-        action: 'GRANT',
-        targetId: 'user-2',
-        payload: { email: 'private@example.com' },
-        createdAt: new Date(),
-      },
-      { id: 'user-1', name: 'private name', role: AuditActorRole.OWNER },
-      { auditLog: { create } } as never,
+    const service = new AuditService(testDb(), {} as never);
+    await inTransaction({ auditLog: { create } }, () =>
+      service.recordAccessChange(
+        {
+          id: 'audit-1',
+          brandId: 'brand-1',
+          locationId: null,
+          actorId: 'user-1',
+          action: 'GRANT',
+          targetId: 'user-2',
+          payload: { email: 'private@example.com' },
+          createdAt: new Date(),
+        },
+        { id: 'user-1', name: 'private name', role: AuditActorRole.OWNER },
+      ),
     );
 
     expect(Logger.prototype.log).toHaveBeenCalledWith(
@@ -94,3 +94,7 @@ describe('AuditService lifecycle persistence', () => {
   });
 });
 import { Logger } from '@nestjs/common';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';

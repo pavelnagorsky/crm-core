@@ -133,10 +133,13 @@ describe('DialogGate', () => {
       expect(my.intake.answer).toHaveBeenCalledOnce();
       expect(my.intake.drop).toHaveBeenCalledOnce();
 
-      // «Опаздываю» after «отклеился»: the words are added to the question already.
+      // «Опаздываю» after «отклеился»: the client knows, the team may have to hear it again.
       write('Я ещё и опаздываю');
       await pass();
-      expect(my.conversations.ask).not.toHaveBeenCalled();
+      expect(my.conversations.ask).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        { isSaid: true },
+      );
     });
 
     it('still books one whose question waits', async () => {

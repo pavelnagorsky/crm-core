@@ -14,6 +14,10 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../src/modules/audit/enums/audit-event.enum.js';
 import { AuditActor } from '../src/modules/audit/interfaces/audit-actor.interface.js';
@@ -108,20 +112,18 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
           ? (run: (client: Prisma.TransactionClient) => unknown) => run(tx)
           : (target as unknown as Record<PropertyKey, unknown>)[key],
     }) as never;
-    const accounts = new BonusAccountsService(inTx);
-    const certificateReads = new CertificateOrderReadsService(inTx, {
+    const accounts = new BonusAccountsService(testDb(inTx));
+    const certificateReads = new CertificateOrderReadsService(testDb(inTx), {
       get: () => ({ domain: '' }),
     } as never);
     const loyalty = {
-      clearBonusLevels: (t: Prisma.TransactionClient, ids: string[]) =>
-        accounts.clearLevels(t, ids),
+      clearBonusLevels: (ids: string[]) => accounts.clearLevels(ids),
       leveledBonusAccounts: (brandId: string) => accounts.leveled(brandId),
-      bonusLevelsOf: (t: Prisma.TransactionClient, brandId: string, ids: string[]) =>
-        accounts.levelsOf(t, brandId, ids),
-      setBonusLevel: (t: Prisma.TransactionClient, input: never) =>
-        accounts.setLevel(t, input),
-      refundedByOrderItems: (ids: string[], t?: Prisma.TransactionClient) =>
-        certificateReads.refundedByOrderItems(ids, t),
+      bonusLevelsOf: (brandId: string, ids: string[]) =>
+        accounts.levelsOf(brandId, ids),
+      setBonusLevel: (input: never) => accounts.setLevel(input),
+      refundedByOrderItems: (ids: string[]) =>
+        certificateReads.refundedByOrderItems(ids),
     } as unknown as LoyaltyFacade;
     const locations = {
       listByBrand: (brandId: string) =>
@@ -130,25 +132,29 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
           orderBy: { createdAt: 'asc' },
         }),
     } as unknown as LocationService;
-    const audit = { record: vi.fn(async (_tx: unknown, _entry: unknown) => undefined) };
-    const publisher = new DomainEventPublisher(audit as never);
-    const programs = new BonusProgramFacade(inTx);
-    const purchases = new LoyaltyPurchasesService(inTx);
+    const audit = { record: vi.fn(async (_entry: unknown) => undefined) };
+    const publisher = new DomainEventPublisher(audit as never, testDb(inTx));
+    const programs = new BonusProgramFacade(testDb(inTx));
+    const purchases = new LoyaltyPurchasesService(testDb(inTx));
     const program = new BonusProgramService(
-      inTx,
+      testDb(inTx),
       programs,
       loyalty,
       locations,
       purchases,
       publisher,
     );
-    const clients = new ClientsService(inTx, publisher, new ClientAcquisitionReadService(inTx));
+    const clients = new ClientsService(
+      testDb(inTx),
+      publisher,
+      new ClientAcquisitionReadService(testDb(inTx)),
+    );
     const noticeLocations = new BonusNoticeLocationService(purchases, clients, {
-      findIncludingDeleted: (t: Prisma.TransactionClient, id: string) =>
-        new BookingReadService(inTx).findIncludingDeleted(t, id),
+      findIncludingDeleted: (id: string) =>
+        new BookingReadService(testDb(inTx)).findIncludingDeleted(id),
     } as never);
     const recount = new BonusLevelRecountService(
-      inTx,
+      testDb(inTx),
       programs,
       program,
       loyalty,
@@ -156,25 +162,24 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
       publisher,
       noticeLocations,
     );
-    const bookingReads = new BookingReadService(inTx);
-    const orderReads = new OrderPersistenceService(inTx, {} as never);
-    const paymentReads = new PaymentReadService(inTx, {
+    const bookingReads = new BookingReadService(testDb(inTx));
+    const orderReads = new OrderPersistenceService(testDb(inTx), {} as never);
+    const paymentReads = new PaymentReadService(testDb(inTx), {
       certificateCodes: async () => new Map(),
     } as never);
     const reader = new PurchaseSourceReader(
       {
-        findIncludingDeleted: (t: Prisma.TransactionClient, id: string) =>
-          bookingReads.findIncludingDeleted(t, id),
+        findIncludingDeleted: (id: string) =>
+          bookingReads.findIncludingDeleted(id),
       } as unknown as BookingsFacade,
       {
-        purchaseLines: async (t: Prisma.TransactionClient, ref: { bookingId: string }) => {
-          const order = await orderReads.findAnyInTransaction(t, ref);
+        purchaseLines: async (ref: { bookingId: string }) => {
+          const order = await orderReads.findAnyInTransaction(ref);
           return order ? orderPurchaseLines(order) : null;
         },
       } as unknown as OrdersFacade,
       {
-        totalsByOrders: (ids: string[], t?: Prisma.TransactionClient) =>
-          paymentReads.totalsByOrders(ids, t),
+        totalsByOrders: (ids: string[]) => paymentReads.totalsByOrders(ids),
       } as unknown as PaymentsFacade,
       loyalty,
     );
@@ -187,7 +192,7 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
       preview: new BonusPreviewStatsService(
         program,
         purchases,
-        new ClientReportAggregatesService(inTx),
+        new ClientReportAggregatesService(testDb(inTx)),
       ),
     };
   }
@@ -342,7 +347,7 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
         levelsChanged: true,
         notifyLevelUp: false,
       });
-      expect(audit.record.mock.calls[0][1]).toEqual(
+      expect(audit.record.mock.calls[0][0]).toEqual(
         expect.objectContaining({
           eventType: AuditEvent.BONUS_PROGRAM_UPDATED,
           actionType: 'CREATE',
@@ -614,7 +619,7 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
         },
       });
 
-      const visit = await reader.readVisit(tx, booking.id);
+      const visit = await inTransaction(tx, () => reader.readVisit(booking.id));
       expect(visit).toEqual(
         expect.objectContaining({
           source: LoyaltyPurchaseSource.BOOKING,
@@ -626,13 +631,23 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
       expect(visit!.services.toFixed(2)).toBe('47.50');
       expect(visit!.products.toFixed(2)).toBe('30.00');
       expect(visit!.nonMoney.toFixed(2)).toBe('40.00');
-      const sold = await reader.readSale(tx, sale.id);
+      const sold = await inTransaction(tx, () => reader.readSale(sale.id));
       expect(sold!.prepaid.toFixed(2)).toBe('35.00');
       expect(sold!.live).toBe(true);
-      expect(await reader.readSale(tx, visitOrder.id)).toBeNull();
+      expect(
+        await inTransaction(tx, () => reader.readSale(visitOrder.id)),
+      ).toBeNull();
 
-      expect(await purchases.insertMissing(tx, brand.id, [visit!, sold!])).toBe(2);
-      expect(await purchases.insertMissing(tx, brand.id, [visit!])).toBe(0);
+      expect(
+        await inTransaction(tx, () =>
+          purchases.insertMissing(brand.id, [visit!, sold!]),
+        ),
+      ).toBe(2);
+      expect(
+        await inTransaction(tx, () =>
+          purchases.insertMissing(brand.id, [visit!]),
+        ),
+      ).toBe(0);
       const rows = await tx.loyaltyPurchase.findMany({
         where: { brandId: brand.id },
         orderBy: { occurredAt: 'asc' },

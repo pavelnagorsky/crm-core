@@ -61,13 +61,12 @@ export class FinanceSummaryService {
     tracked: FinanceRange | null,
   ): Promise<Pick<FinanceSummary, 'money' | 'notSpecified'>> {
     return this.db.$transaction(
-      async (tx) => ({
-        money: await this.paymentsAggregates.moneyTotals(range, tx),
+      async () => ({
+        money: await this.paymentsAggregates.moneyTotals(range),
         notSpecified: tracked
           ? await this.ordersAggregates.notSpecified(
               tracked,
               NOT_SPECIFIED_LIMIT,
-              tx,
             )
           : this.nothingNotSpecified(),
       }),

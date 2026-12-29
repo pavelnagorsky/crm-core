@@ -17,20 +17,21 @@ export interface LoyaltyExpiryHandler {
    * changed.
    */
   expire(
-    tx: Prisma.TransactionClient,
     account: LoyaltyAccountWithLocations,
     now: Date,
   ): Promise<LoyaltyExpiryOutcome | null>;
   /** What else an account needs to be told, besides a balance and a near last day. */
   expiringWhere: Prisma.LoyaltyAccountWhereInput;
   /** Accounts told together share one staff summary: the key of their group. */
-  expiringGroupKey(row: { soldLocationId: string | null; currency: string }): string;
+  expiringGroupKey(row: {
+    soldLocationId: string | null;
+    currency: string;
+  }): string;
   /**
    * Tells the clients of locked accounts of one group (ACTIVE, last day near, not told yet) and
    * publishes the staff summary; marks the ones told. Returns how many were told.
    */
   tellExpiring(
-    tx: Prisma.TransactionClient,
     accounts: readonly LoyaltyAccountWithLocations[],
     now: Date,
   ): Promise<number>;
@@ -40,7 +41,6 @@ export interface LoyaltyExpiryHandler {
    * (no client, nothing left on the account); the caller marks it.
    */
   remind(
-    tx: Prisma.TransactionClient,
     account: LoyaltyAccountWithLocations,
     actor: AuditActor,
   ): Promise<boolean>;

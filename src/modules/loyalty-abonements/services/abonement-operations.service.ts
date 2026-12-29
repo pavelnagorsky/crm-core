@@ -56,8 +56,6 @@ import { netVisitsByItem } from '../rules/abonement-reserve.rules.js';
 import { ABONEMENT_OPERATIONS_POLICY } from '../policies/abonement-operations.policy.js';
 import { AbonementReadService } from './abonement-read.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 const POLICY = ABONEMENT_OPERATIONS_POLICY;
 const ZERO = new Prisma.Decimal(0);
 
@@ -123,14 +121,13 @@ export class AbonementOperationsService {
     await this.reads.findRow(brandId, accountId);
     const reason = dto.reason?.trim() || null;
     const now = new Date();
-    const releasedBookings = await this.db.$transaction(async (tx) => {
+    const releasedBookings = await this.db.$transaction(async () => {
       const before = await this.operations.lockOwned(
-        tx,
         POLICY,
         brandId,
         accountId,
       );
-      const result = await this.ledger.freeze(tx, {
+      const result = await this.ledger.freeze({
         accountId,
         startDate: dto.startDate,
         endDate: dto.endDate,
@@ -138,12 +135,11 @@ export class AbonementOperationsService {
         occurredAt: now,
         actor,
       });
-      const released = await this.releasing(tx, accountId, {
+      const released = await this.releasing(accountId, {
         from: dto.startDate,
         to: dto.endDate,
       });
       await this.publishFrozen(
-        tx,
         before,
         result.account,
         result.freeze,
@@ -168,14 +164,13 @@ export class AbonementOperationsService {
   ): Promise<AbonementOperationResult> {
     await this.reads.findRow(brandId, accountId);
     const now = new Date();
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       const before = await this.operations.lockOwned(
-        tx,
         POLICY,
         brandId,
         accountId,
       );
-      const result = await this.ledger.endFreeze(tx, {
+      const result = await this.ledger.endFreeze({
         accountId,
         freezeId,
         endDate: dto.endDate,
@@ -184,7 +179,6 @@ export class AbonementOperationsService {
       });
       if (result.changed)
         await this.publishFrozen(
-          tx,
           before,
           result.account,
           result.freeze,
@@ -211,7 +205,7 @@ export class AbonementOperationsService {
     const releasedBookings = await this.operations.changeClient(
       POLICY,
       { brandId, accountId, client, reason: dto.reason?.trim() || null, actor },
-      (tx) => this.releasing(tx, accountId, {}),
+      () => this.releasing(accountId, {}),
     );
     return this.result(brandId, accountId, releasedBookings ?? []);
   }
@@ -274,20 +268,18 @@ export class AbonementOperationsService {
         ],
       );
     const reason = dto.reason.trim();
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       const before = await this.operations.lockOwned(
-        tx,
         POLICY,
         brandId,
         accountId,
       );
-      if (await this.ledger.writeOffDone(tx, accountId, dto.idempotencyKey))
-        return;
+      if (await this.ledger.writeOffDone(accountId, dto.idempotencyKey)) return;
       const { byCounter: reserved } = await this.loyalty.abonementReserve(
         [accountId],
-        { tx },
+        {},
       );
-      const after = await this.ledger.writeOff(tx, {
+      const after = await this.ledger.writeOff({
         accountId,
         counterId: counter.id,
         visits: dto.visits,
@@ -298,12 +290,11 @@ export class AbonementOperationsService {
         idempotencyKey: dto.idempotencyKey,
         actor,
       });
-      const { balance } = await tx.abonementCounter.findUniqueOrThrow({
+      const { balance } = await this.db.abonementCounter.findUniqueOrThrow({
         where: { id: counter.id },
         select: { balance: true },
       });
       await this.events.publish(
-        tx,
         before,
         actor,
         accountPublication(
@@ -421,7 +412,7 @@ export class AbonementOperationsService {
         requestHash,
         actor,
       },
-      (tx) => this.releasing(tx, accountId, {}),
+      () => this.releasing(accountId, {}),
     );
     return this.result(brandId, accountId, releasedBookings ?? []);
   }
@@ -431,15 +422,10 @@ export class AbonementOperationsService {
    * commit; the bookings themselves follow its event.
    */
   private async releasing(
-    tx: Tx,
     accountId: string,
     range: { from?: string; to?: string },
   ): Promise<ReleasedAbonementBooking[]> {
-    const items = await this.bookings.previewAbonementRelease(
-      accountId,
-      range,
-      tx,
-    );
+    const items = await this.bookings.previewAbonementRelease(accountId, range);
     return items.map(({ bookingId, startAt, serviceTitle }) => ({
       bookingId,
       startAt,
@@ -461,7 +447,6 @@ export class AbonementOperationsService {
 
   /** `loyalty.abonement-frozen` with the audit entry, for a freeze and for its early end. */
   private async publishFrozen(
-    tx: Tx,
     before: LoyaltyAccountWithLocations,
     after: LoyaltyAccountWithLocations,
     freeze: { id: string; startDate: Date; endDate: Date; days: number },
@@ -469,7 +454,6 @@ export class AbonementOperationsService {
     actor: AuditActor,
   ): Promise<void> {
     await this.events.publish(
-      tx,
       before,
       actor,
       accountPublication(

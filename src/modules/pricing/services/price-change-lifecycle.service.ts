@@ -55,23 +55,18 @@ export class PriceChangeLifecycleService {
     actor: AuditActor,
     now = new Date(),
   ): Promise<void> {
-    const { dueApplied } = await this.db.$transaction(
-      async (tx) => {
-        await this.lock.lock(tx, locationId);
-        await this.applier.applyDue(tx, locationId, now);
-        const change = await this.findInLocation(
-          tx,
-          locationId,
-          catalog,
-          changeId,
-        );
+    await this.db.$transaction(
+      async () => {
+        await this.lock.lock(locationId);
+        await this.applier.applyDue(locationId, now);
+        const change = await this.findInLocation(locationId, catalog, changeId);
         if (change.status !== PriceChangeStatus.SCHEDULED)
           throw new AppException(
             ErrorCode.PRICE_CHANGE_NOT_SCHEDULED,
             HttpStatus.CONFLICT,
             { status: change.status },
           );
-        await tx.priceChange.update({
+        await this.db.priceChange.update({
           where: { id: changeId },
           data: {
             status: PriceChangeStatus.CANCELLED,
@@ -80,7 +75,6 @@ export class PriceChangeLifecycleService {
           },
         });
         await this.publish(
-          tx,
           PriceChangeCancelled,
           catalog,
           changeId,
@@ -92,11 +86,9 @@ export class PriceChangeLifecycleService {
             effectiveDate: TimeUtils.dateOnlyStr(change.effectiveDate),
           },
         );
-        return { dueApplied: this.applier.takeDueApplied(tx) };
       },
       { timeout: PRICE_CHANGE_TX_TIMEOUT_MS },
     );
-    await this.writer.afterCommitDue(locationId, dueApplied);
     await this.cache.invalidate(CacheDependency.pricing(locationId));
   }
 
@@ -112,25 +104,20 @@ export class PriceChangeLifecycleService {
     now = new Date(),
   ): Promise<PriceChangeRollbackOutcome> {
     const done = await this.db.$transaction(
-      async (tx) => {
-        await this.lock.lock(tx, locationId);
-        await this.applier.applyDue(tx, locationId, now);
-        const found = await this.findInLocation(
-          tx,
-          locationId,
-          catalog,
-          changeId,
-        );
+      async () => {
+        await this.lock.lock(locationId);
+        await this.applier.applyDue(locationId, now);
+        const found = await this.findInLocation(locationId, catalog, changeId);
         if (found.status !== PriceChangeStatus.APPLIED)
           throw new AppException(
             ErrorCode.PRICE_CHANGE_NOT_APPLIED,
             HttpStatus.CONFLICT,
             { status: found.status },
           );
-        const items = await tx.priceChangeItem.findMany({
+        const items = await this.db.priceChangeItem.findMany({
           where: { changeId },
         });
-        const states = await this.store.loadStates(tx, items);
+        const states = await this.store.loadStates(items);
         const writes: PriceChangeWrite[] = [];
         const marks: PriceChangeItemMark[] = [];
         const currents = new Map<string, number | null>();
@@ -163,13 +150,12 @@ export class PriceChangeLifecycleService {
             });
         }
         await this.store.writePrices(
-          tx,
           new Map(items.map((item) => [item.id, item])),
           writes,
         );
-        await this.store.markRolledBack(tx, marks);
+        await this.store.markRolledBack(marks);
         const rollbackSkippedCount = marks.length - writes.length;
-        await tx.priceChange.update({
+        await this.db.priceChange.update({
           where: { id: changeId },
           data: {
             status: PriceChangeStatus.ROLLED_BACK,
@@ -179,7 +165,6 @@ export class PriceChangeLifecycleService {
           },
         });
         await this.publish(
-          tx,
           PriceChangeRolledBack,
           catalog,
           changeId,
@@ -195,12 +180,10 @@ export class PriceChangeLifecycleService {
         return {
           restoredCount: writes.length,
           currents,
-          dueApplied: this.applier.takeDueApplied(tx),
         };
       },
       { timeout: PRICE_CHANGE_TX_TIMEOUT_MS },
     );
-    await this.writer.afterCommitDue(locationId, done.dueApplied);
     await Promise.all([
       this.cache.invalidate(CacheDependency.pricing(locationId)),
       this.cache.invalidate(priceChangeCatalogCache(catalog, locationId)),
@@ -209,12 +192,11 @@ export class PriceChangeLifecycleService {
   }
 
   private async findInLocation(
-    tx: Prisma.TransactionClient,
     locationId: string,
     catalog: PriceChangeCatalog,
     changeId: string,
   ) {
-    const change = await tx.priceChange.findFirst({
+    const change = await this.db.priceChange.findFirst({
       where: { id: changeId, locationId, catalog },
     });
     if (!change)
@@ -226,7 +208,6 @@ export class PriceChangeLifecycleService {
   }
 
   private async publish(
-    tx: Prisma.TransactionClient,
     event: typeof PriceChangeCancelled,
     catalog: PriceChangeCatalog,
     changeId: string,
@@ -236,7 +217,7 @@ export class PriceChangeLifecycleService {
     payload: AuditPayload,
   ): Promise<void> {
     const { entity } = PRICE_CHANGE_AUDIT[catalog];
-    await this.publisher.publish(tx, event, {
+    await this.publisher.publish(event, {
       locationId,
       actor,
       subject: { type: entity, id: changeId },

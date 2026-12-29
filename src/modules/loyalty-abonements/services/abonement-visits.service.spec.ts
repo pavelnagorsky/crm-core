@@ -5,6 +5,10 @@ import {
   LoyaltyEntryKind,
   Prisma,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { BookingAbonementReadService } from '../../bookings/services/read/booking-abonement-read.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { certificateAccount } from '../../loyalty-certificates/testing/certificate.factory.js';
@@ -89,17 +93,31 @@ function setup(options: { noShowSetting?: boolean; status?: LoyaltyAccountStatus
   const loyalty = {
     lockAbonementAccounts: vi.fn(async (..._args: unknown[]) => undefined),
     findAccount: vi.fn(async (..._args: unknown[]) => account),
-    recordVisit: vi.fn(async (_tx: unknown, input: { bookingItemId: string; counterId: string }) => {
-      lines.push({ bookingItemId: input.bookingItemId, accountId: 'a1', kind: LoyaltyEntryKind.VISIT, counterId: input.counterId });
-      counter.balance -= 1;
-      const started = lines.filter((line) => line.kind === LoyaltyEntryKind.VISIT).length === 1;
-      return {
-        account: { ...account, validUntil: new Date('2027-01-30T00:00:00Z') },
-        started,
-      };
-    }),
-    reverseVisit: vi.fn(async (_tx: unknown, input: { bookingItemId: string }) => {
-      lines.push({ bookingItemId: input.bookingItemId, accountId: 'a1', kind: LoyaltyEntryKind.VISIT_REVERSAL, counterId: 'c1' });
+    recordVisit: vi.fn(
+      async (input: { bookingItemId: string; counterId: string }) => {
+        lines.push({
+          bookingItemId: input.bookingItemId,
+          accountId: 'a1',
+          kind: LoyaltyEntryKind.VISIT,
+          counterId: input.counterId,
+        });
+        counter.balance -= 1;
+        const started =
+          lines.filter((line) => line.kind === LoyaltyEntryKind.VISIT)
+            .length === 1;
+        return {
+          account: { ...account, validUntil: new Date('2027-01-30T00:00:00Z') },
+          started,
+        };
+      },
+    ),
+    reverseVisit: vi.fn(async (input: { bookingItemId: string }) => {
+      lines.push({
+        bookingItemId: input.bookingItemId,
+        accountId: 'a1',
+        kind: LoyaltyEntryKind.VISIT_REVERSAL,
+        counterId: 'c1',
+      });
       counter.balance += 1;
       return { account, changed: true };
     }),
@@ -107,20 +125,23 @@ function setup(options: { noShowSetting?: boolean; status?: LoyaltyAccountStatus
   const brands = { abonementNoShowWritesOff: vi.fn(async (..._args: unknown[]) => options.noShowSetting ?? false) };
   const events = { publish: vi.fn() };
   const term = { expireIfDue: vi.fn(async (..._args: unknown[]) => null) };
-  const reads = new BookingAbonementReadService(db as never);
+  const reads = new BookingAbonementReadService(testDb(db));
   // One mock stands for the loyalty facade and the abonement ledger.
   const service = new AbonementVisitsService(
-    db as never,
+    testDb(db),
     loyalty as never,
     loyalty as never,
     brands as never,
     events as never,
     term as never,
-    { findAbonementItems: (id: string, tx: never) => reads.findWithItems(id, tx) } as never,
+    {
+      findAbonementItems: (id: string) =>
+        inTransaction(tx, () => reads.findWithItems(id)),
+    } as never,
   );
   const published = () =>
     events.publish.mock.calls.map((call) => {
-      const publication = call[3] as AccountPublication;
+      const publication = call[2] as AccountPublication;
       return { type: publication.type.type, data: publication.data };
     });
   return { service, booking, lines, counter, loyalty, brands, events, term, decisions, published };
@@ -133,7 +154,7 @@ describe('AbonementVisitsService.syncBookingVisits', () => {
     await t.service.syncBookingVisits('b1', actor);
     await t.service.syncBookingVisits('b1', actor);
     expect(t.loyalty.recordVisit).toHaveBeenCalledTimes(1);
-    expect(t.loyalty.recordVisit.mock.calls[0][1]).toMatchObject({
+    expect(t.loyalty.recordVisit.mock.calls[0][0]).toMatchObject({
       accountId: 'a1',
       counterId: 'c1',
       bookingItemId: 'i1',

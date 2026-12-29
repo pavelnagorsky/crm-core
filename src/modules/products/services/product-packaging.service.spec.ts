@@ -1,5 +1,9 @@
 import { Prisma, ProductUnit } from '@prisma/client';
 import { NotFoundException } from '@nestjs/common';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
@@ -37,7 +41,7 @@ function setup(unit: ProductUnit = ProductUnit.PIECE) {
     products,
     publisher,
     service: new ProductPackagingService(
-      db as never,
+      testDb(db),
       products as never,
       publisher as never,
     ),
@@ -50,7 +54,9 @@ describe('ProductPackagingService', () => {
     const tx = {
       productPackaging: { findMany: vi.fn().mockResolvedValue([]) },
     };
-    await service.resolveForReceipt('brand', ['box', 'box'], tx as never);
+    await inTransaction(tx, () =>
+      service.resolveForReceipt('brand', ['box', 'box']),
+    );
     expect(tx.productPackaging.findMany).toHaveBeenCalledWith({
       where: {
         id: { in: ['box'] },
@@ -71,7 +77,6 @@ describe('ProductPackagingService', () => {
     expect(products.resolveForPackagingCreation).toHaveBeenCalledWith(
       'brand',
       'shampoo',
-      db,
     );
     expect(db.productPackaging.create).toHaveBeenCalledWith({
       data: {
@@ -81,7 +86,6 @@ describe('ProductPackagingService', () => {
       },
     });
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      db,
       expect.objectContaining({ type: 'product-packaging.created' }),
       expect.objectContaining({
         brandId: 'brand',

@@ -6,6 +6,10 @@ import {
   StaffEarningSource,
   StaffEarningType,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { CompensationPlanWithRates } from '../../compensation/interfaces/compensation-plan-with-rates.interface.js';
 import { CommissionTargetCalculator } from '../calculators/commission-target.calculator.js';
@@ -103,7 +107,6 @@ function setup(existing: StaffEarning[]) {
   const placement = {
     place: vi.fn(
       async (
-        _tx: unknown,
         _location: string,
         _tz: string,
         on: Date,
@@ -124,6 +127,7 @@ function setup(existing: StaffEarning[]) {
     new CommissionTargetCalculator(new EarningCalculator()),
     placement as never,
     writer as never,
+    testDb(),
   );
   const written = () =>
     writer.insert.mock.calls.map(([data]) => ({
@@ -138,7 +142,9 @@ describe('StaffEarningSyncService', () => {
   it('writes the commission of a new line on its day, without a reason', async () => {
     const { tx, service, writer, written } = setup([]);
 
-    await service.syncSource(tx as never, source([visitLine()]), trigger);
+    await inTransaction(tx, () =>
+      service.syncSource(source([visitLine()]), trigger),
+    );
 
     // A master new on the line takes the plan of the line's day.
     expect(written()).toEqual([
@@ -157,7 +163,9 @@ describe('StaffEarningSyncService', () => {
     const { tx, service, writer } = setup([row({})]);
 
     await expect(
-      service.syncSource(tx as never, source([visitLine()]), trigger),
+      inTransaction(tx, () =>
+        service.syncSource(source([visitLine()]), trigger),
+      ),
     ).resolves.toEqual([]);
     expect(writer.insert).not.toHaveBeenCalled();
   });
@@ -165,10 +173,11 @@ describe('StaffEarningSyncService', () => {
   it('keeps the plan of the first row when the price changes', async () => {
     const { tx, service, written, writer } = setup([row({})]);
 
-    await service.syncSource(
-      tx as never,
-      source([visitLine({ chargedPrice: d('120.00') })]),
-      trigger,
+    await inTransaction(tx, () =>
+      service.syncSource(
+        source([visitLine({ chargedPrice: d('120.00') })]),
+        trigger,
+      ),
     );
 
     expect(written()).toEqual([
@@ -187,10 +196,8 @@ describe('StaffEarningSyncService', () => {
   it('moves the commission from the old master to the new one', async () => {
     const { tx, service, written } = setup([row({})]);
 
-    await service.syncSource(
-      tx as never,
-      source([visitLine({ staffId: 'olga' })]),
-      trigger,
+    await inTransaction(tx, () =>
+      service.syncSource(source([visitLine({ staffId: 'olga' })]), trigger),
     );
 
     expect(written()).toEqual([
@@ -210,15 +217,16 @@ describe('StaffEarningSyncService', () => {
   it('takes the commission back from a cancelled visit', async () => {
     const { tx, service, written } = setup([row({})]);
 
-    await service.syncSource(
-      tx as never,
-      source([
-        visitLine({
-          active: false,
-          correctionReason: EarningChangeReason.VISIT_CANCELLED,
-        }),
-      ]),
-      trigger,
+    await inTransaction(tx, () =>
+      service.syncSource(
+        source([
+          visitLine({
+            active: false,
+            correctionReason: EarningChangeReason.VISIT_CANCELLED,
+          }),
+        ]),
+        trigger,
+      ),
     );
 
     expect(written()).toEqual([
@@ -233,10 +241,11 @@ describe('StaffEarningSyncService', () => {
   it('moves the commission with the visit day, the old day keeps nothing (B13)', async () => {
     const { tx, service, written, writer } = setup([row({})]);
 
-    await service.syncSource(
-      tx as never,
-      source([visitLine({ originalOn: day('2026-12-02') })]),
-      trigger,
+    await inTransaction(tx, () =>
+      service.syncSource(
+        source([visitLine({ originalOn: day('2026-12-02') })]),
+        trigger,
+      ),
     );
 
     expect(written()).toEqual([
@@ -268,10 +277,8 @@ describe('StaffEarningSyncService', () => {
       }),
     ]);
 
-    await service.syncSource(
-      tx as never,
-      source([visitLine({ active: false })]),
-      trigger,
+    await inTransaction(tx, () =>
+      service.syncSource(source([visitLine({ active: false })]), trigger),
     );
 
     expect(writer.insert).not.toHaveBeenCalled();
@@ -284,14 +291,11 @@ describe('StaffEarningSyncService', () => {
       correctsEarnedOn: day('2026-11-28'),
     });
 
-    await service.syncSource(
-      tx as never,
-      source([visitLine({ active: false })]),
-      trigger,
+    await inTransaction(tx, () =>
+      service.syncSource(source([visitLine({ active: false })]), trigger),
     );
 
     expect(placement.place).toHaveBeenCalledWith(
-      tx,
       'location-1',
       'Europe/Minsk',
       day('2026-11-28'),
@@ -306,7 +310,7 @@ describe('StaffEarningSyncService', () => {
   it('takes a line the source no longer has to 0', async () => {
     const { tx, service, written } = setup([row({})]);
 
-    await service.syncSource(tx as never, source([]), trigger);
+    await inTransaction(tx, () => service.syncSource(source([]), trigger));
 
     expect(written()).toEqual([
       {
@@ -320,9 +324,8 @@ describe('StaffEarningSyncService', () => {
   it('reports the differences without writing on a dry run', async () => {
     const { tx, service, writer } = setup([row({})]);
 
-    const differences = await service.differences(
-      tx as never,
-      source([visitLine({ chargedPrice: d('120.00') })]),
+    const differences = await inTransaction(tx, () =>
+      service.differences(source([visitLine({ chargedPrice: d('120.00') })])),
     );
 
     expect(differences).toEqual([

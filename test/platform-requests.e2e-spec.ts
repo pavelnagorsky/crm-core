@@ -44,11 +44,11 @@ describe('platform requests', () => {
 
   /** Queues nothing, like a paused mail server. */
   const enqueue = vi.fn(
-    async (
-      notification: { emailTemplate: string; toEmail(): { to: string } },
-      tx: Prisma.TransactionClient,
-    ) => {
-      const letter = await tx.emailMessage.create({
+    async (notification: {
+      emailTemplate: string;
+      toEmail(): { to: string };
+    }) => {
+      const letter = await db.emailMessage.create({
         data: {
           template: notification.emailTemplate,
           audience: 'ACCOUNT',

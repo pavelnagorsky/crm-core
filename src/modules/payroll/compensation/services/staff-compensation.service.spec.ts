@@ -1,4 +1,5 @@
 import { StaffKind } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import type { CompensationPlanWithRates } from '../interfaces/compensation-plan-with-rates.interface.js';
 import { servicePercentOf } from '../rules/compensation-plan.rules.js';
 import { StaffCompensationService } from './staff-compensation.service.js';
@@ -64,7 +65,7 @@ describe('StaffCompensationService.replace commission base', () => {
     const publish = vi.fn();
     const assertFeature = vi.fn();
     const service = new StaffCompensationService(
-      db as never,
+      testDb(db),
       {
         findById: vi
           .fn()
@@ -120,7 +121,7 @@ describe('StaffCompensationService.replace commission base', () => {
   });
 
   it('stores the chosen commission base and puts it in the audit payload', async () => {
-    const { service, create, publish, tx } = setup();
+    const { service, create, publish } = setup();
     await service.replace(
       'staff-1',
       {
@@ -132,7 +133,6 @@ describe('StaffCompensationService.replace commission base', () => {
     );
     expect(create.mock.calls[0][0].data.commissionBase).toBe('LIST');
     expect(publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'staff-compensation.updated' }),
       expect.objectContaining({
         actor,

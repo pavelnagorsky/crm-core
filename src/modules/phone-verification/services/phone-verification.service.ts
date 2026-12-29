@@ -1,9 +1,5 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import {
-  PhoneCodeSmsStatus,
-  PhoneVerificationStatus,
-  Prisma,
-} from '@prisma/client';
+import { PhoneCodeSmsStatus, PhoneVerificationStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { SmsSendStatus } from '../../../shared/sms/enums/sms-send-status.enum.js';
@@ -46,8 +42,8 @@ export class PhoneVerificationService {
   ) {}
 
   async start(input: StartPhoneVerification): Promise<PhoneVerificationResult> {
-    const { result, sms } = await this.db.$transaction((tx) =>
-      this.reservations.reserve(input, tx),
+    const { result, sms } = await this.db.$transaction(() =>
+      this.reservations.reserve(input),
     );
     if (!sms) return result;
     if (PLATFORM_ALERT_COUNTS.includes(sms.platformCount))
@@ -112,14 +108,14 @@ export class PhoneVerificationService {
         { attemptsLeft },
       );
     }
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       // A code replaced meanwhile by a new one confirms nothing.
-      const closed = await tx.phoneVerification.updateMany({
+      const closed = await this.db.phoneVerification.updateMany({
         where: { id, codeHash: found.codeHash },
         data: { status: PhoneVerificationStatus.VERIFIED },
       });
       if (closed.count === 0) throw this.expired();
-      await this.verified.markVerified(phone, tx, now);
+      await this.verified.markVerified(phone, now);
     });
   }
 
@@ -128,10 +124,9 @@ export class PhoneVerificationService {
     id: string,
     phone: string,
     locationId: string,
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<boolean> {
-    const found = await tx.phoneVerification.findFirst({
+    const found = await this.db.phoneVerification.findFirst({
       where: {
         id,
         phone,

@@ -5,6 +5,7 @@ import {
   Prisma,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -26,7 +27,7 @@ function setup() {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(TX)),
   };
   const order: string[] = [];
-  const subscriptions = new SubscriptionService(db as never, {} as never);
+  const subscriptions = new SubscriptionService(testDb(db), {} as never);
   const lockOrThrow = vi.spyOn(subscriptions, 'lockOrThrow');
   const invalidate = vi
     .spyOn(subscriptions, 'invalidate')
@@ -118,7 +119,6 @@ describe('AdminSubscriptionBillingService', () => {
         expect.objectContaining({ brandId: 'brand-1' }),
         expect.objectContaining({ plan: archived, customStaffLimit: 7 }),
         { id: 'admin-1', role: BillingActorRole.ADMIN },
-        TX,
         NOW,
       );
       expect(ctx.invalidate).toHaveBeenCalledWith('brand-1');
@@ -151,7 +151,6 @@ describe('AdminSubscriptionBillingService', () => {
           SubscriptionPaymentPurpose.PLAN,
           expect.anything(),
           'terms_changed',
-          TX,
         );
     });
 
@@ -174,7 +173,6 @@ describe('AdminSubscriptionBillingService', () => {
         SubscriptionPaymentPurpose.PLAN,
         { id: 'admin-1', role: BillingActorRole.ADMIN },
         'plan_changed',
-        TX,
       );
       expect(ctx.order).toEqual(['cancelPending', 'assignPlan']);
     });

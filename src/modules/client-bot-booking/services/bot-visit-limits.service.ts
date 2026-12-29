@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -18,18 +17,15 @@ export class BotVisitLimits {
 
   /** In the transaction of the booking, step 6 of «Lock order» in CLAUDE.md. */
   async admit(
-    tx: Prisma.TransactionClient,
     who: { brandId: string; clientId: string | null; phone: string },
     isSession: boolean,
   ): Promise<void> {
     // Both ways the visits are counted: two chats may book for one card from different phones.
-    await AdvisoryLock.xact(tx, 'client-bot-booking', who.brandId, who.phone);
+    await AdvisoryLock.xact('client-bot-booking', who.brandId, who.phone);
     if (who.clientId)
-      await AdvisoryLock.xact(tx, 'client-bot-booking', who.clientId);
-    const { lastDay, upcoming, upcomingSessions } = await this.visits.botVisits(
-      tx,
-      who,
-    );
+      await AdvisoryLock.xact('client-bot-booking', who.clientId);
+    const { lastDay, upcoming, upcomingSessions } =
+      await this.visits.botVisits(who);
     const limit = isSession
       ? upcomingSessions >= UPCOMING_SESSIONS && VisitLimit.SESSIONS
       : (upcoming >= UPCOMING_VISITS && VisitLimit.UPCOMING) ||

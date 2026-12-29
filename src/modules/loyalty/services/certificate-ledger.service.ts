@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BrandCounterKind, Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
@@ -27,8 +29,6 @@ import {
 } from '../rules/loyalty-ledger.rules.js';
 import { LoyaltyJournalService } from './loyalty-journal.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * Journal lines of a gift certificate: one balance of money (docs/loyalty-stage1-api.md). The sale,
  * and its part of the operations every type has (`AccountLedgerPart`).
@@ -38,19 +38,24 @@ export class CertificateLedgerService implements AccountLedgerPart {
   constructor(
     private readonly counters: BrandCounterService,
     private readonly journal: LoyaltyJournalService,
+    private readonly db: DatabaseService,
   ) {}
 
   /** A new ACTIVE certificate of a confirmed sale line, with its ISSUE line. */
-  async issue(tx: Tx, input: IssueCertificateInput): Promise<LoyaltyAccountWithLocations> {
+  async issue(
+    input: IssueCertificateInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    requireTransaction();
     const { terms } = input;
     const plan = planIssue(terms.amount);
     const serialNumber = await this.counters.next(
-      tx,
       input.brandId,
       BrandCounterKind.CERTIFICATE,
     );
-    const code = await this.unique(tx, generateCertificateCode, (value) => ({ code: value }));
-    const publicToken = await this.unique(tx, generatePublicToken, (value) => ({
+    const code = await this.unique(generateCertificateCode, (value) => ({
+      code: value,
+    }));
+    const publicToken = await this.unique(generatePublicToken, (value) => ({
       publicToken: value,
     }));
     const validUntil = certificateValidUntil(
@@ -59,7 +64,7 @@ export class CertificateLedgerService implements AccountLedgerPart {
       terms.validityValue,
       terms.validityUnit,
     );
-    const account = await tx.loyaltyAccount.create({
+    const account = await this.db.loyaltyAccount.create({
       data: {
         brandId: input.brandId,
         type: LoyaltyAccountType.CERTIFICATE,
@@ -96,7 +101,7 @@ export class CertificateLedgerService implements AccountLedgerPart {
       },
       include: LOYALTY_ACCOUNT_INCLUDE,
     });
-    await this.journal.writeEntries(tx, account, plan.entries, {
+    await this.journal.writeEntries(account, plan.entries, {
       occurredAt: input.issuedAt,
       actor: input.actor,
       locationId: input.soldLocationId,
@@ -107,33 +112,30 @@ export class CertificateLedgerService implements AccountLedgerPart {
 
   /** EXPIRE of the balance (EXPIRED), or USED without a line at balance 0. */
   async expire(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     meta: LoyaltyEntryMeta,
   ): Promise<LoyaltyAccountChange> {
     const plan = planExpire(account);
     if (!plan) return { account, changed: false };
-    await this.journal.writeEntries(tx, account, plan.entries, meta);
+    await this.journal.writeEntries(account, plan.entries, meta);
     return {
-      account: await this.journal.saveState(tx, account.id, plan, {}),
+      account: await this.journal.saveState(account.id, plan, {}),
       changed: true,
     };
   }
 
   /** EXTEND; an EXPIRED certificate gets back what burnt since its last extension. */
   async extend(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     validUntil: Date,
     meta: LoyaltyEntryMeta,
   ): Promise<LoyaltyAccountWithLocations> {
     const burnt =
       account.status === LoyaltyAccountStatus.EXPIRED
-        ? await this.burntSinceLastExtend(tx, account.id)
+        ? await this.burntSinceLastExtend(account.id)
         : new Prisma.Decimal(0);
     const plan = planExtend(account, burnt);
     await this.journal.writeEntries(
-      tx,
       account,
       plan.entries.map((entry) => ({
         ...entry,
@@ -142,12 +144,11 @@ export class CertificateLedgerService implements AccountLedgerPart {
       })),
       meta,
     );
-    return this.journal.saveState(tx, account.id, plan, { validUntil });
+    return this.journal.saveState(account.id, plan, { validUntil });
   }
 
   /** VOID of the whole balance, the refund on the line; null when already VOIDED. */
   async void(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     meta: LoyaltyEntryMeta,
     refundAmount: Prisma.Decimal | null,
@@ -155,7 +156,6 @@ export class CertificateLedgerService implements AccountLedgerPart {
     const plan = planVoid(account);
     if (!plan) return null;
     await this.journal.writeEntries(
-      tx,
       account,
       plan.entries.map((entry, index) => ({
         ...entry,
@@ -163,7 +163,7 @@ export class CertificateLedgerService implements AccountLedgerPart {
       })),
       meta,
     );
-    return this.journal.saveState(tx, account.id, plan, {
+    return this.journal.saveState(account.id, plan, {
       voidedAt: new Date(),
       voidReason: meta.reason ?? null,
     });
@@ -171,7 +171,6 @@ export class CertificateLedgerService implements AccountLedgerPart {
 
   /** Link to a client or unlink (null); not on VOIDED (409 CERTIFICATE_VOIDED). */
   async changeClient(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     clientId: string | null,
     meta: LoyaltyEntryMeta,
@@ -179,13 +178,12 @@ export class CertificateLedgerService implements AccountLedgerPart {
     const plan = planClientLink(account);
     if (account.clientId === clientId) return { account, changed: false };
     await this.journal.writeEntries(
-      tx,
       account,
       plan.entries.map((entry) => ({ ...entry, clientId })),
       meta,
     );
     return {
-      account: await this.journal.saveState(tx, account.id, plan, {
+      account: await this.journal.saveState(account.id, plan, {
         clientId,
         clientLinkedAt: clientId ? new Date() : null,
       }),
@@ -194,9 +192,11 @@ export class CertificateLedgerService implements AccountLedgerPart {
   }
 
   /** What EXPIRE lines wrote off since the last EXTEND, positive. */
-  private async burntSinceLastExtend(tx: Tx, accountId: string): Promise<Prisma.Decimal> {
-    const since = await this.journal.lastExtendAt(tx, accountId);
-    const burnt = await tx.loyaltyEntry.aggregate({
+  private async burntSinceLastExtend(
+    accountId: string,
+  ): Promise<Prisma.Decimal> {
+    const since = await this.journal.lastExtendAt(accountId);
+    const burnt = await this.db.loyaltyEntry.aggregate({
       where: {
         accountId,
         kind: LoyaltyEntryKind.EXPIRE,
@@ -209,13 +209,12 @@ export class CertificateLedgerService implements AccountLedgerPart {
 
   /** A random value not taken yet; the unique index stays the final guard. */
   private async unique(
-    tx: Tx,
     generate: () => string,
     where: (value: string) => Prisma.LoyaltyAccountWhereUniqueInput,
   ): Promise<string> {
     for (let attempt = 0; attempt < CERTIFICATE_UNIQUE_ATTEMPTS; attempt++) {
       const value = generate();
-      const taken = await tx.loyaltyAccount.findUnique({
+      const taken = await this.db.loyaltyAccount.findUnique({
         where: where(value),
         select: { id: true },
       });

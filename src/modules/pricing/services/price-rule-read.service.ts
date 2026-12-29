@@ -1,10 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import {
-  PriceRule,
-  PriceRuleKind,
-  PriceScheduleType,
-  Prisma,
-} from '@prisma/client';
+import { PriceRule, PriceRuleKind, PriceScheduleType } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -32,11 +27,8 @@ export class PriceRuleReadService {
   }
 
   /** Rules the price engine reads: not archived, disabled ones included. */
-  listForSnapshot(
-    locationId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<PriceRuleRecord[]> {
-    return db.priceRule.findMany({
+  listForSnapshot(locationId: string): Promise<PriceRuleRecord[]> {
+    return this.db.priceRule.findMany({
       where: { locationId, archivedAt: null },
       include: PRICE_RULE_INCLUDE,
       orderBy: DISPLAY_ORDER,
@@ -44,12 +36,8 @@ export class PriceRuleReadService {
   }
 
   /** The rule of the location, or a 404 when it is missing or belongs to another location. */
-  async findRule(
-    locationId: string,
-    ruleId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<PriceRuleRecord> {
-    const rule = await tx.priceRule.findFirst({
+  async findRule(locationId: string, ruleId: string): Promise<PriceRuleRecord> {
+    const rule = await this.db.priceRule.findFirst({
       where: { id: ruleId, locationId },
       include: PRICE_RULE_INCLUDE,
     });
@@ -65,9 +53,8 @@ export class PriceRuleReadService {
   listExclusiveHolidays(
     locationId: string,
     exceptRuleId: string | null,
-    tx: Prisma.TransactionClient,
   ): Promise<PriceRuleRecord[]> {
-    return tx.priceRule.findMany({
+    return this.db.priceRule.findMany({
       where: {
         locationId,
         archivedAt: null,
@@ -89,9 +76,8 @@ export class PriceRuleReadService {
     locationId: string,
     promoCode: string,
     exceptRuleId: string | null,
-    tx: Prisma.TransactionClient = this.db,
   ): Promise<{ id: string; name: string } | null> {
-    return tx.priceRule.findFirst({
+    return this.db.priceRule.findFirst({
       where: {
         locationId,
         kind: PriceRuleKind.PROMOTION,

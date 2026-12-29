@@ -1,4 +1,5 @@
 import { PriceChangeCatalog } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PriceChangeCron } from './price-change.cron.js';
 
 function setup(failingId: string | null) {
@@ -28,13 +29,13 @@ function setup(failingId: string | null) {
     a3: PriceChangeCatalog.SERVICES,
     b1: PriceChangeCatalog.PRODUCTS,
   };
-  const apply = vi.fn(async (_tx: object, id: string) => {
+  const apply = vi.fn(async (id: string) => {
     if (id === failingId) throw new Error('db down');
     return { changeId: id, catalog: catalogs[id] };
   });
   const announce = vi.fn(async (..._args: unknown[]) => undefined);
   const cron = new PriceChangeCron(
-    db as never,
+    testDb(db),
     locations as never,
     lock as never,
     { apply, announce } as never,
@@ -46,14 +47,19 @@ describe('PriceChangeCron', () => {
   it('stops a location after its first failed change and goes on with the next location', async () => {
     const { cron, apply, announce } = setup('a2');
     await cron.applyDueChanges(new Date('2026-12-01T00:00:00Z'));
-    expect(apply.mock.calls.map(([, id]) => id)).toEqual(['a1', 'a2', 'b1']);
+    expect(apply.mock.calls.map(([id]) => id)).toEqual(['a1', 'a2', 'b1']);
     expect(announce).toHaveBeenCalledTimes(2);
   });
 
   it('applies every due change in order when nothing fails', async () => {
     const { cron, apply } = setup(null);
     await cron.applyDueChanges(new Date('2026-12-01T00:00:00Z'));
-    expect(apply.mock.calls.map(([, id]) => id)).toEqual(['a1', 'a2', 'a3', 'b1']);
+    expect(apply.mock.calls.map(([id]) => id)).toEqual([
+      'a1',
+      'a2',
+      'a3',
+      'b1',
+    ]);
   });
 
   it('applies both catalogs of a location in one queue by date, then creation', async () => {

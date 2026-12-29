@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { OLD_BUTTON } from '../constants/client-bot.constants.js';
 import { ClientBotEventType } from '../enums/client-bot-event-type.enum.js';
 import { ClientBotPressOrigin } from '../enums/client-bot-press-origin.enum.js';
@@ -58,7 +59,7 @@ describe('ClientBotUpdates', () => {
   registry.addHandler(visits);
   registry.addHandler(own);
   const updates = new ClientBotUpdates(
-    db as never,
+    testDb(db),
     chats as never,
     messages as never,
     registry,

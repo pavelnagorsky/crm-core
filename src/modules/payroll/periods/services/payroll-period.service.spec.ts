@@ -1,4 +1,5 @@
 import { PayrollPeriodStatus } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { PayrollPeriodService } from './payroll-period.service.js';
 
@@ -24,11 +25,13 @@ describe('PayrollPeriodService write coordination', () => {
     const events = { publish: vi.fn() };
     const earnings = { moveUncounted: vi.fn().mockResolvedValue([]) };
     const service = new PayrollPeriodService(
-      db as never,
+      testDb(db),
       earnings as never,
-      { getLocale: vi
+      {
+        getLocale: vi
           .fn()
-          .mockResolvedValue({ currency: 'BYN', timezone: 'Europe/Minsk' }), } as never,
+          .mockResolvedValue({ currency: 'BYN', timezone: 'Europe/Minsk' }),
+      } as never,
       events as never,
       {} as never,
       locks as never,
@@ -47,7 +50,7 @@ describe('PayrollPeriodService write coordination', () => {
         actor,
       ),
     ).rejects.toMatchObject({ errorCode: 'PAYROLL_PERIOD_OVERLAP' });
-    expect(locks.lockLocation).toHaveBeenCalledWith('location', tx);
+    expect(locks.lockLocation).toHaveBeenCalledWith('location');
     expect(locks.lockLocation.mock.invocationCallOrder[0]).toBeLessThan(
       tx.payrollPeriod.findFirst.mock.invocationCallOrder[0],
     );
@@ -76,7 +79,7 @@ describe('PayrollPeriodService write coordination', () => {
 
     await service.approve('period', actor);
 
-    expect(earnings.moveUncounted).toHaveBeenCalledWith(tx, saved, 'Europe/Minsk');
+    expect(earnings.moveUncounted).toHaveBeenCalledWith(saved, 'Europe/Minsk');
     expect(tx.payrollPeriod.update.mock.invocationCallOrder[0]).toBeLessThan(
       earnings.moveUncounted.mock.invocationCallOrder[0],
     );

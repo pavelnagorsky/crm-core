@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -76,22 +75,19 @@ export class OrderPaymentService {
     const now = actionNow();
     const request = await this.prepareRequest(locationId, dto, now);
     const requestHash = paymentRequestHash({ orderId }, dto);
-    return this.persistence.inTransaction(async (tx) => {
+    return this.persistence.inTransaction(async () => {
       const replay = await this.payments.lockKeyForReplay(
-        tx,
         locationId,
         dto.idempotencyKey,
         requestHash,
       );
       if (replay) return { operationId: replay.id };
-      await this.persistence.lockOrder(tx, orderId);
+      await this.persistence.lockOrder(orderId);
       const order = await this.persistence.findInTransaction(
-        tx,
         locationId,
         orderId,
       );
       const change = await this.recordInLockedSale(
-        tx,
         order,
         request,
         dto.idempotencyKey,
@@ -108,7 +104,6 @@ export class OrderPaymentService {
    * confirmation): the parent key guards retries, so no key lock or replay check here.
    */
   async recordInLockedSale(
-    tx: Prisma.TransactionClient,
     order: OrderWithItems,
     request: PaymentRequest,
     idempotencyKey: string,
@@ -118,8 +113,8 @@ export class OrderPaymentService {
   ): Promise<PaymentChange> {
     this.assertSale(order);
     this.stateAssertions.assertActive(order.status);
-    const { timezone } = await this.locations.getLocale(order.locationId, tx);
-    return this.payments.record(tx, {
+    const { timezone } = await this.locations.getLocale(order.locationId);
+    return this.payments.record({
       locationId: order.locationId,
       orderId: order.id,
       bookingId: null,
@@ -173,20 +168,18 @@ export class OrderPaymentService {
     const occurredAt =
       (await this.explicitPaymentDate(locationId, dto.occurredAt, now)) ?? now;
     const requestHash = refundRequestHash(orderId, dto);
-    return this.persistence.inTransaction(async (tx) => {
+    return this.persistence.inTransaction(async () => {
       const replay = await this.payments.lockKeyForReplay(
-        tx,
         locationId,
         dto.idempotencyKey,
         requestHash,
       );
       if (replay) return { operationId: replay.id };
       const { order } = await this.locks.lockOrderWithVisit(
-        tx,
         locationId,
         orderId,
       );
-      const change = await this.payments.refund(tx, {
+      const change = await this.payments.refund({
         locationId,
         orderId,
         bookingId: order.bookingId,
@@ -204,11 +197,8 @@ export class OrderPaymentService {
   }
 
   /** 409 ORDER_HAS_PAYMENTS while money of the order is on record. The order is locked. */
-  async assertNothingPaid(
-    tx: Prisma.TransactionClient,
-    orderId: string,
-  ): Promise<void> {
-    if ((await this.payments.paidAmount(tx, orderId)).gt(0))
+  async assertNothingPaid(orderId: string): Promise<void> {
+    if ((await this.payments.paidAmount(orderId)).gt(0))
       throw new AppException(ErrorCode.ORDER_HAS_PAYMENTS, HttpStatus.CONFLICT);
   }
 

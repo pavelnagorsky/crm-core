@@ -6,6 +6,7 @@ import {
   AssistantRequestStatus,
   PrismaClient,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { AiAllowanceService } from '../src/modules/ai-allowance/services/ai-allowance.service.js';
 import { AiNoticesService } from '../src/modules/ai-allowance/services/ai-notices.service.js';
 import { AiSpendingService } from '../src/modules/ai-allowance/services/ai-spending.service.js';
@@ -24,7 +25,7 @@ import { TokenPayloadDto } from '../src/modules/auth/dto/token-payload.dto.js';
 const url = process.env.TEST_DATABASE_URL;
 const PERIOD = '2030-01-01';
 const LIMIT = 3;
-const { DONE, FAILED, RUNNING } = AssistantRequestStatus;
+const { DONE, FAILED, QUEUED, RUNNING } = AssistantRequestStatus;
 const spent = {
   steps: 1,
   inputTokens: 1,
@@ -45,18 +46,18 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
   };
   const publish = vi.fn();
   const spendings = new AiSpendingService(
-    db as never,
+    testDb(db),
     { get: async () => ({ aiDailySpendingLimit: 1_000 }) } as never,
     { publish } as never,
     { tryAcquire: async () => true },
   );
   const allowance = new AiAllowanceService(
-    db as never,
+    testDb(db),
     {
       aiAccess: async () => access,
     } as never,
     { enabled: true } as never,
-    new AiNoticesService({ publish } as never),
+    new AiNoticesService({ publish } as never, testDb(db)),
     spendings,
   );
   const execute = vi.fn();
@@ -66,19 +67,19 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
     build: async () => ({ ctx: {}, personName: 'Ольга' }),
   };
   const actions = new AssistantActionsService(
-    db as never,
+    testDb(db),
     contexts as never,
     { execute } as never,
     { redrawEnd } as never,
   );
   const requests = new AssistantRequestsService(
-    db as never,
+    testDb(db),
     allowance,
     actions,
     { recipient: async () => null, openedSince: async () => false } as never,
   );
   const asking = new AssistantAskService(
-    db as never,
+    testDb(db),
     contexts as never,
     allowance,
     {} as never,
@@ -139,17 +140,21 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
       spent,
     );
 
-  it('different questions at once: one is taken and counted, the others hear that it is busy', async () => {
-    const { ask, used } = await seed();
+  it('different questions at once: one waits for the answer and is counted, the others join it', async () => {
+    const { ask, used, userId } = await seed();
     const results = await Promise.allSettled(
       Array.from({ length: 6 }, () => ask()),
-    );
-    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(
-      1,
     );
     for (const result of results)
       if (result.status === 'rejected')
         expect(result.reason).toMatchObject({ errorCode: 'AI_BUSY' });
+    const rows = await db.assistantRequest.findMany({ where: { userId } });
+    const taken = results.filter(({ status }) => status === 'fulfilled');
+    expect(rows).toHaveLength(taken.length);
+    const waiting = rows.filter(({ status }) => status === QUEUED);
+    expect(waiting).toHaveLength(1);
+    // Nobody's words are lost on the way.
+    expect(waiting[0].text?.match(/Кто завтра\?/g)).toHaveLength(taken.length);
     expect(await used()).toBe(1);
   });
 
@@ -315,7 +320,12 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
     const { userId, brandId, ask } = person;
     expect(await requests.waiting(userId)).toBeNull();
     const { action } = await offered(ask);
-    const press = { kind: 'PRESS', brandId, actionId: action.id };
+    const press = {
+      kind: 'PRESS',
+      brandId,
+      actionId: action.id,
+      openedSince: false,
+    };
     await other.ask();
     expect(await requests.waiting(userId)).toEqual(press);
     const { draftId } = await ask();

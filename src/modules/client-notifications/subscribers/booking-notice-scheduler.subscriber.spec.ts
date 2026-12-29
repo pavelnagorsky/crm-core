@@ -1,4 +1,5 @@
 import { BookingChannel, BookingStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BookingEventOrigin } from '../../bookings/enums/booking-event-origin.enum.js';
 import {
@@ -63,7 +64,7 @@ function setup({ inBot = false } = {}) {
     ofBooking: vi.fn().mockResolvedValue(inBot ? { id: 'ch1' } : null),
   };
   const scheduler = new BookingNoticeScheduler(
-    store.db as never,
+    testDb(store.db),
     store.inbox as never,
     store.notices,
     {

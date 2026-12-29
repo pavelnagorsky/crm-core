@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { SubscriptionEventType } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
@@ -18,6 +19,7 @@ export class SubscriptionCustomPlanService {
     private readonly subscriptions: SubscriptionService,
     private readonly events: SubscriptionEventService,
     private readonly publisher: DomainEventPublisher,
+    private readonly db: DatabaseService,
   ) {}
 
   /** Opens the request; an open one stays as it is. False when nothing changed. */
@@ -27,9 +29,9 @@ export class SubscriptionCustomPlanService {
     actor: BillingActor,
     now = new Date(),
   ): Promise<boolean> {
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+    return this.subscriptions.withLock(brandId, async (subscription) => {
       if (subscription.customPlanRequestedAt) return false;
-      await tx.subscription.update({
+      await this.db.subscription.update({
         where: { id: subscription.id },
         data: {
           customPlanRequestedAt: now,
@@ -41,9 +43,8 @@ export class SubscriptionCustomPlanService {
         SubscriptionEventType.CUSTOM_PLAN_REQUESTED,
         actor,
         comment ? { comment } : {},
-        tx,
       );
-      await this.publisher.publish(tx, SubscriptionCustomPlanRequested, {
+      await this.publisher.publish(SubscriptionCustomPlanRequested, {
         brandId: subscription.brandId,
         actor: BillingActors.audit(actor),
         subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
@@ -59,9 +60,9 @@ export class SubscriptionCustomPlanService {
     reason: string,
     actor: BillingActor,
   ): Promise<boolean> {
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+    return this.subscriptions.withLock(brandId, async (subscription) => {
       if (!subscription.customPlanRequestedAt) return false;
-      await tx.subscription.update({
+      await this.db.subscription.update({
         where: { id: subscription.id },
         data: { customPlanRequestedAt: null, customPlanRequestComment: null },
       });
@@ -74,7 +75,6 @@ export class SubscriptionCustomPlanService {
           comment: subscription.customPlanRequestComment ?? undefined,
           reason,
         },
-        tx,
       );
       return true;
     });

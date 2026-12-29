@@ -1,5 +1,9 @@
 import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { PriceLevelsService } from './price-levels.service.js';
 
@@ -55,7 +59,7 @@ describe('PriceLevelsService', () => {
     $transaction: vi.fn(),
   };
   const service = new PriceLevelsService(
-    db as never,
+    testDb(db),
     levels as never,
     staff as never,
     cache as never,
@@ -107,7 +111,6 @@ describe('PriceLevelsService', () => {
         expect.stringContaining('location'),
       );
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'price-level.created' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -199,7 +202,7 @@ describe('PriceLevelsService', () => {
       expect(tx.serviceLevelPrice.deleteMany).toHaveBeenCalledWith({
         where: { priceLevelId: 'top' },
       });
-      expect(staff.resetPriceLevel).toHaveBeenCalledWith('top', tx);
+      expect(staff.resetPriceLevel).toHaveBeenCalledWith('top');
       const order = [tx.priceLevel.updateMany, tx.priceLevel.update].map(
         (fn) => fn.mock.invocationCallOrder[0],
       );
@@ -207,7 +210,6 @@ describe('PriceLevelsService', () => {
       expect(result.isDefault).toBe(true);
       expect(cache.invalidate).toHaveBeenCalled();
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'price-level.updated' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -234,7 +236,6 @@ describe('PriceLevelsService', () => {
       expect(tx.serviceLevelPrice.deleteMany).not.toHaveBeenCalled();
       expect(staff.resetPriceLevel).not.toHaveBeenCalled();
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'price-level.updated' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -280,7 +281,6 @@ describe('PriceLevelsService', () => {
         .mockResolvedValueOnce({ id: 'std' });
       await service.delete('location', 'level-1', actor);
       expect(loyalty.replaceDeletedAbonementLevel).toHaveBeenCalledWith(
-        tx,
         'level-1',
         'std',
       );
@@ -289,7 +289,6 @@ describe('PriceLevelsService', () => {
       });
       expect(cache.invalidate).toHaveBeenCalled();
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'price-level.deleted' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -358,14 +357,11 @@ describe('PriceLevelsService', () => {
           price: new Prisma.Decimal('40'),
         },
       ]);
-      const result = await service.setServiceLevelPrices(
-        'location',
-        'cut',
-        [
+      const result = await inTransaction(tx, () =>
+        service.setServiceLevelPrices('location', 'cut', [
           { levelId: 'top', price: '80.00' },
           { levelId: 'mid', price: null },
-        ],
-        tx as never,
+        ]),
       );
       expect(tx.serviceLevelPrice.upsert).toHaveBeenCalledWith({
         where: {
@@ -386,11 +382,10 @@ describe('PriceLevelsService', () => {
         row({ id: 'std', isDefault: true }),
       ]);
       await expect(
-        service.setServiceLevelPrices(
-          'location',
-          'cut',
-          [{ levelId: 'std', price: '10.00' }],
-          tx as never,
+        inTransaction(tx, () =>
+          service.setServiceLevelPrices('location', 'cut', [
+            { levelId: 'std', price: '10.00' },
+          ]),
         ),
       ).rejects.toMatchObject({
         errorCode: 'PRICE_LEVEL_DEFAULT_PRICE',
@@ -402,11 +397,10 @@ describe('PriceLevelsService', () => {
     it('rejects a level of another location', async () => {
       tx.priceLevel.findMany.mockResolvedValue([]);
       await expect(
-        service.setServiceLevelPrices(
-          'location',
-          'cut',
-          [{ levelId: 'foreign', price: '10.00' }],
-          tx as never,
+        inTransaction(tx, () =>
+          service.setServiceLevelPrices('location', 'cut', [
+            { levelId: 'foreign', price: '10.00' },
+          ]),
         ),
       ).rejects.toMatchObject({
         errorCode: 'PRICE_LEVEL_NOT_FOUND',

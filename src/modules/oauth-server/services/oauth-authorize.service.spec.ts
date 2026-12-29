@@ -1,5 +1,5 @@
 import { OAuthClientKind } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { createFakeOAuthDb } from '../testing/fake-oauth-db.js';
 import {
   CABINET_URL,
@@ -28,7 +28,7 @@ function setup(client: typeof CIMD | typeof DCR | null) {
   const db = createFakeOAuthDb();
   const clients = { resolve: vi.fn(async () => client) };
   const service = new OAuthAuthorizeService(
-    db as unknown as DatabaseService,
+    testDb(db),
     clients as unknown as OAuthClientService,
     testUrls(),
   );

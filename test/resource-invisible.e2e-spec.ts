@@ -6,6 +6,10 @@ import {
   PrismaClient,
   StaffKind,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { BookingsAggregatesService } from '../src/modules/bookings/aggregates/services/bookings-aggregates.service.js';
 import { ClientBookingStatsService } from '../src/modules/bookings/aggregates/services/client-booking-stats.service.js';
 import { ClientVisitReadService } from '../src/modules/bookings/aggregates/services/client-visit-read.service.js';
@@ -145,15 +149,21 @@ describe.skipIf(!url)('resource invisible in reports about people', () => {
     {
       place: 'last master of the client (list, export, ClientActivity)',
       shown: async (tx, w) => [
-        (await stats(tx).activitySnapshot(w.clientId, new Date(), tx))
-          .lastStaffId,
+        (
+          await inTransaction(tx, () =>
+            stats(tx).activitySnapshot(w.clientId, new Date()),
+          )
+        ).lastStaffId,
       ],
     },
     {
       place: 'favourite master in the client card',
       shown: async (tx, w) => [
-        (await stats(tx).activitySnapshot(w.clientId, new Date(), tx))
-          .favouriteStaffId,
+        (
+          await inTransaction(tx, () =>
+            stats(tx).activitySnapshot(w.clientId, new Date()),
+          )
+        ).favouriteStaffId,
       ],
     },
     {
@@ -174,7 +184,7 @@ describe.skipIf(!url)('resource invisible in reports about people', () => {
     {
       place: 'mailing audience by staff',
       shown: async (tx, w) => {
-        const visits = new ClientVisitReadService(tx as never);
+        const visits = new ClientVisitReadService(testDb(tx));
         const shown: string[] = [];
         for (const staff of [w.anna, w.table])
           if (
@@ -208,14 +218,11 @@ describe.skipIf(!url)('resource invisible in reports about people', () => {
   ];
 
   const stats = (tx: Prisma.TransactionClient) =>
-    new ClientBookingStatsService(
-      tx as never,
-      {
-        getLocale: async () => ({ timezone: 'UTC', currency: 'BYN' }),
-      } as never,
-    );
+    new ClientBookingStatsService(testDb(tx), {
+      getLocale: async () => ({ timezone: 'UTC', currency: 'BYN' }),
+    } as never);
   const aggregates = (tx: Prisma.TransactionClient) =>
-    new BookingsAggregatesService(tx as never);
+    new BookingsAggregatesService(testDb(tx));
 
   it.each(places)('$place', async ({ shown }) => {
     await db

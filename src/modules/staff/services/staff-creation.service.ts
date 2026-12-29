@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, ServiceStatus, StaffKind, StaffStatus } from '@prisma/client';
+import { ServiceStatus, StaffKind, StaffStatus } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -70,31 +71,30 @@ export class StaffCreationService {
             : []),
       ),
     ];
-    const created = await this.db.$transaction(async (tx) => {
+    const created = await this.db.$transaction(async () => {
       const names =
         dto.kind === StaffKind.RESOURCE
           ? numberedResourceNames(
               dto.name,
               dto.count ?? 1,
-              await this.resourceNames(locationId, tx),
+              await this.resourceNames(locationId),
             )
           : [dto.name];
       if (serviceIds.length)
-        await this.seats.assertAvailable(location.brandId, tx, names.length);
+        await this.seats.assertAvailable(location.brandId, names.length);
       const priceLevelId = await resolvePriceLevelId(
         locationId,
         dto.priceLevelId,
-        tx,
       );
       const members: StaffWithAvatar[] = [];
       for (const name of names) {
-        const member = await this.insertMember(tx, locationId, {
+        const member = await this.insertMember(locationId, {
           ...dto,
           name,
           priceLevelId,
           serviceIds,
         });
-        await this.publisher.publish(tx, StaffCreated, {
+        await this.publisher.publish(StaffCreated, {
           locationId,
           actor,
           subject: { type: AuditEntity.STAFF, id: member.id },
@@ -129,9 +129,9 @@ export class StaffCreationService {
   async assignAllResources(
     locationId: string,
     serviceId: string,
-    tx: Prisma.TransactionClient,
   ): Promise<number> {
-    const resources = await tx.staff.findMany({
+    requireTransaction();
+    const resources = await this.db.staff.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,
@@ -141,14 +141,13 @@ export class StaffCreationService {
       select: { id: true, _count: { select: { staffServices: true } } },
     });
     if (!resources.length) return 0;
-    const { brandId } = await this.locationService.findById(locationId, tx);
+    const { brandId } = await this.locationService.findById(locationId);
     await this.seats.assertAvailable(
       brandId,
-      tx,
       resources.filter((resource) => resource._count.staffServices === 0)
         .length,
     );
-    const result = await tx.staffService.createMany({
+    const result = await this.db.staffService.createMany({
       data: resources.map((resource) => ({
         staffId: resource.id,
         serviceId,
@@ -161,15 +160,15 @@ export class StaffCreationService {
 
   /** The row of a new card; a service of the other kind fails the composite key (409). */
   private async insertMember(
-    tx: Prisma.TransactionClient,
     locationId: string,
     dto: Omit<CreateStaffDto, 'priceLevelId' | 'serviceIds'> & {
       priceLevelId: string | null | undefined;
       serviceIds: string[];
     },
   ): Promise<StaffWithAvatar> {
+    requireTransaction();
     return mapPerformerKindMismatch(() =>
-      tx.staff.create({
+      this.db.staff.create({
         data: {
           locationId,
           kind: dto.kind,
@@ -196,11 +195,8 @@ export class StaffCreationService {
   }
 
   /** Names of the resources of the location, deleted ones excluded: numbers continue after them. */
-  private async resourceNames(
-    locationId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<string[]> {
-    const rows = await tx.staff.findMany({
+  private async resourceNames(locationId: string): Promise<string[]> {
+    const rows = await this.db.staff.findMany({
       where: { locationId, ...staffScopeWhere(StaffScope.RESOURCES) },
       select: { name: true },
     });

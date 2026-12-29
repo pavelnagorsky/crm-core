@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { MailingSendStatus, MailingSkipReason, Prisma } from '@prisma/client';
+import { MailingSendStatus, MailingSkipReason } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { ClientVisitReadService } from '../../bookings/aggregates/services/client-visit-read.service.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
@@ -9,8 +11,6 @@ import { MAILING_CLIENT_LOCK, MAILING_LINK_TTL_DAYS } from '../constants/mailing
 import { MailingDispatchOutcome } from '../enums/mailing-dispatch-outcome.enum.js';
 import { MailingDispatchInput } from '../interfaces/mailing-dispatch-input.interface.js';
 import { frequencySince, mailingSkipReason } from '../rules/mailing-skip.rules.js';
-
-type Tx = Prisma.TransactionClient;
 
 const DAY_MS = 86_400_000;
 /** A random code repeats about once in 62^7 tries; a few retries are plenty. */
@@ -29,12 +29,16 @@ export class MailingDispatchService {
     private readonly clients: ClientMailingReadService,
     private readonly visits: ClientVisitReadService,
     private readonly notifications: ClientNotificationsFacade,
+    private readonly db: DatabaseService,
   ) {}
 
-  async dispatch(tx: Tx, input: MailingDispatchInput): Promise<MailingDispatchOutcome> {
-    await AdvisoryLock.xact(tx, MAILING_CLIENT_LOCK, input.clientId);
-    if (await this.handledBefore(tx, input)) return MailingDispatchOutcome.NONE;
-    const target = (await this.clients.targets([input.clientId], tx)).get(input.clientId);
+  async dispatch(input: MailingDispatchInput): Promise<MailingDispatchOutcome> {
+    requireTransaction();
+    await AdvisoryLock.xact(MAILING_CLIENT_LOCK, input.clientId);
+    if (await this.handledBefore(input)) return MailingDispatchOutcome.NONE;
+    const target = (await this.clients.targets([input.clientId])).get(
+      input.clientId,
+    );
     if (!target) return MailingDispatchOutcome.NONE;
 
     const location = input.location;
@@ -43,8 +47,12 @@ export class MailingDispatchService {
       : input.now;
     const futureBooking =
       input.scenario !== null &&
-      (await this.visits.hasFutureBooking(input.clientId, input.brandLocationIds, input.now, tx));
-    const recent = await tx.mailingSend.findFirst({
+      (await this.visits.hasFutureBooking(
+        input.clientId,
+        input.brandLocationIds,
+        input.now,
+      ));
+    const recent = await this.db.mailingSend.findFirst({
       where: {
         brandId: input.brandId,
         clientId: input.clientId,
@@ -63,27 +71,35 @@ export class MailingDispatchService {
       bookingPage: location?.page != null,
     });
     if (reason || !location?.page) {
-      await this.skip(tx, input, reason ?? MailingSkipReason.NO_BOOKING_PAGE, sendAt);
+      await this.skip(
+        input,
+        reason ?? MailingSkipReason.NO_BOOKING_PAGE,
+        sendAt,
+      );
       return MailingDispatchOutcome.SKIPPED;
     }
 
-    const code = await this.freeLinkCode(tx);
-    const sms = await this.notifications.queueMailingSms(tx, {
+    const code = await this.freeLinkCode();
+    const sms = await this.notifications.queueMailingSms({
       kind: input.kind,
       locationId: location.id,
       clientId: input.clientId,
       phone: target.phone,
       clientName: `${target.firstName} ${target.lastName}`.trim(),
       template: input.template,
-      values: { clientName: target.firstName, service: input.service, staff: input.staff },
+      values: {
+        clientName: target.firstName,
+        service: input.service,
+        staff: input.staff,
+      },
       linkCode: code,
       sendAt,
     });
     if (!sms) {
-      await this.skip(tx, input, MailingSkipReason.NO_SMS_SERVICE, sendAt);
+      await this.skip(input, MailingSkipReason.NO_SMS_SERVICE, sendAt);
       return MailingDispatchOutcome.SKIPPED;
     }
-    await tx.mailingLink.create({
+    await this.db.mailingLink.create({
       data: {
         code,
         locationId: location.id,
@@ -92,10 +108,12 @@ export class MailingDispatchService {
         staffId: input.staffId,
         priceRuleId: input.priceRuleId,
         utmCampaign: input.utmCampaign,
-        expiresAt: new Date(input.now.getTime() + MAILING_LINK_TTL_DAYS * DAY_MS),
+        expiresAt: new Date(
+          input.now.getTime() + MAILING_LINK_TTL_DAYS * DAY_MS,
+        ),
       },
     });
-    await tx.mailingSend.create({
+    await this.db.mailingSend.create({
       data: {
         ...this.sendKey(input),
         locationId: location.id,
@@ -109,24 +127,28 @@ export class MailingDispatchService {
     return MailingDispatchOutcome.QUEUED;
   }
 
-  private async handledBefore(tx: Tx, input: MailingDispatchInput): Promise<boolean> {
-    const row = await tx.mailingSend.findFirst({
+  private async handledBefore(input: MailingDispatchInput): Promise<boolean> {
+    const row = await this.db.mailingSend.findFirst({
       where:
         input.campaignId !== null
           ? { clientId: input.clientId, campaignId: input.campaignId }
-          : { clientId: input.clientId, scenario: input.scenario, occasionKey: input.occasionKey },
+          : {
+              clientId: input.clientId,
+              scenario: input.scenario,
+              occasionKey: input.occasionKey,
+            },
       select: { id: true },
     });
     return row !== null;
   }
 
   private skip(
-    tx: Tx,
     input: MailingDispatchInput,
     reason: MailingSkipReason,
     sendAt: Date,
   ): Promise<unknown> {
-    return tx.mailingSend.create({
+    requireTransaction();
+    return this.db.mailingSend.create({
       data: {
         ...this.sendKey(input),
         locationId: input.location?.id ?? null,
@@ -149,10 +171,13 @@ export class MailingDispatchService {
   }
 
   /** A link code no link has yet; the row is written after the SMS, in the same transaction. */
-  private async freeLinkCode(tx: Tx): Promise<string> {
+  private async freeLinkCode(): Promise<string> {
     for (let attempt = 1; attempt <= LINK_ATTEMPTS; attempt++) {
       const code = shortLinkCode();
-      const taken = await tx.mailingLink.findUnique({ where: { code }, select: { code: true } });
+      const taken = await this.db.mailingLink.findUnique({
+        where: { code },
+        select: { code: true },
+      });
       if (!taken) return code;
     }
     throw new Error('No free mailing link code');

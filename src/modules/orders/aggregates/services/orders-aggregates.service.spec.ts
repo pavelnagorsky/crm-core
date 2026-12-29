@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { DatabaseService } from '../../../../database/database.service.js';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { SeriesGranularity } from '../../../dashboard/enums/series-granularity.enum.js';
 import { BookingsAggregatesService } from '../../../bookings/aggregates/services/bookings-aggregates.service.js';
 import { ClientRevenueAggregatesService } from '../../../bookings/aggregates/services/client-revenue-aggregates.service.js';
@@ -15,7 +15,7 @@ describe('OrdersAggregatesService', () => {
     clientRevenueClientsByBucketSql: vi.fn(),
   };
   const service = new OrdersAggregatesService(
-    db as unknown as DatabaseService,
+    testDb(db),
     bookings as unknown as BookingsAggregatesService,
     bookings as unknown as ClientRevenueAggregatesService,
     {} as never,

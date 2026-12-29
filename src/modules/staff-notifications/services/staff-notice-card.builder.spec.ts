@@ -660,7 +660,7 @@ describe('the card of a client who is late', () => {
     } as unknown as TelegramCard['payload'],
   });
   const late = { minutes: 20, answer: null };
-  const { CONFIRMED, PENDING, NO_SHOW } = BookingStatus;
+  const { COMPLETED, CONFIRMED, PENDING, NO_SHOW } = BookingStatus;
   const drawn = async (
     over: Partial<StaffNoticeCardBooking>,
     now = near,
@@ -712,6 +712,15 @@ describe('the card of a client who is late', () => {
         place: 'Центр · кто ответил: Ольга, 13:40',
       },
       actions: ['move'],
+    });
+  });
+
+  it('keeps its words once the visit is over', async () => {
+    const answer = { at: near, name: 'Ольга Петрова' };
+    const over = { status: COMPLETED, late: { minutes: 20, answer } };
+    await expect(drawn(over, near, sent)).resolves.toMatchObject({
+      text: { tone: 'good', title: 'Клиент задержится на 20 мин' },
+      actions: [],
     });
   });
 

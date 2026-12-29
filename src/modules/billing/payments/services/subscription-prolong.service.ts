@@ -2,12 +2,12 @@ import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import {
   BillingPeriod,
   BillingPlan,
-  Prisma,
   SubscriptionPayment,
   SubscriptionPaymentMethod,
   SubscriptionPaymentProvider,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -28,8 +28,6 @@ import { SubscriptionPeriodService } from '../../subscriptions/services/subscrip
 import { SubscriptionTermsService } from '../../subscriptions/services/subscription-terms.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { PaymentApplicationService } from './payment-application.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /**
  * «Продлить доступ» without a payment. Until something is paid or given it is the trial that gets longer, afterwards free
@@ -52,7 +50,7 @@ export class SubscriptionProlongService {
     input: ProlongInput,
     now = new Date(),
   ): Promise<ProlongResult> {
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+    return this.subscriptions.withLock(brandId, async (subscription) => {
       if (
         subscription.accessEndsAt.getTime() !==
         input.knownAccessEndsAt.getTime()
@@ -67,7 +65,6 @@ export class SubscriptionProlongService {
           subscription,
           length,
           input,
-          tx,
           now,
         );
         return resultOf(subscription, true, accessEndsAt);
@@ -76,7 +73,6 @@ export class SubscriptionProlongService {
         subscription,
         length,
         input,
-        tx,
         now,
       );
       return resultOf(
@@ -107,7 +103,6 @@ export class SubscriptionProlongService {
     const { period } = await this.periods.project(
       subscription,
       termsOf(subscription, now),
-      this.db,
       now,
       length,
     );
@@ -126,11 +121,11 @@ export class SubscriptionProlongService {
     subscription: SubscriptionWithPlan,
     length: ComplimentaryLength,
     { reason, actor }: ProlongInput,
-    tx: Tx,
     now: Date,
   ): Promise<SubscriptionPayment> {
+    requireTransaction();
     const [settings, plans] = await Promise.all([
-      this.settings.read(tx),
+      this.settings.read(),
       this.plans.findAllCached(),
     ]);
     const countryCode = PricingCountryResolver.pricingCountry(
@@ -146,7 +141,7 @@ export class SubscriptionProlongService {
       {
         terms,
         persist: (period) =>
-          tx.subscriptionPayment.create({
+          this.db.subscriptionPayment.create({
             data: {
               ...period,
               subscriptionId: subscription.id,
@@ -172,7 +167,6 @@ export class SubscriptionProlongService {
           }),
       },
       actor,
-      tx,
       now,
       length,
     );

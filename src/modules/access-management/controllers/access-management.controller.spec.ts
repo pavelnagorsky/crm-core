@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { BusinessRole } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AccessMembershipSearchRequestDto } from '../../access/dto/access-membership-search-request.dto.js';
 import { AccessSearchRequestDto } from '../../access/dto/access-search-request.dto.js';
 import { tokenPayload } from '../../auth/testing/factories/token-payload.factory.js';
@@ -14,7 +15,7 @@ describe('Access membership participant details', () => {
     management as never,
     administration as never,
     {} as never,
-    new UserService(db as never),
+    new UserService(testDb(db)),
     {} as never,
   );
   const owner = {

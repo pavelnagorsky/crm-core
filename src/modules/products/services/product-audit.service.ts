@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -14,7 +13,6 @@ export class ProductAuditService {
 
   /** Publishes the event with a MODIFY audit entry of the changed fields; nothing changed, nothing published. */
   async publishChanges<TData>(
-    tx: Prisma.TransactionClient,
     event: DomainEventType<TData>,
     data: TData,
     brandId: string,
@@ -29,7 +27,6 @@ export class ProductAuditService {
     const changes = productAuditChanges(oldValue, newValue, fields);
     if (changes.length === 0) return;
     await this.publishAudit(
-      tx,
       event,
       data,
       brandId,
@@ -43,7 +40,6 @@ export class ProductAuditService {
   }
 
   async publishAudit<TData>(
-    tx: Prisma.TransactionClient,
     event: DomainEventType<TData>,
     data: TData,
     brandId: string,
@@ -54,7 +50,7 @@ export class ProductAuditService {
     actor: AuditActor,
     payload: Record<string, unknown>,
   ): Promise<void> {
-    await this.publisher.publish(tx, event, {
+    await this.publisher.publish(event, {
       brandId,
       locationId,
       actor,

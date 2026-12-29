@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientBotSummaries } from './client-bot-summaries.service.js';
 
 describe('ClientBotSummaries.of', () => {
@@ -6,7 +7,7 @@ describe('ClientBotSummaries.of', () => {
     const countActive = vi.fn().mockResolvedValue(40);
     const countCreatedInBot = vi.fn().mockResolvedValue(12);
     const summaries = new ClientBotSummaries(
-      { clientBotConversation: { count } } as never,
+      testDb({ clientBotConversation: { count } }),
       { countActive } as never,
       { countCreatedInBot } as never,
     );

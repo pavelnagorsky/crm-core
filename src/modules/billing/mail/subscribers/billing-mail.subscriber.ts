@@ -119,10 +119,9 @@ export class BillingMailSubscriber {
     emails: BillingEmail[],
     what: string,
   ): Promise<void> {
-    const queued = await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, message, BILLING_MAIL_QUEUE)))
-        return null;
-      for (const email of emails) await this.notifications.enqueue(email, tx);
+    const queued = await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(message, BILLING_MAIL_QUEUE))) return null;
+      for (const email of emails) await this.notifications.enqueue(email);
       return emails.length;
     });
     this.logger.log(

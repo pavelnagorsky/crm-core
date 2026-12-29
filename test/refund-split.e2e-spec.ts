@@ -12,6 +12,7 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import { inTransaction } from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { PaymentsFacade } from '../src/modules/payments/payments.facade.js';
 import { PaymentLedgerService } from '../src/modules/payments/services/payment-ledger.service.js';
@@ -149,19 +150,21 @@ describe.skipIf(!url)('refund split on PostgreSQL', () => {
       });
     };
     const refund = (orderId: string, amount: string) =>
-      ledger.refund(tx, {
-        locationId: location.id,
-        orderId,
-        bookingId: null,
-        currency: 'BYN',
-        amount: d(amount),
-        occurredAt: now,
-        reason: 'Не подошёл',
-        idempotencyKey: `refund-${(keys += 1)}`,
-        requestHash: 'c'.repeat(64),
-        orderReturnId: null,
-        actor,
-      });
+      inTransaction(tx, () =>
+        ledger.refund({
+          locationId: location.id,
+          orderId,
+          bookingId: null,
+          currency: 'BYN',
+          amount: d(amount),
+          occurredAt: now,
+          reason: 'Не подошёл',
+          idempotencyKey: `refund-${(keys += 1)}`,
+          requestHash: 'c'.repeat(64),
+          orderReturnId: null,
+          actor,
+        }),
+      );
     return { brand, location, client, sale, pay, refund, now };
   }
 
@@ -177,7 +180,9 @@ describe.skipIf(!url)('refund split on PostgreSQL', () => {
         { method: PaymentMethod.CARD, amount: 30 },
       ]);
 
-      const preview = await payments.refundSplit(order.id, d('50'), tx);
+      const preview = await inTransaction(tx, () =>
+        payments.refundSplit(order.id, d('50')),
+      );
       expect(parts(preview.parts.map((part) => ({ ...part, accountId: part.accountId ?? null })))).toEqual([
         [PaymentMethod.CARD, null, '30.00'],
         [PaymentMethod.CASH, null, '20.00'],
@@ -194,7 +199,9 @@ describe.skipIf(!url)('refund split on PostgreSQL', () => {
       expect(change.operation.payments).toHaveLength(2);
 
       // 10.00 is left, all of it cash.
-      const left = await payments.refundSplit(order.id, d('10'), tx);
+      const left = await inTransaction(tx, () =>
+        payments.refundSplit(order.id, d('10')),
+      );
       expect(parts(left.parts.map((part) => ({ ...part, accountId: null })))).toEqual([
         [PaymentMethod.CASH, null, '10.00'],
       ]);
@@ -223,17 +230,27 @@ describe.skipIf(!url)('refund split on PostgreSQL', () => {
       });
 
       const unmarked = await w.sale(60);
-      const preview = await payments.refundSplit(unmarked.id, d('50'), tx);
+      const preview = await inTransaction(tx, () =>
+        payments.refundSplit(unmarked.id, d('50')),
+      );
       expect(preview.parts).toEqual([]);
       expect(preview.unmarked.toFixed(2)).toBe('50.00');
-      await expect(payments.refundMarked(tx, command(unmarked.id))).resolves.toBeNull();
+      await expect(
+        inTransaction(tx, () => payments.refundMarked(command(unmarked.id))),
+      ).resolves.toBeNull();
       expect(await tx.paymentOperation.count({ where: { orderId: unmarked.id } })).toBe(0);
 
       const half = await w.sale(60);
       await w.pay(half.id, [{ method: PaymentMethod.CARD, amount: 30 }]);
-      const change = await payments.refundMarked(tx, command(half.id));
+      const change = await inTransaction(tx, () =>
+        payments.refundMarked(command(half.id)),
+      );
       expect(parts(change!.operation.payments)).toEqual([[PaymentMethod.CARD, null, '30.00']]);
-      expect((await payments.refundSplit(half.id, d('20'), tx)).unmarked.toFixed(2)).toBe('20.00');
+      expect(
+        (
+          await inTransaction(tx, () => payments.refundSplit(half.id, d('20')))
+        ).unmarked.toFixed(2),
+      ).toBe('20.00');
     });
   });
 

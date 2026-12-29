@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
@@ -81,35 +80,33 @@ export class GroupParticipantService {
     }));
     const repricing = await this.repricing.plan(old, {}, items);
     const priceWrite = this.repricing.bookingWrite(repricing);
-    return withTransactionRetry('booking.seats', () =>
-      this.db.$transaction(
-        async (tx) => {
-          await this.repricing.holdLimits(tx, old, repricing);
-          const session = await this.seats.lock(tx, old.groupSessionId);
-          await this.seats.assertOpen(session, false);
-          await this.seats.assertRoom(tx, session, {
-            seats,
-            held: old.partySize,
-            allowOverbook: dto.allowOverbook === true,
-          });
-          await this.write.lockUnchangedBooking(tx, old);
-          await tx.bookingItem.updateMany({
-            where: { bookingId: old.id },
-            data: { people: seats },
-          });
-          const updated = await tx.booking.update({
-            where: { id: old.id },
-            data: { partySize: seats, ...priceWrite },
-            include: bookingWithItemsInclude,
-          });
-          await this.events.edited(tx, old, updated, actor);
-          if (old.status === BookingStatus.COMPLETED)
-            await this.orders.syncForBooking(tx, updated, actor);
-          await this.orders.repriceBookingDrafts(updated, tx);
-          return updated;
-        },
-        { maxWait: 5_000, timeout: 30_000 },
-      ),
+    return this.db.$transaction(
+      async () => {
+        await this.repricing.holdLimits(old, repricing);
+        const session = await this.seats.lock(old.groupSessionId);
+        await this.seats.assertOpen(session, false);
+        await this.seats.assertRoom(session, {
+          seats,
+          held: old.partySize,
+          allowOverbook: dto.allowOverbook === true,
+        });
+        await this.write.lockUnchangedBooking(old);
+        await this.db.bookingItem.updateMany({
+          where: { bookingId: old.id },
+          data: { people: seats },
+        });
+        const updated = await this.db.booking.update({
+          where: { id: old.id },
+          data: { partySize: seats, ...priceWrite },
+          include: bookingWithItemsInclude,
+        });
+        await this.events.edited(old, updated, actor);
+        if (old.status === BookingStatus.COMPLETED)
+          await this.orders.syncForBooking(updated, actor);
+        await this.orders.repriceBookingDrafts(updated);
+        return updated;
+      },
+      { retryLabel: 'booking.seats', maxWait: 5_000, timeout: 30_000 },
     );
   }
 
@@ -150,57 +147,48 @@ export class GroupParticipantService {
         : await this.repricing.planClientMove(old, items, move.expectedTotal);
     const priceWrite = this.repricing.bookingWrite(repricing);
     const status = byClient ? statusAfterClientMove(old, location) : null;
-    const moved = await withTransactionRetry('booking.move-to-session', () =>
-      this.db.$transaction(
-        async (tx) => {
-          await this.locations.lockActive(tx, old.locationId);
-          await this.repricing.holdLimits(tx, old, repricing);
-          const session = await this.seats.lockPrepared(tx, target, [
-            old.groupSessionId,
-          ]);
-          await this.seats.assertOpen(session, byClient, tx);
-          await this.seats.assertClientFree(
-            tx,
-            session.id,
-            old.clientId,
-            old.id,
-          );
-          await this.seats.assertRoom(tx, session, {
-            seats: old.partySize,
-            held: 0,
-            allowOverbook: !byClient && move.allowOverbook,
-          });
-          await this.write.lockUnchangedBooking(tx, old);
-          // The deadline may pass while the request waits for the locks.
-          if (byClient) assertClientCanManageBooking(old, location);
-          const schedule = await this.seats.placeLine(
-            tx,
-            old.id,
-            items,
-            session,
-          );
-          const updated = await tx.booking.update({
-            where: { id: old.id },
-            data: { ...priceWrite, ...schedule, ...(status && { status }) },
-            include: bookingWithItemsInclude,
-          });
-          if (status) await this.statusSteps.write(tx, old.id, status, actor);
-          await this.events.edited(
-            tx,
-            old,
-            updated,
-            actor,
-            null,
-            undefined,
-            move.viaBot,
-          );
-          if (old.status === BookingStatus.COMPLETED)
-            await this.orders.syncForBooking(tx, updated, actor);
-          await this.orders.repriceBookingDrafts(updated, tx);
-          return updated;
-        },
-        { maxWait: 5_000, timeout: 30_000 },
-      ),
+    const moved = await this.db.$transaction(
+      async () => {
+        await this.locations.lockActive(old.locationId);
+        await this.repricing.holdLimits(old, repricing);
+        const session = await this.seats.lockPrepared(target, [
+          old.groupSessionId,
+        ]);
+        await this.seats.assertOpen(session, byClient);
+        await this.seats.assertClientFree(session.id, old.clientId, old.id);
+        await this.seats.assertRoom(session, {
+          seats: old.partySize,
+          held: 0,
+          allowOverbook: !byClient && move.allowOverbook,
+        });
+        await this.write.lockUnchangedBooking(old);
+        // The deadline may pass while the request waits for the locks.
+        if (byClient) assertClientCanManageBooking(old, location);
+        const schedule = await this.seats.placeLine(old.id, items, session);
+        const updated = await this.db.booking.update({
+          where: { id: old.id },
+          data: { ...priceWrite, ...schedule, ...(status && { status }) },
+          include: bookingWithItemsInclude,
+        });
+        if (status) await this.statusSteps.write(old.id, status, actor);
+        await this.events.edited(
+          old,
+          updated,
+          actor,
+          null,
+          undefined,
+          move.viaBot,
+        );
+        if (old.status === BookingStatus.COMPLETED)
+          await this.orders.syncForBooking(updated, actor);
+        await this.orders.repriceBookingDrafts(updated);
+        return updated;
+      },
+      {
+        retryLabel: 'booking.move-to-session',
+        maxWait: 5_000,
+        timeout: 30_000,
+      },
     );
     this.logger.log(
       `participant moved: id=${old.id} from=${old.groupSessionId} to=${target.id}`,

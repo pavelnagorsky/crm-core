@@ -10,7 +10,7 @@
  * DATABASE_URL is read from the environment only, never from .env.
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import { BookingStatus, OrderStatus, Prisma, PrismaClient } from '@prisma/client';
+import { BookingStatus, OrderStatus, PrismaClient } from '@prisma/client';
 import { ACTIVE_BRAND_WHERE } from '../src/shared/database/fragments/active-business.where.js';
 import { TimeUtils } from '../src/shared/time/time.utils.js';
 import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
@@ -24,6 +24,7 @@ import { OrdersFacade } from '../src/modules/orders/orders.facade.js';
 import { orderPurchaseLines } from '../src/modules/orders/rules/order-purchase-lines.rules.js';
 import { OrderPersistenceService } from '../src/modules/orders/services/order-persistence.service.js';
 import { PaymentReadService } from '../src/modules/payments/services/payment-read.service.js';
+import { ambientClient } from '../src/shared/database/transactions/ambient-client.js';
 import { PaymentsFacade } from '../src/modules/payments/payments.facade.js';
 
 /** Visits or sales of one transaction. */
@@ -37,9 +38,11 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const db = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: url }),
-  });
+  const db = ambientClient(
+    new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url }),
+    }),
+  );
   const reader = purchaseReader(db);
   const purchases = new LoyaltyPurchasesService(db as never);
   const since = TimeUtils.addMonthsInTz(new Date(), -BONUS_BACKFILL_MONTHS, 'UTC');
@@ -83,22 +86,28 @@ async function main(): Promise<void> {
       }));
       let written = 0;
       for (let start = 0; start < visits.length; start += BATCH)
-        written += await db.$transaction(async (tx) => {
+        written += await db.$transaction(async () => {
           const sources = await Promise.all(
             visits
               .slice(start, start + BATCH)
-              .map(({ id }) => reader.readVisit(tx, id)),
+              .map(({ id }) => reader.readVisit(id)),
           );
-          return purchases.insertMissing(tx, brand.id, sources.flatMap((s) => (s ? [s] : [])));
+          return purchases.insertMissing(
+            brand.id,
+            sources.flatMap((s) => (s ? [s] : [])),
+          );
         });
       for (let start = 0; start < sales.length; start += BATCH)
-        written += await db.$transaction(async (tx) => {
+        written += await db.$transaction(async () => {
           const sources = await Promise.all(
             sales
               .slice(start, start + BATCH)
-              .map(({ id }) => reader.readSale(tx, id)),
+              .map(({ id }) => reader.readSale(id)),
           );
-          return purchases.insertMissing(tx, brand.id, sources.flatMap((s) => (s ? [s] : [])));
+          return purchases.insertMissing(
+            brand.id,
+            sources.flatMap((s) => (s ? [s] : [])),
+          );
         });
       total += written;
       console.log(
@@ -125,25 +134,21 @@ function purchaseReader(db: PrismaClient): PurchaseSourceReader {
     certificateCodes: async () => new Map(),
   } as never);
   const bookings = {
-    findIncludingDeleted: (tx: Prisma.TransactionClient, id: string) =>
-      bookingReads.findIncludingDeleted(tx, id),
+    findIncludingDeleted: (id: string) => bookingReads.findIncludingDeleted(id),
   } as unknown as BookingsFacade;
   const orders = {
-    purchaseLines: async (
-      tx: Prisma.TransactionClient,
-      ref: { orderId: string } | { bookingId: string },
-    ) => {
-      const order = await orderReads.findAnyInTransaction(tx, ref);
+    purchaseLines: async (ref: { orderId: string } | { bookingId: string }) => {
+      const order = await orderReads.findAnyInTransaction(ref);
       return order ? orderPurchaseLines(order) : null;
     },
   } as unknown as OrdersFacade;
   const payments = {
-    totalsByOrders: (ids: readonly string[], tx?: Prisma.TransactionClient) =>
-      paymentReads.totalsByOrders(ids, tx),
+    totalsByOrders: (ids: readonly string[]) =>
+      paymentReads.totalsByOrders(ids),
   } as unknown as PaymentsFacade;
   const loyalty = {
-    refundedByOrderItems: (ids: readonly string[], tx?: Prisma.TransactionClient) =>
-      certificateReads.refundedByOrderItems(ids, tx),
+    refundedByOrderItems: (ids: readonly string[]) =>
+      certificateReads.refundedByOrderItems(ids),
   } as unknown as LoyaltyFacade;
   return new PurchaseSourceReader(bookings, orders, payments, loyalty);
 }

@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { GroupSeries, GroupSeriesStatus, GroupSession, Prisma } from '@prisma/client';
+import { GroupSeries, GroupSeriesStatus, GroupSession } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { BookingOccupancyService } from '../../../bookings/services/read/booking-occupancy.service.js';
@@ -35,73 +35,67 @@ export class GroupSessionCancelService {
   ): Promise<number> {
     const { timezone } = await this.locations.getLocale(locationId);
     const reason = dto.reason?.trim() || null;
-    return withTransactionRetry('group-session-cancel', () =>
-      this.db.$transaction(
-        async (tx) => {
-          await this.locations.lockActive(tx, locationId);
-          const { session, series, sessions } = await this.locks.lockScope(
-            tx,
-            locationId,
-            sessionId,
-            dto.scope,
-            dto.expectedVersion,
-            now,
-          );
-          const audit = await this.audits.cancelled(
-            tx,
-            session,
-            series !== null,
+    return this.db.$transaction(
+      async () => {
+        await this.locations.lockActive(locationId);
+        const { session, series, sessions } = await this.locks.lockScope(
+          locationId,
+          sessionId,
+          dto.scope,
+          dto.expectedVersion,
+          now,
+        );
+        const audit = await this.audits.cancelled(
+          session,
+          series !== null,
+          reason,
+        );
+        const clientIds = series
+          ? await this.occupancy.sessionClientIds(
+              sessions.map((item) => item.id),
+            )
+          : [];
+        await this.canceller.cancel(sessions, {
+          actor,
+          reason,
+          withSeries: series !== null,
+          freeDay: false,
+          audit: series ? null : audit,
+          now,
+        });
+        if (series) {
+          const ended = await this.endSeries(series, session, timezone);
+          await this.events.seriesEnded(
+            ended,
+            {
+              operationId: randomUUID(),
+              fromStartAt: session.startAt.toISOString(),
+              clientIds,
+            },
             reason,
-          );
-          const clientIds = series
-            ? await this.occupancy.sessionClientIds(
-                sessions.map((item) => item.id),
-                tx,
-              )
-            : [];
-          await this.canceller.cancel(tx, sessions, {
             actor,
-            reason,
-            withSeries: series !== null,
-            freeDay: false,
-            audit: series ? null : audit,
-            now,
-          });
-          if (series) {
-            const ended = await this.endSeries(tx, series, session, timezone);
-            await this.events.seriesEnded(
-              tx,
-              ended,
-              {
-                operationId: randomUUID(),
-                fromStartAt: session.startAt.toISOString(),
-                clientIds,
-              },
-              reason,
-              actor,
-              audit,
-            );
-          }
-          return sessions.length;
-        },
-        { timeout: 30_000 },
-      ),
+            audit,
+          );
+        }
+        return sessions.length;
+      },
+      { retryLabel: 'group-session-cancel', timeout: 30_000 },
     );
   }
 
   /** The last day is the one before this session, never before the first one. */
   private endSeries(
-    tx: Prisma.TransactionClient,
     series: GroupSeries,
     session: GroupSession,
     timezone: string,
   ): Promise<GroupSeries> {
+    requireTransaction();
     const before = TimeUtils.addDaysStr(
       TimeUtils.zonedDateStr(session.startAt, timezone),
       -1,
     );
     const first = TimeUtils.dateOnlyStr(series.startsOn);
-    return tx.groupSeries.update({
+    return this.db.groupSeries.update({
       where: { id: series.id },
       data: {
         status: GroupSeriesStatus.ENDED,

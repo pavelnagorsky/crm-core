@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { ambientClient } from './ambient-client.js';
 import {
   TRANSACTION_ATTEMPTS,
   transactionConflictCode,
@@ -55,6 +56,18 @@ describe('withTransactionRetry', () => {
   });
 
   afterEach(() => warn.mockRestore());
+
+  it('runs once inside an open transaction: only the whole of it can be repeated', async () => {
+    const failure = rawError('40P01');
+    const run = vi.fn(() => Promise.reject(failure));
+    const db = ambientClient({
+      $transaction: (work: (tx: object) => Promise<unknown>) => work({}),
+    });
+    await expect(
+      db.$transaction(() => withTransactionRetry('t', run, pause)),
+    ).rejects.toBe(failure);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
 
   it('returns the result of the first run without a pause', async () => {
     const run = vi.fn(async () => 'ok');

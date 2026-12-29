@@ -5,6 +5,7 @@ import {
   PaymentTrackingMode,
   Prisma,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import {
   certificateAccount,
@@ -23,7 +24,7 @@ const CERTIFICATE = LoyaltyAccountType.CERTIFICATE;
 
 /** The audit entry of the n-th published event. */
 function audit(events: { publish: { mock: { calls: unknown[][] } } }, n = 0) {
-  const publication = events.publish.mock.calls[n][3] as AccountPublication;
+  const publication = events.publish.mock.calls[n][2] as AccountPublication;
   if (!publication.audit) throw new Error('no audit entry');
   return publication.audit;
 }
@@ -31,7 +32,6 @@ function audit(events: { publish: { mock: { calls: unknown[][] } } }, n = 0) {
 /** The publication of an account event with its audit entry. */
 function published(eventType: AuditEvent, payload: unknown) {
   return [
-    expect.anything(),
     expect.objectContaining({ id: 'a1' }),
     actor,
     expect.objectContaining({
@@ -63,7 +63,6 @@ function setup(
     changeClient: vi.fn(async () => ({ account, changed: true })),
     extend: vi.fn(
       async (
-        _tx: unknown,
         _type: unknown,
         input: { validUntil: string },
       ): Promise<LoyaltyAccountWithLocations> => ({
@@ -71,7 +70,7 @@ function setup(
         validUntil: new Date(`${input.validUntil}T00:00:00Z`),
       }),
     ),
-    voidAccount: vi.fn(async (_tx: unknown, _type: unknown, _input: unknown) => {
+    voidAccount: vi.fn(async (_type: unknown, _input: unknown) => {
       log.push('voidAccount');
       return { account, changed: true };
     }),
@@ -94,10 +93,7 @@ function setup(
       return null as unknown;
     }),
     refundMarked: vi.fn(
-      async (
-        _tx: unknown,
-        _command: { amount: Prisma.Decimal; occurredAt: Date },
-      ) => {
+      async (_command: { amount: Prisma.Decimal; occurredAt: Date }) => {
         log.push('refund');
         return change;
       },
@@ -118,7 +114,7 @@ function setup(
   };
   const events = { publish: vi.fn() };
   const operations = new AccountOperationsService(
-    db as never,
+    testDb(db),
     loyalty as never,
     orders as never,
     payments as never,
@@ -164,7 +160,6 @@ describe('changeClient (relink)', () => {
     );
     expect(clients.findInBrand).toHaveBeenCalledWith('brand', 'c2');
     expect(loyalty.changeClient).toHaveBeenCalledWith(
-      expect.anything(),
       CERTIFICATE,
       expect.objectContaining({
         accountId: 'a1',
@@ -188,7 +183,6 @@ describe('changeClient (relink)', () => {
     await service.changeClient('brand', 'a1', { clientId: null }, actor);
     expect(clients.findInBrand).not.toHaveBeenCalled();
     expect(loyalty.changeClient).toHaveBeenCalledWith(
-      expect.anything(),
       CERTIFICATE,
       expect.objectContaining({ clientId: null, reason: null }),
     );
@@ -261,7 +255,6 @@ describe('extend', () => {
       actor,
     );
     expect(loyalty.extend).toHaveBeenCalledWith(
-      expect.anything(),
       CERTIFICATE,
       expect.objectContaining({
         accountId: 'a1',
@@ -334,7 +327,6 @@ describe('void', () => {
     await service.void('brand', 'a1', dto() as never, actor);
     // Without money back the seller keeps the commission.
     expect(loyalty.voidAccount).toHaveBeenCalledWith(
-      expect.anything(),
       CERTIFICATE,
       expect.objectContaining({
         accountId: 'a1',
@@ -380,7 +372,6 @@ describe('void', () => {
       'refund',
     ]);
     expect(payments.refundMarked).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({
         locationId: 'l1',
         orderId: 'o1',
@@ -392,8 +383,10 @@ describe('void', () => {
         orderReturnId: null,
       }),
     );
-    expect(payments.refundMarked.mock.calls[0][1].amount.toFixed(2)).toBe('20.00');
-    const voidInput = loyalty.voidAccount.mock.calls[0][2] as {
+    expect(payments.refundMarked.mock.calls[0][0].amount.toFixed(2)).toBe(
+      '20.00',
+    );
+    const voidInput = loyalty.voidAccount.mock.calls[0][1] as {
       refundAmount: Prisma.Decimal;
     };
     expect(voidInput.refundAmount.toFixed(2)).toBe('20.00');
@@ -459,7 +452,7 @@ describe('void', () => {
     expect(payments.lockKeyForReplay).not.toHaveBeenCalled();
     expect(orders.lockSaleOrder).not.toHaveBeenCalled();
     expect(payments.refundMarked).not.toHaveBeenCalled();
-    const input = loyalty.voidAccount.mock.calls[0][2] as {
+    const input = loyalty.voidAccount.mock.calls[0][1] as {
       refundAmount: Prisma.Decimal;
       occurredAt: Date;
     };
@@ -538,11 +531,11 @@ describe('void', () => {
       actor,
     );
     expect(locations.getLocale).toHaveBeenCalledWith('l1');
-    expect(payments.refundMarked.mock.calls[0][1].occurredAt).toEqual(
+    expect(payments.refundMarked.mock.calls[0][0].occurredAt).toEqual(
       new Date('2026-11-19T07:00:00Z'),
     );
     expect(
-      (loyalty.voidAccount.mock.calls[0][2] as { occurredAt: Date }).occurredAt,
+      (loyalty.voidAccount.mock.calls[0][1] as { occurredAt: Date }).occurredAt,
     ).toEqual(new Date('2026-11-19T07:00:00Z'));
     const future = await thrownAsync(() =>
       service.void(

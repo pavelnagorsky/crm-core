@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { CalendarCalculator } from '../calculators/calendar.calculator.js';
 import { SlotEngine } from '../calculators/slot-engine.js';
 import { AvailabilityLoader } from '../services/availability/availability-loader.service.js';
@@ -30,7 +31,7 @@ export function availabilityServiceOf(deps: {
       (deps.catalog ?? {}) as never,
     ),
     new AvailabilityLoader(
-      deps.db as never,
+      testDb(deps.db),
       deps.schedule as never,
       occupancy as never,
       (deps.groupSessions ?? {

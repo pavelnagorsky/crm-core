@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 import {
@@ -26,7 +27,7 @@ function setup(
     $transaction: (act: (tx: object) => unknown) => act(db),
   };
   const events = new RecordingPublisher();
-  const service = new BookingLatenessService(db as never, events.publisher, {
+  const service = new BookingLatenessService(testDb(db), events.publisher, {
     holdExpected: vi.fn(async () => isExpected),
   } as never);
   return { service, events, bookingLateness };

@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -49,7 +49,7 @@ function setup(lock = true) {
   const aggregates = { invalidateLocation: vi.fn() };
   const events = { publish: vi.fn() };
   const service = new ReviewImportStoreService(
-    db as unknown as DatabaseService,
+    testDb(db),
     locations as unknown as LocationService,
     aggregates as unknown as ReviewAggregatesService,
     events as never,
@@ -75,10 +75,7 @@ describe('ReviewImportStoreService', () => {
     ]);
 
     expect(inserted).toBe(1);
-    expect(locations.acquireActiveOperationLock).toHaveBeenCalledWith(
-      'loc',
-      tx,
-    );
+    expect(locations.acquireActiveOperationLock).toHaveBeenCalledWith('loc');
     const call = tx.review.createManyAndReturn.mock.calls[0][0] as unknown as {
       data: Record<string, unknown>[];
       skipDuplicates: boolean;
@@ -134,7 +131,7 @@ describe('ReviewImportStoreService', () => {
   });
 
   it('resets summaries and records one audit entry after an import with new reviews', async () => {
-    const { tx, aggregates, events, service } = setup();
+    const { aggregates, events, service } = setup();
     const completion = {
       batchId: 'batch-1',
       fileName: 'reviews.xlsx',
@@ -149,7 +146,6 @@ describe('ReviewImportStoreService', () => {
     expect(aggregates.invalidateLocation).toHaveBeenCalledWith('loc');
     expect(events.publish).toHaveBeenCalledTimes(1);
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'review.imported' }),
       expect.objectContaining({
         locationId: 'loc',

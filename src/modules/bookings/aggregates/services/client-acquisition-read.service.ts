@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BookingStatus, Prisma } from '@prisma/client';
+import { BookingStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { TrafficSource } from '../../../booking-traffic/enums/traffic-source.enum.js';
 import { FirstClientBooking } from '../../interfaces/first-client-booking.interface.js';
@@ -14,11 +14,8 @@ export class ClientAcquisitionReadService {
   constructor(private readonly db: DatabaseService) {}
 
   /** The client of a booking, deleted or not; null for an anonymous or unknown booking. */
-  async clientOf(
-    bookingId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<string | null> {
-    const booking = await tx.booking.findUnique({
+  async clientOf(bookingId: string): Promise<string | null> {
+    const booking = await this.db.booking.findUnique({
       where: { id: bookingId },
       select: { clientId: true },
     });
@@ -26,11 +23,8 @@ export class ClientAcquisitionReadService {
   }
 
   /** The client's earliest booking that is not deleted (by creation, then id); null without one. */
-  async firstBooking(
-    clientId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<FirstClientBooking | null> {
-    const first = await tx.booking.findFirst({
+  async firstBooking(clientId: string): Promise<FirstClientBooking | null> {
+    const first = await this.db.booking.findFirst({
       where: { clientId, deletedAt: null },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: {
@@ -50,11 +44,8 @@ export class ClientAcquisitionReadService {
   }
 
   /** The client has a completed visit that is not deleted. */
-  async hasCompletedVisit(
-    clientId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<boolean> {
-    const visit = await tx.booking.findFirst({
+  async hasCompletedVisit(clientId: string): Promise<boolean> {
+    const visit = await this.db.booking.findFirst({
       where: { clientId, status: BookingStatus.COMPLETED, deletedAt: null },
       select: { id: true },
     });
@@ -69,17 +60,13 @@ export class ClientAcquisitionReadService {
   async isFirstCompletedVisit(
     clientId: string,
     bookingId: string,
-    tx: Prisma.TransactionClient = this.db,
   ): Promise<boolean> {
-    return (await this.firstCompletedVisitId(clientId, tx)) === bookingId;
+    return (await this.firstCompletedVisitId(clientId)) === bookingId;
   }
 
   /** The client's first completed visit that is not deleted (by start, then id); null - none. */
-  async firstCompletedVisitId(
-    clientId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<string | null> {
-    const first = await tx.booking.findFirst({
+  async firstCompletedVisitId(clientId: string): Promise<string | null> {
+    const first = await this.db.booking.findFirst({
       where: { clientId, status: BookingStatus.COMPLETED, deletedAt: null },
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
       select: { id: true },

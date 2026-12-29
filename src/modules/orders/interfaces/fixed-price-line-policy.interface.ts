@@ -10,18 +10,11 @@ export interface FixedPriceLinePolicy<
 > {
   type: OrderItemType;
   /** The template terms the line copies; the template errors of its type. */
-  resolveTerms(
-    locationId: string,
-    item: TRequest,
-    tx?: Prisma.TransactionClient,
-  ): Promise<TTerms>;
+  resolveTerms(locationId: string, item: TRequest): Promise<TTerms>;
   templateId(terms: TTerms): string;
   name(terms: TTerms): string;
   price(terms: TTerms): Prisma.Decimal;
   /** Checked once per sale before anything is issued. */
   assertIssuable?(order: OrderWithItems): void;
-  issue(
-    tx: Prisma.TransactionClient,
-    line: FixedPriceLineIssue<TTerms>,
-  ): Promise<void>;
+  issue(line: FixedPriceLineIssue<TTerms>): Promise<void>;
 }

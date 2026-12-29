@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { GroupSession, GroupSessionStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
@@ -134,35 +133,21 @@ export class GroupParticipantsSyncService {
     const items = await this.seats.lineAt(old.items, prepared);
     const repricing = await this.repricing.planSessionSync(old, items);
     const priceWrite = this.repricing.bookingWrite(repricing);
-    await withTransactionRetry('booking.follow-session', () =>
-      this.db.$transaction(
-        async (tx) => {
-          await this.repricing.holdLimits(tx, old, repricing);
-          const session = await this.seats.lockPrepared(tx, prepared);
-          await this.write.lockUnchangedBooking(tx, old);
-          const schedule = await this.seats.placeLine(
-            tx,
-            old.id,
-            items,
-            session,
-          );
-          const updated = await tx.booking.update({
-            where: { id: old.id },
-            data: { ...priceWrite, ...schedule },
-            include: bookingWithItemsInclude,
-          });
-          await this.events.edited(
-            tx,
-            old,
-            updated,
-            SYSTEM_ACTOR,
-            null,
-            origin,
-          );
-          await this.orders.repriceBookingDrafts(updated, tx);
-        },
-        { maxWait: 5_000, timeout: 30_000 },
-      ),
+    await this.db.$transaction(
+      async () => {
+        await this.repricing.holdLimits(old, repricing);
+        const session = await this.seats.lockPrepared(prepared);
+        await this.write.lockUnchangedBooking(old);
+        const schedule = await this.seats.placeLine(old.id, items, session);
+        const updated = await this.db.booking.update({
+          where: { id: old.id },
+          data: { ...priceWrite, ...schedule },
+          include: bookingWithItemsInclude,
+        });
+        await this.events.edited(old, updated, SYSTEM_ACTOR, null, origin);
+        await this.orders.repriceBookingDrafts(updated);
+      },
+      { retryLabel: 'booking.follow-session', maxWait: 5_000, timeout: 30_000 },
     );
   }
 

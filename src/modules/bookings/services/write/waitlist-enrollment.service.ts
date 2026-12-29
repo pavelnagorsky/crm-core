@@ -111,8 +111,8 @@ export class WaitlistEnrollmentService {
 
   /** The first guest of the line when their seats are free now and the line still books. */
   private nextInLine(sessionId: string): Promise<GroupWaitlistEntry | null> {
-    return this.db.$transaction(async (tx) => {
-      const session = await this.seats.lock(tx, sessionId).catch((error) => {
+    return this.db.$transaction(async () => {
+      const session = await this.seats.lock(sessionId).catch((error) => {
         if (
           error instanceof AppException &&
           error.getStatus() === HttpStatus.CONFLICT
@@ -122,16 +122,13 @@ export class WaitlistEnrollmentService {
       });
       if (session?.status !== GroupSessionStatus.SCHEDULED) return null;
       const { waitlistCutoffMinutes } = await this.locations.bookingWindowIn(
-        tx,
         session.locationId,
       );
       if (!this.waitlists.isOpen(session, waitlistCutoffMinutes, new Date()))
         return null;
-      const first = await this.waitlists.first(tx, sessionId);
+      const first = await this.waitlists.first(sessionId);
       if (!first) return null;
-      const { free } = (await this.seatsReader.read([session], tx)).get(
-        sessionId,
-      )!;
+      const { free } = (await this.seatsReader.read([session])).get(sessionId)!;
       return first.seats <= free ? first : null;
     });
   }

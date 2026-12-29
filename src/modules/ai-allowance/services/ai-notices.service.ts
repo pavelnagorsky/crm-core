@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { AiNoticeDue } from '../events/ai-allowance.events.js';
@@ -16,22 +17,25 @@ interface Requests {
 /** Tells the owners that the requests to the AI run out, each thing once. Owns AiNotice. */
 @Injectable()
 export class AiNoticesService {
-  constructor(private readonly publisher: DomainEventPublisher) {}
+  constructor(
+    private readonly publisher: DomainEventPublisher,
+    private readonly db: DatabaseService,
+  ) {}
 
   /** After one more request was used, inside its transaction. */
   async requestsUsed(
     { brandId, feature }: AiScope,
     { used, limit, period, renewsOn }: Requests,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
+    requireTransaction();
     const kind = requestsNotice(used, limit);
     if (!kind) return;
-    const { count } = await tx.aiNotice.createMany({
+    const { count } = await this.db.aiNotice.createMany({
       data: [{ brandId, feature, kind, subject: `${period}:${limit}` }],
       skipDuplicates: true,
     });
     if (!count) return;
-    await this.publisher.publish(tx, AiNoticeDue, {
+    await this.publisher.publish(AiNoticeDue, {
       brandId,
       actor: SYSTEM_ACTOR,
       subject: { type: 'brand', id: brandId },

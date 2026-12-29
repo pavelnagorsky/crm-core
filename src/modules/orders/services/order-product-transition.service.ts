@@ -7,6 +7,8 @@ import {
   Prisma,
 } from '@prisma/client';
 import { createHash } from 'crypto';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -46,6 +48,7 @@ export class OrderProductTransitionService {
     private readonly loyalty: LoyaltyFacade,
     private readonly events: OrderEvents,
     private readonly idempotency: IdempotentOperation,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -71,9 +74,8 @@ export class OrderProductTransitionService {
     const paymentRequest = dto.payment
       ? await this.orderPayments.prepareRequest(locationId, dto.payment, now)
       : null;
-    return this.persistence.inTransaction((tx) =>
+    return this.persistence.inTransaction(() =>
       this.idempotency.run(
-        tx,
         {
           locationId,
           idempotencyKey,
@@ -83,17 +85,15 @@ export class OrderProductTransitionService {
         async () => {
           // Lock order: the key, the limited promotions, then the order (a booking edit takes
           // the last two before the booking and its order).
-          await this.productPricing.lockLimits(tx, locationId);
-          await this.persistence.lockOrder(tx, orderId);
+          await this.productPricing.lockLimits(locationId);
+          await this.persistence.lockOrder(orderId);
           const locked = await this.persistence.findInTransaction(
-            tx,
             locationId,
             orderId,
           );
           // A visit order is paid through its booking: refuse before any effect.
           if (paymentRequest) this.orderPayments.assertSale(locked);
           const transition = await this.confirmProductItemsInTransaction(
-            tx,
             locked,
             dto.itemIds,
             { expectedTotal: new Prisma.Decimal(dto.expectedTotal) },
@@ -102,7 +102,6 @@ export class OrderProductTransitionService {
           );
           const payment = paymentRequest
             ? await this.orderPayments.recordInLockedSale(
-                tx,
                 transition.order,
                 paymentRequest,
                 NESTED_PAYMENT_KEY_PREFIX.CONFIRM + idempotencyKey,
@@ -112,7 +111,7 @@ export class OrderProductTransitionService {
               )
             : null;
           if (transition.changed)
-            await this.events.publish(tx, OrderItemsConfirmed, {
+            await this.events.publish(OrderItemsConfirmed, {
               order: transition.order,
               actor,
               audit: {
@@ -133,9 +132,8 @@ export class OrderProductTransitionService {
             ref: { paymentOperationId },
           };
         },
-        async (replayTx, storedOrderId, ref) => ({
+        async (storedOrderId, ref) => ({
           order: await this.persistence.findInTransaction(
-            replayTx,
             locationId,
             storedOrderId,
           ),
@@ -159,10 +157,9 @@ export class OrderProductTransitionService {
         HttpStatus.BAD_REQUEST,
       );
     }
-    return this.persistence.inTransaction(async (tx) => {
-      await this.persistence.lockOrder(tx, orderId);
+    return this.persistence.inTransaction(async () => {
+      await this.persistence.lockOrder(orderId);
       const order = await this.persistence.findInTransaction(
-        tx,
         locationId,
         orderId,
       );
@@ -171,26 +168,26 @@ export class OrderProductTransitionService {
       }
       this.assertActive(order.status);
       this.assertStandaloneOrder(order);
-      await this.orderPayments.assertNothingPaid(tx, orderId);
+      await this.orderPayments.assertNothingPaid(orderId);
       const voidedAt = actionNow();
       // Its certificates and abonements must be untouched (409 CERTIFICATE_ALREADY_USED or
       // ABONEMENT_ALREADY_USED { accountIds }). Bookings take the future visits off a voided
       // abonement on `loyalty.abonement-voided`.
-      await this.loyalty.voidForSale(tx, {
+      await this.loyalty.voidForSale({
         orderId,
         reason,
         occurredAt: voidedAt,
         actor,
       });
-      await this.inventory.reverse(tx, orderId, undefined, voidedAt);
-      await tx.orderItem.updateMany({
+      await this.inventory.reverse(orderId, undefined, voidedAt);
+      await this.db.orderItem.updateMany({
         where: {
           orderId,
           status: { not: OrderItemStatus.REVERSED },
         },
         data: { status: OrderItemStatus.REVERSED },
       });
-      const voided = await tx.order.update({
+      const voided = await this.db.order.update({
         where: { id: orderId },
         data: {
           status: OrderStatus.VOIDED,
@@ -200,7 +197,7 @@ export class OrderProductTransitionService {
         },
         include: orderInclude,
       });
-      await this.events.publish(tx, OrderVoided, {
+      await this.events.publish(OrderVoided, {
         order: voided,
         actor,
         data: { payrollNote },
@@ -224,13 +221,13 @@ export class OrderProductTransitionService {
    * One heavy read of the order (the caller's) and one write that returns it.
    */
   async confirmProductItemsInTransaction(
-    tx: Prisma.TransactionClient,
     draft: OrderWithItems,
     orderItemIds: string[],
     pricing: ConfirmationPricing,
     occurredAt = actionNow(),
     stock: InventorySaleOptions = {},
   ): Promise<OrderTransition> {
+    requireTransaction();
     this.assertActive(draft.status);
     const pendingIds = this.pendingProductItems(draft, orderItemIds).map(
       (item) => item.id,
@@ -238,28 +235,25 @@ export class OrderProductTransitionService {
     if (pendingIds.length === 0) return { order: draft, changed: false };
     // The price is fixed now: fresh prices under the locks of the limited promotions.
     const priced = await this.productPricing.priceForConfirmation(
-      tx,
       draft,
       pendingIds,
       pricing.expectedTotal,
       pricing,
     );
     const pending = this.pendingProductItems(priced.order, pendingIds);
-    const saleLines = await this.resolveSaleLines(draft.locationId, pending, tx);
+    const saleLines = await this.resolveSaleLines(draft.locationId, pending);
     const costs = await this.inventory.postSale(
       draft.locationId,
       draft.id,
       occurredAt,
       saleLines,
-      tx,
       stock,
     );
     await this.persistence.writeCostSnapshots(
-      tx,
       costs.filter((cost) => cost.unitCost !== null),
     );
     const confirmedIds = new Set(pendingIds);
-    await tx.orderItem.updateMany({
+    await this.db.orderItem.updateMany({
       where: { id: { in: pendingIds } },
       data: {
         status: OrderItemStatus.CONFIRMED,
@@ -269,7 +263,6 @@ export class OrderProductTransitionService {
     });
     // The confirmed lines carry fresh prices: the order totals follow them.
     const confirmed = await this.persistence.refreshTotals(
-      tx,
       draft.locationId,
       draft.id,
       {
@@ -320,14 +313,9 @@ export class OrderProductTransitionService {
   private async resolveSaleLines(
     locationId: string,
     pending: OrderWithItems['items'],
-    tx: Prisma.TransactionClient,
   ): Promise<InventorySaleLine[]> {
     const productIds = [...new Set(pending.map((item) => item.catalogItemId!))];
-    const products = await this.products.resolveForSale(
-      locationId,
-      productIds,
-      tx,
-    );
+    const products = await this.products.resolveForSale(locationId, productIds);
     if (products.length !== productIds.length) {
       throw new AppException(
         ErrorCode.ORDER_PRODUCT_NOT_SELLABLE,
@@ -344,7 +332,6 @@ export class OrderProductTransitionService {
     const sellers = await this.staff.resolveForProductSale(
       locationId,
       sellerIds,
-      tx,
     );
     if (sellers.length !== sellerIds.length) {
       throw new AppException(
@@ -409,4 +396,3 @@ export class OrderProductTransitionService {
     }
   }
 }
-
