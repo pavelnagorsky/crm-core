@@ -6,7 +6,7 @@ Workflow: `.github/workflows/deploy.yml`.
 | --- | --- |
 | `development` | ежедневная работа |
 | `stage` | push выкатывает стейдж (окружение GitHub `stage`) |
-| `main` | прод: workflow добавим позже, окружение `production` с теми же именами секретов |
+| `main` | push выкатывает прод (окружение GitHub `production`) |
 
 ## Как работает
 
@@ -22,7 +22,7 @@ Workflow: `.github/workflows/deploy.yml`.
 4. Если новая реплика не стала `healthy` за 180 с, rollout печатает её логи, удаляет новые реплики
    и падает; старые продолжают работать на предыдущей версии.
 
-Повторить деплой: Actions - Deploy - Run workflow на ветке `stage`.
+Повторить деплой: Actions - Deploy - Run workflow на ветке `stage` или `main`.
 
 Откат на прошлый релиз (на сервере, `<sha>` из `.deploy-state/previous-tag`):
 
@@ -83,7 +83,32 @@ Telegram-бот команды (репозиторий `klendo-bots`) работ
   приложение остановлено в pm2: иначе оно занимает порт раньше контейнера `lb`.
 - Пользователь деплоя должен состоять в группе `docker` и владеть `/opt/klendo-core`.
 
-## GitHub Environment `stage`
+## Сервер прода
+
+`189.74.113.93` (Hostfly, 2 ядра, 6 ГБ, 58 ГБ) - только Klendo. Ubuntu 24.04, Docker, панели нет. Настройку делают скрипты
+из `scripts/server`, их можно запускать повторно. На новом сервере так же, от root:
+
+```bash
+tar -C scripts -cf - server | ssh root@<сервер> 'mkdir -p /root/klendo-setup && tar -C /root/klendo-setup --no-same-owner -xf -'
+ssh root@<сервер> "cd /root/klendo-setup/server && DEPLOY_PUBLIC_KEY='<публичный ключ деплоя>' bash setup.sh"
+ssh root@<сервер> bash /root/klendo-setup/server/issue-certificate.sh   # когда DNS всех имён ведёт на сервер
+```
+
+- **Вход** только по ключу: `root` и `klendo-deploy` (UID 1000, группа `docker`, без sudo).
+- **Файрвол** ufw: снаружи открыты 22, 80 и 443. Docker публикует порты в обход ufw, поэтому в `compose.yaml` все `ports`
+  только на `127.0.0.1`.
+- **Postgres 16** на хосте, база и роль `klendo`. Слушает `localhost` и `172.17.0.1`, доступен только серверу и контейнерам.
+  Готовая строка `DOCKER_DATABASE_URL` лежит в `/root/klendo-db.env`. С компьютера - через SSH-туннель:
+  `ssh -L 5434:localhost:5432 root@<сервер>`.
+- **nginx**: конфиги в `scripts/server/nginx`. Правим там и запускаем `setup.sh`, не на сервере. Порты в `.env` те же, что на
+  стейдже: `APP_PORT=10002`, `WEB_PORT=10003`, боты 10004-10006. В access-логах нет параметров адреса: в
+  ссылках из писем там токены. В `error.log` nginx пишет адрес целиком, но только при сбое.
+- **Сертификат** один на все имена, продлевает `certbot.timer`.
+- **Обновления безопасности** Ubuntu ставятся сами, перезагрузки после них нет. Docker обновляем вручную.
+
+## GitHub Environments `stage` и `production`
+
+Имена одинаковые, значения свои. Для прода вместо `.env.stage` - `.env.production`.
 
 | Имя | Тип | Значение |
 | --- | --- | --- |

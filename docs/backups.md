@@ -81,6 +81,10 @@ createdb -h <host> -U <user> restore_check
 pg_restore -h <host> -U <user> -d restore_check --no-owner --no-privileges ./restore.dump
 ```
 
+Дамп делает `pg_dump` 17, поэтому Postgres старше 17 (на проде 16) один раз ответит
+`unrecognized configuration parameter "transaction_timeout"`. Это не мешает: остальное восстановится. С `--exit-on-error`
+не запускать. Проверено на проде 2026-12-30.
+
 Локально (Postgres из compose):
 
 ```bash
