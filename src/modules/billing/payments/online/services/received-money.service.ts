@@ -106,7 +106,7 @@ export class ReceivedMoneyService {
     const { providerCode, providerAccount, payment } = operation;
     const isPayment = money.kind === OnlineTransactionKind.PAYMENT;
     const key = { providerCode, providerAccount, uid: money.uid };
-    return this.db.$transaction(async (tx) => {
+    const write = async (tx: Tx) => {
       const { count } = await tx.providerTransaction.createMany({
         data: {
           ...key,
@@ -136,7 +136,11 @@ export class ReceivedMoneyService {
       if (count && !isPayment && !(await this.isRecorded(row, tx)))
         await this.tellReversed(operation, row, tx);
       return row;
-    });
+    };
+    // Money that went back may be written down by an administrator at the same moment: it must not count twice.
+    return isPayment
+      ? this.db.$transaction(write)
+      : this.subscriptions.withLock(payment.brandId, (_, tx) => write(tx));
   }
 
   /** «Засчитать»: an administrator gives what the money was for after all. Our own rules may still refuse. */
@@ -151,9 +155,10 @@ export class ReceivedMoneyService {
       const { status } = await this.payments.findById(paymentId, tx);
       if (
         !isHeld(row) ||
-        !moneyActions(row, status === SubscriptionPaymentStatus.PAID).includes(
-          MoneyAction.APPLY,
-        )
+        !moneyActions(row, {
+          isPaid: status === SubscriptionPaymentStatus.PAID,
+          appliedUid: null,
+        }).includes(MoneyAction.APPLY)
       )
         throw new AppException(
           ErrorCode.BILLING_MONEY_NOT_APPLICABLE,

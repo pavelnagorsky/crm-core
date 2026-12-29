@@ -6,11 +6,19 @@ import { ReceivedScope } from '../interfaces/received-scope.interface.js';
 export const moneySql = (payment: Prisma.Sql = Prisma.sql`p`): Prisma.Sql =>
   Prisma.sql`(${payment}."status" = 'PAID' AND ${payment}."source" <> 'GIFT')`;
 
-/** Not all of the money of the payment has gone back. */
+/** Not all of the money of the payment has gone back: `PaymentMoneyCalculator.returned` for raw queries. */
 export const keptMoneySql = (payment: Prisma.Sql = Prisma.sql`p`): Prisma.Sql =>
   Prisma.sql`(${moneySql(payment)} AND ${payment}."amount" > (
-    SELECT coalesce(sum(r."amount"), 0) FROM "PaymentRefund" r
-    WHERE r."paymentId" = ${payment}."id" AND r."state" = 'SUCCEEDED' AND r."reason" <> 'NOT_APPLIED'))`;
+    SELECT coalesce(sum(back."amount"), 0) FROM (
+      SELECT r."amount" FROM "PaymentRefund" r
+      WHERE r."paymentId" = ${payment}."id" AND r."state" = 'SUCCEEDED' AND r."reason" <> 'NOT_APPLIED'
+      UNION ALL
+      SELECT t."amount" FROM "ProviderTransaction" t
+      JOIN "ProviderTransaction" paid ON paid."providerCode" = t."providerCode"
+        AND paid."providerAccount" = t."providerAccount" AND paid."uid" = t."parentUid" AND paid."decision" = 'APPLIED'
+      WHERE t."paymentId" = ${payment}."id" AND t."kind" IN ('REFUND', 'CHARGEBACK')
+        AND NOT EXISTS (SELECT 1 FROM "PaymentRefund" own WHERE own."refundTransactionId" = t."id")
+    ) back))`;
 
 /** The one condition of the received payments: their totals and the list behind them. */
 export function receivedSql({

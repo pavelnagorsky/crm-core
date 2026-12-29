@@ -30,6 +30,7 @@ import {
 import { NotificationsService } from '../src/modules/notifications/services/notifications.service.js';
 import { GlobalExceptionFilter } from '../src/shared/filters/exception.filter.js';
 import { ResponseInterceptor } from '../src/shared/interceptors/response.interceptor.js';
+import { TimeUtils } from '../src/shared/time/time.utils.js';
 import { exceptionFactory } from '../src/shared/validation/exception-factory.js';
 
 /**
@@ -86,6 +87,7 @@ describe('online payments', () => {
   async function business(): Promise<string> {
     const { id } = await db.brand.create({ data: { name: `Салон ${mark}` } });
     brands.push(id);
+    const trialEndsAt = TimeUtils.addDaysInTz(new Date(), 10, 'Europe/Minsk');
     await db.brandMembership.create({
       data: { userId: ownerId, brandId: id, role: BusinessRole.OWNER },
     });
@@ -95,8 +97,8 @@ describe('online payments', () => {
         countryCode: 'BY',
         timezone: 'Europe/Minsk',
         trialStartedAt: inMs(-20 * DAY),
-        trialEndsAt: inMs(10 * DAY),
-        accessEndsAt: inMs(10 * DAY),
+        trialEndsAt,
+        accessEndsAt: trialEndsAt,
       },
     });
     return id;
@@ -131,6 +133,31 @@ describe('online payments', () => {
   }
 
   const openNew = async (plan?: string) => open(await business(), plan);
+
+  const askAi = async (brandId: string, dialogs = 150) => {
+    const quote = await http()
+      .post(`/brands/${brandId}/client-bot/ai/quote`)
+      .set('Authorization', `Bearer ${owner}`)
+      .send({ dialogs, billingPeriod: 'MONTH' })
+      .expect(200);
+    const { body } = await http()
+      .post(`/brands/${brandId}/client-bot/ai/payments`)
+      .set('Authorization', `Bearer ${owner}`)
+      .send({
+        dialogs,
+        billingPeriod: 'MONTH',
+        expectedAmount: quote.body.responseValue.amount,
+        way: 'ONLINE',
+      })
+      .expect(201);
+    const { payment, nextAction } = body.responseValue as Started;
+    const { expiresAt } = await operationOf(payment.id);
+    return {
+      brandId,
+      id: payment.id,
+      page: { ref: nextAction.fields!.ref, expiresAt },
+    };
+  };
 
   const notify = ({ body, headers }: ProviderRequest, code = 'fake') =>
     http()
@@ -673,31 +700,6 @@ describe('online payments', () => {
   });
 
   describe('the AI', () => {
-    const askAi = async (brandId: string, dialogs = 150) => {
-      const quote = await http()
-        .post(`/brands/${brandId}/client-bot/ai/quote`)
-        .set('Authorization', `Bearer ${owner}`)
-        .send({ dialogs, billingPeriod: 'MONTH' })
-        .expect(200);
-      const { body } = await http()
-        .post(`/brands/${brandId}/client-bot/ai/payments`)
-        .set('Authorization', `Bearer ${owner}`)
-        .send({
-          dialogs,
-          billingPeriod: 'MONTH',
-          expectedAmount: quote.body.responseValue.amount,
-          way: 'ONLINE',
-        })
-        .expect(201);
-      const { payment, nextAction } = body.responseValue as Started;
-      const { expiresAt } = await operationOf(payment.id);
-      return {
-        brandId,
-        id: payment.id,
-        page: { ref: nextAction.fields!.ref, expiresAt },
-      };
-    };
-
     it('is paid beside the plan: both pages stay open', async () => {
       const plan = await openNew();
       const ai = await askAi(plan.brandId);
@@ -917,8 +919,149 @@ describe('online payments', () => {
       ]);
       const [mail] = await app
         .get(OnlineMoneyMailService)
-        .refunded(await paymentOf(id), (await refundsOf(id))[0]);
+        .refunded(await paymentOf(id), (await refundsOf(id))[0], null);
       expect(JSON.stringify(mail)).toContain('subscription-payment-refunded');
+    });
+
+    it('is refused by the provider: the access stays, it may be tried again, a late success counts', async () => {
+      const { id, brandId } = await paid();
+      const { accessEndsAt } = await subscriptionOf(brandId);
+      const troubles = async () =>
+        (await app.get(BillingDirectoryService).troubledPayments())
+          .filter(({ payment }) => payment.id === id)
+          .map(({ declinedRefund }) => declinedRefund?.state);
+      provider.refundOutcome = OnlineOutcome.DECLINED;
+      await asAdmin(`payments/${id}/refunds`, await command(id)).expect(200);
+      provider.refundOutcome = OnlineOutcome.PENDING;
+      expect(await refundsOf(id)).toMatchObject([{ state: 'DECLINED' }]);
+      expect((await subscriptionOf(brandId)).accessEndsAt).toEqual(
+        accessEndsAt,
+      );
+      expect(await troubles()).toEqual(['DECLINED']);
+      expect(await preview(id)).toMatchObject({ amount: prices.master });
+
+      provider.settle({ refused: true });
+      await finish(id);
+      expect(await refundsOf(id)).toMatchObject([{ state: 'SUCCEEDED' }]);
+      expect((await subscriptionOf(brandId)).paidUntil).toBeNull();
+      expect(await troubles()).toEqual([]);
+    });
+
+    it('never began: after a day it is over and another one may start', async () => {
+      const { id } = await paid();
+      const moved = provider.moved('refund');
+      provider.goSilent();
+      await asAdmin(`payments/${id}/refunds`, await command(id)).expect(200);
+      provider.hearAgain();
+      await db.providerOperation.updateMany({
+        where: { paymentId: id, kind: 'REFUND' },
+        data: { createdAt: inMs(-26 * HOUR) },
+      });
+      await finish(id);
+      expect(await refundsOf(id)).toMatchObject([{ state: 'DECLINED' }]);
+      await asAdmin(`payments/${id}/refunds`, await command(id)).expect(200);
+      await finish(id);
+      expect((await refundsOf(id)).map(({ state }) => state)).toEqual([
+        'DECLINED',
+        'SUCCEEDED',
+      ]);
+      expect(provider.moved('refund')).toBe(moved + 1);
+    });
+
+    it('closing the payment leaves its refund alone', async () => {
+      const { id } = await paid();
+      provider.goSilent();
+      await asAdmin(`payments/${id}/refunds`, await command(id)).expect(200);
+      provider.hearAgain();
+      await db.$transaction((tx) =>
+        app.get(ProviderOperationService).dropUnopened(id, tx),
+      );
+      expect(
+        await db.providerOperation.findFirst({
+          where: { paymentId: id, kind: 'REFUND' },
+        }),
+      ).toMatchObject({ state: 'CREATED', nextCheckAt: expect.any(Date) });
+    });
+
+    it('from the middle: the month paid later moves closer, none of its days lost', async () => {
+      const first = await paid();
+      const { brandId } = first;
+      const untilFirst = (await subscriptionOf(brandId)).paidUntil!;
+      const second = await open(brandId);
+      provider.pay(second.page, 'good');
+      await notify(provider.webhook(second.page)).expect(200);
+      const untilSecond = (await subscriptionOf(brandId)).paidUntil!;
+      await asAdmin(
+        `payments/${first.id}/refunds`,
+        await command(first.id, 'MISTAKE'),
+      ).expect(200);
+      await finish(first.id);
+      const { id, trialEndsAt, paidUntil, accessEndsAt } =
+        await subscriptionOf(brandId);
+      const until = new Date(
+        trialEndsAt.getTime() + untilSecond.getTime() - untilFirst.getTime(),
+      );
+      expect(paidUntil).toEqual(until);
+      expect(accessEndsAt).toEqual(until);
+      expect(
+        await db.subscriptionPeriod.findMany({ where: { subscriptionId: id } }),
+      ).toMatchObject([
+        { paymentId: second.id, startsAt: trialEndsAt, endsAt: until },
+      ]);
+    });
+
+    it('after a change of the plan: the converted days go too', async () => {
+      const { id, brandId } = await paid();
+      const { trialEndsAt } = await subscriptionOf(brandId);
+      await http()
+        .post(`/brands/${brandId}/subscription/plan-change`)
+        .set('Authorization', `Bearer ${owner}`)
+        .send({ planCode: 'team' })
+        .expect(201);
+      expect(await preview(id)).toMatchObject({ amount: prices.master });
+      await asAdmin(`payments/${id}/refunds`, await command(id)).expect(200);
+      await finish(id);
+      expect(await subscriptionOf(brandId)).toMatchObject({
+        paidUntil: null,
+        accessEndsAt: trialEndsAt,
+      });
+    });
+
+    it('of the AI: the bigger pack first, then the months', async () => {
+      const pay = async (opened: Opened) => {
+        provider.pay(opened.page, 'good');
+        await notify(provider.webhook(opened.page)).expect(200);
+        return opened.id;
+      };
+      const brandId = await business();
+      const pack = await pay(await askAi(brandId));
+      const bigger = await pay(await askAi(brandId, 500));
+      const sizes = async () =>
+        (await db.aiAddonPeriod.findMany({ where: { brandId } })).map(
+          ({ dialogs }) => dialogs,
+        );
+      expect(await sizes()).toEqual([500]);
+      expect(await preview(bigger, 'MISTAKE')).toMatchObject({
+        outcomes: [{ access: 'REMOVE', dialogs: { before: 500, after: 150 } }],
+      });
+      await asAdmin(
+        `payments/${bigger}/refunds`,
+        await command(bigger, 'MISTAKE'),
+      ).expect(200);
+      await finish(bigger);
+      expect(await sizes()).toEqual([150]);
+
+      const again = await askAi(brandId, 500);
+      await asAdmin(
+        `payments/${pack}/refunds`,
+        await command(pack, 'MISTAKE'),
+      ).expect(200);
+      await finish(pack);
+      expect(await sizes()).toEqual([]);
+      expect(await paymentOf(again.id)).toMatchObject({
+        status: 'CANCELED',
+        failureReason: 'terms_changed',
+      });
     });
 
     it('the answer is lost: the money goes back once', async () => {
@@ -1024,12 +1167,15 @@ describe('online payments', () => {
     it('made past us: written down before the news, nobody is alarmed', async () => {
       const { id, brandId, page } = await paid();
       const news = provider.refundOutside(page);
-      await asAdmin(`payments/${id}/refunds/outside`, {
+      const sent = {
         idempotencyKey: randomUUID(),
         amount: prices.master,
         refundedOn: today(),
         access: 'REMOVE',
-      }).expect(200);
+      };
+      await asAdmin(`payments/${id}/refunds/outside`, sent).expect(200);
+      // The answer was lost, the button is pressed again.
+      await asAdmin(`payments/${id}/refunds/outside`, sent).expect(200);
       await notify(news).expect(200);
       expect((await moneyOf(id)).at(-1)).toMatchObject({
         kind: 'REFUND',

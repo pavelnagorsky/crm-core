@@ -5,6 +5,7 @@ import {
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
+  TransactionDecision,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { keysetWhere } from '../../../../shared/database/pagination/keyset-where.js';
@@ -90,8 +91,14 @@ export class SubscriptionPaymentService {
     return rows.flatMap((row) => {
       const unresolved = PaymentMoneyCalculator.unresolved(row);
       const last = row.refunds.at(-1);
+      const isDecided = row.transactions.some(
+        ({ id, resolution, decision }) =>
+          id === last?.transactionId &&
+          resolution &&
+          decision !== TransactionDecision.APPLIED,
+      );
       const declinedRefund =
-        last?.state === PaymentRefundState.DECLINED ? last : null;
+        last?.state === PaymentRefundState.DECLINED && !isDecided ? last : null;
       return unresolved.length || declinedRefund
         ? [{ payment: openPayment(row), unresolved, declinedRefund }]
         : [];

@@ -129,7 +129,7 @@ export class PaidPeriodService {
   ): Promise<Prisma.Decimal | null> {
     const [settings, plans] = await Promise.all([
       this.settings.read(tx),
-      this.plans.findAllCached(),
+      this.plans.findAll(tx),
     ]);
     const plan = plans.find(({ id }) => id === subscription.planId);
     return plan

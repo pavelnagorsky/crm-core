@@ -28,7 +28,8 @@ export class OwnerSubscriptionPaymentDto extends SubscriptionPaymentDto {
         ),
         isRefunding: PaymentMoneyCalculator.isRefunding(payment),
         isMoneyHeld: PaymentMoneyCalculator.unresolved(payment).some(
-          ({ kind }) => kind === ProviderTransactionKind.PAYMENT,
+          ({ kind, isTest }) =>
+            kind === ProviderTransactionKind.PAYMENT && !isTest,
         ),
       },
     );

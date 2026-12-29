@@ -37,7 +37,10 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     read: async () => billingSettings(),
     get: async () => billingSettings(),
   } as never;
-  const plans = { findAllCached: async () => [START, PRO] } as never;
+  const plans = {
+    findAll: async () => [START, PRO],
+    findAllCached: async () => [START, PRO],
+  } as never;
   const publisher = { publish: vi.fn() };
   const subscriptions = new SubscriptionService(db, {
     invalidate: vi.fn(),

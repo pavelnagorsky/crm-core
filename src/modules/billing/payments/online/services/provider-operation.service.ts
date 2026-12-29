@@ -114,7 +114,11 @@ export class ProviderOperationService {
   /** Nobody has got the address of the page, so nobody can pay on it. */
   async dropUnopened(paymentId: string, tx: Tx): Promise<void> {
     await tx.providerOperation.updateMany({
-      where: { paymentId, state: ProviderOperationState.CREATED },
+      where: {
+        paymentId,
+        kind: ProviderOperationKind.PAGE,
+        state: ProviderOperationState.CREATED,
+      },
       data: { state: ProviderOperationState.NOT_STARTED, nextCheckAt: null },
     });
   }

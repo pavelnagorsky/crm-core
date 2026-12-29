@@ -1,5 +1,4 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { SubscriptionPaymentStatus } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { PaymentMoneyCalculator } from '../compute/payment-money.calculator.js';
@@ -86,11 +85,7 @@ export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
         ),
         refunds: payment.refunds.map(PaymentRefundDto.fromEntity),
         unresolvedMoney: PaymentMoneyCalculator.unresolved(payment).map(
-          (money) =>
-            UnresolvedMoneyDto.of(
-              money,
-              payment.status === SubscriptionPaymentStatus.PAID,
-            ),
+          (money) => UnresolvedMoneyDto.of(money, payment),
         ),
         actions: PaymentMoneyCalculator.actions(payment),
       },

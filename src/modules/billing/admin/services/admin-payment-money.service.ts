@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { PaymentRefundAccess, PaymentRefundReason } from '@prisma/client';
+import { PaymentRefundReason } from '@prisma/client';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
-import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { DEFAULT_ADMIN_TIMEZONE } from '../../../notifications/constants/email-admin.constants.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { RecordMoneyBackDto } from '../../dto/record-money-back.dto.js';
 import { RecordOutsideRefundDto } from '../../dto/record-outside-refund.dto.js';
@@ -12,6 +10,7 @@ import { AdminPaymentWithBrand } from '../../interfaces/admin-payment-with-brand
 import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
 import { ReceivedMoneyService } from '../../payments/online/services/received-money.service.js';
 import { RefundPreview } from '../../payments/refunds/interfaces/refund-preview.interface.js';
+import { OutsideRefundService } from '../../payments/refunds/services/outside-refund.service.js';
 import { PaymentRefundService } from '../../payments/refunds/services/payment-refund.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { AdminSubscriptionPaymentsService } from './admin-subscription-payments.service.js';
@@ -21,6 +20,7 @@ import { AdminSubscriptionPaymentsService } from './admin-subscription-payments.
 export class AdminPaymentMoneyService {
   constructor(
     private readonly refunds: PaymentRefundService,
+    private readonly outside: OutsideRefundService,
     private readonly money: ReceivedMoneyService,
     private readonly payments: SubscriptionPaymentService,
     private readonly checks: OnlinePaymentCheckService,
@@ -65,7 +65,7 @@ export class AdminPaymentMoneyService {
     dto: RecordOutsideRefundDto,
     actorId: string,
   ): Promise<AdminPaymentWithBrand> {
-    await this.refunds.recordOutside(
+    await this.outside.recordOutside(
       paymentId,
       {
         ...back(dto),
@@ -82,22 +82,11 @@ export class AdminPaymentMoneyService {
     transactionId: string,
     { idempotencyKey, comment }: RefundMoneyDto,
     actorId: string,
-    now = new Date(),
   ): Promise<AdminPaymentWithBrand> {
-    const reason = PaymentRefundReason.NOT_APPLIED;
-    const requestedOn = TimeUtils.zonedDateStr(now, DEFAULT_ADMIN_TIMEZONE);
     const refund = await this.refunds.startWhole(
       transactionId,
-      {
-        idempotencyKey,
-        reason,
-        requestedOn,
-        access: PaymentRefundAccess.KEEP,
-        comment: comment || null,
-        reference: null,
-      },
+      { idempotencyKey, comment: comment || null },
       BillingActors.admin(actorId),
-      now,
     );
     return this.list.find(refund.paymentId);
   }
@@ -119,7 +108,7 @@ export class AdminPaymentMoneyService {
     dto: RecordMoneyBackDto,
     actorId: string,
   ): Promise<AdminPaymentWithBrand> {
-    const { paymentId } = await this.refunds.recordMovement(
+    const { paymentId } = await this.outside.recordMovement(
       transactionId,
       back(dto),
       BillingActors.admin(actorId),

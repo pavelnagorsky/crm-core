@@ -50,8 +50,10 @@ export class BillingPlanService {
     return this.cache.getOrLoad(BILLING_PLANS_CACHE, {}, () => this.findAll());
   }
 
-  findAll(): Promise<BillingPlanWithPrices[]> {
-    return this.db.billingPlan.findMany({
+  findAll(
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<BillingPlanWithPrices[]> {
+    return tx.billingPlan.findMany({
       include: BILLING_PLAN_WITH_PRICES_INCLUDE,
       orderBy: [{ position: 'asc' }, { code: 'asc' }],
     });

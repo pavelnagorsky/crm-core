@@ -51,7 +51,7 @@ export class FakeOnlineProvider
           operationId: command.operationId,
           parentUid: command.paymentUid,
           kind: OnlineTransactionKind.REFUND,
-          outcome: OnlineOutcome.PENDING,
+          outcome: this.refundOutcome,
           amount: command.amount,
           currency: command.currency,
         });
@@ -63,6 +63,9 @@ export class FakeOnlineProvider
 
   /** What the bank says to the next charges of a saved card. */
   chargeOutcome: OnlineOutcome = OnlineOutcome.SUCCEEDED;
+
+  /** What it says to the next refunds. */
+  refundOutcome: OnlineOutcome = OnlineOutcome.PENDING;
 
   private readonly pages = new Map<string, FakePage>();
   private readonly rows = new Map<string, OnlineTransaction>();
@@ -166,9 +169,15 @@ export class FakeOnlineProvider
     this.losesNext = true;
   }
 
-  settle(): void {
+  /** `refused`: also what it has refused before, it was a mistake. */
+  settle({ refused = false } = {}): void {
     for (const row of this.rows.values())
-      if (row.outcome === OnlineOutcome.PENDING) {
+      if (
+        row.outcome === OnlineOutcome.PENDING ||
+        (refused &&
+          row.outcome === OnlineOutcome.DECLINED &&
+          row.kind === OnlineTransactionKind.REFUND)
+      ) {
         row.outcome = OnlineOutcome.SUCCEEDED;
         row.paidAt = new Date();
       }

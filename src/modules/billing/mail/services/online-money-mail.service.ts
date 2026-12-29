@@ -51,25 +51,27 @@ export class OnlineMoneyMailService {
   }
 
   /**
-   * The money is on its way back, with the new last day when it has changed. Of a refund past us the client knows already:
-   * they asked the bank or the payment company for it.
+   * We have returned the money, by hand or through the payment company; with the new last day when it has changed. Of a
+   * refund past us the client knows already: they asked the bank or the payment company for it.
    */
   async refunded(
     payment: SubscriptionPayment,
     refund: PaymentRefund,
+    money: ProviderTransaction | null,
+    now = new Date(),
   ): Promise<BillingEmail[]> {
-    if (refund.reason === PaymentRefundReason.OUTSIDE) return [];
+    if (refund.reason === PaymentRefundReason.OUTSIDE || money?.isTest)
+      return [];
     const { endsBefore, endsAfter } = refund;
     const isMoved = endsBefore?.getTime() !== endsAfter?.getTime();
+    const isOpen = !!endsAfter && endsAfter > now;
     return this.sender.build(
       await this.sender.owners(payment.brandId),
       {
         ...(await this.data(payment, refund)),
-        variant: undefined,
+        variant: isMoved && !isOpen ? 'ENDED' : undefined,
         lastDay:
-          isMoved && endsAfter
-            ? BillingEmailFormat.lastMoment(endsAfter)
-            : null,
+          isMoved && isOpen ? BillingEmailFormat.lastMoment(endsAfter) : null,
       },
       (to, d) => new SubscriptionPaymentRefundedNotification(to, d),
     );

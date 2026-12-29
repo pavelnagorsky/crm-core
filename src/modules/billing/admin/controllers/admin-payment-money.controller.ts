@@ -115,7 +115,7 @@ export class AdminPaymentMoneyController {
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionPaymentDto) })
   @ApiConflictResponse({
     description:
-      'BILLING_REFUND_NOT_POSSIBLE, BILLING_REFUND_PENDING, BILLING_REFUND_NOT_SUPPORTED',
+      'BILLING_REFUND_NOT_POSSIBLE, BILLING_REFUND_PENDING, BILLING_REFUND_CHANGED, BILLING_REFUND_NOT_SUPPORTED, PAYMENT_JUST_PAID',
   })
   async refundMoney(
     @Param('id', ParseUUIDPipe) id: string,

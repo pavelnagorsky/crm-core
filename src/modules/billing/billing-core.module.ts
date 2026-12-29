@@ -13,9 +13,11 @@ import { ReceivedMoneyService } from './payments/online/services/received-money.
 import { SettlementService } from './payments/online/services/settlement.service.js';
 import { OnlineProvidersModule } from './payments/online/online-providers.module.js';
 import { AiRefundService } from './payments/refunds/services/ai-refund.service.js';
+import { OutsideRefundService } from './payments/refunds/services/outside-refund.service.js';
 import { PaymentRefundService } from './payments/refunds/services/payment-refund.service.js';
 import { PlanRefundService } from './payments/refunds/services/plan-refund.service.js';
 import { RefundCompletionService } from './payments/refunds/services/refund-completion.service.js';
+import { RefundDraftService } from './payments/refunds/services/refund-draft.service.js';
 import { RefundLedgerService } from './payments/refunds/services/refund-ledger.service.js';
 import { RefundProjectionService } from './payments/refunds/services/refund-projection.service.js';
 import { RefundSettlementService } from './payments/refunds/services/refund-settlement.service.js';
@@ -84,6 +86,8 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     PaymentRefundService,
     PlanRefundService,
     RefundCompletionService,
+    RefundDraftService,
+    OutsideRefundService,
     RefundLedgerService,
     RefundProjectionService,
     RefundSettlementService,
@@ -95,6 +99,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
   ],
   exports: [
     BillingFacade,
+    OutsideRefundService,
     OnlineProvidersModule,
     OnlinePaymentCheckService,
     PaymentPageService,

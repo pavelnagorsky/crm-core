@@ -141,7 +141,10 @@ export class BillingMailSubscriber {
       this.payments.findById(paymentId),
       this.refunds.findById(refundId),
     ]);
-    const emails = await this.moneyMail.refunded(payment, refund);
+    const money = refund.transactionId
+      ? await this.refunds.findTransaction(refund.transactionId)
+      : null;
+    const emails = await this.moneyMail.refunded(payment, refund, money);
     await this.queue(message, emails, `payment ${payment.id} refunded`);
   }
 

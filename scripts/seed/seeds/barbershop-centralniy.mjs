@@ -1092,6 +1092,8 @@ export async function removePrevious(prisma, bucket, ownerId, brandName = BRAND.
       await tx.booking.deleteMany({ where: L });
       await tx.calendarEvent.deleteMany({ where: L });
       const payment = { brandId };
+      await tx.paymentRefund.deleteMany({ where: { payment } });
+      await tx.subscriptionPeriod.deleteMany({ where: { payment } });
       await tx.providerTransaction.deleteMany({ where: { payment } });
       await tx.providerOperation.deleteMany({ where: { payment } });
       await tx.aiAddonPeriod.deleteMany({ where: { brandId } });

@@ -14,7 +14,9 @@ import {
   FIRST_CHECK_MS,
   LAST_CHECK_MS,
   LAST_REPEAT_MS,
+  NEVER_BEGAN_MS,
 } from '../../online/constants/online-payment-timing.js';
+import { OnlineDeclineReason } from '../../online/enums/online-decline-reason.enum.js';
 import { OnlineOutcome } from '../../online/enums/online-outcome.enum.js';
 import { OnlineTransactionKind } from '../../online/enums/online-transaction-kind.enum.js';
 import { SettlementResult } from '../../online/enums/settlement-result.enum.js';
@@ -32,9 +34,20 @@ const UNKNOWN: OperationResult = {
   transaction: null,
 };
 
+const NEVER_BEGAN: OperationResult = {
+  outcome: OnlineOutcome.DECLINED,
+  transaction: null,
+  decline: {
+    reason: OnlineDeclineReason.DECLINED,
+    canRetry: true,
+    code: 'never_began',
+  },
+};
+
 /**
  * Brings a refund to what the provider says about it. The same operation id is sent again only while the provider
- * remembers it (a day): later we ask and never send, so the money cannot go back twice.
+ * remembers it (a day): later we ask and never send, so the money cannot go back twice. A refused refund is asked about
+ * for a day more: money the provider shows after all has gone.
  */
 @Injectable()
 export class RefundSettlementService {
@@ -67,7 +80,7 @@ export class RefundSettlementService {
     now: Date,
   ): Promise<SettlementResult> {
     const refund = await this.ledger.findByOperation(operation.id);
-    if (!refund || refund.state !== PaymentRefundState.PENDING) {
+    if (!refund || refund.state === PaymentRefundState.SUCCEEDED) {
       await this.operations.update(operation.id, { nextCheckAt: null });
       return SettlementResult.PAID;
     }
@@ -75,6 +88,15 @@ export class RefundSettlementService {
     const result = provider
       ? await this.look(provider, operation, refund, now)
       : UNKNOWN;
+    if (
+      refund.state === PaymentRefundState.DECLINED &&
+      result.outcome !== OnlineOutcome.SUCCEEDED
+    ) {
+      await this.operations.update(operation.id, {
+        nextCheckAt: CheckSchedule.next(operation, now),
+      });
+      return SettlementResult.UNPAID;
+    }
     return this.take(operation, refund, result, now);
   }
 
@@ -98,6 +120,12 @@ export class RefundSettlementService {
       return UNKNOWN;
     }
     const age = now.getTime() - operation.createdAt.getTime();
+    // Never begun, and the last try is long over: nothing will come of it, an administrator may start anew.
+    if (
+      operation.state === ProviderOperationState.CREATED &&
+      age > NEVER_BEGAN_MS
+    )
+      return NEVER_BEGAN;
     // The first try may be still on its way; an old one is not repeated.
     if (
       operation.state !== ProviderOperationState.CREATED ||
@@ -143,7 +171,7 @@ export class RefundSettlementService {
     if (outcome === OnlineOutcome.DECLINED) {
       const decline =
         transaction?.decline ?? ('decline' in rest ? rest.decline : null);
-      await this.decline(operation, refund, decline?.code ?? null);
+      await this.decline(operation, refund, decline?.code ?? null, now);
       return SettlementResult.UNPAID;
     }
     if (CheckSchedule.isOver(operation, now))
@@ -214,25 +242,27 @@ export class RefundSettlementService {
     operation: OperationWithPayment,
     refund: PaymentRefund,
     declineCode: string | null,
+    now: Date,
   ): Promise<void> {
     await this.underLock(operation, refund, async (_, row, tx) => {
+      if (row.state !== PaymentRefundState.PENDING) return;
       await tx.paymentRefund.update({
         where: { id: row.id },
-        data: { state: PaymentRefundState.DECLINED, finishedAt: new Date() },
+        data: { state: PaymentRefundState.DECLINED, finishedAt: now },
       });
       await this.operations.update(
         operation.id,
         {
           state: ProviderOperationState.DECLINED,
           declineCode,
-          nextCheckAt: null,
+          nextCheckAt: CheckSchedule.next(operation, now),
         },
         tx,
       );
     });
   }
 
-  /** Runs once: whoever comes second finds the refund ended. */
+  /** The money goes back once: whoever comes second finds it gone. */
   private async underLock(
     { payment }: OperationWithPayment,
     { id }: PaymentRefund,
@@ -246,7 +276,7 @@ export class RefundSettlementService {
       payment.brandId,
       async (subscription, tx) => {
         const refund = await this.ledger.findById(id, tx);
-        if (refund.state === PaymentRefundState.PENDING)
+        if (refund.state !== PaymentRefundState.SUCCEEDED)
           await act(subscription, refund, tx);
       },
     );

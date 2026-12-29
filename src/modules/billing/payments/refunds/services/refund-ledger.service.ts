@@ -27,11 +27,8 @@ export class RefundLedgerService {
     return tx.paymentRefund.findUnique({ where: { idempotencyKey } });
   }
 
-  findByOperation(
-    operationId: string,
-    tx: Tx = this.db,
-  ): Promise<PaymentRefund | null> {
-    return tx.paymentRefund.findUnique({ where: { operationId } });
+  findByOperation(operationId: string): Promise<PaymentRefund | null> {
+    return this.db.paymentRefund.findUnique({ where: { operationId } });
   }
 
   findById(id: string, tx: Tx = this.db): Promise<PaymentRefund> {
@@ -71,8 +68,8 @@ export class RefundLedgerService {
     return transaction;
   }
 
-  /** The movement back of this money that nobody has put in order yet. */
-  findUnresolved(
+  /** The movement back of this money that no refund of ours names, closed by hand or not: it must not count twice. */
+  findMovementBack(
     { providerCode, providerAccount, uid }: ProviderTransaction,
     amount: Prisma.Decimal,
     tx: Tx,
@@ -84,7 +81,6 @@ export class RefundLedgerService {
         parentUid: uid,
         kind: { in: TAKEN_BACK_KINDS },
         amount,
-        resolution: null,
         refund: null,
       },
       orderBy: { occurredAt: 'asc' },

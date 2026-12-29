@@ -29,13 +29,15 @@ export class SubscriptionEventDto {
   createdAt: Date;
 
   /**
-   * Owner view: the admin note and the reason stay with the platform, the admin forms promise it.
+   * Owner view: the admin note and the reasons stay with the platform, the admin forms promise it.
    * The reason of a suspension reaches the owner through the subscription itself.
    */
   static fromEntity(event: SubscriptionEvent): SubscriptionEventDto {
     const {
       adminNote: _adminNote,
       reason: _reason,
+      refundReason: _refundReason,
+      refundId: _refundId,
       ...payload
     } = SubscriptionEventDto.payload(event);
     return SubscriptionEventDto.build(

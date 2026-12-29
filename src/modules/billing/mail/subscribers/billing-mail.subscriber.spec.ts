@@ -120,7 +120,7 @@ describe('BillingMailSubscriber', () => {
         refundId: REFUND.id,
       }),
     );
-    expect(ctx.moneyMail.refunded).toHaveBeenCalledWith(PAYMENT, REFUND);
+    expect(ctx.moneyMail.refunded).toHaveBeenCalledWith(PAYMENT, REFUND, null);
     expect(ctx.notifications.enqueue.mock.calls).toEqual([['refunded', TX]]);
   });
 

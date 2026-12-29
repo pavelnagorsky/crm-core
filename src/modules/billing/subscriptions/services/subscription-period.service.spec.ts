@@ -29,7 +29,7 @@ import { SubscriptionPeriodService } from './subscription-period.service.js';
 
 describe('SubscriptionPeriodService', () => {
   const settings = { read: vi.fn() };
-  const plans = { findAllCached: vi.fn() };
+  const plans = { findAll: vi.fn(), findAllCached: vi.fn() };
   let tx: SubscriptionClientMock;
   let service: SubscriptionPeriodService;
 
@@ -40,6 +40,7 @@ describe('SubscriptionPeriodService', () => {
     const clients = subscriptionClients();
     tx = clients.tx;
     settings.read.mockResolvedValue({ ...BILLING_SETTINGS });
+    plans.findAll.mockResolvedValue([START, PRO, NO_PRICES]);
     plans.findAllCached.mockResolvedValue([START, PRO, NO_PRICES]);
     service = new SubscriptionPeriodService(
       new SubscriptionEventService(clients.db as never),

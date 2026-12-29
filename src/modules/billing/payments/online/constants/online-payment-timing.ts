@@ -27,3 +27,6 @@ export const CHECK_RUN_MS = 4 * MINUTE;
 
 /** A command with the same id is sent again no later: a provider remembers our ids for a day. */
 export const LAST_REPEAT_MS = 23 * HOUR;
+
+/** What the provider still does not know so long after the last try has never begun. */
+export const NEVER_BEGAN_MS = 25 * HOUR;

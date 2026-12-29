@@ -140,7 +140,16 @@ describe('PaymentMoneyCalculator', () => {
 
 describe('moneyActions', () => {
   const { REFUND, APPLY, RECORD, CLOSE } = MoneyAction;
-  const held = (reason: NotAppliedReason) => ({ kind: Kind.PAYMENT, reason });
+  const held = (reason: NotAppliedReason) => ({
+    kind: Kind.PAYMENT,
+    reason,
+    parentUid: null,
+  });
+  const back = (kind: Kind, parentUid: string) => ({
+    kind,
+    reason: null,
+    parentUid,
+  });
 
   it.each([
     [held(NotAppliedReason.SUPERSEDED), false, [REFUND, APPLY, CLOSE]],
@@ -148,9 +157,11 @@ describe('moneyActions', () => {
     [held(NotAppliedReason.SECOND_PAYMENT), true, [REFUND, CLOSE]],
     [held(NotAppliedReason.MISMATCH), false, [REFUND, CLOSE]],
     [held(NotAppliedReason.BRAND_DELETED), false, [REFUND, CLOSE]],
-    [{ kind: Kind.CHARGEBACK, reason: null }, true, [RECORD, CLOSE]],
-    [{ kind: Kind.REFUND, reason: null }, false, [CLOSE]],
-  ])('%o, applied: %s', (money, isApplied, actions) => {
-    expect(moneyActions(money, isApplied)).toEqual(actions);
+    [back(Kind.CHARGEBACK, 'applied'), true, [RECORD, CLOSE]],
+    [back(Kind.CHARGEBACK, 'second'), true, [CLOSE]],
+    [back(Kind.REFUND, 'second'), false, [CLOSE]],
+  ])('%o, paid: %s', (money, isPaid, actions) => {
+    const appliedUid = isPaid ? 'applied' : null;
+    expect(moneyActions(money, { isPaid, appliedUid })).toEqual(actions);
   });
 });

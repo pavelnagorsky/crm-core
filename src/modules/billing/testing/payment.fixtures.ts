@@ -216,7 +216,10 @@ export function paymentMocks() {
     read: vi.fn().mockResolvedValue({ ...PAYMENT_SETTINGS }),
     get: vi.fn().mockResolvedValue({ ...PAYMENT_SETTINGS }),
   };
-  const plans = { findAllCached: vi.fn().mockResolvedValue([START]) };
+  const plans = {
+    findAll: vi.fn().mockResolvedValue([START]),
+    findAllCached: vi.fn().mockResolvedValue([START]),
+  };
 
   const publisher = { publish: vi.fn().mockResolvedValue(undefined) };
 

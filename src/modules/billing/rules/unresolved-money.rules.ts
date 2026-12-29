@@ -30,18 +30,24 @@ const NEVER_APPLIED: readonly (NotAppliedReason | null)[] = [
   NotAppliedReason.SECOND_PAYMENT,
 ];
 
-/** `row` is one of `UNRESOLVED_MONEY_WHERE`. `isApplied`: the payment it belongs to has bought something. */
+/** `row` is one of `UNRESOLVED_MONEY_WHERE`. `appliedUid`: the money that has bought what the payment was for. */
 export function moneyActions(
-  { kind, reason }: Pick<ProviderTransaction, 'kind' | 'reason'>,
-  isApplied: boolean,
+  {
+    kind,
+    reason,
+    parentUid,
+  }: Pick<ProviderTransaction, 'kind' | 'reason' | 'parentUid'>,
+  { isPaid, appliedUid }: { isPaid: boolean; appliedUid: string | null },
 ): MoneyAction[] {
   if (kind === ProviderTransactionKind.PAYMENT)
     return [
       MoneyAction.REFUND,
-      ...(isApplied || NEVER_APPLIED.includes(reason)
-        ? []
-        : [MoneyAction.APPLY]),
+      ...(isPaid || NEVER_APPLIED.includes(reason) ? [] : [MoneyAction.APPLY]),
       MoneyAction.CLOSE,
     ];
-  return [...(isApplied ? [MoneyAction.RECORD] : []), MoneyAction.CLOSE];
+  // Only money that bought something has an access to put in order.
+  return [
+    ...(appliedUid && parentUid === appliedUid ? [MoneyAction.RECORD] : []),
+    MoneyAction.CLOSE,
+  ];
 }

@@ -3,10 +3,12 @@ import {
   AiAddonPaymentKind,
   AiFeature,
   PaymentRefundAccess,
+  PaymentRefundState,
   Prisma,
   SubscriptionPayment,
 } from '@prisma/client';
 import { AppException } from '../../../../../shared/exceptions/app.exception.js';
+import { TimeUtils } from '../../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../../shared/validation/error-codes.enum.js';
 import { AiAddonService } from '../../../addons/services/ai-addon.service.js';
 import { AiAddonMonth } from '../../../interfaces/ai-addon-month.interface.js';
@@ -44,7 +46,13 @@ export class AiRefundService {
       question.now,
     );
     return payment.addonKind === AiAddonPaymentKind.UPGRADE
-      ? this.ofUpgrade(payment, months, question, tx)
+      ? this.ofUpgrade(
+          payment,
+          months,
+          question,
+          await this.takenBack(payment, subscription.timezone, tx),
+          tx,
+        )
       : this.ofMonths(payment, months, question, subscription.timezone, tx);
   }
 
@@ -87,6 +95,7 @@ export class AiRefundService {
     payment: SubscriptionPayment,
     months: AiAddonMonth[],
     { reason, letterAt, refunded, now }: RefundQuestion,
+    takenBack: Date | null,
     tx: Tx,
   ): RefundProjection {
     const upgraded = payment.upgradedFrom as unknown as
@@ -106,7 +115,7 @@ export class AiRefundService {
         access,
         letterAt,
         now,
-      );
+      ).filter(({ month }) => !takenBack || month.startsAt <= takenBack);
       // An even bigger pack was bought on top of this one: that payment goes first.
       if (changes.some(({ month }) => month.dialogs !== payment.addonDialogs))
         return [];
@@ -147,6 +156,35 @@ export class AiRefundService {
       ),
       outcomes,
     };
+  }
+
+  /** A part of the money was returned before with the size of the months after this moment: they are not touched again. */
+  private async takenBack(
+    { id }: SubscriptionPayment,
+    timezone: string,
+    tx: Tx,
+  ): Promise<Date | null> {
+    const refunds = await tx.paymentRefund.findMany({
+      where: {
+        paymentId: id,
+        state: PaymentRefundState.SUCCEEDED,
+        access: { not: PaymentRefundAccess.KEEP },
+      },
+      select: { access: true, requestedOn: true },
+    });
+    if (!refunds.length) return null;
+    return new Date(
+      Math.min(
+        ...refunds.map(({ access, requestedOn }) =>
+          access === PaymentRefundAccess.REMOVE
+            ? 0
+            : TimeUtils.zonedDateStart(
+                requestedOn.toISOString().slice(0, 10),
+                timezone,
+              ).getTime(),
+        ),
+      ),
+    );
   }
 
   private async rearrange(

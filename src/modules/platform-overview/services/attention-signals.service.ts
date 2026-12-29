@@ -85,7 +85,8 @@ export class AttentionSignalsService {
           PlatformAttentionReason.MONEY_UNRESOLVED,
           PlatformAttentionReason.REFUND_DECLINED,
         ],
-        () => this.money(rows),
+        // The money of a deleted business still waits for a decision.
+        () => this.money(all.filter((row) => !row.profile?.isTest)),
       ),
       attempt(
         [

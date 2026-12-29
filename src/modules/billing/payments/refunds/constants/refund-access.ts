@@ -19,5 +19,4 @@ export const REFUND_ACCESS: Record<
 export const FULL_REFUND_REASONS: readonly PaymentRefundReason[] = [
   PaymentRefundReason.MISTAKE,
   PaymentRefundReason.NO_ACCESS,
-  PaymentRefundReason.NOT_APPLIED,
 ];
