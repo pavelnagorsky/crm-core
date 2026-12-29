@@ -1,3 +1,4 @@
+import { OnlinePaymentProvider } from '../payments/online/interfaces/online-payment-provider.interface.js';
 import { BillingPeriod, BillingPlan } from '@prisma/client';
 import { BillingActor } from './billing-actor.interface.js';
 import { SubscriptionPrice } from './subscription-price.interface.js';
@@ -9,4 +10,6 @@ export interface PaymentRequestInput {
   price: SubscriptionPrice;
   comment: string | null;
   actor: BillingActor;
+  /** Who takes the money online; null: a manager sends the payment details. */
+  provider: OnlinePaymentProvider | null;
 }

@@ -22,6 +22,7 @@ import { SubscriptionPaymentService } from '../../payments/services/subscription
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
+import { awaitsManager } from '../../rules/awaits-manager.rules.js';
 import { BillingEmailFormat } from '../billing-email-format.js';
 import { BillingLinkService } from './billing-link.service.js';
 import { BillingMailSender } from './billing-mail-sender.service.js';
@@ -69,7 +70,7 @@ export class SubscriptionNoticeMailService {
     )
       return this.buildAi(subscription, kind, due.anchorAt, now);
     const brandId = subscription.brandId;
-    const [recipients, brandName, settings, pending] = await Promise.all([
+    const [recipients, brandName, settings, open] = await Promise.all([
       this.sender.owners(brandId),
       this.brands.findName(brandId),
       this.settings.get(),
@@ -84,6 +85,7 @@ export class SubscriptionNoticeMailService {
       );
       return [];
     }
+    const pending = awaitsManager(open) ? open : null;
     const actionLink = this.links.billing(brandId);
     const data: SubscriptionEmailData = pending
       ? {
@@ -160,7 +162,7 @@ export class SubscriptionNoticeMailService {
     now: Date,
   ): Promise<BillingEmail[]> {
     const { brandId, timezone } = subscription;
-    const [recipients, brandName, pending] = await Promise.all([
+    const [recipients, brandName, open] = await Promise.all([
       this.sender.owners(brandId),
       this.brands.findName(brandId),
       this.payments.findPendingByBrand(
@@ -169,6 +171,7 @@ export class SubscriptionNoticeMailService {
       ),
     ]);
     if (!brandName) return [];
+    const pending = awaitsManager(open) ? open : null;
     const data: SubscriptionEmailData = {
       brandId,
       brandName,

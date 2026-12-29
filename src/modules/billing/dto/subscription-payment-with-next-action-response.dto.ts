@@ -2,6 +2,7 @@ import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
 import { PaymentNextActionType } from '../enums/payment-next-action-type.enum.js';
 import type { PaymentNextAction } from '../interfaces/payment-next-action.type.js';
 import { PaymentWithNextAction } from '../interfaces/payment-with-next-action.interface.js';
+import { FormPostNextActionDto } from './form-post-next-action.dto.js';
 import { InstructionsNextActionDto } from './instructions-next-action.dto.js';
 import { NoneNextActionDto } from './none-next-action.dto.js';
 import { RedirectNextActionDto } from './redirect-next-action.dto.js';
@@ -10,6 +11,7 @@ import { SubscriptionPaymentDto } from './subscription-payment.dto.js';
 @ApiExtraModels(
   InstructionsNextActionDto,
   RedirectNextActionDto,
+  FormPostNextActionDto,
   NoneNextActionDto,
 )
 export class SubscriptionPaymentWithNextActionResponseDto {
@@ -20,6 +22,7 @@ export class SubscriptionPaymentWithNextActionResponseDto {
     oneOf: [
       { $ref: getSchemaPath(InstructionsNextActionDto) },
       { $ref: getSchemaPath(RedirectNextActionDto) },
+      { $ref: getSchemaPath(FormPostNextActionDto) },
       { $ref: getSchemaPath(NoneNextActionDto) },
     ],
     discriminator: {
@@ -29,6 +32,7 @@ export class SubscriptionPaymentWithNextActionResponseDto {
           InstructionsNextActionDto,
         ),
         [PaymentNextActionType.REDIRECT]: getSchemaPath(RedirectNextActionDto),
+        [PaymentNextActionType.FORM_POST]: getSchemaPath(FormPostNextActionDto),
         [PaymentNextActionType.NONE]: getSchemaPath(NoneNextActionDto),
       },
     },

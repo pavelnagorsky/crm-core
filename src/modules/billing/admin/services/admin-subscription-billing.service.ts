@@ -16,6 +16,7 @@ import { AssignPlanInput } from '../../interfaces/assign-plan-input.interface.js
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
 import { PaymentPreview } from '../../interfaces/payment-preview.interface.js';
 import { ProlongResult } from '../../interfaces/prolong-result.interface.js';
+import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
 import { ManualPaymentService } from '../../payments/services/manual-payment.service.js';
 import { PaymentPreviewService } from '../../payments/services/payment-preview.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
@@ -37,6 +38,7 @@ export class AdminSubscriptionBillingService {
     private readonly previews: PaymentPreviewService,
     private readonly plans: BillingPlanService,
     private readonly query: AdminSubscriptionsQueryService,
+    private readonly checks: OnlinePaymentCheckService,
   ) {}
 
   /** Plan and custom terms (PUT .../plan). Another plan or price cancels the open request. */
@@ -47,6 +49,11 @@ export class AdminSubscriptionBillingService {
     now = new Date(),
   ): Promise<AdminSubscriptionDetails> {
     const actor = BillingActors.admin(actorId);
+    await this.checks.beforeChange(
+      brandId,
+      SubscriptionPaymentPurpose.PLAN,
+      actor,
+    );
     const plan = await this.plans.findByCode(dto.planCode);
     await this.subscriptions.withLock(brandId, async (subscription, tx) => {
       const planChanged = plan.id !== subscription.planId;

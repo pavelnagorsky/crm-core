@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { BillingActorRole, BillingPeriod } from '@prisma/client';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { PaymentWay } from '../../enums/payment-way.enum.js';
 import { PaymentNextActionType } from '../../enums/payment-next-action-type.enum.js';
 import { PaymentRequestInput } from '../../interfaces/payment-request-input.interface.js';
 import {
@@ -35,7 +36,9 @@ function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
     h.settingsService as never,
     h.plans as never,
     h.usage,
-    h.nextActions,
+    {} as never,
+    h.starts,
+    h.checks,
   );
   return { ...h, service, requests };
 }
@@ -44,7 +47,12 @@ describe('BrandPaymentRequestService', () => {
   afterEach(() => vi.restoreAllMocks());
 
   describe('request', () => {
-    const dto = { planCode: 'solo', billingPeriod: BillingPeriod.MONTH };
+    const dto = {
+      planCode: 'solo',
+      billingPeriod: BillingPeriod.MONTH,
+      expectedAmount: '25.00',
+      way: PaymentWay.MANUAL,
+    };
 
     it('rejects a FREE brand with SUBSCRIPTION_NOT_STARTED', async () => {
       const { service, requests } = setup({ subscription: null });
@@ -82,7 +90,12 @@ describe('BrandPaymentRequestService', () => {
         subscription: subscription({ countryCode: 'KZ' }),
       });
 
-      await service.request('brand-1', dto, 'user-1', NOW);
+      await service.request(
+        'brand-1',
+        { ...dto, expectedAmount: '5000.00' },
+        'user-1',
+        NOW,
+      );
 
       const input = requests.create.mock.calls[0][1];
       expect(input.price).toMatchObject({ countryCode: 'KZ', currency: 'KZT' });
@@ -119,6 +132,26 @@ describe('BrandPaymentRequestService', () => {
         staff: { limit: 2, used: 5 },
         locations: { limit: 1, used: 1 },
       });
+      expect(requests.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'the price has changed since the owner saw it',
+        { expectedAmount: '19.00' },
+        ErrorCode.PAYMENT_QUOTE_CHANGED,
+      ],
+      [
+        'nobody takes this money online',
+        { way: PaymentWay.ONLINE },
+        ErrorCode.ONLINE_PAYMENT_NOT_AVAILABLE,
+      ],
+    ])('creates nothing when %s', async (_, asked, { code }) => {
+      const { service, requests } = setup();
+      const error = await rejection(
+        service.request('brand-1', { ...dto, ...asked }, 'user-1', NOW),
+      );
+      expect(error.errorCode).toBe(code);
       expect(requests.create).not.toHaveBeenCalled();
     });
 

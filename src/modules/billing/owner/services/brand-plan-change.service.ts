@@ -11,6 +11,7 @@ import { PlanChangeRequestDto } from '../../dto/plan-change-request.dto.js';
 import { BrandSubscriptionDetails } from '../../interfaces/brand-subscription-details.interface.js';
 import { PlanChangeQuote } from '../../interfaces/plan-change-quote.interface.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
+import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { SubscriptionPlanService } from '../../subscriptions/services/subscription-plan.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -29,6 +30,7 @@ export class BrandPlanChangeService {
     private readonly plans: BillingPlanService,
     private readonly usage: BillingUsageService,
     private readonly query: BrandSubscriptionQueryService,
+    private readonly checks: OnlinePaymentCheckService,
   ) {}
 
   async quote(
@@ -83,6 +85,11 @@ export class BrandPlanChangeService {
     now = new Date(),
   ): Promise<BrandSubscriptionDetails> {
     const actor = BillingActors.owner(userId);
+    await this.checks.beforeChange(
+      brandId,
+      SubscriptionPaymentPurpose.PLAN,
+      actor,
+    );
     const [usage, plans] = await Promise.all([
       this.usage.usage(brandId),
       this.plans.findAllCached(),

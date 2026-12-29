@@ -164,8 +164,7 @@ describe('An open request and a payment recorded by hand', () => {
   it('two confirmations: one payment', async () => {
     const m = setup();
     const { id } = await m.request();
-    const results = await Promise.all([m.confirm(id), m.confirm(id)]);
-    expect(results.map(({ applied }) => applied)).toEqual([true, false]);
+    await Promise.all([m.confirm(id), m.confirm(id)]);
     expect(m.paid()).toHaveLength(1);
   });
 });

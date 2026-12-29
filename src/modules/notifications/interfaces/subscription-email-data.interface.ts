@@ -1,4 +1,4 @@
-import { BillingPeriod } from '@prisma/client';
+import { BillingPeriod, NotAppliedReason } from '@prisma/client';
 
 /** Data of the platform billing emails (plan section 9.4). Absent fields hide their rows. */
 export interface SubscriptionEmailData {
@@ -29,6 +29,8 @@ export interface SubscriptionEmailData {
   /** A moment within the last day of the grace period. */
   graceLastDay?: Date | null;
   comment?: string | null;
+  /** Why money that came online bought nothing. */
+  notAppliedReason?: NotAppliedReason;
   ownerEmail?: string | null;
   /** «Анна Петрова»; admin emails about the «Сеть» plan. */
   ownerName?: string | null;

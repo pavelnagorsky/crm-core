@@ -8,7 +8,7 @@ export type WebhookReading =
   | { genuine: false; reply: ProviderReply }
   | {
       genuine: true;
-      /** For providers with one address per shop; otherwise the address itself names the operation. */
+      /** Ours. Null when the notification names only a transaction. */
       operationId: string | null;
       /** A dispute names only itself and its payment. */
       transactionUid: string | null;

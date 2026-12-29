@@ -8,6 +8,7 @@ import { BillingUsageModule } from '../usage/billing-usage.module.js';
 import { BillingLinkService } from './services/billing-link.service.js';
 import { BillingMailSender } from './services/billing-mail-sender.service.js';
 import { CustomPlanMailService } from './services/custom-plan-mail.service.js';
+import { OnlineMoneyMailService } from './services/online-money-mail.service.js';
 import { PaymentMailService } from './services/payment-mail.service.js';
 import { PaymentNextActionService } from './services/payment-next-action.service.js';
 import { SubscriptionNoticeMailService } from './services/subscription-notice-mail.service.js';
@@ -31,6 +32,7 @@ import { BillingMailSubscriber } from './subscribers/billing-mail.subscriber.js'
     BillingMailSender,
     PaymentNextActionService,
     PaymentMailService,
+    OnlineMoneyMailService,
     CustomPlanMailService,
     SubscriptionNoticeMailService,
     BillingMailSubscriber,

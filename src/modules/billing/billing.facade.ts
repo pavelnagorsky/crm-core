@@ -17,6 +17,7 @@ import { PaidAiFeature } from './interfaces/paid-ai-feature.type.js';
 import { PlanAiFeature } from './interfaces/plan-ai-feature.type.js';
 import { SubscriptionOrigin } from './interfaces/subscription-origin.interface.js';
 import { BillingSettingsService } from './settings/services/billing-settings.service.js';
+import { awaitsManager } from './rules/awaits-manager.rules.js';
 import { SubscriptionAccessService } from './subscriptions/services/subscription-access.service.js';
 import { PaymentRequestService } from './payments/services/payment-request.service.js';
 import { SubscriptionStartService } from './subscriptions/services/subscription-start.service.js';
@@ -156,7 +157,7 @@ export class BillingFacade {
 
   /**
    * Why the business is closed, as the cabinet's block page tells it (GET /users/me/subscription-states: `isBlocked`,
-   * `state`, `hasPendingPayment`); null: it works. The one source of `closed` for the Telegram bot: the session and the
+   * `state`, `awaitsManager`); null: it works. The one source of `closed` for the Telegram bot: the session and the
    * details of a card.
    */
   async closedReason(
@@ -167,7 +168,7 @@ export class BillingFacade {
     if (!view.isBlocked) return null;
     if (view.state === SubscriptionState.SUSPENDED)
       return BrandClosedReason.SUPPORT;
-    return snapshot.pendingPayment
+    return awaitsManager(snapshot.pendingPayment)
       ? BrandClosedReason.PAYMENT_PENDING
       : BrandClosedReason.UNPAID;
   }

@@ -176,9 +176,9 @@ describe('AdminSubscriptionsQueryService', () => {
 
     it('«Есть заявка» finds the requests for the plan and for the AI', async () => {
       const ctx = setup([subscription('brand-1')]);
-      await ctx.service.search(request({ hasPendingPayment: true }), NOW);
+      await ctx.service.search(request({ awaitsManager: true }), NOW);
       expect(ctx.subscriptions.searchByUrgency.mock.calls[0][0]).toEqual({
-        AND: [{ payments: { some: { status: 'PENDING' } } }],
+        AND: [{ payments: { some: { status: 'PENDING', source: 'MANUAL' } } }],
       });
     });
 

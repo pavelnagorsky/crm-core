@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BrandModule } from '../../brand/brand.module.js';
+import { UserModule } from '../../user/user.module.js';
 import { BillingCoreModule } from '../billing-core.module.js';
 import { BillingMailModule } from '../mail/billing-mail.module.js';
 import { BillingUsageModule } from '../usage/billing-usage.module.js';
@@ -8,6 +9,7 @@ import { PublicBillingPlansController } from './controllers/public-billing-plans
 import { UserSubscriptionStatesController } from './controllers/user-subscription-states.controller.js';
 import { BrandAiPurchaseService } from './services/brand-ai-purchase.service.js';
 import { BrandCustomPlanRequestService } from './services/brand-custom-plan-request.service.js';
+import { BrandPaymentStartService } from './services/brand-payment-start.service.js';
 import { BrandPaymentRequestService } from './services/brand-payment-request.service.js';
 import { BrandPlanChangeService } from './services/brand-plan-change.service.js';
 import { BrandQuoteContextService } from './services/brand-quote-context.service.js';
@@ -21,6 +23,7 @@ import { UserSubscriptionStatesService } from './services/user-subscription-stat
     BillingUsageModule,
     BillingMailModule,
     BrandModule,
+    UserModule,
   ],
   controllers: [
     PublicBillingPlansController,
@@ -31,6 +34,7 @@ import { UserSubscriptionStatesService } from './services/user-subscription-stat
     BrandQuoteContextService,
     BrandSubscriptionQueryService,
     UserSubscriptionStatesService,
+    BrandPaymentStartService,
     BrandPaymentRequestService,
     BrandPlanChangeService,
     BrandCustomPlanRequestService,

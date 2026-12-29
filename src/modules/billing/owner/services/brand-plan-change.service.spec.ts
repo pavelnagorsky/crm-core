@@ -23,6 +23,7 @@ function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
     h.plans as never,
     h.usage,
     {} as never,
+    h.checks,
   );
   return { ...h, service, subscriptionPlans, requests };
 }

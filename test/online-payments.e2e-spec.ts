@@ -1,0 +1,740 @@
+import { randomUUID } from 'node:crypto';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import {
+  BusinessRole,
+  NotAppliedReason,
+  Prisma,
+  SubscriptionPayment,
+  UserRole,
+} from '@prisma/client';
+import request from 'supertest';
+import { DatabaseService } from '../src/database/database.service.js';
+import { AuthService } from '../src/modules/auth/services/auth.service.js';
+import { PaymentReconcileCron } from '../src/modules/billing/jobs/services/payment-reconcile.cron.js';
+import { OnlineMoneyMailService } from '../src/modules/billing/mail/services/online-money-mail.service.js';
+import { ONLINE_PROVIDERS } from '../src/modules/billing/payments/online/constants/online-providers.token.js';
+import { OpenedPage } from '../src/modules/billing/payments/online/interfaces/opened-page.interface.js';
+import { ProviderRequest } from '../src/modules/billing/payments/online/interfaces/provider-request.interface.js';
+import { PreAuthorizationService } from '../src/modules/billing/payments/online/services/pre-authorization.service.js';
+import { ProviderOperationService } from '../src/modules/billing/payments/online/services/provider-operation.service.js';
+import { SettlementService } from '../src/modules/billing/payments/online/services/settlement.service.js';
+import { FakeOnlineProvider } from '../src/modules/billing/payments/online/testing/fake-online-provider.js';
+import {
+  BEPAID_TEST_SETTINGS,
+  BepaidStand,
+} from '../src/modules/billing/payments/providers/bepaid/testing/bepaid-stand.js';
+import { NotificationsService } from '../src/modules/notifications/services/notifications.service.js';
+import { GlobalExceptionFilter } from '../src/shared/filters/exception.filter.js';
+import { ResponseInterceptor } from '../src/shared/interceptors/response.interceptor.js';
+import { exceptionFactory } from '../src/shared/validation/exception-factory.js';
+
+/**
+ * Online payments from the button of the owner to the paid period, over HTTP on a real database with a provider in
+ * memory. Everything written belongs to throwaway businesses; no letter leaves: the notifications are a stub.
+ */
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const inMs = (ms: number) => new Date(Date.now() + ms);
+
+interface Started {
+  payment: { id: string; status: string };
+  nextAction: { type: string; fields?: { ref: string } };
+}
+
+interface Opened {
+  brandId: string;
+  id: string;
+  page: { ref: string; expiresAt: Date };
+}
+
+describe('online payments', () => {
+  const mark = `pay${randomUUID().slice(0, 8)}`;
+  const provider = new FakeOnlineProvider();
+  const bepaid = new BepaidStand();
+  const brands: string[] = [];
+  const users: string[] = [];
+  let app: INestApplication;
+  let db: DatabaseService;
+  let owner: string;
+  let ownerId: string;
+  let admin: string;
+  let cron: PaymentReconcileCron;
+  let prices: Record<string, string>;
+
+  const http = () => request(app.getHttpServer());
+
+  async function person(role?: UserRole): Promise<string> {
+    const { id } = await db.user.create({
+      data: {
+        firstName: 'Вера',
+        lastName: mark,
+        email: `${mark}-${users.length}@example.com`,
+        role,
+        emailVerifiedAt: new Date(),
+      },
+    });
+    users.push(id);
+    return id;
+  }
+
+  /** A business on its trial, which ends in ten days. */
+  async function business(): Promise<string> {
+    const { id } = await db.brand.create({ data: { name: `Салон ${mark}` } });
+    brands.push(id);
+    await db.brandMembership.create({
+      data: { userId: ownerId, brandId: id, role: BusinessRole.OWNER },
+    });
+    await db.subscription.create({
+      data: {
+        brandId: id,
+        countryCode: 'BY',
+        timezone: 'Europe/Minsk',
+        trialStartedAt: inMs(-20 * DAY),
+        trialEndsAt: inMs(10 * DAY),
+        accessEndsAt: inMs(10 * DAY),
+      },
+    });
+    return id;
+  }
+
+  const ask = (brandId: string, plan = 'master', way = 'ONLINE') =>
+    http()
+      .post(`/brands/${brandId}/subscription/payments`)
+      .set('Authorization', `Bearer ${owner}`)
+      .send({
+        planCode: plan,
+        billingPeriod: 'MONTH',
+        expectedAmount: prices[plan],
+        way,
+      });
+
+  const act = (brandId: string, id: string, what: 'check' | 'cancel') =>
+    http()
+      .post(`/brands/${brandId}/subscription/payments/${id}/${what}`)
+      .set('Authorization', `Bearer ${owner}`);
+
+  async function open(brandId: string, plan = 'master'): Promise<Opened> {
+    const response = await ask(brandId, plan).expect(201);
+    const { payment, nextAction } = response.body.responseValue as Started;
+    expect(nextAction.type).toBe('FORM_POST');
+    const { expiresAt } = await operationOf(payment.id);
+    return {
+      brandId,
+      id: payment.id,
+      page: { ref: nextAction.fields!.ref, expiresAt },
+    };
+  }
+
+  const openNew = async (plan?: string) => open(await business(), plan);
+
+  const notify = ({ body, headers }: ProviderRequest, code = 'fake') =>
+    http()
+      .post(`/public/billing/webhooks/${code}`)
+      .set('Content-Type', 'application/json')
+      .set(headers as Record<string, string>)
+      .send(body.toString());
+
+  const paymentOf = (id: string): Promise<SubscriptionPayment> =>
+    db.subscriptionPayment.findUniqueOrThrow({ where: { id } });
+  const operationOf = (paymentId: string) =>
+    db.providerOperation.findFirstOrThrow({ where: { paymentId } });
+  const moneyOf = (paymentId: string) =>
+    db.providerTransaction.findMany({
+      where: { paymentId },
+      orderBy: { createdAt: 'asc' },
+    });
+  const subscriptionOf = (brandId: string) =>
+    db.subscription.findUniqueOrThrow({
+      where: { brandId },
+      include: { plan: true },
+    });
+  const events = async (brandId: string, name: string) =>
+    (await db.domainEvent.findMany({ where: { brandId } })).filter(
+      (event) => event.type === name,
+    );
+
+  /** The money bought a month once: one row of money, one event, the plan is on. */
+  async function expectPaid({ id, brandId }: Opened, plan = 'master') {
+    expect(await paymentOf(id)).toMatchObject({
+      status: 'PAID',
+      method: 'CARD',
+      failureReason: null,
+    });
+    expect(await moneyOf(id)).toMatchObject([{ decision: 'APPLIED' }]);
+    expect(await operationOf(id)).toMatchObject({
+      state: 'SUCCEEDED',
+      nextCheckAt: null,
+    });
+    const subscription = await subscriptionOf(brandId);
+    expect(subscription.plan?.code).toBe(plan);
+    expect(subscription.paidUntil!.getTime()).toBeGreaterThan(
+      inMs(35 * DAY).getTime(),
+    );
+    expect(subscription.paidUntil!.getTime()).toBeLessThan(
+      inMs(45 * DAY).getTime(),
+    );
+    expect(await events(brandId, 'billing.payment-received')).toHaveLength(1);
+  }
+
+  /** The money is kept and waits for a person; the business got nothing for it. */
+  async function expectHeld({ id, brandId }: Opened, reason: NotAppliedReason) {
+    const [money] = (await moneyOf(id)).slice(-1);
+    expect(money).toMatchObject({ decision: 'NOT_APPLIED', reason });
+    const told = await events(brandId, 'billing.payment-not-applied');
+    expect(told).toHaveLength(1);
+    expect(told[0].data).toMatchObject({ transactionId: money.id, reason });
+    return money;
+  }
+
+  beforeAll(async () => {
+    process.env.APP_ROLE = 'api';
+    process.env.API_PUBLIC_URL = 'https://api.example.test';
+    const { AppModule } = await import('../src/app.module.js');
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ONLINE_PROVIDERS)
+      .useValue([provider, bepaid.provider])
+      .overrideProvider(NotificationsService)
+      .useValue({ enqueue: vi.fn(), sendSecret: vi.fn(), sendEmail: vi.fn() })
+      .compile();
+    app = module.createNestApplication({ rawBody: true });
+    app.useGlobalFilters(new GlobalExceptionFilter());
+    app.useGlobalInterceptors(new ResponseInterceptor());
+    app.useGlobalPipes(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        exceptionFactory,
+      }),
+    );
+    await app.init();
+    db = app.get(DatabaseService);
+    cron = new PaymentReconcileCron(
+      app.get(ProviderOperationService),
+      app.get(SettlementService),
+    );
+    ownerId = await person();
+    const auth = app.get(AuthService);
+    owner = await auth.issueShortAccessToken(ownerId, 3600);
+    admin = await auth.issueShortAccessToken(
+      await person(UserRole.ADMIN),
+      3600,
+    );
+    const rows = await db.billingPlanPrice.findMany({
+      where: {
+        countryCode: 'BY',
+        billingPeriod: 'MONTH',
+        effectiveFrom: { lte: new Date() },
+      },
+      include: { plan: { select: { code: true } } },
+      orderBy: { effectiveFrom: 'asc' },
+    });
+    prices = Object.fromEntries(
+      rows.map(({ plan, amount }) => [plan.code, amount.toFixed(2)]),
+    );
+  }, 300_000);
+
+  afterEach(() => {
+    provider.hearAgain();
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    const brandId = { in: brands };
+    if (db) {
+      const payment = { brandId };
+      await db.providerTransaction.deleteMany({ where: { payment } });
+      await db.providerOperation.deleteMany({ where: { payment } });
+      await db.aiAddonPeriod.deleteMany({ where: { brandId } });
+      await db.subscriptionPayment.deleteMany({ where: { brandId } });
+      await db.domainEvent.deleteMany({ where: { brandId } });
+      await db.brand.deleteMany({ where: { id: brandId } });
+      await db.user.deleteMany({ where: { id: { in: users } } });
+    }
+    await app?.close();
+  }, 120_000);
+
+  describe('the page', () => {
+    it('is the same one when the same thing is asked for again', async () => {
+      const first = await openNew();
+      const again = await open(first.brandId);
+      expect(again).toMatchObject({ id: first.id, page: first.page });
+    });
+
+    it('is opened once by a double click', async () => {
+      const brandId = await business();
+      const answers = await Promise.all([ask(brandId), ask(brandId)]);
+      const statuses = answers.map(({ status }) => status).sort();
+      expect([
+        [201, 201],
+        [201, 409],
+      ]).toContainEqual(statuses);
+      const payments = await db.subscriptionPayment.findMany({
+        where: { brandId },
+      });
+      expect(payments).toMatchObject([{ status: 'PENDING' }]);
+    });
+
+    it('gives way to a payment for another plan', async () => {
+      const first = await openNew();
+      const second = await open(first.brandId, 'team');
+      expect(second.id).not.toBe(first.id);
+      expect(await paymentOf(first.id)).toMatchObject({ status: 'CANCELED' });
+    });
+
+    it('did not open: the payment is closed and may be asked for again', async () => {
+      const brandId = await business();
+      provider.goSilent();
+      const { body } = await ask(brandId).expect(502);
+      expect(JSON.stringify(body)).toContain('PAYMENT_PAGE_FAILED');
+      const [payment] = await db.subscriptionPayment.findMany({
+        where: { brandId },
+      });
+      expect(payment).toMatchObject({
+        status: 'CANCELED',
+        failureReason: 'page_failed',
+      });
+      expect(await operationOf(payment.id)).toMatchObject({
+        state: 'NOT_STARTED',
+        nextCheckAt: null,
+      });
+      provider.hearAgain();
+      await open(brandId);
+    });
+
+    it('is refused when the price is not the one on the screen', async () => {
+      const brandId = await business();
+      const response = await http()
+        .post(`/brands/${brandId}/subscription/payments`)
+        .set('Authorization', `Bearer ${owner}`)
+        .send({
+          planCode: 'master',
+          billingPeriod: 'MONTH',
+          expectedAmount: '1.00',
+          way: 'ONLINE',
+        })
+        .expect(409);
+      expect(JSON.stringify(response.body)).toContain('PAYMENT_QUOTE_CHANGED');
+    });
+  });
+
+  describe('paid', () => {
+    it('by the notification, and a repeat changes nothing', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      await expectPaid(opened);
+      await notify(provider.webhook(opened.page)).expect(200);
+      await act(opened.brandId, opened.id, 'check').expect(200);
+      await expectPaid(opened);
+    });
+
+    it('by the return of the payer', async () => {
+      const opened = await openNew('team');
+      provider.pay(opened.page, 'good');
+      const { body } = await act(opened.brandId, opened.id, 'check');
+      expect(body.responseValue).toMatchObject({
+        payment: { status: 'PAID' },
+        nextAction: { type: 'NONE' },
+      });
+      await expectPaid(opened, 'team');
+    });
+
+    it('by the job when nobody told us', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good');
+      await cron.reconcile(new Date());
+      expect(await paymentOf(opened.id)).toMatchObject({ status: 'PENDING' });
+      await cron.reconcile(inMs(3 * MINUTE));
+      await expectPaid(opened);
+    });
+
+    it('once when everybody comes at the same moment', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good');
+      const answers = await Promise.all([
+        notify(provider.webhook(opened.page)),
+        notify(provider.webhook(opened.page)),
+        act(opened.brandId, opened.id, 'check'),
+        act(opened.brandId, opened.id, 'check'),
+        cron.reconcile(inMs(3 * MINUTE)),
+      ]);
+      for (const answer of answers.slice(0, 4))
+        expect((answer as { status: number }).status).toBe(200);
+      await expectPaid(opened);
+    });
+
+    it('and the owner who presses «Отменить» hears that it is paid', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good');
+      const { body } = await act(opened.brandId, opened.id, 'cancel').expect(
+        409,
+      );
+      expect(JSON.stringify(body)).toContain('PAYMENT_JUST_PAID');
+      await expectPaid(opened);
+    });
+
+    it('late, after the page has expired: nothing has changed since, so it is accepted', async () => {
+      const opened = await openNew();
+      provider.expire(opened.page);
+      await act(opened.brandId, opened.id, 'check').expect(200);
+      expect(await paymentOf(opened.id)).toMatchObject({ status: 'EXPIRED' });
+      provider.pay(opened.page, 'good');
+      await cron.reconcile(inMs(4 * HOUR));
+      await expectPaid(opened);
+    });
+  });
+
+  describe('not paid', () => {
+    it('refused by the bank', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'empty');
+      await notify(provider.webhook(opened.page)).expect(200);
+      expect(await paymentOf(opened.id)).toMatchObject({
+        status: 'FAILED',
+        failureReason: 'INSUFFICIENT_FUNDS',
+      });
+      expect(await moneyOf(opened.id)).toEqual([]);
+      expect((await subscriptionOf(opened.brandId)).paidUntil).toBeNull();
+      // Another try is another payment.
+      expect((await open(opened.brandId)).id).not.toBe(opened.id);
+    });
+
+    it('canceled by the owner', async () => {
+      const opened = await openNew();
+      await act(opened.brandId, opened.id, 'cancel').expect(201);
+      expect(await paymentOf(opened.id)).toMatchObject({
+        status: 'CANCELED',
+        failureReason: 'canceled_by_owner',
+      });
+    });
+
+    it('the provider is silent: nothing is closed by the owner, the job gives up in a day', async () => {
+      const opened = await openNew();
+      provider.goSilent();
+      await act(opened.brandId, opened.id, 'cancel').expect(409);
+      await notify(provider.webhook(opened.page)).expect(503);
+      expect(await paymentOf(opened.id)).toMatchObject({ status: 'PENDING' });
+      await cron.reconcile(inMs(28 * HOUR));
+      expect(await paymentOf(opened.id)).toMatchObject({ status: 'EXPIRED' });
+      expect(await operationOf(opened.id)).toMatchObject({
+        state: 'EXPIRED',
+        nextCheckAt: null,
+      });
+    });
+  });
+
+  describe('money that buys nothing is kept', () => {
+    it('for a plan that was left behind', async () => {
+      const left = await openNew();
+      const paid = await open(left.brandId, 'team');
+      provider.pay(paid.page, 'good');
+      await notify(provider.webhook(paid.page)).expect(200);
+      provider.pay(left.page, 'good');
+      await notify(provider.webhook(left.page)).expect(200);
+      await expectHeld(left, NotAppliedReason.SUPERSEDED);
+      await expectPaid(paid, 'team');
+    });
+
+    it('for a price of «Сеть» that has been agreed anew', async () => {
+      const agree = (price: string) =>
+        http()
+          .put(`/admin/billing/subscriptions/${brandId}/plan`)
+          .set('Authorization', `Bearer ${admin}`)
+          .send({
+            planCode: 'network',
+            billingPeriod: 'MONTH',
+            customStaffLimit: 60,
+            customCurrency: 'BYN',
+            customMonthlyPrice: price,
+            convertRemaining: true,
+            reason: 'Договорились',
+          })
+          .expect(200);
+      const brandId = await business();
+      await agree('500.00');
+      prices.network = '500.00';
+      const old = await open(brandId, 'network');
+      await agree('450.00');
+      expect(await paymentOf(old.id)).toMatchObject({ status: 'CANCELED' });
+      provider.pay(old.page, 'good');
+      await notify(provider.webhook(old.page)).expect(200);
+      await expectHeld(old, NotAppliedReason.TERMS_CHANGED);
+      expect((await subscriptionOf(brandId)).paidUntil).toBeNull();
+
+      prices.network = '450.00';
+      const agreed = await open(brandId, 'network');
+      provider.pay(agreed.page, 'good');
+      await notify(provider.webhook(agreed.page)).expect(200);
+      await expectPaid(agreed, 'network');
+    });
+
+    it('the second time on the same page', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      const { paidUntil } = await subscriptionOf(opened.brandId);
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      await expectHeld(opened, NotAppliedReason.SECOND_PAYMENT);
+      expect(await paymentOf(opened.id)).toMatchObject({ status: 'PAID' });
+      expect((await subscriptionOf(opened.brandId)).paidUntil).toEqual(
+        paidUntil,
+      );
+    });
+
+    it.each([
+      ['another amount', { amount: new Prisma.Decimal('1.00') }, 'MISMATCH'],
+      ['another currency', { currency: 'RUB' }, 'MISMATCH'],
+      ['real money for a test shop', { isTest: false }, 'TEST_MODE'],
+    ] as const)('%s', async (_, differs, reason) => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good', differs);
+      await notify(provider.webhook(opened.page)).expect(200);
+      const money = await expectHeld(opened, reason);
+      if ('amount' in differs) expect(money.amount.toFixed(2)).toBe('1.00');
+      expect(await paymentOf(opened.id)).toMatchObject({
+        status: 'CANCELED',
+        failureReason: 'money_not_applied',
+      });
+      expect((await subscriptionOf(opened.brandId)).paidUntil).toBeNull();
+    });
+
+    it('for a business that has been deleted', async () => {
+      const opened = await openNew();
+      await db.brand.update({
+        where: { id: opened.brandId },
+        data: { deletedAt: new Date() },
+      });
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      const money = await expectHeld(opened, NotAppliedReason.BRAND_DELETED);
+      const mails = app.get(OnlineMoneyMailService);
+      await expect(
+        mails.notApplied(await paymentOf(opened.id), money),
+      ).resolves.toBeInstanceOf(Array);
+    });
+
+    it('and the owner is told that we are on it', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good', { currency: 'RUB' });
+      await notify(provider.webhook(opened.page)).expect(200);
+      const [money] = await moneyOf(opened.id);
+      const emails = await app
+        .get(OnlineMoneyMailService)
+        .notApplied(await paymentOf(opened.id), money);
+      expect(JSON.stringify(emails)).toContain(`${mark}-0@example.com`);
+      expect(JSON.stringify(emails)).toContain('subscription-money-held');
+    });
+  });
+
+  describe('the AI', () => {
+    const askAi = async (brandId: string) => {
+      const quote = await http()
+        .post(`/brands/${brandId}/client-bot/ai/quote`)
+        .set('Authorization', `Bearer ${owner}`)
+        .send({ dialogs: 150, billingPeriod: 'MONTH' })
+        .expect(200);
+      const { body } = await http()
+        .post(`/brands/${brandId}/client-bot/ai/payments`)
+        .set('Authorization', `Bearer ${owner}`)
+        .send({
+          dialogs: 150,
+          billingPeriod: 'MONTH',
+          expectedAmount: quote.body.responseValue.amount,
+          way: 'ONLINE',
+        })
+        .expect(201);
+      const { payment, nextAction } = body.responseValue as Started;
+      const { expiresAt } = await operationOf(payment.id);
+      return {
+        brandId,
+        id: payment.id,
+        page: { ref: nextAction.fields!.ref, expiresAt },
+      };
+    };
+
+    it('is paid beside the plan: both pages stay open', async () => {
+      const plan = await openNew();
+      const ai = await askAi(plan.brandId);
+      for (const { page } of [ai, plan]) {
+        provider.pay(page, 'good');
+        await notify(provider.webhook(page)).expect(200);
+      }
+      expect(await paymentOf(ai.id)).toMatchObject({ status: 'PAID' });
+      expect(await paymentOf(plan.id)).toMatchObject({ status: 'PAID' });
+      expect(
+        await db.aiAddonPeriod.count({ where: { brandId: plan.brandId } }),
+      ).toBe(1);
+    });
+
+    it('was turned off meanwhile: the money is kept', async () => {
+      const ai = await askAi(await business());
+      const key = { brandId: ai.brandId, feature: 'CLIENT_BOOKING' } as const;
+      await db.aiAddon.upsert({
+        where: { brandId_feature: key },
+        create: { ...key, disabledAt: new Date() },
+        update: { disabledAt: new Date() },
+      });
+      provider.pay(ai.page, 'good');
+      await notify(provider.webhook(ai.page)).expect(200);
+      await expectHeld(ai, NotAppliedReason.AI_OFF);
+    });
+  });
+
+  describe('a dispute', () => {
+    it('is written down once and the access stays', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      const { accessEndsAt } = await subscriptionOf(opened.brandId);
+      const dispute = provider.dispute(opened.page);
+      await notify(dispute).expect(200);
+      await notify(dispute).expect(200);
+      expect(await moneyOf(opened.id)).toMatchObject([
+        { kind: 'PAYMENT', decision: 'APPLIED' },
+        { kind: 'CHARGEBACK', decision: 'RECORDED' },
+      ]);
+      expect(
+        await events(opened.brandId, 'billing.payment-reversed'),
+      ).toHaveLength(1);
+      expect((await subscriptionOf(opened.brandId)).accessEndsAt).toEqual(
+        accessEndsAt,
+      );
+    });
+  });
+
+  describe('«may I take this money?»', () => {
+    const question = async (id: string, differs = {}) => {
+      const { id: operationId, amount, currency } = await operationOf(id);
+      return {
+        operationId,
+        uid: randomUUID(),
+        amount,
+        currency,
+        isTest: true,
+        ...differs,
+      };
+    };
+    const allow = async (id: string, differs = {}) =>
+      app.get(PreAuthorizationService).allow(await question(id, differs));
+
+    it('yes: from now on the payment is left alone', async () => {
+      const opened = await openNew();
+      expect(await allow(opened.id)).toBe(true);
+      const { body } = await act(opened.brandId, opened.id, 'cancel').expect(
+        409,
+      );
+      expect(JSON.stringify(body)).toContain('PAYMENT_IN_PROGRESS');
+      await ask(opened.brandId, 'team').expect(409);
+    });
+
+    it('no: closed, suspended, another amount, unknown', async () => {
+      const opened = await openNew();
+      expect(await allow(opened.id, { amount: new Prisma.Decimal(1) })).toBe(
+        false,
+      );
+      expect(await allow(opened.id, { operationId: randomUUID() })).toBe(false);
+      await db.subscription.update({
+        where: { brandId: opened.brandId },
+        data: { suspendedAt: new Date() },
+      });
+      expect(await allow(opened.id)).toBe(false);
+      await db.subscription.update({
+        where: { brandId: opened.brandId },
+        data: { suspendedAt: null },
+      });
+      await act(opened.brandId, opened.id, 'cancel').expect(201);
+      expect(await allow(opened.id)).toBe(false);
+    });
+
+    it('at the moment of «Отменить»: either closed or being paid, never both', async () => {
+      for (let round = 0; round < 5; round++) {
+        const opened = await openNew();
+        const [allowed, canceled] = await Promise.all([
+          allow(opened.id),
+          act(opened.brandId, opened.id, 'cancel'),
+        ]);
+        expect([allowed, canceled.status]).toEqual(
+          allowed ? [true, 409] : [false, 201],
+        );
+      }
+    });
+  });
+
+  describe('the address for notifications', () => {
+    it('believes nobody without a signature', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good');
+      const { body } = provider.webhook(opened.page);
+      await notify({ body, headers: { 'x-fake-signature': 'no' } }).expect(403);
+      expect(await paymentOf(opened.id)).toMatchObject({ status: 'PENDING' });
+    });
+
+    it('does not exist for a provider we do not have', async () => {
+      const opened = await openNew();
+      await notify(provider.webhook(opened.page), 'nobody').expect(404);
+    });
+  });
+
+  describe('bePaid, in memory behind its real addresses', () => {
+    const openThere = async () => {
+      vi.spyOn(provider, 'supports').mockReturnValue(false);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(bepaid.fetch);
+      const brandId = await business();
+      const { body } = await ask(brandId).expect(201);
+      const { payment, nextAction } = body.responseValue as Started;
+      expect(nextAction).toMatchObject({
+        type: 'REDIRECT',
+        url: expect.stringContaining('https://checkout.bepaid.by/'),
+      });
+      const operation = await operationOf(payment.id);
+      const page = {
+        ref: operation.externalRef!,
+        expiresAt: operation.expiresAt,
+      } as OpenedPage;
+      return { brandId, id: payment.id, page, operation };
+    };
+
+    it('asks, takes the money, tells us; later comes a dispute', async () => {
+      const opened = await openThere();
+      const { operation, page } = opened;
+      const question = {
+        uid: randomUUID(),
+        amount: operation.amount.mul(100).toNumber(),
+        currency: operation.currency,
+        tracking_id: operation.id,
+        test: true,
+      };
+      const verify = (password: string) =>
+        http()
+          .post('/public/billing/webhooks/bepaid/verify')
+          .auth(BEPAID_TEST_SETTINGS.shopId, password)
+          .send(question);
+      await verify('stranger').expect(401);
+      const { text } = await verify(BEPAID_TEST_SETTINGS.secretKey).expect(200);
+      expect(JSON.parse(text)).toMatchObject({ code: 0, uid: question.uid });
+
+      bepaid.pay(page, 'good');
+      const { body, headers } = bepaid.webhook(page);
+      const changed = Buffer.from(body.toString().replace('BYN', 'USD'));
+      await notify({ body: changed, headers }, 'bepaid').expect(401);
+      await notify({ body, headers }, 'bepaid').expect(200);
+      await expectPaid(opened);
+
+      await notify(bepaid.dispute(page), 'bepaid').expect(200);
+      expect((await moneyOf(opened.id)).map(({ kind }) => kind)).toEqual([
+        'PAYMENT',
+        'CHARGEBACK',
+      ]);
+    });
+
+    it('refuses a card: the next try is a new page', async () => {
+      const { id, page } = await openThere();
+      bepaid.pay(page, 'empty');
+      await notify(bepaid.webhook(page), 'bepaid').expect(200);
+      expect(await paymentOf(id)).toMatchObject({ status: 'FAILED' });
+    });
+  });
+});

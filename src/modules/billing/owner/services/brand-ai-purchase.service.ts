@@ -17,10 +17,11 @@ import { AiPackChoice } from '../../interfaces/ai-pack-choice.interface.js';
 import { AiPackOffer } from '../../interfaces/ai-pack-offer.interface.js';
 import { AiPackQuote } from '../../interfaces/ai-pack-quote.interface.js';
 import { PaymentWithNextAction } from '../../interfaces/payment-with-next-action.interface.js';
-import { PaymentNextActionService } from '../../mail/services/payment-next-action.service.js';
+import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { BrandPaymentStartService } from './brand-payment-start.service.js';
 
 const FEATURE = AiFeature.CLIENT_BOOKING;
 const PURPOSE = SubscriptionPaymentPurpose.AI_CLIENT_BOOKING;
@@ -34,7 +35,8 @@ export class BrandAiPurchaseService {
     private readonly packs: AiPackService,
     private readonly requests: PaymentRequestService,
     private readonly payments: SubscriptionPaymentService,
-    private readonly nextActions: PaymentNextActionService,
+    private readonly starts: BrandPaymentStartService,
+    private readonly checks: OnlinePaymentCheckService,
   ) {}
 
   async offers(terms: AiAddonTerms): Promise<AiPackOffer[]> {
@@ -67,10 +69,12 @@ export class BrandAiPurchaseService {
   /** Counted anew under the lock: the owner pays what the screen showed or sees a new sum. */
   async request(
     brandId: string,
-    { expectedAmount, ...choice }: CreateAiPaymentDto,
+    { expectedAmount, way, ...choice }: CreateAiPaymentDto,
     userId: string,
     now = new Date(),
   ): Promise<PaymentWithNextAction> {
+    const actor = BillingActors.owner(userId);
+    await this.checks.beforeChange(brandId, PURPOSE, actor);
     const payment = await this.subscriptions.withLock(
       brandId,
       async (subscription, tx) => {
@@ -96,25 +100,27 @@ export class BrandAiPurchaseService {
             ErrorCode.AI_QUOTE_CHANGED,
             HttpStatus.CONFLICT,
           );
-        const actor = BillingActors.owner(userId);
+        const provider = this.starts.provider(way, quote.price);
         return this.requests.createForAi(
           subscription,
-          { quote, actor },
+          { quote, actor, provider },
           tx,
           now,
         );
       },
     );
-    return { payment, nextAction: await this.nextActions.forPayment(payment) };
+    return this.starts.start(payment, userId);
   }
 
   /** Without an open request nothing happens: it may have just been paid or expired. */
   async cancelPending(brandId: string, userId: string): Promise<void> {
+    const actor = BillingActors.owner(userId);
+    await this.checks.beforeChange(brandId, PURPOSE, actor);
     await this.subscriptions.withLock(brandId, (subscription, tx) =>
       this.requests.cancelPending(
         subscription,
         PURPOSE,
-        BillingActors.owner(userId),
+        actor,
         'canceled_by_owner',
         tx,
       ),

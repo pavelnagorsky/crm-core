@@ -81,6 +81,8 @@ export const EMAIL_SENDER_RULES: Record<EmailTemplate, EmailSenderRule> = {
   [EmailTemplate.SUBSCRIPTION_PAYMENT_RECEIVED]: SALES,
   [EmailTemplate.AI_STOPPED]: SALES,
   [EmailTemplate.ADMIN_SUBSCRIPTION_PAYMENT_REQUESTED]: NOREPLY,
+  [EmailTemplate.SUBSCRIPTION_MONEY_HELD]: SALES,
+  [EmailTemplate.ADMIN_ONLINE_MONEY]: NOREPLY,
   [EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED]: NOREPLY,
   [EmailTemplate.SMTP_TEST]: NOREPLY,
   [EmailTemplate.PHONE_SMS_ALERT]: NOREPLY,

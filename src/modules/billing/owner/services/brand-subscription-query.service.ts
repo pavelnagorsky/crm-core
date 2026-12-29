@@ -12,6 +12,7 @@ import { BillingPlanService } from '../../plans/services/billing-plan.service.js
 import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
+import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
 import { PaymentNextActionService } from '../../mail/services/payment-next-action.service.js';
 
 /** The owner billing screen: state, usage, payment history and events (plan section 8.2). */
@@ -24,6 +25,7 @@ export class BrandSubscriptionQueryService {
     private readonly plans: BillingPlanService,
     private readonly usage: BillingUsageService,
     private readonly nextActions: PaymentNextActionService,
+    private readonly checks: OnlinePaymentCheckService,
   ) {}
 
   async details(
@@ -66,6 +68,17 @@ export class BrandSubscriptionQueryService {
     dto: SubscriptionPaymentsRequestDto,
   ): Promise<PaginatedResult<SubscriptionPayment>> {
     return this.payments.searchForBrand(brandId, dto);
+  }
+
+  /** The payer is back and wants to know now: the provider is asked first. */
+  async checkPayment(
+    brandId: string,
+    paymentId: string,
+  ): Promise<PaymentWithNextAction> {
+    await this.checks.check(
+      await this.payments.findForBrand(brandId, paymentId),
+    );
+    return this.findPayment(brandId, paymentId);
   }
 
   async findPayment(

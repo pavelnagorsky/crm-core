@@ -54,6 +54,7 @@ function payment(
     ...overrides,
   };
 }
+import { nothingOnline } from '../../testing/online.stubs.js';
 
 function setup() {
   const payments = {
@@ -76,6 +77,7 @@ function setup() {
     {} as never,
     {} as never,
     brands as never,
+    nothingOnline(),
   );
   return { service, payments, confirmation };
 }
@@ -90,45 +92,28 @@ describe('AdminSubscriptionPaymentsService', () => {
       reference: 'ERIP-1',
     };
 
-    function confirming(applied: boolean) {
+    it('confirms on behalf of the administrator', async () => {
       const ctx = setup();
-      const current = payment({
-        amount: new Prisma.Decimal('25'),
-        currency: 'BYN',
-      });
-      const paid = { ...current, status: SubscriptionPaymentStatus.PAID };
-      ctx.payments.findById.mockResolvedValue(current);
-      ctx.confirmation.confirm.mockResolvedValue({ payment: paid, applied });
-      return { ...ctx, paid };
-    }
-
-    it('confirms with the amount and currency of the request snapshot', async () => {
-      const ctx = confirming(true);
+      const paid = payment({ status: SubscriptionPaymentStatus.PAID });
+      ctx.confirmation.confirm.mockResolvedValue(paid);
 
       const result = await ctx.service.confirm('pay-1', dto, 'admin-1', NOW);
 
-      const [id, input, now] = ctx.confirmation.confirm.mock.calls[0] as [
-        string,
+      expect(ctx.confirmation.confirm).toHaveBeenCalledWith(
+        'pay-1',
         {
-          amount: Prisma.Decimal;
-          currency: string;
-          paidAt: Date;
-          method: string;
+          paidAt: new Date(dto.paidAt),
+          method: SubscriptionPaymentMethod.ERIP,
+          reference: 'ERIP-1',
+          adminNote: null,
+          actor: expect.objectContaining({
+            id: 'admin-1',
+            role: BillingActorRole.ADMIN,
+          }),
         },
-        Date,
-      ];
-      expect(id).toBe('pay-1');
-      expect(input.amount.toString()).toBe('25');
-      expect(input.currency).toBe('BYN');
-      expect(input.paidAt).toEqual(new Date(dto.paidAt));
-      expect(input).toMatchObject({
-        method: SubscriptionPaymentMethod.ERIP,
-        reference: 'ERIP-1',
-        adminNote: null,
-        actor: { id: 'admin-1', role: BillingActorRole.ADMIN },
-      });
-      expect(now).toBe(NOW);
-      expect(result).toEqual({ payment: ctx.paid, brandName: 'Brand brand-1' });
+        NOW,
+      );
+      expect(result).toEqual({ payment: paid, brandName: 'Brand brand-1' });
     });
   });
 

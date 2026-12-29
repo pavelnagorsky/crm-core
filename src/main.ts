@@ -20,6 +20,8 @@ import { exceptionFactory } from './shared/validation/exception-factory.js';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
+    // Payment providers sign the bytes of their notifications.
+    rawBody: true,
   });
   app.useLogger(app.get(Logger));
   app.enableShutdownHooks();

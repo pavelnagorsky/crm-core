@@ -1,4 +1,5 @@
 import {
+  NotAppliedReason,
   SubscriptionNoticeKind,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
@@ -39,6 +40,28 @@ export const SubscriptionPaymentReceived = defineDomainEvent<{
   complimentary: boolean;
   purpose: SubscriptionPaymentPurpose;
 }>('billing.payment-received');
+
+/**
+ * Money came online and bought nothing: an administrator returns it or applies it by hand. Actor is the provider.
+ * Published in the transaction that decides so.
+ */
+export const SubscriptionPaymentNotApplied = defineDomainEvent<{
+  subscriptionId: string;
+  paymentId: string;
+  /** Of ours, ProviderTransaction. */
+  transactionId: string;
+  reason: NotAppliedReason;
+}>('billing.payment-not-applied');
+
+/**
+ * The cardholder disputes a payment in their bank, or money went back past us, in the cabinet of the provider. Actor is
+ * the provider. Published in the transaction that records it.
+ */
+export const SubscriptionPaymentReversed = defineDomainEvent<{
+  subscriptionId: string;
+  paymentId: string;
+  transactionId: string;
+}>('billing.payment-reversed');
 
 /**
  * The platform admin made the trial longer, for one business or for many at once. Actor is the admin.

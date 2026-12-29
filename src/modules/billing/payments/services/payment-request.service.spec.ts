@@ -44,6 +44,7 @@ describe('PaymentRequestService', () => {
       },
       comment: 'please',
       actor: owner,
+      provider: null,
     };
 
     it('replaces an open request with a new one', async () => {
@@ -242,6 +243,7 @@ describe('PaymentRequestService', () => {
       expect(m.tx.subscriptionPayment.updateManyAndReturn).toHaveBeenCalledWith(
         {
           where: {
+            source: PaymentSource.MANUAL,
             status: SubscriptionPaymentStatus.PENDING,
             expiresAt: { lt: now },
           },

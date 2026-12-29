@@ -1,5 +1,8 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { SubscriptionPayment } from '@prisma/client';
+import {
+  SubscriptionPayment,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
@@ -17,9 +20,11 @@ import { SubscriptionAccessService } from '../../subscriptions/services/subscrip
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
 import { BrandQuoteContextService } from './brand-quote-context.service.js';
-import { PaymentNextActionService } from '../../mail/services/payment-next-action.service.js';
+import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
+import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
+import { BrandPaymentStartService } from './brand-payment-start.service.js';
 
-/** Owner renewal requests (plan section 4.2): quote, request, cancel. */
+/** The owner pays for the plan: what a payment buys, the payment itself, a change of mind. */
 @Injectable()
 export class BrandPaymentRequestService {
   constructor(
@@ -30,7 +35,9 @@ export class BrandPaymentRequestService {
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
     private readonly usage: BillingUsageService,
-    private readonly nextActions: PaymentNextActionService,
+    private readonly payments: SubscriptionPaymentService,
+    private readonly starts: BrandPaymentStartService,
+    private readonly checks: OnlinePaymentCheckService,
   ) {}
 
   /** What a payment made today buys (plan sections 4.2, 4.3). */
@@ -73,6 +80,7 @@ export class BrandPaymentRequestService {
       usage,
       fits,
       allowed: fits || state.view.isBlocked,
+      canPayOnline: this.starts.canPayOnline(offer.price),
     };
   }
 
@@ -83,6 +91,11 @@ export class BrandPaymentRequestService {
     now = new Date(),
   ): Promise<PaymentWithNextAction> {
     const actor = BillingActors.owner(userId);
+    await this.checks.beforeChange(
+      brandId,
+      SubscriptionPaymentPurpose.PLAN,
+      actor,
+    );
     const [usage, plans] = await Promise.all([
       this.usage.usage(brandId),
       this.plans.findAllCached(),
@@ -105,6 +118,12 @@ export class BrandPaymentRequestService {
           settings.defaultCountryCode,
           now,
         );
+        // The owner pays what the screen showed or sees a new sum.
+        if (!offer.price.amount.eq(dto.expectedAmount))
+          throw new AppException(
+            ErrorCode.PAYMENT_QUOTE_CHANGED,
+            HttpStatus.CONFLICT,
+          );
         const { view } = this.access.compose(
           { subscription, pendingPayment: null },
           settings,
@@ -120,23 +139,26 @@ export class BrandPaymentRequestService {
             price: offer.price,
             comment: dto.comment ?? null,
             actor,
+            provider: this.starts.provider(dto.way, offer.price),
           },
           tx,
           now,
         );
       },
     );
-    const nextAction = await this.nextActions.forPayment(payment);
-    return { payment, nextAction };
+    return this.starts.start(payment, userId);
   }
 
-  cancel(
+  async cancel(
     brandId: string,
     paymentId: string,
     userId: string,
   ): Promise<SubscriptionPayment> {
-    return this.requests.cancel(paymentId, BillingActors.owner(userId), {
-      brandId,
-    });
+    const actor = BillingActors.owner(userId);
+    await this.checks.beforeClosing(
+      await this.payments.findForBrand(brandId, paymentId),
+      actor,
+    );
+    return this.requests.cancel(paymentId, actor, { brandId });
   }
 }

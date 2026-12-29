@@ -19,6 +19,7 @@ import {
   PRO_PLAN,
   START_PLAN,
 } from '../../testing/payment.fixtures.js';
+import { nothingOnline } from '../../testing/online.stubs.js';
 import { ManualPaymentService } from './manual-payment.service.js';
 
 describe('ManualPaymentService', () => {
@@ -37,6 +38,8 @@ describe('ManualPaymentService', () => {
       m.plans as never,
       {} as never,
       m.payments,
+      nothingOnline(),
+      {} as never,
     );
   });
 

@@ -1,4 +1,5 @@
 import {
+  NotAppliedReason,
   SubscriptionNoticeKind,
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
@@ -10,6 +11,7 @@ import { BillingMailSubscriber } from './billing-mail.subscriber.js';
 
 const TX = { tx: true };
 const PAYMENT = { id: 'pay-1', brandId: 'brand-1' } as SubscriptionPayment;
+const MONEY = { id: 'money-1' };
 
 function message<T>(
   type: string,
@@ -50,6 +52,10 @@ function setup(claimed = true) {
   const customPlanMail = {
     requested: vi.fn().mockResolvedValue(['custom-plan']),
   };
+  const moneyMail = {
+    notApplied: vi.fn().mockResolvedValue(['held', 'admin']),
+    reversed: vi.fn().mockResolvedValue(['admin']),
+  };
   const subscriber = new BillingMailSubscriber(
     db as never,
     inbox as never,
@@ -59,6 +65,8 @@ function setup(claimed = true) {
     noticeMail as never,
     paymentMail as never,
     customPlanMail as never,
+    { findById: vi.fn().mockResolvedValue(MONEY) } as never,
+    moneyMail as never,
   );
   return {
     subscriber,
@@ -68,10 +76,36 @@ function setup(claimed = true) {
     noticeMail,
     paymentMail,
     customPlanMail,
+    moneyMail,
   };
 }
 
 describe('BillingMailSubscriber', () => {
+  it('tells about money that needs a person', async () => {
+    const ctx = setup();
+    const data = {
+      subscriptionId: 'sub-1',
+      paymentId: 'pay-1',
+      transactionId: 'money-1',
+    };
+    await ctx.subscriber.onPaymentNotApplied(
+      message('billing.payment-not-applied', {
+        ...data,
+        reason: NotAppliedReason.MISMATCH,
+      }),
+    );
+    expect(ctx.moneyMail.notApplied).toHaveBeenCalledWith(PAYMENT, MONEY);
+    await ctx.subscriber.onPaymentReversed(
+      message('billing.payment-reversed', data),
+    );
+    expect(ctx.moneyMail.reversed).toHaveBeenCalledWith(PAYMENT, MONEY);
+    expect(ctx.notifications.enqueue.mock.calls).toEqual([
+      ['held', TX],
+      ['admin', TX],
+      ['admin', TX],
+    ]);
+  });
+
   it('queues the notice emails with the mark of the event in one transaction', async () => {
     const ctx = setup();
 

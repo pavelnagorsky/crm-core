@@ -51,7 +51,7 @@ export class AdminSubscriptionAssessor {
           (id) => personOf.get(id) ?? [],
         ),
         ...assessed.get(brandId)!,
-        hasPendingPayment: withPending.has(brandId),
+        awaitsManager: withPending.has(brandId),
       };
     });
   }

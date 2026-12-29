@@ -13,6 +13,7 @@
         {{#if expiresAt}}{{> billingRow label=(t "email" "billing" "expires") value=(formatDayMonth expiresAt)}}{{/if}}
         {{#if lastDay}}{{> billingRow label=(t "email" "billing" "accessUntil") value=(formatDayMonth lastDay)}}{{/if}}
         {{#if graceLastDay}}{{> billingRow label=(t "email" "billing" "graceUntil") value=(formatDayMonth graceLastDay)}}{{/if}}
+        {{#if notAppliedReason}}{{> billingRow label=(t "email" "billing" "reason") value=(t "email" "billing" "reasons" notAppliedReason)}}{{/if}}
         {{#if comment}}{{> billingRow label=(t "email" "billing" "comment") value=comment}}{{/if}}
       </table>
     </td>

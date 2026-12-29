@@ -18,4 +18,5 @@ export interface PaymentQuote {
   fits: boolean;
   /** A request is accepted: the usage fits, or the brand is blocked (plan section 4.2). */
   allowed: boolean;
+  canPayOnline: boolean;
 }

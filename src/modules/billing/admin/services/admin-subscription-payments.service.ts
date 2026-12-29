@@ -14,6 +14,7 @@ import { AdminPaymentsPage } from '../../interfaces/admin-payments-page.interfac
 import { PaymentFilter } from '../../interfaces/payment-filter.interface.js';
 import { PaymentPreview } from '../../interfaces/payment-preview.interface.js';
 import { PaymentsSummary } from '../../interfaces/payments-summary.interface.js';
+import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
 import { PaymentConfirmationService } from '../../payments/services/payment-confirmation.service.js';
 import { PaymentPreviewService } from '../../payments/services/payment-preview.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
@@ -31,6 +32,7 @@ export class AdminSubscriptionPaymentsService {
     private readonly previews: PaymentPreviewService,
     private readonly exports: PaymentsExportService,
     private readonly brands: BrandDirectoryService,
+    private readonly checks: OnlinePaymentCheckService,
   ) {}
 
   async search(
@@ -81,14 +83,11 @@ export class AdminSubscriptionPaymentsService {
     actorId: string,
     now = new Date(),
   ): Promise<AdminPaymentWithBrand> {
-    const current = await this.payments.findById(id);
-    const { payment } = await this.confirmation.confirm(
+    const payment = await this.confirmation.confirm(
       id,
       {
         paidAt: new Date(dto.paidAt),
         method: dto.method,
-        amount: current.amount,
-        currency: current.currency,
         reference: dto.reference ?? null,
         adminNote: dto.adminNote ?? null,
         actor: BillingActors.admin(actorId),
@@ -119,11 +118,11 @@ export class AdminSubscriptionPaymentsService {
     dto: CancelSubscriptionPaymentDto,
     actorId: string,
   ): Promise<AdminPaymentWithBrand> {
-    const payment = await this.requests.cancel(
-      id,
-      BillingActors.admin(actorId),
-      { adminNote: dto.adminNote ?? null },
-    );
+    const actor = BillingActors.admin(actorId);
+    await this.checks.beforeClosing(await this.payments.findById(id), actor);
+    const payment = await this.requests.cancel(id, actor, {
+      adminNote: dto.adminNote ?? null,
+    });
     return this.withBrand(payment);
   }
 

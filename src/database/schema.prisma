@@ -4121,6 +4121,12 @@ enum SubscriptionEventType {
   PAYMENT_DETAILS_SENT
   /// The request for the custom plan was closed without it; the reason is in the payload.
   CUSTOM_PLAN_CLOSED
+  /// Money came online and bought nothing; the reason is in the payload.
+  PAYMENT_NOT_APPLIED
+  /// Money went back past us, in the cabinet of the provider.
+  PAYMENT_REFUNDED_OUTSIDE
+  /// The cardholder disputes a payment in their bank.
+  PAYMENT_DISPUTED
 }
 
 enum SubscriptionNoticeKind {
@@ -4287,6 +4293,134 @@ model SubscriptionNotice {
   @@unique([subscriptionId, kind, anchorAt, daysBefore])
 }
 
+enum ProviderOperationKind {
+  /// A page of the provider where a person pays.
+  PAGE
+  /// A charge of a saved card.
+  CHARGE
+  REFUND
+}
+
+enum ProviderOperationState {
+  /// We are asking the provider and do not know the answer.
+  CREATED
+  /// Accepted, the end is not known yet.
+  OPEN
+  SUCCEEDED
+  DECLINED
+  /// Closed without money.
+  EXPIRED
+  /// The provider did not begin it.
+  NOT_STARTED
+}
+
+/// What we asked a provider for (docs/online-payments-tech-plan.md). Its id is ours and goes to the provider.
+model ProviderOperation {
+  id        String                 @id @default(uuid())
+  kind      ProviderOperationKind
+  state     ProviderOperationState @default(CREATED)
+  paymentId String
+
+  providerCode    String  @db.VarChar(32)
+  providerAccount String  @db.VarChar(64)
+  /// The name the provider gave it.
+  externalRef     String? @db.VarChar(255)
+
+  amount   Decimal @db.Decimal(10, 2)
+  currency String  @db.VarChar(3)
+  isTest   Boolean
+
+  /// PAGE: how a browser gets there.
+  pageAction   Json?
+  /// The money may be moving since then: until it ends nothing replaces the payment.
+  authorizedAt DateTime?
+  expiresAt    DateTime
+  /// When to ask the provider again; null: never.
+  nextCheckAt  DateTime?
+  declineCode  String?   @db.VarChar(64)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payment      SubscriptionPayment   @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  transactions ProviderTransaction[]
+
+  // Raw SQL: ProviderOperation_one_open UNIQUE (paymentId) WHERE state IN ('CREATED', 'OPEN') AND kind <> 'REFUND'.
+  @@unique([providerCode, providerAccount, externalRef])
+  @@index([paymentId, createdAt])
+  @@index([nextCheckAt])
+}
+
+enum ProviderTransactionKind {
+  PAYMENT
+  REFUND
+  /// The cardholder disputes a payment in their bank.
+  CHARGEBACK
+}
+
+enum TransactionDecision {
+  /// Money came, we have not decided yet.
+  PENDING
+  APPLIED
+  NOT_APPLIED
+  /// Nothing to decide: a refund or a dispute.
+  RECORDED
+}
+
+enum NotAppliedReason {
+  /// The business has changed its plan or paid for the same otherwise since.
+  SUPERSEDED
+  /// The payment has been paid already.
+  SECOND_PAYMENT
+  /// The agreed terms have changed since.
+  TERMS_CHANGED
+  /// Another amount or currency.
+  MISMATCH
+  /// The months of a bigger pack of the AI have changed since.
+  AI_OUTDATED
+  AI_OFF
+  BRAND_DELETED
+  /// Test money for a real payment or the other way round.
+  TEST_MODE
+  /// Any other rule of ours.
+  RULE
+}
+
+/// Money a provider has moved. Refusals are not here: the operation remembers them.
+model ProviderTransaction {
+  id              String                  @id @default(uuid())
+  providerCode    String                  @db.VarChar(32)
+  providerAccount String                  @db.VarChar(64)
+  uid             String                  @db.VarChar(128)
+  kind            ProviderTransactionKind
+  operationId     String
+  paymentId       String
+  /// Of a refund or a dispute: `uid` of the payment.
+  parentUid       String?                 @db.VarChar(128)
+
+  amount     Decimal  @db.Decimal(10, 2)
+  currency   String   @db.VarChar(3)
+  isTest     Boolean
+  occurredAt DateTime
+  cardBrand  String?  @db.VarChar(32)
+  cardLast4  String?  @db.VarChar(4)
+  receiptUrl String?  @db.VarChar(2048)
+
+  decision  TransactionDecision
+  reason    NotAppliedReason?
+  decidedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  operation ProviderOperation   @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  payment   SubscriptionPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  // Raw SQL: ProviderTransaction_one_applied UNIQUE (paymentId) WHERE decision = 'APPLIED'.
+  @@unique([providerCode, providerAccount, uid])
+  @@index([paymentId])
+  @@index([operationId])
+}
+
 // Money and requests for it, whoever takes it. The rows are never deleted: the brand cannot be erased while it has them.
 model SubscriptionPayment {
   id             String @id @default(uuid())
@@ -4339,9 +4473,11 @@ model SubscriptionPayment {
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
-  subscription Subscription    @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-  plan         BillingPlan?    @relation(fields: [planId], references: [id], onDelete: Restrict)
+  subscription Subscription          @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  plan         BillingPlan?          @relation(fields: [planId], references: [id], onDelete: Restrict)
   addonPeriods AiAddonPeriod[]
+  operations   ProviderOperation[]
+  transactions ProviderTransaction[]
 
   // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING', except OTHER.
   @@index([brandId, createdAt, id])

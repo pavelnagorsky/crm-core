@@ -48,13 +48,11 @@ export class PaymentApplicationService {
     );
     const { periodStart, periodEnd } = projection.period;
     const payment = await pending.persist({ periodStart, periodEnd });
-    // Money has come: an open payment left beside it would be taken a second time.
     if (payment.source !== PaymentSource.GIFT)
-      await this.requests.cancelPending(
+      await this.requests.closePaidOtherwise(
         subscription,
         SubscriptionPaymentPurpose.PLAN,
         actor,
-        'paid_otherwise',
         tx,
       );
     await this.periods.applyPayment(

@@ -1,3 +1,4 @@
+import { OnlinePaymentProvider } from '../payments/online/interfaces/online-payment-provider.interface.js';
 import { AiPackQuote } from './ai-pack-quote.interface.js';
 import { BillingActor } from './billing-actor.interface.js';
 
@@ -5,4 +6,6 @@ import { BillingActor } from './billing-actor.interface.js';
 export interface AiPaymentRequestInput {
   quote: AiPackQuote;
   actor: BillingActor;
+  /** Who takes the money online; null: a manager sends the payment details. */
+  provider: OnlinePaymentProvider | null;
 }

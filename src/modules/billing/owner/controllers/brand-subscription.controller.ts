@@ -3,12 +3,15 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
   Query,
 } from '@nestjs/common';
 import {
+  ApiBadGatewayResponse,
   ApiConflictResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -100,15 +103,16 @@ export class BrandSubscriptionController {
   @ApiOperation({
     summary: 'Request a payment',
     description:
-      'An open request of the brand is cancelled. nextAction tells the client what to show.',
+      'ONLINE: nextAction leads to the payment page; the same payment asked for again gives the same page. MANUAL: a request to a manager. Another open payment for the plan is cancelled.',
   })
   @ApiOkResponse({
     type: ApiResponse(SubscriptionPaymentWithNextActionResponseDto),
   })
   @ApiConflictResponse({
     description:
-      'SUBSCRIPTION_NOT_STARTED, BILLING_PLAN_NOT_AVAILABLE, BILLING_PLAN_PRICE_MISSING, PLAN_USAGE_EXCEEDS_LIMITS',
+      'SUBSCRIPTION_NOT_STARTED, BILLING_PLAN_NOT_AVAILABLE, BILLING_PLAN_PRICE_MISSING, PLAN_USAGE_EXCEEDS_LIMITS, SUBSCRIPTION_SUSPENDED. PAYMENT_QUOTE_CHANGED: the amount is not expectedAmount any more. ONLINE_PAYMENT_NOT_AVAILABLE. About the open payment: PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN',
   })
+  @ApiBadGatewayResponse({ description: 'PAYMENT_PAGE_FAILED' })
   async requestPayment(
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Body() dto: CreateSubscriptionPaymentDto,
@@ -187,6 +191,29 @@ export class BrandSubscriptionController {
     );
   }
 
+  @Post('payments/:id/check')
+  @HttpCode(HttpStatus.OK)
+  @Permissions(Read(Claim.BILLING))
+  @ApiOperation({
+    summary: 'Find out how an online payment ended',
+    description:
+      'Asks the payment provider and answers like GET. For the page the payer comes back to: repeat while the payment is PENDING.',
+  })
+  @ApiOkResponse({
+    type: ApiResponse(SubscriptionPaymentWithNextActionResponseDto),
+  })
+  @ApiNotFoundResponse({ description: 'Payment not found' })
+  async checkPayment(
+    @Param('brandId', ParseUUIDPipe) brandId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<BaseResponseDto<SubscriptionPaymentWithNextActionResponseDto>> {
+    return BaseResponseDto.success(
+      SubscriptionPaymentWithNextActionResponseDto.fromEntity(
+        await this.query.checkPayment(brandId, id),
+      ),
+    );
+  }
+
   @Post('payments/:id/cancel')
   @Permissions(Write(Claim.BILLING))
   @ApiOperation({
@@ -195,7 +222,10 @@ export class BrandSubscriptionController {
   })
   @ApiOkResponse({ type: ApiResponse(SubscriptionPaymentDto) })
   @ApiNotFoundResponse({ description: 'Payment not found' })
-  @ApiConflictResponse({ description: 'SUBSCRIPTION_PAYMENT_NOT_CANCELABLE' })
+  @ApiConflictResponse({
+    description:
+      'SUBSCRIPTION_PAYMENT_NOT_CANCELABLE, PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN',
+  })
   async cancelPayment(
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Param('id', ParseUUIDPipe) id: string,

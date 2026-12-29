@@ -42,6 +42,15 @@ export class BillingLinkService {
       : this.billing(brandId);
   }
 
+  /** Where a provider sends the payer back; the page checks the payment itself. */
+  afterPayment(
+    payment: Pick<SubscriptionPayment, 'id' | 'brandId' | 'purpose'>,
+  ): string {
+    const url = new URL(this.ofPayment(payment));
+    url.searchParams.set('payment', payment.id);
+    return url.toString();
+  }
+
   adminSettings(): string {
     return new URL('/admin/settings', this.domain).toString();
   }

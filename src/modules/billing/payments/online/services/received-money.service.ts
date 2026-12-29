@@ -1,0 +1,280 @@
+import { HttpException, Injectable, Logger } from '@nestjs/common';
+import {
+  NotAppliedReason,
+  Prisma,
+  ProviderTransaction,
+  ProviderTransactionKind,
+  SubscriptionEventType,
+  SubscriptionPaymentMethod,
+  SubscriptionPaymentStatus,
+  TransactionDecision,
+} from '@prisma/client';
+import { DatabaseService } from '../../../../../database/database.service.js';
+import { AppException } from '../../../../../shared/exceptions/app.exception.js';
+import { MoneyUtils } from '../../../../../shared/money/money.utils.js';
+import { ErrorCode } from '../../../../../shared/validation/error-codes.enum.js';
+import { DomainEventPublisher } from '../../../../domain-events/services/domain-event-publisher.service.js';
+import { EventPayload } from '../../../compute/event-payload.js';
+import { BillingActors } from '../../../constants/billing-actors.js';
+import { SUBSCRIPTION_SUBJECT } from '../../../constants/subscription-subject.js';
+import {
+  SubscriptionPaymentNotApplied,
+  SubscriptionPaymentReversed,
+} from '../../../events/billing.events.js';
+import { SubscriptionWithPlan } from '../../../interfaces/subscription-with-plan.interface.js';
+import { SubscriptionEventService } from '../../../subscriptions/services/subscription-event.service.js';
+import { SubscriptionService } from '../../../subscriptions/services/subscription.service.js';
+import { PaymentCompletionService } from '../../services/payment-completion.service.js';
+import { PaymentRequestService } from '../../services/payment-request.service.js';
+import { SubscriptionPaymentService } from '../../services/subscription-payment.service.js';
+import { OnlineTransactionKind } from '../enums/online-transaction-kind.enum.js';
+import { OnlineTransaction } from '../interfaces/online-transaction.interface.js';
+import { OperationWithPayment } from '../interfaces/operation-with-payment.interface.js';
+import { MoneyAcceptanceService } from './money-acceptance.service.js';
+
+type Tx = Prisma.TransactionClient;
+
+const MAX_URL = 2048;
+
+/**
+ * Owns ProviderTransaction. Money that has moved is written down first, whatever our rules say, and only then decided
+ * about. A row left undecided by a failure is decided on the next try.
+ */
+@Injectable()
+export class ReceivedMoneyService {
+  private readonly logger = new Logger(ReceivedMoneyService.name);
+
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly subscriptions: SubscriptionService,
+    private readonly payments: SubscriptionPaymentService,
+    private readonly acceptance: MoneyAcceptanceService,
+    private readonly completion: PaymentCompletionService,
+    private readonly requests: PaymentRequestService,
+    private readonly events: SubscriptionEventService,
+    private readonly publisher: DomainEventPublisher,
+  ) {}
+
+  /** `money` has succeeded and belongs to the operation. Safe to repeat and to run side by side. */
+  async receive(
+    operation: OperationWithPayment,
+    money: OnlineTransaction,
+    now: Date,
+  ): Promise<void> {
+    const row = await this.write(operation, money, now);
+    if (row.decision === TransactionDecision.PENDING)
+      await this.decide(operation, row, now);
+  }
+
+  findById(id: string): Promise<ProviderTransaction> {
+    return this.db.providerTransaction.findUniqueOrThrow({ where: { id } });
+  }
+
+  /** The operation that took this payment. */
+  async operationOf(
+    providerCode: string,
+    providerAccount: string,
+    uid: string,
+  ): Promise<string | null> {
+    const row = await this.db.providerTransaction.findUnique({
+      where: {
+        providerCode_providerAccount_uid: {
+          providerCode,
+          providerAccount,
+          uid,
+        },
+      },
+      select: { operationId: true },
+    });
+    return row?.operationId ?? null;
+  }
+
+  private async write(
+    operation: OperationWithPayment,
+    money: OnlineTransaction,
+    now: Date,
+  ): Promise<ProviderTransaction> {
+    const { providerCode, providerAccount, payment } = operation;
+    const isPayment = money.kind === OnlineTransactionKind.PAYMENT;
+    const key = { providerCode, providerAccount, uid: money.uid };
+    return this.db.$transaction(async (tx) => {
+      const { count } = await tx.providerTransaction.createMany({
+        data: {
+          ...key,
+          kind: ProviderTransactionKind[money.kind],
+          operationId: operation.id,
+          paymentId: payment.id,
+          parentUid: money.parentUid,
+          amount: money.amount,
+          currency: money.currency,
+          isTest: money.isTest,
+          occurredAt: money.paidAt ?? now,
+          cardBrand: money.card?.brand,
+          cardLast4: money.card?.last4,
+          receiptUrl:
+            money.receiptUrl && money.receiptUrl.length <= MAX_URL
+              ? money.receiptUrl
+              : null,
+          decision: isPayment
+            ? TransactionDecision.PENDING
+            : TransactionDecision.RECORDED,
+        },
+        skipDuplicates: true,
+      });
+      const row = await tx.providerTransaction.findUniqueOrThrow({
+        where: { providerCode_providerAccount_uid: key },
+      });
+      if (count && !isPayment) await this.tellReversed(operation, row, tx);
+      return row;
+    });
+  }
+
+  private async decide(
+    operation: OperationWithPayment,
+    row: ProviderTransaction,
+    now: Date,
+  ): Promise<void> {
+    try {
+      await this.underLock(row, async (subscription, tx) => {
+        const refusal = await this.acceptance.refusal(
+          subscription,
+          row.paymentId,
+          operation.isTest,
+          row,
+          tx,
+        );
+        if (refusal) return this.reject(subscription, row, refusal, tx, now);
+        await this.apply(subscription, row, tx, now);
+      });
+    } catch (error) {
+      // A rule of ours refused halfway: everything is rolled back, the money is still there. Anything else is tried again.
+      if (!(error instanceof HttpException)) throw error;
+      this.logger.warn(
+        `money not applied: payment ${row.paymentId}, transaction ${row.id}: ${error.message}`,
+      );
+      await this.underLock(row, (subscription, tx) =>
+        this.reject(subscription, row, reasonOf(error), tx, now),
+      );
+    }
+  }
+
+  /** Runs once: whoever comes second finds the row decided. */
+  private async underLock(
+    row: ProviderTransaction,
+    act: (subscription: SubscriptionWithPlan, tx: Tx) => Promise<void>,
+  ): Promise<void> {
+    const { brandId } = await this.payments.findById(row.paymentId);
+    await this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      const { decision } = await tx.providerTransaction.findUniqueOrThrow({
+        where: { id: row.id },
+        select: { decision: true },
+      });
+      if (decision === TransactionDecision.PENDING) await act(subscription, tx);
+    });
+  }
+
+  private async apply(
+    subscription: SubscriptionWithPlan,
+    row: ProviderTransaction,
+    tx: Tx,
+    now: Date,
+  ): Promise<void> {
+    const payment = await this.payments.findById(row.paymentId, tx);
+    const paidAt = clamp(row.occurredAt, payment.createdAt, now);
+    await this.completion.complete(
+      subscription,
+      payment,
+      { paidAt, method: SubscriptionPaymentMethod.CARD },
+      BillingActors.provider(),
+      tx,
+      now,
+    );
+    await tx.providerTransaction.update({
+      where: { id: row.id },
+      data: { decision: TransactionDecision.APPLIED, decidedAt: now },
+    });
+  }
+
+  private async reject(
+    subscription: SubscriptionWithPlan,
+    row: ProviderTransaction,
+    reason: NotAppliedReason,
+    tx: Tx,
+    now: Date,
+  ): Promise<void> {
+    await tx.providerTransaction.update({
+      where: { id: row.id },
+      data: {
+        decision: TransactionDecision.NOT_APPLIED,
+        reason,
+        decidedAt: now,
+      },
+    });
+    const payment = await this.payments.findById(row.paymentId, tx);
+    const actor = BillingActors.provider();
+    if (payment.status === SubscriptionPaymentStatus.PENDING)
+      await this.requests.closeUnpaid(payment, actor, 'money_not_applied', tx);
+    await this.events.record(
+      subscription,
+      SubscriptionEventType.PAYMENT_NOT_APPLIED,
+      actor,
+      { ...EventPayload.payment(payment), ...received(row), reason },
+      tx,
+    );
+    await this.publisher.publish(tx, SubscriptionPaymentNotApplied, {
+      brandId: subscription.brandId,
+      actor: BillingActors.audit(actor),
+      subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
+      data: {
+        subscriptionId: subscription.id,
+        paymentId: payment.id,
+        transactionId: row.id,
+        reason,
+      },
+    });
+  }
+
+  private async tellReversed(
+    { payment }: OperationWithPayment,
+    row: ProviderTransaction,
+    tx: Tx,
+  ): Promise<void> {
+    const { subscriptionId, brandId } = payment;
+    const actor = BillingActors.provider();
+    await this.events.record(
+      { id: subscriptionId, brandId },
+      row.kind === ProviderTransactionKind.CHARGEBACK
+        ? SubscriptionEventType.PAYMENT_DISPUTED
+        : SubscriptionEventType.PAYMENT_REFUNDED_OUTSIDE,
+      actor,
+      { ...EventPayload.payment(payment), ...received(row) },
+      tx,
+    );
+    await this.publisher.publish(tx, SubscriptionPaymentReversed, {
+      brandId,
+      actor: BillingActors.audit(actor),
+      subject: { type: SUBSCRIPTION_SUBJECT, id: subscriptionId },
+      data: { subscriptionId, paymentId: payment.id, transactionId: row.id },
+    });
+  }
+}
+
+function reasonOf(error: HttpException): NotAppliedReason {
+  return error instanceof AppException &&
+    error.errorCode === ErrorCode.AI_UPGRADE_OUTDATED.code
+    ? NotAppliedReason.AI_OUTDATED
+    : NotAppliedReason.RULE;
+}
+
+function received({ amount, currency }: ProviderTransaction) {
+  return {
+    receivedAmount: MoneyUtils.quantize(amount),
+    receivedCurrency: currency,
+  };
+}
+
+/** The clock of a provider may run ahead of ours or behind it. */
+function clamp(moment: Date, from: Date, to: Date): Date {
+  if (moment < from) return from;
+  return moment > to ? to : moment;
+}

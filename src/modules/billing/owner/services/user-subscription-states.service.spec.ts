@@ -91,13 +91,13 @@ describe('UserSubscriptionStatesService', () => {
         NOW,
       );
 
-      expect(
-        items.map((i) => [i.brandId, i.isOwner, i.hasPendingPayment]),
-      ).toEqual([
-        ['brand-owned', true, true],
-        ['brand-managed', false, false],
-        ['brand-staff', false, false],
-      ]);
+      expect(items.map((i) => [i.brandId, i.isOwner, i.awaitsManager])).toEqual(
+        [
+          ['brand-owned', true, true],
+          ['brand-managed', false, false],
+          ['brand-staff', false, false],
+        ],
+      );
       expect(ctx.usage.usageByBrands).toHaveBeenCalledWith([
         'brand-owned',
         'brand-managed',

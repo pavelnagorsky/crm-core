@@ -42,8 +42,10 @@ export class SubscriptionStateItemDto {
   @ApiProperty({ description: 'Usage is above the limits that apply now' })
   overLimit: boolean;
 
-  @ApiProperty()
-  hasPendingPayment: boolean;
+  @ApiProperty({
+    description: 'The business asked for an invoice, a manager deals with it',
+  })
+  awaitsManager: boolean;
 
   @ApiProperty({ description: 'The user owns the brand and can pay' })
   isOwner: boolean;
@@ -58,7 +60,7 @@ export class SubscriptionStateItemDto {
       graceEndsAt: item.view.graceEndsAt,
       daysLeft: item.view.daysLeft,
       overLimit: item.overLimit,
-      hasPendingPayment: item.hasPendingPayment,
+      awaitsManager: item.awaitsManager,
       isOwner: item.isOwner,
     });
   }

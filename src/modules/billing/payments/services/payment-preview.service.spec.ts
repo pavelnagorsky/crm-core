@@ -75,13 +75,9 @@ describe('PaymentPreviewService', () => {
 
     it('a confirmed request', async () => {
       const m = memoryBilling(current, NOW);
-      const { id, amount, currency } = await m.request();
+      const { id } = await m.request();
       const preview = await m.previews.ofRequest(id, NOW, NOW);
-      await m.confirmation.confirm(
-        id,
-        { ...money, amount, currency, paidAt: NOW },
-        NOW,
-      );
+      await m.confirmation.confirm(id, { ...money, paidAt: NOW }, NOW);
       expect(preview.accessUntil).toEqual(m.current().accessEndsAt);
     });
   });
@@ -125,17 +121,13 @@ describe('PaymentPreviewService', () => {
     ).rejects.toMatchObject({
       errorCode: ErrorCode.SUBSCRIPTION_PAYMENT_DATE_INVALID.code,
     });
-    const { id, amount, currency } = await m.request();
+    const { id } = await m.request();
     await expect(
       m.previews.ofRequest(id, minsk('2026-11-01'), NOW),
     ).rejects.toMatchObject({
       errorCode: ErrorCode.SUBSCRIPTION_PAYMENT_DATE_INVALID.code,
     });
-    await m.confirmation.confirm(
-      id,
-      { ...money, amount, currency, paidAt: NOW },
-      NOW,
-    );
+    await m.confirmation.confirm(id, { ...money, paidAt: NOW }, NOW);
     await expect(m.previews.ofRequest(id, NOW, NOW)).rejects.toMatchObject({
       errorCode: ErrorCode.SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE.code,
     });

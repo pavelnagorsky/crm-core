@@ -3,6 +3,16 @@ import { AppCacheModule } from '../../shared/cache/app-cache.module.js';
 import { AiAddonService } from './addons/services/ai-addon.service.js';
 import { AiPackService } from './addons/services/ai-pack.service.js';
 import { BillingFacade } from './billing.facade.js';
+import { MoneyAcceptanceService } from './payments/online/services/money-acceptance.service.js';
+import { OnlinePaymentCheckService } from './payments/online/services/online-payment-check.service.js';
+import { PaymentPageService } from './payments/online/services/payment-page.service.js';
+import { PreAuthorizationService } from './payments/online/services/pre-authorization.service.js';
+import { ProviderOperationService } from './payments/online/services/provider-operation.service.js';
+import { ProviderWebhookService } from './payments/online/services/provider-webhook.service.js';
+import { ReceivedMoneyService } from './payments/online/services/received-money.service.js';
+import { SettlementService } from './payments/online/services/settlement.service.js';
+import { OnlineProvidersModule } from './payments/online/online-providers.module.js';
+import { PaymentCompletionService } from './payments/services/payment-completion.service.js';
 import { AiPaymentApplicationService } from './payments/services/ai-payment-application.service.js';
 import { ManualPaymentService } from './payments/services/manual-payment.service.js';
 import { PaymentPreviewService } from './payments/services/payment-preview.service.js';
@@ -30,7 +40,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
  * explicitly (plan section 10.1). Period and application services stay internal.
  */
 @Module({
-  imports: [AppCacheModule],
+  imports: [AppCacheModule, OnlineProvidersModule],
   providers: [
     BillingSettingsService,
     BillingPlanService,
@@ -49,7 +59,16 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     PaymentApplicationService,
     AiPaymentApplicationService,
     PaymentRequestService,
+    PaymentCompletionService,
     PaymentConfirmationService,
+    MoneyAcceptanceService,
+    OnlinePaymentCheckService,
+    PaymentPageService,
+    PreAuthorizationService,
+    ProviderOperationService,
+    ProviderWebhookService,
+    ReceivedMoneyService,
+    SettlementService,
     ManualPaymentService,
     SubscriptionProlongService,
     PaymentPreviewService,
@@ -58,6 +77,13 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
   ],
   exports: [
     BillingFacade,
+    OnlineProvidersModule,
+    OnlinePaymentCheckService,
+    PaymentPageService,
+    ProviderOperationService,
+    ProviderWebhookService,
+    ReceivedMoneyService,
+    SettlementService,
     AiAddonService,
     AiPackService,
     BillingSettingsService,

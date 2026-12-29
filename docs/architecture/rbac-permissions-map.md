@@ -53,13 +53,16 @@
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
 | `GET /public/billing/plans` | `findPlans` | P: `public` | Rate limit, `Cache-Control: public, max-age=300`. |
+| `POST /public/billing/webhooks/:provider` | `notify` | P: подпись платёжного сервиса | Без rate limit, не в OpenAPI. Уведомлению не верим, статус спрашиваем сами. |
+| `POST /public/billing/webhooks/:provider/verify` | `preAuthorize` | P: пароль платёжного сервиса | Вопрос перед списанием, ответ только из нашей базы. |
 | `GET /users/me/trial-eligibility` | `trialEligibility` | U: `own-account` | — |
 | `GET /users/me/subscription-states` | `states` | U: `accessible-brands` | Бренды из токена, без `FREE`; `isOwner` по роли в бренде. |
 | `GET /brands/:brandId/subscription` | `details` | B: `billing:read` | Состояние, лимиты, использование, открытая заявка. |
 | `GET /brands/:brandId/subscription/payment-quote` | `paymentQuote` | B: `billing:read` | — |
-| `POST /brands/:brandId/subscription/payments` | `requestPayment` | B: `billing:write` | Новая заявка отменяет открытую. |
-| `GET /brands/:brandId/subscription/payments` | `payments` | B: `billing:read` | Без `adminNote` и `providerData`. |
+| `POST /brands/:brandId/subscription/payments` | `requestPayment` | B: `billing:write` | Онлайн или заявка менеджеру. Новая оплата закрывает открытую, если её деньги не в пути. |
+| `GET /brands/:brandId/subscription/payments` | `payments` | B: `billing:read` | Без `adminNote`. |
 | `GET /brands/:brandId/subscription/payments/:id` | `findPayment` | B: `billing:read` | — |
+| `POST /brands/:brandId/subscription/payments/:id/check` | `checkPayment` | B: `billing:read` | Спрашивает платёжный сервис, ответ как у GET. |
 | `POST /brands/:brandId/subscription/payments/:id/cancel` | `cancelPayment` | B: `billing:write` | Только своя `PENDING` заявка. |
 | `GET /brands/:brandId/subscription/plan-change-quote` | `planChangeQuote` | B: `billing:read` | — |
 | `POST /brands/:brandId/subscription/plan-change` | `changePlan` | B: `billing:write` | Только при оплаченном остатке, не для `CUSTOM`. |

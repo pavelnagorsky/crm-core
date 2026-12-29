@@ -5,6 +5,6 @@ export interface SubscriptionStateItem {
   brandId: string;
   view: SubscriptionStateView;
   overLimit: boolean;
-  hasPendingPayment: boolean;
+  awaitsManager: boolean;
   isOwner: boolean;
 }

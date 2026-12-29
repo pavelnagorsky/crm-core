@@ -19,6 +19,8 @@ import {
 } from '../../rules/payment-acceptance.rules.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { OnlinePaymentCheckService } from '../online/services/online-payment-check.service.js';
+import { ProviderOperationService } from '../online/services/provider-operation.service.js';
 import { AiPaymentApplicationService } from './ai-payment-application.service.js';
 import { PaymentApplicationService } from './payment-application.service.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
@@ -35,6 +37,8 @@ export class ManualPaymentService {
     private readonly plans: BillingPlanService,
     private readonly aiApplication: AiPaymentApplicationService,
     private readonly payments: SubscriptionPaymentService,
+    private readonly checks: OnlinePaymentCheckService,
+    private readonly operations: ProviderOperationService,
   ) {}
 
   /** «Записать оплату»: an MANUAL payment created PAID and applied at once. */
@@ -49,6 +53,7 @@ export class ManualPaymentService {
       this.plans.findAllCached(),
     ]);
     const purpose = SubscriptionPaymentPurpose.PLAN;
+    await this.checks.beforeChange(brandId, purpose, input.actor);
     const seen = await this.payments.findPendingByBrand(brandId, purpose);
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
       const recorded = await this.recorded(brandId, input, tx);
@@ -105,6 +110,7 @@ export class ManualPaymentService {
   ): Promise<SubscriptionPayment> {
     const amount = paidAmount(input, now);
     const purpose = SubscriptionPaymentPurpose.AI_CLIENT_BOOKING;
+    await this.checks.beforeChange(brandId, purpose, input.actor);
     const seen = await this.payments.findPendingByBrand(brandId, purpose);
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
       const recorded = await this.recorded(brandId, input, tx);
@@ -174,7 +180,11 @@ export class ManualPaymentService {
   ): Promise<void> {
     const open = await this.payments.findPendingByBrand(brandId, purpose, tx);
     if (open) {
-      if (replacePending && open.id === seen?.id) return;
+      if (replacePending && open.id === seen?.id) {
+        if (open.source === PaymentSource.ONLINE)
+          await this.operations.assertLeftAlone(open.id, tx, new Date());
+        return;
+      }
       throw paymentPending(open);
     }
     if (!seen) return;

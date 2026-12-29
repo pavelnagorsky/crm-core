@@ -9,6 +9,6 @@ export class RedirectNextActionDto {
   @ApiProperty({ format: 'uri' })
   url: string;
 
-  @ApiProperty({ type: String, format: 'date-time', nullable: true })
-  expiresAt: Date | null;
+  @ApiProperty({ type: String, format: 'date-time' })
+  expiresAt: Date;
 }

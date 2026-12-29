@@ -112,7 +112,7 @@
   graceEndsAt: string,          // то же
   daysLeft: number | null,
   overLimit: boolean,          // использование выше лимитов тарифа
-  hasPendingPayment: boolean,  // открыт запрос на продление
+  awaitsManager: boolean,      // открыта заявка менеджеру; неоконченная онлайн-оплата сюда не входит
   isOwner: boolean,            // показывать ли «Продлить» и действия владельца
 }]
 ```
@@ -125,7 +125,7 @@
 
 | Условие | Владелец (`isOwner`) | Управляющий и сотрудник |
 | --- | --- | --- |
-| `hasPendingPayment` | «Запрос отправлен, мы свяжемся с вами. Доступ сохранится до {lastAccessDate}» (в `PAST_DUE` — до {graceEndsAt}) | — |
+| `awaitsManager` | «Запрос отправлен, мы свяжемся с вами. Доступ сохранится до {lastAccessDate}» (в `PAST_DUE` — до {graceEndsAt}) | — |
 | `TRIAL`, `daysLeft <= 7` | «Пробный период заканчивается через {daysLeft} дн.» + «Выбрать тариф» | — |
 | `ACTIVE`, `daysLeft <= 7` | «Подписка заканчивается {lastAccessDate}» + «Продлить» | — |
 | `PAST_DUE` | Красный: «Подписка закончилась» + «Продлить», работа приостановится с даты `graceEndsAt` | «Подписка бренда закончилась. Обратитесь к владельцу, иначе с {graceEndsAt} работа будет приостановлена» |
@@ -201,6 +201,7 @@ Backend API кабинета **не закрывает**: блокирует т�
      limits: { staff, locations }, usage: { staff, locations },
      fits: boolean,    // тариф вмещает текущее использование
      allowed: boolean, // можно ли создать заявку
+     canPayOnline: boolean, // можно ли заплатить картой
    }
    ```
 
@@ -208,7 +209,7 @@ Backend API кабинета **не закрывает**: блокирует т�
 
    Дни триала не сгорают: при оплате в триале `periodStart` = конец триала.
 
-2. «Отправить запрос» → `POST .../payments` с телом `{ planCode, billingPeriod, comment? }` (`comment` вернётся в платеже как `ownerComment`). Ответ `{ payment, nextAction }`. Сумма и номер зафиксированы в заявке и не меняются при изменении цен.
+2. `POST .../payments` с телом `{ planCode, billingPeriod, expectedAmount, way, comment? }`. `expectedAmount` - сумма из расчёта на экране: если цена изменилась, придёт `PAYMENT_QUOTE_CHANGED`, нужно показать новый расчёт. `way`: `ONLINE` (только при `canPayOnline`) или `MANUAL` - заявка менеджеру (`comment` вернётся в платеже как `ownerComment`). Ответ `{ payment, nextAction }`. Сумма и номер зафиксированы в заявке и не меняются при изменении цен.
 
 3. Обработать `nextAction` по `type`, **не по провайдеру**:
 
@@ -216,18 +217,22 @@ Backend API кабинета **не закрывает**: блокирует т�
    type PaymentNextAction =
      | { type: 'INSTRUCTIONS'; reference: string; amount: string; currency: string; expiresAt: string | null }
      | { type: 'REDIRECT'; url: string; expiresAt: string | null }
+     | { type: 'FORM_POST'; url: string; fields: Record<string, string>; expiresAt: string | null }
      | { type: 'NONE' };
    ```
 
-   - `INSTRUCTIONS` (сейчас всегда, офлайн-оплата): показать «Запрос {reference} отправлен. **Мы свяжемся с вами**». Реквизиты присылает менеджер. Контакты для вопросов: support@klendo.by.
-   - `REDIRECT` (будущая онлайн-оплата): `window.location.href = url`. После возврата перечитать `GET .../payments/:id`.
+   - `INSTRUCTIONS` (заявка менеджеру): показать «Запрос {reference} отправлен. **Мы свяжемся с вами**». Реквизиты присылает менеджер. Контакты для вопросов: support@klendo.by.
+   - `REDIRECT`: `window.location.href = url`. `FORM_POST`: отправить форму с `fields` на `url`. Оба случая - одна функция.
+   - Человек возвращается в раздел «Подписка» с `?payment=<id>`. Чем кончилось, говорит `POST .../payments/:id/check`: повторять, пока платёж `PENDING`. Параметры, которые добавил платёжный сервис, из адреса убрать.
    - `NONE`: платёж уже не ждёт действий (оплачен, отменён, истёк), показать его статус.
 
    Неизвестный `type` трактовать как `NONE`, чтобы новые провайдеры не ломали старый фронтенд.
 
 4. Пока заявка открыта, `pendingPayment` заполнен: показывать её вместо формы оплаты, с кнопкой «Отменить заявку». Открытая заявка одна: новая заявка автоматически отменяет предыдущую (`failureReason: 'replaced'`).
 
-Открытая заявка один раз продлевает льготный период ещё на 3 дня, поэтому `graceEndsAt` может сдвинуться после отправки. Перечитать состояние и `subscription-states` после создания и отмены.
+   Открытую онлайн-оплату не закрыть, пока платёжный сервис молчит (`PAYMENT_STATUS_UNKNOWN`), открывает страницу (`PAYMENT_OPENING`) или деньги в пути (`PAYMENT_IN_PROGRESS`). Если она уже оплачена, придёт `PAYMENT_JUST_PAID`: перечитать подписку. Та же покупка ещё раз отдаёт ту же страницу.
+
+Открытая заявка менеджеру один раз продлевает льготный период ещё на 3 дня, поэтому `graceEndsAt` может сдвинуться после отправки. Перечитать состояние и `subscription-states` после создания и отмены.
 
 **Платёж** (`SubscriptionPayment`):
 
@@ -235,7 +240,8 @@ Backend API кабинета **не закрывает**: блокирует т�
 {
   id, number: 123, displayNumber: 'KL-000123',
   planName, billingPeriod, countryCode, currency, amount,
-  provider: 'OFFLINE' | 'COMPLIMENTARY',
+  source: 'ONLINE' | 'MANUAL' | 'GIFT',
+  title: string | null, // своя услуга: за что платёж
   status: 'PENDING' | 'PAID' | 'FAILED' | 'CANCELED' | 'EXPIRED',
   method: 'BANK_TRANSFER' | 'ERIP' | 'CASH' | 'CARD' | 'OTHER' | 'NONE' | null,
   reference: string | null, failureReason: string | null, ownerComment: string | null,
@@ -245,9 +251,9 @@ Backend API кабинета **не закрывает**: блокирует т�
 }
 ```
 
-- `COMPLIMENTARY` — дни, подаренные поддержкой (сумма `0.00`).
+- `GIFT` — дни, подаренные поддержкой (сумма `0.00`).
 - `EXPIRED` — заявка не оплачена за `paymentRequestTtlDays` (по умолчанию 14 дней) и закрыта автоматически (крон раз в час). Срок конкретной заявки — её `expiresAt`.
-- `failureReason` у отменённых: `canceled_by_owner`, `canceled_by_admin`, `replaced` (создана новая заявка), `plan_changed` (тариф сменили, и заявка по старому тарифу закрыта), `brand_deleted`. Для подписи в истории.
+- `failureReason` у отменённых: `canceled_by_owner`, `canceled_by_admin`, `replaced` (создана новая заявка), `plan_changed` (тариф сменили, и заявка по старому тарифу закрыта), `brand_deleted`, `paid_otherwise` (заплатили иначе), `page_failed` (страница оплаты не открылась), `money_not_applied` (деньги пришли, но не засчитаны, мы разбираемся). У онлайн-оплаты со статусом `FAILED` - причина отказа из `OnlineDeclineReason`. Для подписи в истории.
 
 ### 6.4 История событий
 
@@ -302,7 +308,7 @@ responseValue: {
 
 ## 8. Обязательные тексты и контакты
 
-- После создания заявки: «**Мы свяжемся с вами**». Реквизиты присылает менеджер; когда подключим онлайн-оплату, владелец заплатит сразу (`REDIRECT`).
+- После создания заявки: «**Мы свяжемся с вами**». Реквизиты присылает менеджер.
 - Вопросы по оплате и `SUSPENDED`: **support@klendo.by**.
 - Тариф «Сеть», `needsCustomPlan`, `suggestedPlanCode: null`: **support@klendo.by**.
 - Клиентам салона (публичная запись) — никаких упоминаний подписки.
@@ -331,8 +337,14 @@ responseValue: {
 | `BILLING_PRICE_EFFECTIVE_FROM_PAST` | 400 | Админ: `effectiveFrom` в прошлом | — |
 | `BILLING_PRICE_ALREADY_EFFECTIVE` | 409 | Админ: удаление уже действующей версии цены | — |
 | `BILLING_PRICE_CURRENCY_MISMATCH` | 400 | Админ: валюта не как у страны | `{ countryCode, currency }` |
-| `BILLING_PROVIDER_NOT_AVAILABLE` | 400 | Админ: провайдер без реализации или конфига | `{ provider }` |
-| `SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE` | 409 | Админ: уже `PAID` или не `OFFLINE` | `{ status, provider }` |
+| `PAYMENT_QUOTE_CHANGED` | 409 | Цена не та, что на экране | — |
+| `ONLINE_PAYMENT_NOT_AVAILABLE` | 409 | В этой стране или валюте картой не оплатить | — |
+| `PAYMENT_PAGE_FAILED` | 502 | Страница оплаты не открылась, можно повторить | — |
+| `PAYMENT_OPENING` | 409 | Страница оплаты открывается прямо сейчас | — |
+| `PAYMENT_IN_PROGRESS` | 409 | Деньги по открытой оплате в пути | — |
+| `PAYMENT_JUST_PAID` | 409 | Открытая оплата уже оплачена: перечитать подписку | — |
+| `PAYMENT_STATUS_UNKNOWN` | 409 | Платёжный сервис не отвечает: попробовать позже | — |
+| `SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE` | 409 | Админ: уже `PAID` или не `MANUAL` | `{ status, source }` |
 | `SUBSCRIPTION_PAYMENT_DATE_INVALID` | 400 | Админ: `paidAt` в будущем или раньше заявки | — |
 | `SUBSCRIPTION_PLAN_REQUIRED` | 409 | Админ: продление без тарифа у подписки | — |
 | `SUBSCRIPTION_ALREADY_EXISTS` | 409 | Админ: старт подписки для бренда, у которого она уже есть | — |
@@ -373,12 +385,12 @@ responseValue: {
 
 | Метод | Путь | Тело | Ответ |
 | --- | --- | --- | --- |
-| GET | `/admin/billing/subscriptions` | query: `state[]`, `planCode[]`, `countryCode[]`, `accessEndsBefore`, `accessEndsAfter`, `hasPendingPayment`, `overLimit`, `needsCustomPlan`, `search` (до 100 символов: название, юрлицо, УНП, имя, почта, телефон владельца), `orderBy`: `accessEndsAt` / `createdAt`; без него - сначала ближайший конец доступа, затем закончившиеся | страница `AdminSubscriptionItem` |
+| GET | `/admin/billing/subscriptions` | query: `state[]`, `planCode[]`, `countryCode[]`, `accessEndsBefore`, `accessEndsAfter`, `awaitsManager`, `overLimit`, `needsCustomPlan`, `search` (до 100 символов: название, юрлицо, УНП, имя, почта, телефон владельца), `orderBy`: `accessEndsAt` / `createdAt`; без него - сначала ближайший конец доступа, затем закончившиеся | страница `AdminSubscriptionItem` |
 | GET | `/admin/billing/subscriptions/without` | query: `search`, `page`, `pageSize` | страница `{ brandId, brandName, createdAt, owners[] }`: бизнесы без подписки |
 | POST | `/admin/billing/subscriptions/extend-trials` | `{ until, reason, dryRun? }` | `{ count, dryRun }` — сначала вызвать с `dryRun: true` и показать подтверждение «Будет продлено N брендов» |
 | GET | `/admin/billing/subscriptions/:brandId` | — | карточка (ниже) |
 | POST | `…/:brandId/start` | `{ trialEndsOn: 'YYYY-MM-DD' }` | карточка; старт подписки бренду без неё (`FREE`) |
-| POST | `…/:brandId/prolong` | `{ days \| until, reason, dryRun? }` | `{ dryRun, isTrial, accessEndsAt, lastAccessDate }`; `isTrial: false` - подаренные дни (`COMPLIMENTARY`) |
+| POST | `…/:brandId/prolong` | `{ days \| until, reason, dryRun? }` | `{ dryRun, isTrial, accessEndsAt, lastAccessDate }`; `isTrial: false` - подаренные дни (`GIFT`) |
 | POST | `…/:brandId/payments` | `{ planCode, billingPeriod, amount, currency, paidAt, method, reference?, adminNote?, replacePending? }` | карточка; зачесть оплату без заявки |
 | POST | `…/:brandId/payments/preview` | `{ purpose, planCode? (тариф), kind?, dialogs? (ИИ), billingPeriod, paidAt }` | `{ accessUntil, lastAccessDate, periodStart, periodEnd }`, ничего не пишет |
 | POST | `…/:brandId/custom-plan/close` | `{ reason }` | карточка; закрыть заявку на «Сеть» |
@@ -391,9 +403,9 @@ responseValue: {
 
 `prolong`: ровно одно из `days` (целое) и `until`, иначе `400`. С `dryRun: true` ничего не пишет: показать дату до нажатия.
 
-`AdminSubscriptionItem`: `id, brandId, brandName, brandDeleted, owners[] (`{ id, name, email, phone }`), state, isBlocked, plan, billingPeriod, countryCode, timezone, trialEndsAt, paidUntil, accessEndsAt, lastAccessDate, graceEndsAt, daysLeft, suspendedAt, suspendReason, customStaffLimit, customLocationLimit, customCurrency, customMonthlyPrice, customYearlyPrice, limits, usage, overLimit, needsCustomPlan, hasPendingPayment, createdAt`.
+`AdminSubscriptionItem`: `id, brandId, brandName, brandDeleted, owners[] (`{ id, name, email, phone }`), state, isBlocked, plan, billingPeriod, countryCode, timezone, trialEndsAt, paidUntil, accessEndsAt, lastAccessDate, graceEndsAt, daysLeft, suspendedAt, suspendReason, customStaffLimit, customLocationLimit, customCurrency, customMonthlyPrice, customYearlyPrice, limits, usage, overLimit, needsCustomPlan, awaitsManager, createdAt`.
 
-Карточка — то же плюс `pricingCountry, currency, trialUserId, graceExtendedUntil, payments[]` (с `adminNote`, `providerData`) и `events[]` (с `actorId`). У `PERIOD_EXTENDED` (подарок дней через `…/prolong`) причина лежит в `payload.adminNote`: её видит только админ, владельцу она не отдаётся.
+Карточка — то же плюс `pricingCountry, currency, trialUserId, graceExtendedUntil, payments[]` (с `adminNote`) и `events[]` (с `actorId`). У `PERIOD_EXTENDED` (подарок дней через `…/prolong`) причина лежит в `payload.adminNote`: её видит только админ, владельцу она не отдаётся.
 
 Полезные пресеты фильтров: «Заканчиваются в ближайшие 7 дней» (`state=ACTIVE&state=TRIAL&accessEndsBefore=…`), «Просрочены» (`state=PAST_DUE&state=EXPIRED`), «Нужен тариф Сеть» (`needsCustomPlan=true`), «Превышение» (`overLimit=true`).
 
@@ -403,7 +415,7 @@ responseValue: {
 
 | Метод | Путь | Тело / query | Ответ |
 | --- | --- | --- | --- |
-| GET | `/admin/billing/payments` | `status[]`, `provider[]`, `purpose`, `brandId`, `from`, `to` (ISO, `to` не входит; оплаченные - по `paidAt`, остальные - по `createdAt`), `search` (`KL-000123`, `KL123`, `123`, название, юрлицо, УНП), `orderBy`: `createdAt` / `number` / `paidAt` | страница платежей админа (ниже) |
+| GET | `/admin/billing/payments` | `status[]`, `source[]`, `purpose`, `brandId`, `from`, `to` (ISO, `to` не входит; оплаченные - по `paidAt`, остальные - по `createdAt`), `search` (`KL-000123`, `KL123`, `123`, название, юрлицо, УНП), `orderBy`: `createdAt` / `number` / `paidAt` | страница платежей админа (ниже) |
 | GET | `/admin/billing/payments/summary` | `from`, `to` | `{ previousFrom, previousTo, currencies: [{ currency, received: { total, plans, ai, count }, previous: { … }, openAmount, openCount }] }` |
 | GET | `/admin/billing/payments/export` | фильтры списка | файл xlsx |
 | POST | `/admin/billing/payments/:id/details-sent` | — | платёж с `detailsSentAt` |
@@ -411,7 +423,7 @@ responseValue: {
 | POST | `/admin/billing/payments/:id/confirm` | `{ paidAt, method, reference?, adminNote? }` | платёж; кнопка «Оплачено» |
 | POST | `/admin/billing/payments/:id/cancel` | `{ adminNote? }` | платёж; `PENDING` и `EXPIRED` |
 
-Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, externalId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById, providerData`.
+Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById`.
 
 `search` ищет и по номеру платежа, и по бизнесу.
 

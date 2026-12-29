@@ -12,19 +12,25 @@ import { BILLING_MAIL_QUEUE } from '../../constants/billing-mail.constants.js';
 import {
   SubscriptionCustomPlanRequested,
   SubscriptionNoticeDue,
+  SubscriptionPaymentNotApplied,
   SubscriptionPaymentReceived,
   SubscriptionPaymentRequested,
+  SubscriptionPaymentReversed,
 } from '../../events/billing.events.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
+import { ReceivedMoneyService } from '../../payments/online/services/received-money.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { CustomPlanMailService } from '../services/custom-plan-mail.service.js';
+import { OnlineMoneyMailService } from '../services/online-money-mail.service.js';
 import { PaymentMailService } from '../services/payment-mail.service.js';
 import { SubscriptionNoticeMailService } from '../services/subscription-notice-mail.service.js';
 
 type NoticeDue = DomainEventData<typeof SubscriptionNoticeDue>;
 type PaymentRequested = DomainEventData<typeof SubscriptionPaymentRequested>;
 type PaymentReceived = DomainEventData<typeof SubscriptionPaymentReceived>;
+type PaymentNotApplied = DomainEventData<typeof SubscriptionPaymentNotApplied>;
+type PaymentReversed = DomainEventData<typeof SubscriptionPaymentReversed>;
 type CustomPlanRequested = DomainEventData<
   typeof SubscriptionCustomPlanRequested
 >;
@@ -48,6 +54,8 @@ export class BillingMailSubscriber {
     private readonly noticeMail: SubscriptionNoticeMailService,
     private readonly paymentMail: PaymentMailService,
     private readonly customPlanMail: CustomPlanMailService,
+    private readonly money: ReceivedMoneyService,
+    private readonly moneyMail: OnlineMoneyMailService,
   ) {}
 
   /** The trial or the period is ending, access got limited or ended. */
@@ -96,6 +104,26 @@ export class BillingMailSubscriber {
     await this.queue(message, emails, `payment ${payment.id} received`);
   }
 
+  /** Online money bought nothing: the owners know that we are on it, the admin address decides. */
+  @OnDomainEvent(SubscriptionPaymentNotApplied)
+  async onPaymentNotApplied(
+    message: DomainEventMessage<PaymentNotApplied>,
+  ): Promise<void> {
+    const [payment, money] = await this.paymentWithMoney(message.data);
+    const emails = await this.moneyMail.notApplied(payment, money);
+    await this.queue(message, emails, `payment ${payment.id} not applied`);
+  }
+
+  /** A dispute or a refund past us: the admin address. */
+  @OnDomainEvent(SubscriptionPaymentReversed)
+  async onPaymentReversed(
+    message: DomainEventMessage<PaymentReversed>,
+  ): Promise<void> {
+    const [payment, money] = await this.paymentWithMoney(message.data);
+    const emails = await this.moneyMail.reversed(payment, money);
+    await this.queue(message, emails, `payment ${payment.id} reversed`);
+  }
+
   /** The owner asked for «Сеть»: the request to the admin address. */
   @OnDomainEvent(SubscriptionCustomPlanRequested)
   async onCustomPlanRequested(
@@ -112,6 +140,13 @@ export class BillingMailSubscriber {
         )
       : [];
     await this.queue(message, emails, 'custom plan requested');
+  }
+
+  private paymentWithMoney({ paymentId, transactionId }: PaymentReversed) {
+    return Promise.all([
+      this.payments.findById(paymentId),
+      this.money.findById(transactionId),
+    ]);
   }
 
   private async queue(

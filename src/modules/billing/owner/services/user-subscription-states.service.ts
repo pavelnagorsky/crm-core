@@ -6,6 +6,7 @@ import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calcul
 import { SubscriptionState } from '../../enums/subscription-state.enum.js';
 import { SubscriptionStateItem } from '../../interfaces/subscription-state-item.interface.js';
 import { TrialEligibility } from '../../interfaces/trial-eligibility.interface.js';
+import { awaitsManager } from '../../rules/awaits-manager.rules.js';
 import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
@@ -69,7 +70,7 @@ export class UserSubscriptionStatesService {
           state.limits,
           usage.get(brandId)!,
         ),
-      hasPendingPayment: !!state.snapshot.pendingPayment,
+      awaitsManager: awaitsManager(state.snapshot.pendingPayment),
       isOwner: owned.has(brandId),
     }));
   }

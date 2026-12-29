@@ -127,7 +127,12 @@ export class FakeOnlineProvider
     return { genuine: true, operationId, transactionUid, reply: reply(200) };
   }
 
-  pay({ ref }: PageRef, card: 'good' | 'empty'): void {
+  /** `differs`: what the provider took is not what it was asked to take. */
+  pay(
+    { ref }: PageRef,
+    card: 'good' | 'empty',
+    differs: Partial<OnlineTransaction> = {},
+  ): void {
     const page = this.pages.get(ref)!;
     const { command } = page;
     const { uid } = this.record({
@@ -139,6 +144,7 @@ export class FakeOnlineProvider
       currency: command.currency,
       savedCardRef:
         card === 'good' && command.saveCard ? `card-${randomUUID()}` : null,
+      ...differs,
     });
     page.uids.push(uid);
     page.closed = true;
@@ -150,6 +156,10 @@ export class FakeOnlineProvider
 
   goSilent(): void {
     this.silent = true;
+  }
+
+  hearAgain(): void {
+    this.silent = false;
   }
 
   loseNextAnswer(): void {

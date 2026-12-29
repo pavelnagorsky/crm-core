@@ -1,7 +1,6 @@
-import { Logger, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import {
   BillingPlanPricingMode,
-  SubscriptionEventType,
   SubscriptionPaymentMethod,
   PaymentSource,
   SubscriptionPaymentStatus,
@@ -19,6 +18,7 @@ import {
   PRO_PLAN,
   START_PLAN,
 } from '../../testing/payment.fixtures.js';
+import { PaymentCompletionService } from './payment-completion.service.js';
 import { PaymentConfirmationService } from './payment-confirmation.service.js';
 
 describe('PaymentConfirmationService', () => {
@@ -28,8 +28,6 @@ describe('PaymentConfirmationService', () => {
   const input = (overrides = {}) => ({
     paidAt,
     method: SubscriptionPaymentMethod.ERIP,
-    amount: '29',
-    currency: 'byn',
     reference: 'erip-1',
     actor: admin,
     ...overrides,
@@ -41,12 +39,14 @@ describe('PaymentConfirmationService', () => {
   beforeEach(() => {
     m = paymentMocks();
     service = new PaymentConfirmationService(
-      m.db as never,
       m.payments,
       m.subscriptions as never,
-      m.events as never,
-      m.application,
-      {} as never,
+      new PaymentCompletionService(
+        m.application,
+        {} as never,
+        m.events as never,
+        m.publisher as never,
+      ),
     );
     m.db.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
     m.tx.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
@@ -101,7 +101,7 @@ describe('PaymentConfirmationService', () => {
         m.tx,
         undefined,
       );
-      expect(result.applied).toBe(true);
+      expect(result.status).toBe(SubscriptionPaymentStatus.PAID);
       expect(m.subscriptions.invalidate).toHaveBeenCalledWith('brand-1');
     });
 
@@ -115,7 +115,7 @@ describe('PaymentConfirmationService', () => {
       await expect(
         service.confirm('pay-1', input(), now),
       ).resolves.toMatchObject({
-        applied: true,
+        status: SubscriptionPaymentStatus.PAID,
       });
     });
 
@@ -158,42 +158,30 @@ describe('PaymentConfirmationService', () => {
       expect(m.periods.applyPayment).not.toHaveBeenCalled();
     });
 
-    it('a repeated provider confirmation is a no-op', async () => {
-      m.db.subscriptionPayment.findUnique.mockResolvedValue(
-        pendingPayment({ status: SubscriptionPaymentStatus.PAID }),
-      );
-      await expect(
-        service.confirm(
-          'pay-1',
-          input({ actor: BillingActors.provider() }),
-          now,
-        ),
-      ).resolves.toMatchObject({ applied: false });
-      expect(m.db.$transaction).not.toHaveBeenCalled();
-    });
-
     it('a concurrent confirmation does not apply the payment twice', async () => {
       m.tx.subscriptionPayment.findUnique.mockResolvedValue(
         pendingPayment({ status: SubscriptionPaymentStatus.PAID, paidAt }),
       );
-      const result = await service.confirm('pay-1', input(), now);
-      expect(result.applied).toBe(false);
+      await service.confirm('pay-1', input(), now);
       expect(m.periods.project).not.toHaveBeenCalled();
       expect(m.periods.applyPayment).not.toHaveBeenCalled();
       expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
       expect(m.publisher.publish).not.toHaveBeenCalled();
     });
 
-    it('an admin cannot confirm a gift', async () => {
-      m.db.subscriptionPayment.findUnique.mockResolvedValue(
-        pendingPayment({ source: PaymentSource.GIFT }),
-      );
-      await expect(
-        service.confirm('pay-1', input(), now),
-      ).rejects.toMatchObject({
-        errorCode: ErrorCode.SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE.code,
-      });
-    });
+    it.each([PaymentSource.GIFT, PaymentSource.ONLINE])(
+      'an admin cannot confirm %s',
+      async (source) => {
+        m.db.subscriptionPayment.findUnique.mockResolvedValue(
+          pendingPayment({ source }),
+        );
+        await expect(
+          service.confirm('pay-1', input(), now),
+        ).rejects.toMatchObject({
+          errorCode: ErrorCode.SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE.code,
+        });
+      },
+    );
 
     it('an unknown payment is not found', async () => {
       m.db.subscriptionPayment.findUnique.mockResolvedValue(null);
@@ -209,7 +197,7 @@ describe('PaymentConfirmationService', () => {
           input({ paidAt: new Date(now.getTime() + 30_000) }),
           now,
         ),
-      ).resolves.toMatchObject({ applied: true });
+      ).resolves.toMatchObject({ status: SubscriptionPaymentStatus.PAID });
     });
 
     it.each([
@@ -223,34 +211,5 @@ describe('PaymentConfirmationService', () => {
       });
       expect(m.db.$transaction).not.toHaveBeenCalled();
     });
-
-    it.each([
-      ['amount', { amount: '28.99' }],
-      ['currency', { currency: 'RUB' }],
-    ])(
-      'a different %s records PAYMENT_MISMATCH and applies nothing',
-      async (_label, diff) => {
-        const error = vi
-          .spyOn(Logger.prototype, 'error')
-          .mockImplementation(() => undefined);
-
-        const result = await service.confirm('pay-1', input(diff), now);
-
-        expect(result).toMatchObject({
-          applied: false,
-          payment: { status: SubscriptionPaymentStatus.PENDING },
-        });
-        expect(m.events.record).toHaveBeenCalledWith(
-          { id: 'sub-1', brandId: 'brand-1' },
-          SubscriptionEventType.PAYMENT_MISMATCH,
-          admin,
-          expect.objectContaining({ paymentId: 'pay-1' }),
-          m.db,
-        );
-        expect(m.db.$transaction).not.toHaveBeenCalled();
-        expect(error).toHaveBeenCalledTimes(1);
-        error.mockRestore();
-      },
-    );
   });
 });

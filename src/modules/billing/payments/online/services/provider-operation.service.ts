@@ -1,0 +1,160 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import {
+  Prisma,
+  ProviderOperation,
+  ProviderOperationKind,
+  ProviderOperationState,
+  SubscriptionPayment,
+} from '@prisma/client';
+import { DatabaseService } from '../../../../../database/database.service.js';
+import { AppException } from '../../../../../shared/exceptions/app.exception.js';
+import { ErrorCode } from '../../../../../shared/validation/error-codes.enum.js';
+import {
+  AUTHORIZED_HOLD_MS,
+  CHECK_CLAIM_MS,
+  CHECKS_PER_RUN,
+  FIRST_CHECK_MS,
+  PAGE_OPENING_MS,
+  PAGE_REUSE_MARGIN_MS,
+} from '../constants/online-payment-timing.js';
+import { OnlinePaymentProvider } from '../interfaces/online-payment-provider.interface.js';
+import { OpenedPage } from '../interfaces/opened-page.interface.js';
+import { OperationWithPayment } from '../interfaces/operation-with-payment.interface.js';
+
+type Tx = Prisma.TransactionClient;
+
+/** Owns ProviderOperation: what we asked the providers for and what became of it. */
+@Injectable()
+export class ProviderOperationService {
+  constructor(private readonly db: DatabaseService) {}
+
+  /** Written before the provider is called: whatever happens then, we know what to ask about. */
+  async createPage(
+    payment: SubscriptionPayment,
+    provider: Pick<OnlinePaymentProvider, 'code' | 'account' | 'isTest'>,
+    tx: Tx,
+    now: Date,
+  ): Promise<void> {
+    await tx.providerOperation.create({
+      data: {
+        kind: ProviderOperationKind.PAGE,
+        paymentId: payment.id,
+        providerCode: provider.code,
+        providerAccount: provider.account,
+        amount: payment.amount,
+        currency: payment.currency,
+        isTest: provider.isTest,
+        expiresAt: payment.expiresAt!,
+        createdAt: now,
+        nextCheckAt: after(now, FIRST_CHECK_MS),
+      },
+    });
+  }
+
+  find(id: string, tx: Tx = this.db): Promise<OperationWithPayment | null> {
+    return tx.providerOperation.findUnique({
+      where: { id },
+      include: { payment: true },
+    });
+  }
+
+  /** The page of a payment: it has one at most. */
+  pageOf(
+    paymentId: string,
+    tx: Tx = this.db,
+  ): Promise<ProviderOperation | null> {
+    return tx.providerOperation.findFirst({
+      where: { paymentId, kind: ProviderOperationKind.PAGE },
+    });
+  }
+
+  /** False: the payment was closed while the provider was opening the page. */
+  async saveOpened(
+    id: string,
+    { ref, expiresAt, action }: OpenedPage,
+  ): Promise<boolean> {
+    const { count } = await this.db.providerOperation.updateMany({
+      where: { id, state: ProviderOperationState.CREATED },
+      data: {
+        state: ProviderOperationState.OPEN,
+        externalRef: ref,
+        expiresAt,
+        pageAction: action as unknown as Prisma.InputJsonObject,
+      },
+    });
+    return count > 0;
+  }
+
+  /** Nobody has got the address of the page, so nobody can pay on it. */
+  async dropUnopened(paymentId: string, tx: Tx): Promise<void> {
+    await tx.providerOperation.updateMany({
+      where: { paymentId, state: ProviderOperationState.CREATED },
+      data: { state: ProviderOperationState.NOT_STARTED, nextCheckAt: null },
+    });
+  }
+
+  /** The same page may be shown again: nobody is paying on it and there is time left. */
+  async isPageOffered(paymentId: string, tx: Tx, now: Date): Promise<boolean> {
+    const page = await this.pageOf(paymentId, tx);
+    return (
+      page?.state === ProviderOperationState.OPEN &&
+      !page.authorizedAt &&
+      page.expiresAt > after(now, PAGE_REUSE_MARGIN_MS)
+    );
+  }
+
+  /** Nothing takes the place of a payment whose page is being opened or whose money is moving. */
+  async assertLeftAlone(paymentId: string, tx: Tx, now: Date): Promise<void> {
+    const page = await this.pageOf(paymentId, tx);
+    if (!page) return;
+    if (isOpening(page, now))
+      throw new AppException(ErrorCode.PAYMENT_OPENING, HttpStatus.CONFLICT);
+    if (
+      page.state === ProviderOperationState.OPEN &&
+      page.authorizedAt &&
+      after(page.authorizedAt, AUTHORIZED_HOLD_MS) > now
+    )
+      throw new AppException(
+        ErrorCode.PAYMENT_IN_PROGRESS,
+        HttpStatus.CONFLICT,
+      );
+  }
+
+  async update(
+    id: string,
+    data: Pick<
+      Prisma.ProviderOperationUncheckedUpdateInput,
+      'state' | 'nextCheckAt' | 'authorizedAt' | 'declineCode'
+    >,
+    tx: Tx = this.db,
+  ): Promise<void> {
+    await tx.providerOperation.update({ where: { id }, data });
+  }
+
+  /** Operations whose time to ask has come. The next time is moved at once: a broken one does not hold the rest. */
+  async claimDue(now: Date): Promise<string[]> {
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      UPDATE "ProviderOperation" SET "nextCheckAt" = ${after(now, CHECK_CLAIM_MS)}
+      WHERE "id" IN (
+        SELECT "id" FROM "ProviderOperation" WHERE "nextCheckAt" <= ${now}
+        ORDER BY "nextCheckAt" LIMIT ${CHECKS_PER_RUN} FOR UPDATE SKIP LOCKED
+      )
+      RETURNING "id"`;
+    return rows.map(({ id }) => id);
+  }
+}
+
+/** The provider has been asked just now and has not answered. */
+export function isOpening(
+  { state, createdAt }: Pick<ProviderOperation, 'state' | 'createdAt'>,
+  now: Date,
+): boolean {
+  return (
+    state === ProviderOperationState.CREATED &&
+    after(createdAt, PAGE_OPENING_MS) > now
+  );
+}
+
+function after(moment: Date, ms: number): Date {
+  return new Date(moment.getTime() + ms);
+}

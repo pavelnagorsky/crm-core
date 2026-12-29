@@ -14,6 +14,8 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { PAGE_LIFETIME_MS } from '../online/constants/online-payment-timing.js';
+import { ProviderOperationService } from '../online/services/provider-operation.service.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { EventPayload } from '../../compute/event-payload.js';
 import { BillingActors } from '../../constants/billing-actors.js';
@@ -24,7 +26,8 @@ import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { PaymentCancelOptions } from '../../interfaces/payment-cancel-options.interface.js';
 import { PaymentRequestInput } from '../../interfaces/payment-request-input.interface.js';
 import { RequestedPurchase } from '../../interfaces/requested-purchase.type.js';
-import { SubscriptionPrice } from '../../interfaces/subscription-price.interface.js';
+import { AWAITS_MANAGER_WHERE } from '../../rules/awaits-manager.rules.js';
+import { isSamePurchase } from '../../rules/same-purchase.rules.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionPeriodService } from '../../subscriptions/services/subscription-period.service.js';
@@ -32,6 +35,14 @@ import { SubscriptionService } from '../../subscriptions/services/subscription.s
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
 type Tx = Prisma.TransactionClient;
+type RequestedBy = Pick<PaymentRequestInput, 'price' | 'actor' | 'provider'>;
+type UnpaidStatus = keyof typeof UNPAID_EVENTS;
+
+const UNPAID_EVENTS = {
+  [SubscriptionPaymentStatus.CANCELED]: SubscriptionEventType.PAYMENT_CANCELED,
+  [SubscriptionPaymentStatus.FAILED]: SubscriptionEventType.PAYMENT_FAILED,
+  [SubscriptionPaymentStatus.EXPIRED]: SubscriptionEventType.PAYMENT_EXPIRED,
+} as const;
 
 /** Lifecycle of a PENDING request: created, canceled or expired (plan section 4.2). */
 @Injectable()
@@ -44,6 +55,7 @@ export class PaymentRequestService {
     private readonly periods: SubscriptionPeriodService,
     private readonly settings: BillingSettingsService,
     private readonly publisher: DomainEventPublisher,
+    private readonly operations: ProviderOperationService,
   ) {}
 
   /**
@@ -65,8 +77,7 @@ export class PaymentRequestService {
         billingPeriod: input.billingPeriod,
         ownerComment: input.comment,
       },
-      input.price,
-      input.actor,
+      input,
       tx,
       now,
     );
@@ -83,7 +94,7 @@ export class PaymentRequestService {
   /** Request for the AI: another one than of the plan, both may be open. It gives no grace days to anything. */
   createForAi(
     subscription: Subscription,
-    { quote, actor }: AiPaymentRequestInput,
+    { quote, actor, provider }: AiPaymentRequestInput,
     tx: Tx,
     now = new Date(),
   ): Promise<SubscriptionPayment> {
@@ -96,30 +107,56 @@ export class PaymentRequestService {
         addonDialogs: quote.dialogs,
         addonPeriodIds: quote.monthIds,
       },
-      quote.price,
-      actor,
+      { price: quote.price, actor, provider },
       tx,
       now,
       quote.validUntil,
     );
   }
 
-  /** Cancels the open request of this purpose; returns it when there was one. */
+  /** Cancels the open payment of this purpose, unless its money is moving; returns it when there was one. */
   async cancelPending(
     subscription: Pick<Subscription, 'id' | 'brandId'>,
     purpose: SubscriptionPaymentPurpose,
     actor: BillingActor,
     reason: string,
     tx: Tx,
+    now = new Date(),
   ): Promise<SubscriptionPayment | null> {
-    const pending = await tx.subscriptionPayment.findFirst({
-      where: {
-        subscriptionId: subscription.id,
-        purpose,
-        status: SubscriptionPaymentStatus.PENDING,
-      },
+    const pending = await this.findOpen(subscription, purpose, tx);
+    if (!pending) return null;
+    await this.assertLeftAlone(pending, tx, now);
+    return this.closeUnpaid(pending, actor, reason, tx);
+  }
+
+  /** Money has come: an open payment left beside it would be taken a second time. */
+  async closePaidOtherwise(
+    subscription: Pick<Subscription, 'id' | 'brandId'>,
+    purpose: SubscriptionPaymentPurpose,
+    actor: BillingActor,
+    tx: Tx,
+  ): Promise<void> {
+    const pending = await this.findOpen(subscription, purpose, tx);
+    if (pending) await this.closeUnpaid(pending, actor, 'paid_otherwise', tx);
+  }
+
+  /** An online payment has ended without money for the business. One that is not open any more stays as it is. */
+  async closeOnline(
+    { id, brandId }: Pick<SubscriptionPayment, 'id' | 'brandId'>,
+    status: UnpaidStatus,
+    reason: string | null,
+  ): Promise<void> {
+    await this.subscriptions.withLock(brandId, async (_, tx) => {
+      const payment = await this.payments.findById(id, tx);
+      if (payment.status === SubscriptionPaymentStatus.PENDING)
+        await this.closeUnpaid(
+          payment,
+          BillingActors.provider(),
+          reason,
+          tx,
+          status,
+        );
     });
-    return pending && this.closeUnpaid(pending, actor, reason, tx);
   }
 
   /** «Реквизиты отправлены»: the platform waits for the money from now on. A repeat keeps the first date. */
@@ -164,6 +201,7 @@ export class PaymentRequestService {
       : await this.payments.findById(id);
     const byOwner = actor.role === BillingActorRole.OWNER;
     return this.subscriptions.withLock(payment.brandId, async (_, tx) => {
+      await this.assertLeftAlone(payment, tx, new Date());
       const { count } = await tx.subscriptionPayment.updateMany({
         where: {
           id,
@@ -191,6 +229,8 @@ export class PaymentRequestService {
           HttpStatus.CONFLICT,
           { status: current.status },
         );
+      if (payment.source === PaymentSource.ONLINE)
+        await this.operations.dropUnopened(id, tx);
       await this.events.record(
         { id: current.subscriptionId, brandId: current.brandId },
         SubscriptionEventType.PAYMENT_CANCELED,
@@ -221,12 +261,15 @@ export class PaymentRequestService {
       );
   }
 
-  /** PENDING past expiresAt → EXPIRED in one statement. Returns the expired payments. */
+  /**
+   * Requests to a manager past expiresAt → EXPIRED in one statement. Returns the expired payments. An online one ends
+   * when its provider says so.
+   */
   async expireDue(now = new Date()): Promise<SubscriptionPayment[]> {
     const expired = await this.db.$transaction(async (tx) => {
       const rows = await tx.subscriptionPayment.updateManyAndReturn({
         where: {
-          status: SubscriptionPaymentStatus.PENDING,
+          ...AWAITS_MANAGER_WHERE,
           expiresAt: { lt: now },
         },
         data: { status: SubscriptionPaymentStatus.EXPIRED },
@@ -246,58 +289,97 @@ export class PaymentRequestService {
     return expired;
   }
 
-  private async closeUnpaid(
-    { id, subscriptionId, brandId }: SubscriptionPayment,
+  /** The caller holds the lock and knows that the payment is open. */
+  async closeUnpaid(
+    { id, subscriptionId, brandId, source }: SubscriptionPayment,
     actor: BillingActor,
-    reason: string,
+    reason: string | null,
     tx: Tx,
+    status: UnpaidStatus = SubscriptionPaymentStatus.CANCELED,
   ): Promise<SubscriptionPayment> {
-    const canceled = await tx.subscriptionPayment.update({
+    const closed = await tx.subscriptionPayment.update({
       where: { id },
-      data: {
-        status: SubscriptionPaymentStatus.CANCELED,
-        failureReason: reason,
-      },
+      data: { status, failureReason: reason },
     });
+    if (source === PaymentSource.ONLINE)
+      await this.operations.dropUnopened(id, tx);
     await this.events.record(
       { id: subscriptionId, brandId },
-      SubscriptionEventType.PAYMENT_CANCELED,
+      UNPAID_EVENTS[status],
       actor,
-      { ...EventPayload.payment(canceled), reason },
+      { ...EventPayload.payment(closed), reason: reason ?? undefined },
       tx,
     );
-    return canceled;
+    return closed;
   }
 
-  /** A new PENDING request instead of the open one of the same purpose. */
+  private findOpen(
+    { id }: Pick<Subscription, 'id'>,
+    purpose: SubscriptionPaymentPurpose,
+    tx: Tx,
+  ): Promise<SubscriptionPayment | null> {
+    return tx.subscriptionPayment.findFirst({
+      where: {
+        subscriptionId: id,
+        purpose,
+        status: SubscriptionPaymentStatus.PENDING,
+      },
+    });
+  }
+
+  private async assertLeftAlone(
+    { id, source }: SubscriptionPayment,
+    tx: Tx,
+    now: Date,
+  ): Promise<void> {
+    if (source === PaymentSource.ONLINE)
+      await this.operations.assertLeftAlone(id, tx, now);
+  }
+
+  /** A new open payment instead of the one of the same purpose. The same one online is offered again as it is. */
   private async open(
     subscription: Subscription,
     what: RequestedPurchase,
-    price: SubscriptionPrice,
-    actor: BillingActor,
+    { price, actor, provider }: RequestedBy,
     tx: Tx,
     now: Date,
     validUntil: Date | null = null,
   ): Promise<SubscriptionPayment> {
-    const settings = await this.settings.read(tx);
-    const dueAt = TimeUtils.addDaysInTz(
-      now,
-      settings.paymentRequestTtlDays,
-      subscription.timezone,
-    );
-    await this.cancelPending(subscription, what.purpose, actor, 'replaced', tx);
+    const wanted = {
+      ...what,
+      countryCode: price.countryCode,
+      currency: price.currency,
+      amount: MoneyUtils.quantize(price.amount),
+      source: provider ? PaymentSource.ONLINE : PaymentSource.MANUAL,
+      providerCode: provider?.code ?? null,
+      providerAccount: provider?.account ?? null,
+      createdById: actor.id,
+      createdByRole: actor.role,
+    };
+    const pending = await this.findOpen(subscription, what.purpose, tx);
+    if (pending) {
+      await this.assertLeftAlone(pending, tx, now);
+      if (
+        provider &&
+        isSamePurchase(pending, wanted) &&
+        (await this.operations.isPageOffered(pending.id, tx, now))
+      )
+        return pending;
+      await this.closeUnpaid(pending, actor, 'replaced', tx);
+    }
+    const dueAt = provider
+      ? new Date(now.getTime() + PAGE_LIFETIME_MS)
+      : TimeUtils.addDaysInTz(
+          now,
+          (await this.settings.read(tx)).paymentRequestTtlDays,
+          subscription.timezone,
+        );
     const payment = await tx.subscriptionPayment.create({
       data: {
-        ...what,
+        ...wanted,
         subscriptionId: subscription.id,
         brandId: subscription.brandId,
-        countryCode: price.countryCode,
-        currency: price.currency,
-        amount: MoneyUtils.quantize(price.amount),
-        source: PaymentSource.MANUAL,
         expiresAt: validUntil && validUntil < dueAt ? validUntil : dueAt,
-        createdById: actor.id,
-        createdByRole: actor.role,
       },
     });
     await this.events.record(
@@ -307,16 +389,21 @@ export class PaymentRequestService {
       EventPayload.payment(payment),
       tx,
     );
-    await this.publisher.publish(tx, SubscriptionPaymentRequested, {
-      brandId: subscription.brandId,
-      actor: BillingActors.audit(actor),
-      subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
-      data: {
-        subscriptionId: subscription.id,
-        paymentId: payment.id,
-        purpose: what.purpose,
-      },
-    });
+    if (provider) await this.operations.createPage(payment, provider, tx, now);
+    else await this.tellManager(payment, actor, tx);
     return payment;
+  }
+
+  private async tellManager(
+    { id, subscriptionId, brandId, purpose }: SubscriptionPayment,
+    actor: BillingActor,
+    tx: Tx,
+  ): Promise<void> {
+    await this.publisher.publish(tx, SubscriptionPaymentRequested, {
+      brandId,
+      actor: BillingActors.audit(actor),
+      subject: { type: SUBSCRIPTION_SUBJECT, id: subscriptionId },
+      data: { subscriptionId, paymentId: id, purpose },
+    });
   }
 }

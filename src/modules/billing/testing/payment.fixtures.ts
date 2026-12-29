@@ -272,5 +272,6 @@ export function createPaymentRequestService(
     m.settings as never,
 
     m.publisher as never,
+    {} as never,
   );
 }

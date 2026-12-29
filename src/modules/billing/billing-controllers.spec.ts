@@ -93,6 +93,7 @@ describe('Billing controllers', () => {
           'requestCustomPlan',
           'payments',
           'findPayment',
+          'checkPayment',
           'cancelPayment',
           'planChangeQuote',
           'changePlan',
@@ -100,7 +101,9 @@ describe('Billing controllers', () => {
         ].sort(),
       );
       for (const [name, handler] of handlers) {
+        // «Чем кончилась оплата» changes nothing the owner could decide.
         const read =
+          name === 'checkPayment' ||
           Reflect.getMetadata(METHOD_METADATA, handler) === RequestMethod.GET;
         expect({
           name,

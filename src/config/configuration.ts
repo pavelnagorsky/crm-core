@@ -58,6 +58,10 @@ export default () => {
     frontend: {
       domain: process.env['DOMAIN'],
     },
+    // Where other services call us. Needed only while online payments are on, checked at startup then.
+    api: {
+      publicUrl: process.env['API_PUBLIC_URL']?.trim() || undefined,
+    },
     // AI agents over MCP: the public address of the MCP host and the secret of its access tokens (not the cabinet's).
     mcp: {
       publicUrl: process.env['MCP_PUBLIC_URL'],

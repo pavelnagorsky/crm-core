@@ -57,6 +57,9 @@ export class PaymentQuoteResponseDto {
   })
   allowed: boolean;
 
+  @ApiProperty({ description: 'way: ONLINE will be accepted' })
+  canPayOnline: boolean;
+
   static fromEntity(quote: PaymentQuote): PaymentQuoteResponseDto {
     return Object.assign(new PaymentQuoteResponseDto(), {
       plan: BillingPlanSummaryDto.fromEntity(quote.plan),
@@ -71,6 +74,7 @@ export class PaymentQuoteResponseDto {
       usage: BillingUsageDto.fromEntity(quote.usage),
       fits: quote.fits,
       allowed: quote.allowed,
+      canPayOnline: quote.canPayOnline,
     });
   }
 }

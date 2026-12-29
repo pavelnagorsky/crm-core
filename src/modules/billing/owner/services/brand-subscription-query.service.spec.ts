@@ -15,6 +15,7 @@ function setup() {
     h.plans as never,
     h.usage,
     h.nextActions,
+    h.checks,
   );
   return { ...h, service, payments };
 }

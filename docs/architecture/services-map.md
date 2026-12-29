@@ -125,7 +125,10 @@ bookings. План: [companies-groups-tech](../companies-groups-tech.md), кон
 | SubscriptionStartService / SubscriptionPeriodService / SubscriptionPlanService / SubscriptionTermsService | Операции над подпиской: старт и бэкфилл, продление периода, смена тарифа, триал, страна, приостановка. |
 | SubscriptionPaymentService / PaymentRequestService / PaymentConfirmationService / ManualPaymentService | Чтение платежей; создание и отмена заявок; подтверждение и применение оплаты; ручные оплаты и бесплатные продления админа. |
 | SubscriptionAccessService | Вычисляемое состояние подписки, действующие лимиты и каталог цен с кэшем. |
-| PaymentProviderRegistry | Платёжные провайдеры (`OFFLINE`, `COMPLIMENTARY`; позже bePaid) за единым интерфейсом `PaymentProvider`. |
+| PaymentCompletionService | Единственный путь сделать платёж `PAID` и выдать купленное: тариф, ИИ или нашу услугу. |
+| OnlineProviders / PaymentPageService / SettlementService | Платёжные сервисы за общим интерфейсом `OnlinePaymentProvider` (`payments/online`): открыть страницу оплаты, узнать исход у самого сервиса. Названия сервисов - только в `payments/providers/<code>` и `online-providers.module.ts`. |
+| ProviderOperationService / ReceivedMoneyService / MoneyAcceptanceService | Операции у платёжных сервисов; пришедшие деньги, которые сначала записаны, потом засчитаны; правила, когда деньги нельзя засчитать. |
+| ProviderWebhookService / PreAuthorizationService / OnlinePaymentCheckService | Уведомления сервисов, ответ на «можно ли списать», проверка оплаты по требованию. Сверка без уведомлений - `PaymentReconcileCron`. |
 | BillingUsageService | Подсчёт сотрудников и филиалов через StaffSeatsService и LocationService. |
 | BrandSubscriptionQueryService / BrandPaymentRequestService / BrandPlanChangeService / UserSubscriptionStatesService | Раздел «Подписка» владельца: экран и история, заявки на оплату, смена тарифа, состояния брендов пользователя (BillingOwnerModule). |
 | AdminSubscriptionsQueryService / AdminSubscriptionLifecycleService / AdminSubscriptionBillingService / AdminSubscriptionPaymentsService / AdminBillingPlansService | Админка платформы: поиск и карточка подписки, жизненный цикл, тариф и оплаты, платежи, тарифы (BillingAdminModule). |

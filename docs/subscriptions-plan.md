@@ -1,6 +1,8 @@
 # Тарифы и подписки: план
 
-Статус: фазы 1–4 реализованы 2026-11-15 (миграции `20261115120000_billing_plans`, `20261115130000_billing_subscriptions`, `20261115140000_billing_offline_payments`). Фазы 5–6 (bePaid, автопродление) не начаты; контракт под них проверен фейковым `REDIRECT`-провайдером в тестах. Интеграция для фронтенда: [frontend-billing.md](./frontend-billing.md).
+Статус: фазы 1–4 реализованы 2026-11-15 (миграции `20261115120000_billing_plans`, `20261115130000_billing_subscriptions`, `20261115140000_billing_offline_payments`). Фазы 5–6 (bePaid, автопродление) идут по отдельному плану. Интеграция для фронтенда: [frontend-billing.md](./frontend-billing.md).
+
+**Оплата переделана 2026-12-29.** Всё об онлайн-оплатах, возвратах и автопродлении - в [online-payments-tech-plan.md](./online-payments-tech-plan.md). Он заменяет здесь слой `PaymentProvider` с `PaymentProviderRegistry` (10.2), раздел 11 и поля `provider`, `externalId`, `providerData`: теперь у платежа `source` (`ONLINE`, `MANUAL`, `GIFT`), `OFFLINE` стал `MANUAL`, `COMPLIMENTARY` - `GIFT`, `hasPendingPayment` - `awaitsManager`.
 
 **Отступления от плана при реализации:**
 

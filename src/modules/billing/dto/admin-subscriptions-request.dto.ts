@@ -65,12 +65,12 @@ export class AdminSubscriptionsRequestDto extends PaginationRequestDto<AdminSubs
 
   @ApiPropertyOptional({
     type: Boolean,
-    description: 'An open request to pay for the plan or for the AI',
+    description: 'The business asked for an invoice for the plan or for the AI',
   })
   @IsOptional()
   @ParseBoolean()
   @IsBoolean()
-  hasPendingPayment?: boolean;
+  awaitsManager?: boolean;
 
   @ApiPropertyOptional({
     type: Boolean,

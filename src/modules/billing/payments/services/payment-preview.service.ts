@@ -66,7 +66,7 @@ export class PaymentPreviewService {
     now = new Date(),
   ): Promise<PaymentPreview> {
     const payment = await this.payments.findWithPlan(id);
-    this.confirmation.assertAdminConfirmable(payment);
+    this.confirmation.assertConfirmable(payment);
     const subscription = await this.subscriptions.findByBrandOrThrow(
       payment.brandId,
     );

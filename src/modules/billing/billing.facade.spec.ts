@@ -355,13 +355,17 @@ describe('BillingFacade.closedReason', () => {
     paidUntil: new Date('2026-06-01T00:00:00Z'),
     accessEndsAt: new Date('2026-06-01T00:00:00Z'),
   });
-  const payment = { id: 'payment-1' };
+  const payment = { id: 'payment-1', status: 'PENDING', source: 'MANUAL' };
 
   it('tells an unpaid business from one whose payment waits for a confirmation', async () => {
     await expect(reason(expired)).resolves.toBe(BrandClosedReason.UNPAID);
     await expect(reason(expired, payment)).resolves.toBe(
       BrandClosedReason.PAYMENT_PENDING,
     );
+    // An open page is paid or left by the business itself.
+    await expect(
+      reason(expired, { ...payment, source: 'ONLINE' }),
+    ).resolves.toBe(BrandClosedReason.UNPAID);
   });
 
   it('names support for a suspended business even with a waiting payment', async () => {

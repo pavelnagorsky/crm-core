@@ -2,9 +2,12 @@ import { BillingSettings } from '@prisma/client';
 import { vi } from 'vitest';
 import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.interface.js';
 import { PaymentNextActionService } from '../mail/services/payment-next-action.service.js';
+import { BrandPaymentStartService } from '../owner/services/brand-payment-start.service.js';
+import { OnlineProviders } from '../payments/online/services/online-providers.service.js';
 import { SubscriptionAccessService } from '../subscriptions/services/subscription-access.service.js';
 import { SubscriptionService } from '../subscriptions/services/subscription.service.js';
 import { BillingUsageService } from '../usage/services/billing-usage.service.js';
+import { nothingOnline } from './online.stubs.js';
 import {
   billingSettings,
   PLANS,
@@ -59,7 +62,14 @@ export function ownerBillingHarness(
   );
   vi.spyOn(subscriptions, 'invalidate').mockResolvedValue(undefined);
 
-  const nextActions = new PaymentNextActionService();
+  const nextActions = new PaymentNextActionService({} as never);
+  const starts = new BrandPaymentStartService(
+    new OnlineProviders([]),
+    {} as never,
+    {} as never,
+    {} as never,
+    nextActions,
+  );
 
   return {
     settings,
@@ -70,5 +80,7 @@ export function ownerBillingHarness(
     db,
     subscriptions,
     nextActions,
+    starts,
+    checks: nothingOnline(),
   };
 }

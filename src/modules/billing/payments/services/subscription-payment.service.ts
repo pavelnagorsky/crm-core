@@ -20,6 +20,7 @@ import { PaymentWithPlan } from '../../interfaces/payment-with-plan.interface.js
 import { ReceivedMonthTotal } from '../../interfaces/received-month-total.interface.js';
 import { ReceivedScope } from '../../interfaces/received-scope.interface.js';
 import { ReceivedTotal } from '../../interfaces/received-total.interface.js';
+import { AWAITS_MANAGER_WHERE } from '../../rules/awaits-manager.rules.js';
 import {
   paymentOrder,
   paymentWhere,
@@ -82,12 +83,12 @@ export class SubscriptionPaymentService {
     });
   }
 
-  /** Open requests for the plan and for the AI, the oldest first. */
+  /** Requests a manager has to act on, for the plan and for the AI, the oldest first. */
   async findPending(brandIds: string[]): Promise<OpenPayment[]> {
     const rows = await this.db.subscriptionPayment.findMany({
       where: {
         brandId: { in: brandIds },
-        status: SubscriptionPaymentStatus.PENDING,
+        ...AWAITS_MANAGER_WHERE,
       },
       orderBy: OLDEST_FIRST,
     });
@@ -95,13 +96,13 @@ export class SubscriptionPaymentService {
   }
 
   /**
-   * Every open request and every expired one that is still the last word for its purpose: no newer request and no money
+   * Every open request to a manager and every expired one that is still the last word for its purpose: no newer request and no money
    * after it. The oldest first.
    */
   async findUnsettled(): Promise<OpenPayment[]> {
     const ids = await this.db.$queryRaw<{ id: string }[]>`
       SELECT p."id" FROM "SubscriptionPayment" p
-      WHERE p."status" = 'PENDING' OR (
+      WHERE p."source" = 'MANUAL' AND (p."status" = 'PENDING' OR (
         p."status" = 'EXPIRED' AND NOT EXISTS (
           SELECT 1 FROM "SubscriptionPayment" later
           WHERE later."subscriptionId" = p."subscriptionId"
@@ -110,7 +111,7 @@ export class SubscriptionPaymentService {
             AND later."source" <> 'GIFT'
             AND (later."createdAt" > p."createdAt" OR later."confirmedAt" > p."createdAt")
         )
-      )`;
+      ))`;
     if (!ids.length) return [];
     const rows = await this.db.subscriptionPayment.findMany({
       where: { id: { in: ids.map(({ id }) => id) } },
@@ -209,7 +210,7 @@ export class SubscriptionPaymentService {
   async pendingTotals(): Promise<OpenPaymentsTotal[]> {
     const rows = await this.db.subscriptionPayment.groupBy({
       by: ['currency'],
-      where: { status: SubscriptionPaymentStatus.PENDING },
+      where: AWAITS_MANAGER_WHERE,
       _sum: { amount: true },
       _count: { _all: true },
       orderBy: { currency: 'asc' },

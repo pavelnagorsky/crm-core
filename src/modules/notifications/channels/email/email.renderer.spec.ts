@@ -833,6 +833,34 @@ describe('EmailRenderer', () => {
       expect(email.html).not.toContain('>Сумма</td>');
     });
 
+    it('tells the admin why online money bought nothing, the owner only that we are on it', () => {
+      const data = {
+        ...billing,
+        paymentNumber: 'KL-000123',
+        amount: '39.00 BYN',
+      };
+      const admin = renderer.render(EmailTemplate.ADMIN_ONLINE_MONEY, {
+        ...data,
+        notAppliedReason: 'SECOND_PAYMENT',
+      });
+      expect(admin.subject).toBe(
+        'Деньги не засчитаны, KL-000123: Салон <Лето>',
+      );
+      expect(admin.html).toContain('Этот платёж уже оплачен');
+      const dispute = renderer.render(EmailTemplate.ADMIN_ONLINE_MONEY, {
+        ...data,
+        variant: 'DISPUTED',
+      });
+      expect(dispute.html).toContain('Клиент оспорил оплату в банке');
+      expect(dispute.html).not.toContain('Причина');
+      const owner = renderer.render(
+        EmailTemplate.SUBSCRIPTION_MONEY_HELD,
+        data,
+      );
+      expect(owner.html).toContain('Платить ещё раз не нужно');
+      expect(owner.html).toContain('39.00 BYN');
+    });
+
     it('names the new last day in the subject of a received payment', () => {
       const email = renderer.render(
         EmailTemplate.SUBSCRIPTION_PAYMENT_RECEIVED,

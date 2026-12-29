@@ -1,5 +1,6 @@
 import { AiFeature, BillingPeriod } from '@prisma/client';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { PaymentWay } from '../../enums/payment-way.enum.js';
 import { AiAddonTerms } from '../../interfaces/ai-addon-terms.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { AI_PACKS, aiAddon, aiTerms } from '../../testing/ai-addon.fixtures.js';
@@ -31,7 +32,8 @@ function setup(
     { findAll: async () => AI_PACKS } as never,
     requests as never,
     {} as never,
-    h.nextActions,
+    h.starts,
+    h.checks,
   );
   return { service, addons, requests };
 }
@@ -43,6 +45,7 @@ describe('BrandAiPurchaseService', () => {
     dialogs: 150,
     billingPeriod: BillingPeriod.MONTH,
     expectedAmount: '29.00',
+    way: PaymentWay.MANUAL,
   };
 
   it('asks for the sum counted under the lock', async () => {

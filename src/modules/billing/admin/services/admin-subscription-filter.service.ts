@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, SubscriptionPaymentStatus } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AccessService } from '../../../access/services/access.service.js';
 import { BrandDirectoryService } from '../../../brand/directory/services/brand-directory.service.js';
 import { LocationDirectoryService } from '../../../location/directory/services/location-directory.service.js';
 import { UserDirectoryService } from '../../../user/directory/services/user-directory.service.js';
 import { AdminSubscriptionsRequestDto } from '../../dto/admin-subscriptions-request.dto.js';
+import { AWAITS_MANAGER_WHERE } from '../../rules/awaits-manager.rules.js';
 
 /** Turns the admin list filters into the SQL part of the subscription search. */
 @Injectable()
@@ -32,10 +33,11 @@ export class AdminSubscriptionFilter {
           gte: dto.accessEndsAfter ? new Date(dto.accessEndsAfter) : undefined,
         },
       });
-    if (dto.hasPendingPayment !== undefined) {
-      const pending = { status: SubscriptionPaymentStatus.PENDING };
+    if (dto.awaitsManager !== undefined) {
       and.push({
-        payments: dto.hasPendingPayment ? { some: pending } : { none: pending },
+        payments: dto.awaitsManager
+          ? { some: AWAITS_MANAGER_WHERE }
+          : { none: AWAITS_MANAGER_WHERE },
       });
     }
     if (dto.customPlanRequested !== undefined)

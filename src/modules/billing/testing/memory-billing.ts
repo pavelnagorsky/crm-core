@@ -5,6 +5,7 @@ import { BillingActors } from '../constants/billing-actors.js';
 import { AiPaymentApplicationService } from '../payments/services/ai-payment-application.service.js';
 import { ManualPaymentService } from '../payments/services/manual-payment.service.js';
 import { PaymentApplicationService } from '../payments/services/payment-application.service.js';
+import { PaymentCompletionService } from '../payments/services/payment-completion.service.js';
 import { PaymentConfirmationService } from '../payments/services/payment-confirmation.service.js';
 import { PaymentPreviewService } from '../payments/services/payment-preview.service.js';
 import { PaymentRequestService } from '../payments/services/payment-request.service.js';
@@ -17,6 +18,7 @@ import { SubscriptionPlanService } from '../subscriptions/services/subscription-
 import { SubscriptionTermsService } from '../subscriptions/services/subscription-terms.service.js';
 import { SubscriptionService } from '../subscriptions/services/subscription.service.js';
 import { memoryBillingDb } from './memory-billing-db.js';
+import { nothingOnline } from './online.stubs.js';
 import { billingSettings } from './owner-billing.fixtures.js';
 import { PRO, START, withoutPrices } from './subscription.fixtures.js';
 
@@ -48,8 +50,8 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     events,
     periods,
     settings,
-
     publisher as never,
+    {} as never,
   );
   const application = new PaymentApplicationService(
     periods,
@@ -63,13 +65,14 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     publisher as never,
   );
   const confirmation = new PaymentConfirmationService(
-    db,
     payments,
     subscriptions,
-    events,
-    application,
-
-    aiApplication,
+    new PaymentCompletionService(
+      application,
+      aiApplication,
+      events,
+      publisher as never,
+    ),
   );
   const request = () =>
     subscriptions.withLock(subscription.brandId, (locked, tx) =>
@@ -85,6 +88,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
           },
           comment: null,
           actor: BillingActors.owner('owner-1'),
+          provider: null,
         },
         tx,
         clock.now,
@@ -109,6 +113,8 @@ export function memoryBilling(subscription: Subscription, now: Date) {
       plans,
       aiApplication,
       payments,
+      nothingOnline(),
+      {} as never,
     ),
     previews: new PaymentPreviewService(
       store.db as never,

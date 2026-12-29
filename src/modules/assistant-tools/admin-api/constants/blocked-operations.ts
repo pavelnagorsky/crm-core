@@ -160,6 +160,11 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
   },
   {
     method: 'POST',
+    template: '/brands/{brandId}/subscription/payments/{id}/check',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
     template: '/brands/{brandId}/subscription/payments/{id}/cancel',
     reason: MONEY,
   },

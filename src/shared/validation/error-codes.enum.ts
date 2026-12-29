@@ -1178,10 +1178,6 @@ export const ErrorCode = {
     code: 'BILLING_PRICE_CURRENCY_MISMATCH',
     message: 'Currency does not match the currency of the country',
   },
-  BILLING_PROVIDER_NOT_AVAILABLE: {
-    code: 'BILLING_PROVIDER_NOT_AVAILABLE',
-    message: 'Payment provider is not available',
-  },
   SUBSCRIPTION_NOT_STARTED: {
     code: 'SUBSCRIPTION_NOT_STARTED',
     message: 'The brand has no subscription yet',
@@ -1201,6 +1197,34 @@ export const ErrorCode = {
   SUBSCRIPTION_PAYMENT_PENDING: {
     code: 'SUBSCRIPTION_PAYMENT_PENDING',
     message: 'The business has a request to pay for the same',
+  },
+  PAYMENT_QUOTE_CHANGED: {
+    code: 'PAYMENT_QUOTE_CHANGED',
+    message: 'The amount has changed since it was shown',
+  },
+  ONLINE_PAYMENT_NOT_AVAILABLE: {
+    code: 'ONLINE_PAYMENT_NOT_AVAILABLE',
+    message: 'This cannot be paid online',
+  },
+  PAYMENT_PAGE_FAILED: {
+    code: 'PAYMENT_PAGE_FAILED',
+    message: 'The payment page did not open',
+  },
+  PAYMENT_OPENING: {
+    code: 'PAYMENT_OPENING',
+    message: 'The payment page is being opened',
+  },
+  PAYMENT_IN_PROGRESS: {
+    code: 'PAYMENT_IN_PROGRESS',
+    message: 'The money is moving, wait for the result',
+  },
+  PAYMENT_JUST_PAID: {
+    code: 'PAYMENT_JUST_PAID',
+    message: 'The open payment has turned out to be paid',
+  },
+  PAYMENT_STATUS_UNKNOWN: {
+    code: 'PAYMENT_STATUS_UNKNOWN',
+    message: 'The payment service does not answer about the open payment',
   },
   SUBSCRIPTION_PAYMENT_DATE_INVALID: {
     code: 'SUBSCRIPTION_PAYMENT_DATE_INVALID',

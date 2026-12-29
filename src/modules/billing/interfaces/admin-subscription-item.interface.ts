@@ -17,5 +17,5 @@ export interface AdminSubscriptionItem {
   usage: BillingUsage;
   overLimit: boolean;
   needsCustomPlan: boolean;
-  hasPendingPayment: boolean;
+  awaitsManager: boolean;
 }

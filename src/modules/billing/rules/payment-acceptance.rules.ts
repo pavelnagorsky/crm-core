@@ -51,23 +51,31 @@ export function assertPlanAgreed(
     throw planNotAvailable();
 }
 
+type RequestedPlan = Pick<SubscriptionPayment, 'purpose' | 'planId'> & {
+  plan: Pick<BillingPlan, 'pricingMode'> | null;
+};
+
 /**
  * The terms of «Сеть» are agreed by hand: an old request must neither erase them nor bring the plan back without them.
  */
+export function isRequestPlanAgreed(
+  request: RequestedPlan,
+  subscription: Pick<SubscriptionWithPlan, 'planId' | 'plan'>,
+): boolean {
+  return (
+    request.purpose !== SubscriptionPaymentPurpose.PLAN ||
+    request.planId === subscription.planId ||
+    [request.plan, subscription.plan].every(
+      (plan) => plan?.pricingMode !== BillingPlanPricingMode.CUSTOM,
+    )
+  );
+}
+
 export function assertRequestPlanAgreed(
-  request: Pick<SubscriptionPayment, 'purpose' | 'planId'> & {
-    plan: Pick<BillingPlan, 'pricingMode'> | null;
-  },
+  request: RequestedPlan,
   subscription: Pick<SubscriptionWithPlan, 'planId' | 'plan'>,
 ): void {
-  if (
-    request.purpose === SubscriptionPaymentPurpose.PLAN &&
-    request.planId !== subscription.planId &&
-    [request.plan, subscription.plan].some(
-      (plan) => plan?.pricingMode === BillingPlanPricingMode.CUSTOM,
-    )
-  )
-    throw planNotAvailable();
+  if (!isRequestPlanAgreed(request, subscription)) throw planNotAvailable();
 }
 
 export function notConfirmable({
@@ -90,6 +98,8 @@ export function paymentPending(payment: SubscriptionPayment): AppException {
       paymentId: payment.id,
       displayNumber: PaymentReference.format(payment.number),
       status: payment.status,
+      source: payment.source,
+      expiresAt: payment.expiresAt,
       amount: MoneyUtils.format(payment.amount),
       currency: payment.currency,
     },

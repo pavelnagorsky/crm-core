@@ -108,9 +108,9 @@ export class AdminSubscriptionItemDto {
   needsCustomPlan: boolean;
 
   @ApiProperty({
-    description: 'An open request to pay for the plan or for the AI',
+    description: 'The business asked for an invoice for the plan or for the AI',
   })
-  hasPendingPayment: boolean;
+  awaitsManager: boolean;
 
   @ApiProperty({
     type: String,
@@ -166,7 +166,7 @@ export class AdminSubscriptionItemDto {
       usage: BillingUsageDto.fromEntity(item.usage),
       overLimit: item.overLimit,
       needsCustomPlan: item.needsCustomPlan,
-      hasPendingPayment: item.hasPendingPayment,
+      awaitsManager: item.awaitsManager,
       customPlanRequestedAt: s.customPlanRequestedAt ?? null,
       createdAt: s.createdAt,
     });

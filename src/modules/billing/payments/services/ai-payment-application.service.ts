@@ -119,12 +119,10 @@ export class AiPaymentApplicationService {
           paymentId: payment.id,
         })),
       });
-    // Money has come: an open request left beside it would be taken a second time.
-    await this.requests.cancelPending(
+    await this.requests.closePaidOtherwise(
       subscription,
       AI_FEATURES[FEATURE].purpose,
       actor,
-      'paid_otherwise',
       tx,
     );
     await this.events.record(

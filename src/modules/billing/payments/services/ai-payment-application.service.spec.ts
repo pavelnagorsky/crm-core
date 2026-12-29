@@ -17,7 +17,7 @@ const admin = BillingActors.admin('admin-1');
 function setup(months: AiAddonMonth[] = []) {
   const terms = aiTerms({ months });
   const tx = { aiAddonPeriod: { createMany: vi.fn(), updateMany: vi.fn() } };
-  const requests = { cancelPending: vi.fn() };
+  const requests = { closePaidOtherwise: vi.fn() };
   const publish = vi.fn();
   const persist = vi.fn(async (period: object) =>
     pendingPayment({
@@ -67,7 +67,7 @@ describe('AiPaymentApplicationService', () => {
       dialogs: 500,
       paymentId: 'pay-1',
     });
-    expect(requests.cancelPending.mock.calls[0][1]).toBe(
+    expect(requests.closePaidOtherwise.mock.calls[0][1]).toBe(
       SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
     );
     expect(publish.mock.calls[0][2].data.purpose).toBe(

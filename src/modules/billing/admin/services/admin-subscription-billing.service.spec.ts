@@ -16,6 +16,7 @@ import {
 import { AdminSubscriptionBillingService } from './admin-subscription-billing.service.js';
 
 const TX = { tx: true };
+import { nothingOnline } from '../../testing/online.stubs.js';
 
 /**
  * The real SubscriptionService.withLock over a fake transaction, so the lock and the
@@ -52,6 +53,7 @@ function setup() {
     {} as never,
     plans as never,
     query as never,
+    nothingOnline(),
   );
   return {
     service,
