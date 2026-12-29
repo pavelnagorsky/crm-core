@@ -54,6 +54,14 @@ function setup(client: object | null, claim = Claim.BOOKING) {
       ],
     } as never,
     { client: () => 'https://klendo.by/client' } as never,
+    {
+      findWithoutClient: async () => ({
+        id: 'draft',
+        locationId: 'loc-1',
+        day: '2026-12-05',
+        time: '16:00',
+      }),
+    } as never,
   );
   return { builder, canRead };
 }
@@ -73,6 +81,7 @@ describe('OpenedClientCardBuilder', () => {
       kind: 'client',
       data: {
         id: 'card-1',
+        brand: card.brandId,
         client: 'c1',
         name: 'Анна Ковалёва',
         phone,
@@ -83,6 +92,8 @@ describe('OpenedClientCardBuilder', () => {
         ],
         note: 'Аллергия на акрил',
         booking: 'b1',
+        canBook: true,
+        draft: { id: 'draft', day: '2026-12-05', time: '16:00' },
         // Without client:read the page of the cabinet does not open.
         url: null,
       },

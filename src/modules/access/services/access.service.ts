@@ -514,6 +514,7 @@ function accessFlags(
         ? 'OWN'
         : null,
     manageBookings: any(Write(Claim.BOOKING)),
+    manageBlocks: any(Write(Claim.CALENDAR_BLOCKS)),
     manageSettings: any(Write(Claim.LOCATION_SETTINGS)),
     inventory: any(Read(Claim.INVENTORY)),
     loyalty: shared ? hasGrant(shared, Read(Claim.LOYALTY)) : false,

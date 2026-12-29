@@ -73,7 +73,7 @@ describe('GetContextTool', () => {
       'записи и календарь, только свои (get_day, list_bookings, find_free_slots)',
     );
     expect(result.text).toContain(
-      'Можно менять: создать, перенести, подтвердить и отменить запись, только свои (create_booking, move_booking, confirm_booking, cancel_booking).',
+      'Можно менять: создать, перенести, подтвердить и отменить запись, только свои (create_booking, move_booking, confirm_booking, cancel_booking); закрыть и открыть время сотрудника, только свои (block_time, unblock_time).',
     );
   });
 

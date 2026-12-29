@@ -55,7 +55,10 @@ function access(brands: string[]): UserAccess {
         'L:l-2': {},
       }),
       ...(works && {
-        'L:l-3': { [Claim.BOOKING_OWN]: READ, [Claim.CALENDAR_BLOCKS]: WRITE },
+        'L:l-3': {
+          [Claim.BOOKING_OWN]: READ,
+          [Claim.CALENDAR_BLOCKS_OWN]: WRITE,
+        },
       }),
     },
   };
@@ -185,7 +188,9 @@ describe('TelegramSessionService', () => {
             bookings: 'ALL',
             // Rights without a staff card: there is no own time.
             closeOwnTime: false,
+            closeAnyTime: true,
             book: false,
+            bookAnyone: false,
             revenue: true,
             clients: true,
           },
@@ -258,7 +263,9 @@ describe('TelegramSessionService', () => {
         can: {
           bookings: 'OWN',
           closeOwnTime: true,
+          closeAnyTime: false,
           book: false,
+          bookAnyone: false,
           revenue: false,
           clients: false,
         },

@@ -47,6 +47,7 @@ export const EMAIL_CHIP_TONES: Record<string, EmailChipTone> = {
   'staff-week-summary': EmailChipTone.INFO,
   'staff-requests-unanswered': EmailChipTone.WARNING,
   'staff-schedule-ending': EmailChipTone.WARNING,
+  'staff-time-closed': EmailChipTone.WARNING,
   'staff-sms-balance-low': EmailChipTone.WARNING,
   'staff-certificates-expiring': EmailChipTone.WARNING,
   'staff-abonements-expiring': EmailChipTone.WARNING,

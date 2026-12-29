@@ -1031,6 +1031,7 @@ model BrandCounter {
 
 model Location {
   telegramLinks                 TelegramLink[]
+  teamBookingDrafts             TeamBookingDraft[]
   permissionOverrides           LocationPermissionOverride[]
   aiConnections                 AiConnectionLocation[]
   id                            String                       @id @default(uuid())
@@ -2794,6 +2795,8 @@ model CalendarEvent {
   endDateTime   DateTime
   daysMask      String?                 @db.VarChar(7)
   repeatUntil   DateTime?               @db.Date
+  /// Who closed the time; a master with `calendar.blocks.own` opens only their own. Null: older rows and no person.
+  createdByUserId String?
   createdAt     DateTime                @default(now())
   updatedAt     DateTime                @updatedAt
 
@@ -3269,6 +3272,8 @@ enum StaffNotificationKind {
   CLIENT_WAITING
   /// The salon's bot stopped working or belongs to a former owner.
   CLIENT_BOT_NOTICE
+  /// A master closed or opened their own time.
+  TIME_CLOSED
 }
 
 /// Rows of the «Мои» settings: CANCELLED covers BOOKING_CANCELLED and BOOKING_UNASSIGNED.
@@ -3291,6 +3296,8 @@ enum StaffNotificationTopic {
   TRANSFERS
   /// People with staff write, and the master about their own schedule.
   SCHEDULE_ENDING
+  /// Only people with calendar.blocks write get it.
+  TIME_CLOSED
   /// Only people with loyalty read get it.
   CERTIFICATES
   /// Brand topic: the inviter and brand owners. Saved to every location of the brand.
@@ -3357,7 +3364,7 @@ model StaffNotificationSettings {
   inApp            StaffNotificationTopic[]
   email            StaffNotificationTopic[]
   /// Counts only while the person has a connected Telegram. The database default serves rows of the previous release.
-  telegram         StaffNotificationTopic[] @default([NEW, REQUESTED, REQUESTS_UNANSWERED, CHANGED, CANCELLED, REVIEW, SMS_FAILED, SMS_SERVICE, SMS_BALANCE, SUBSCRIPTION, CLIENT_WAITING])
+  telegram         StaffNotificationTopic[] @default([NEW, REQUESTED, REQUESTS_UNANSWERED, CHANGED, CANCELLED, REVIEW, SMS_FAILED, SMS_SERVICE, SMS_BALANCE, SUBSCRIPTION, CLIENT_WAITING, TIME_CLOSED])
   /// Telegram at 20:00: the person's schedule of tomorrow.
   tomorrowSchedule Boolean                  @default(true)
   /// Telegram at 22:00: the totals of the location's day.
@@ -5175,6 +5182,8 @@ enum TelegramCardStatus {
 /// Whose name the bot asked to type.
 enum TelegramAwaitedText {
   CLIENT
+  /// A step of the booking being made.
+  BOOKING
   BRAND
 }
 
@@ -5213,6 +5222,73 @@ model TelegramLink {
   currentLocation Location?              @relation(fields: [currentLocationId], references: [id], onDelete: SetNull)
   cards           TelegramCard[]
   replyPrompts    ClientBotReplyPrompt[]
+  bookingDrafts   TeamBookingDraft[]
+}
+
+enum TeamBookingDraftStatus {
+  OPEN
+  DONE
+  DROPPED
+}
+
+enum TeamBookingDraftStep {
+  CLIENT
+  SERVICE
+  ADD_SERVICE
+  DURATION
+  STAFF
+  TIME
+  CHECK
+}
+
+/// A booking a person makes by buttons of the team bot: a button of Telegram holds 64 bytes and the bot has no memory.
+/// Takes no time in the calendar. Kept a day: it has the name and the number of a new client.
+model TeamBookingDraft {
+  id              String                 @id @default(uuid())
+  linkId          String
+  locationId      String
+  status          TeamBookingDraftStatus @default(OPEN)
+  /// Grows with every change: «Записать» of an older message shows the check again.
+  version         Int                    @default(1)
+  /// The step the person went back to; null: the first one without an answer.
+  editing         TeamBookingDraftStep?
+  /// «Сначала услуга»: the client is asked last.
+  serviceFirst    Boolean                @default(false)
+  clientId        String?
+  /// The typed name; with `clientId` too, when the typed number belongs to somebody with another one.
+  clientName      String?                @db.VarChar(100)
+  clientPhone     String?                @db.VarChar(20)
+  isNewClient     Boolean                @default(false)
+  isAnonymous     Boolean                @default(false)
+  serviceIds      String[]               @default([])
+  /// Of the hourly service.
+  durationMinutes Int?
+  /// Null: whoever is free.
+  staffId         String?
+  day             String?                @db.VarChar(10)
+  time            String?                @db.VarChar(5)
+  /// Another day looked at while the chosen time stays, on the step «Время» opened from the check.
+  shownDay        String?                @db.VarChar(10)
+  /// The free window the booking was started from: `HH:mm`.
+  windowFrom      String?                @db.VarChar(5)
+  windowTo        String?                @db.VarChar(5)
+  /// What the check showed: other people or another total are not booked without asking.
+  staffIds        String[]               @default([])
+  total           Decimal?               @db.Decimal(10, 2)
+  /// The booking that was made.
+  bookingId       String?
+  idempotencyKey  String                 @default(uuid()) @db.VarChar(36)
+  /// The message that shows the step.
+  messageId       Int?
+  touchedAt       DateTime               @default(now())
+  createdAt       DateTime               @default(now())
+
+  link     TelegramLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  location Location     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([linkId, status, touchedAt])
+  @@index([locationId])
+  @@index([touchedAt])
 }
 
 /// A one-time link of 10 minutes that connects a Telegram.

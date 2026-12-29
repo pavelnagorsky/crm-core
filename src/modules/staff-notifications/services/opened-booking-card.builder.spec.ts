@@ -33,6 +33,7 @@ function setup(booking: StaffNoticeCardBooking | null) {
   const access = {
     reader: vi.fn(async (): Promise<object | null> => ({ sub: 'olga' })),
     canManage: vi.fn(async () => true),
+    canBook: vi.fn(() => true),
     readsClients: vi.fn(() => true),
     phone: vi.fn(async () => ({ text: '+375 29 123-45-67', whole: true })),
     actions: vi.fn(async (): Promise<string[]> => ['move', 'cancel']),
@@ -90,6 +91,7 @@ describe('OpenedBookingCardBuilder', () => {
         clientNote: 'Аллергия на акрил',
         hint: null,
         actions: ['move', 'cancel'],
+        canRepeat: true,
         client: 'client',
         url: 'https://app.example.com/app/locations/loc/bookings/b1',
       },

@@ -32,6 +32,7 @@ import {
   bookingAccess,
   visit,
   writeContext,
+  blockAccess,
 } from './testing/actions-context.js';
 import { UnblockTimeTool } from './unblock-time.tool.js';
 
@@ -207,9 +208,15 @@ function setup(
       calendar as never,
       calendarView as never,
       closed,
+      blockAccess(),
       testLinks(),
     ),
-    unblock: new UnblockTimeTool(calendar as never, closed, testLinks()),
+    unblock: new UnblockTimeTool(
+      calendar as never,
+      closed,
+      blockAccess(),
+      testLinks(),
+    ),
     reply: new ReplyToReviewTool(reviews as never, testLinks()),
   };
   const preview = async (

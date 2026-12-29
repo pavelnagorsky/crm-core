@@ -52,6 +52,7 @@ function seriesEvent(): CalendarEvent {
     endDateTime: new Date('2026-10-01T10:00:00.000Z'),
     daysMask: '1111100',
     repeatUntil: new Date('2026-12-31'),
+    createdByUserId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -128,7 +129,10 @@ describe('CalendarFacade.update', () => {
 
   it('detaches one occurrence as a non-repeating event', async () => {
     db.calendarEvent.findFirst.mockResolvedValue(seriesEvent());
-    tx.calendarEvent.create.mockResolvedValue({ id: 'exception-1' });
+    tx.calendarEvent.create.mockResolvedValue({
+      ...seriesEvent(),
+      id: 'exception-1',
+    });
 
     await service.update('biz', 'event-1', singleOccurrenceUpdate(), actor);
 
@@ -230,7 +234,10 @@ describe('CalendarFacade.moveOccurrence', () => {
 
   it('shifts the whole series without touching the other fields', async () => {
     db.calendarEvent.findFirst.mockResolvedValue(seriesEvent());
-    db.calendarEvent.update.mockResolvedValue({ id: 'event-1' });
+    db.calendarEvent.update.mockResolvedValue({
+      ...seriesEvent(),
+      id: 'event-1',
+    });
 
     await service.moveOccurrence(
       'biz',
@@ -259,7 +266,10 @@ describe('CalendarFacade.moveOccurrence', () => {
       reason: 'перерыв',
       notes: 'кухня',
     });
-    tx.calendarEvent.create.mockResolvedValue({ id: 'exception-1' });
+    tx.calendarEvent.create.mockResolvedValue({
+      ...seriesEvent(),
+      id: 'exception-1',
+    });
 
     await service.moveOccurrence(
       'biz',
@@ -296,6 +306,7 @@ describe('CalendarFacade.moveOccurrence', () => {
         endDateTime: new Date('2026-10-08T12:00:00Z'),
         daysMask: null,
         repeatUntil: null,
+        createdByUserId: null,
       },
     });
     expect(db.calendarEvent.update).not.toHaveBeenCalled();
@@ -718,6 +729,7 @@ describe('CalendarFacade.getCalendar', () => {
         seatsTaken: null,
         waitlistCount: null,
         seriesId: null,
+        createdByMe: false,
         editable: false,
         repeating: false,
       },

@@ -24,6 +24,7 @@ function access(
   return {
     bookings: null,
     manageBookings: false,
+    manageBlocks: false,
     manageSettings: false,
     inventory: false,
     loyalty: false,

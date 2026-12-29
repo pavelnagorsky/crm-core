@@ -85,14 +85,18 @@ interface Session {
     can: {
       /** all bookings, own bookings, none */
       bookings: 'ALL' | 'OWN' | null;
-      /** own shifts here and may close own time */
+      /** own shifts here and may close own time: calendar.blocks or calendar.blocks.own */
       closeOwnTime: boolean;
+      /** calendar.blocks: closes the time of anyone and of the location */
+      closeAnyTime: boolean;
       /** analytics.location */
       revenue: boolean;
       /** list of clients */
       clients: boolean;
       /** creates and changes bookings, at least own ones */
       book: boolean;
+      /** to any master, not only to themselves */
+      bookAnyone: boolean;
     };
     /** The calendar of the branch in the cabinet, absolute; the bot adds `?date=<day>`. */
     calendarUrl: string;
@@ -104,7 +108,7 @@ interface Session {
   /** Up to five businesses an administrator of Klendo opened lately, the newest first; empty for others. */
   recentBrands: { id: string; name: string }[];
   /** What the next text is, up to 10 minutes after the screen was opened. */
-  awaitedText: 'CLIENT' | 'BRAND' | null;
+  awaitedText: 'CLIENT' | 'BRAND' | 'BOOKING' | null;
   /** What the person typed on that screen, for «Спросить ИИ», 10 minutes too. */
   askedText: string | null;
   /** The menu under the field of text the chat has; 0 - the first one. */
@@ -127,9 +131,9 @@ interface Session {
 
 | Address                                                            | Answer                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /telegram/cards/:id`                                          | `CardDetails`; someone else's or older than 14 days, opened and closed since - 404                                                                                                                                                                                                                                                            |
+| `GET /telegram/cards/:id`                                          | `CardDetails`; someone else's or older than 14 days, opened and closed since - 404                                                                                                                                                                                                                                   |
 | `POST /telegram/cards/:id/refresh`                                 | 202: the card is drawn again without comparing the hash                                                                                                                                                                                                                                                              |
-| `POST /telegram/cards/open` `{ bookingId, messageId?, clientId? }` | 201 `{ locationId }` of the booking: it comes as the screen `booking`; 404 for one the person does not see; the refusals of `POST /telegram/cards`                                                                                                                                                                                          |
+| `POST /telegram/cards/open` `{ bookingId, messageId?, clientId? }` | 201 `{ locationId }` of the booking: it comes as the screen `booking`; 404 for one the person does not see; the refusals of `POST /telegram/cards`                                                                                                                                                                   |
 | `POST /telegram/cards/:id/close`                                   | 204: the bot shows a screen of its own in the message of an opened card; 404 for a card that was sent to the person                                                                                                                                                                                                  |
 | `POST /telegram/cards` `{ locationId, day }`                       | 201 `{ count }`: a new card for every request of the day that waits for an answer and that the person may answer, the first 50 by time; no right to answer requests - 403; no live link - 404 `TELEGRAM_NOT_CONNECTED`; a closed business - 409 `TELEGRAM_BRAND_CLOSED` with `{ brandId }`, not for an administrator |
 
@@ -216,6 +220,58 @@ interface ShownPhone {
 ```
 
 A number the person may not see is found only by its last four digits or whole; whole numbers are counted.
+
+## Making a booking (token of the person)
+
+A button of Telegram holds 64 bytes and the bot has no memory, so the booking being made is a draft in crm-core
+(`TeamBotBookingModule`, table `TeamBookingDraft`): a button carries the id of the draft and one answer. The draft takes no
+time in the calendar and is forgotten a day after the last answer. The rules (price, free time, rights, message to the
+client) are those of the booking window of the cabinet: `BookingCommands`.
+
+| Address                                                                                             | Answer                                                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /telegram/booking-drafts` `{ locationId, clientId?, bookingId?, staffId?, day?, from?, to? }` | a new draft; `bookingId` is «Записать ещё раз», `from` and `to` are a free window                                                                                              |
+| `POST /telegram/booking-drafts/text` `{ text, day?, time? }`                                        | a text for the draft the person was busy with last; `day` and `time` are what the bot has read in it                                                                           |
+| `DELETE /telegram/booking-drafts/current`                                                           | `{ bookingId, messageId }`: «отмена» as a text; the bot deletes the message                                                                                                    |
+| `GET /telegram/booking-drafts/:id?categoryId`                                                       | the step again, services of a category                                                                                                                                         |
+| `PATCH /telegram/booking-drafts/:id`                                                                | exactly one of `clientId`, `newClient`, `anonymous`, `lastVisit`, `serviceId`, `durationMinutes`, `staffId` (null - whoever is free), `day` and `time`, `step`, `serviceFirst` |
+| `PUT /telegram/booking-drafts/:id/message` `{ messageId }`                                          | 204: the message that shows the step now; the next answer gives it back, so that the bot deletes it                                                                            |
+| `POST /telegram/booking-drafts/:id/save` `{ version }`                                              | the step `DONE` with `bookingId`; the same one for a repeated press                                                                                                            |
+| `DELETE /telegram/booking-drafts/:id`                                                               | the same; `bookingId` - it was booked already and stays                                                                                                                        |
+
+All the others answer with `BookingDraft`. Neither `booking` nor `booking.own` write in the location - 403, a closed business -
+409 `TELEGRAM_BRAND_CLOSED`, a dropped or old draft - 404 `BOOKING_DRAFT_GONE`. A booked draft answers `DONE` to everything.
+
+Steps: `CLIENT`, `SERVICE`, `DURATION` (an hourly service), `TIME`, `CHECK`. With `serviceFirst` the client is asked before the check. The
+first step without an answer is shown. `step` in `PATCH` goes back to one, also to `STAFF` and `ADD_SERVICE`; an answer or
+`step: CHECK` closes it. Data of a step is in its own field, the fields of the others are null.
+
+A text on the step `CLIENT`:
+
+| Typed                      | What happens                                                                                 |
+| -------------------------- | -------------------------------------------------------------------------------------------- |
+| a whole number of a client | the client is chosen                                                                         |
+| a whole number nobody has  | a new client, `awaits: NAME`                                                                 |
+| a name and a number        | the client of the number, else a new one; another name of a known client is on the check     |
+| a name                     | up to five clients and `typedName` for «Новый клиент: Оля»; nobody - `awaits: PHONE` at once |
+| the last four digits       | up to five clients                                                                           |
+| anything else              | `notice: NOT_UNDERSTOOD`                                                                     |
+
+A name has up to three words, none of them of a request («запиши», «завтра», «да»): such a text is not kept. A day or a time
+is kept on any step; on the step `DURATION` «2 часа» is a length. With a time chosen another day is only looked at: the time
+stays until another one is chosen. A title finds services: one is chosen at once, of many up to ten are shown and
+`totalFound` counts all.
+
+A new draft takes `messageId` of the one it drops; the unfinished one keeps its own message with working buttons. A message
+shows one draft: `PUT .../message` takes it from the others. `performerKind` says whether the visit
+is with a master or in a room or at a table.
+
+`notice` says why the step is not the expected one: `TAKEN`, `NO_FIT` (another service, length or master does not fit the
+time), `NOT_FREE` (the typed time is not a free one), `PAST`, `PRICE` and `STAFF` (nothing is booked, the check shows the new ones), `TOO_LONG` (does not fit the window),
+`NOT_UNDERSTOOD`, `NOT_FOUND`, `CLIENT_GONE`, `SERVICE_GONE`, `STAFF_GONE`, `DURATION_GONE`. A lower price is booked without
+asking.
+
+Bundles, group classes, discounts and custom prices are for the cabinet.
 
 ## The AI (token of the person)
 
@@ -356,6 +412,7 @@ interface BookingScreen {
     clientNote: string | null; // of the team about the client
     hint: string | null; // why a button people look for is not there
     actions: ('confirm' | 'move' | 'cancel' | 'noShow' | 'restore')[];
+    canRepeat: boolean; // «Записать ещё раз»
     client: string | null; // id of the client card it was opened from
     url: string | null;
   };
@@ -372,6 +429,9 @@ interface ClientScreen {
     lines: string[];
     note: string | null;
     booking: string | null; // the nearest visit when the person may open it
+    brand: string;
+    canBook: boolean;
+    draft: { id: string; day: string; time: string | null } | null; // a booking that waits for its client
     url: string | null;
   };
 }

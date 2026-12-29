@@ -199,6 +199,13 @@ export class CalendarEventItemDto {
   })
   seriesId: string | null;
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'A block the caller closed: with calendar.blocks.own only such a block of their own can be changed. False for other cards.',
+  })
+  createdByMe: boolean;
+
   @ApiProperty({ type: Boolean })
   editable: boolean;
 
@@ -212,11 +219,13 @@ export class CalendarEventItemDto {
       title: string | null;
       reason: string | null;
       repeatType: CalendarEventRepeatType;
+      createdByUserId: string | null;
     },
     date: string,
     startTime: string,
     endTime: string,
     staffName: string | null,
+    viewerUserId?: string,
   ): CalendarEventItemDto {
     const dto = CalendarEventItemDto.placed(
       event,
@@ -227,6 +236,7 @@ export class CalendarEventItemDto {
       staffName,
     );
     dto.title = event.title?.trim() || event.reason?.trim() || null;
+    dto.createdByMe = !!viewerUserId && event.createdByUserId === viewerUserId;
     return dto;
   }
 
@@ -371,6 +381,7 @@ export class CalendarEventItemDto {
       seatsTaken: null,
       waitlistCount: null,
       seriesId: null,
+      createdByMe: false,
       editable: false,
       repeating: false,
     } satisfies Omit<CalendarEventItemDto, 'id' | 'type'>);

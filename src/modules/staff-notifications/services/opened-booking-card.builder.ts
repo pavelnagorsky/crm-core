@@ -119,6 +119,7 @@ export class OpenedBookingCardBuilder
         clientNote: client.note,
         hint: actions.length ? null : hint,
         actions,
+        canRepeat: !!booking.clientId && this.access.canBook(reader, booking),
         client: (card.payload as unknown as OpenedBookingPayload).clientId,
         url: staffNotificationUrl(
           staffNotificationPath(
@@ -191,6 +192,7 @@ function gone({
     clientNote: null,
     hint: null,
     actions: [],
+    canRepeat: false,
     client: null,
     url: null,
   };

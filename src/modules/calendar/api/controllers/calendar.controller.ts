@@ -34,6 +34,7 @@ import { TokenPayload } from '../../../auth/decorators/token-payload.decorator.j
 import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
 import { CalendarFacade } from '../../calendar.facade.js';
+import { CalendarBlockAccessService } from '../../services/events/calendar-block-access.service.js';
 import { AvailableSlotsDayDto } from '../../dto/available-slots-day.dto.js';
 import { BlockConflictsRequestDto } from '../../dto/block-conflicts-request.dto.js';
 import { BlockConflictsResponseDto } from '../../dto/block-conflicts-response.dto.js';
@@ -59,6 +60,7 @@ export class CalendarController {
     private readonly calendar: CalendarFacade,
     private readonly calendarView: CalendarViewFacade,
     private readonly access: BookingAccessService,
+    private readonly blockAccess: CalendarBlockAccessService,
     private readonly occupancy: OccupancyReadService,
   ) {}
 
@@ -130,6 +132,7 @@ export class CalendarController {
     const result = await this.calendarView.getCalendar(
       locationId,
       staffId ? { ...dto, staffIds: [staffId] } : dto,
+      token.sub,
     );
     return BaseResponseDto.success(result);
   }
@@ -166,16 +169,18 @@ export class CalendarController {
   @ApiOperation({
     summary: 'List visits that conflict with a block',
     description:
-      'Visits inside a block before it is saved. The block as the editor would save it. A repeat is checked 90 days from its start. Visits stay where they are: the editor warns about them. Up to 20 visits by start time; total counts them all.',
+      'Visits inside a block before it is saved. The block as the editor would save it. A repeat is checked 90 days from its start. Visits stay where they are: the editor warns about them. Up to 20 visits by start time; total counts them all. With calendar.blocks.own only: staffIds is the caller alone, otherwise 403.',
   })
   @ApiOkResponse({ type: ApiResponse(BlockConflictsResponseDto) })
-  @Permissions(Write(Claim.CALENDAR_BLOCKS))
+  @Permissions([Write(Claim.CALENDAR_BLOCKS), Write(Claim.CALENDAR_BLOCKS_OWN)])
   @Get('block-conflicts')
   @Header('Cache-Control', 'no-store')
   async getBlockConflicts(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Query() dto: BlockConflictsRequestDto,
+    @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<BlockConflictsResponseDto>> {
+    await this.blockAccess.assertCreate(token, locationId, dto.staffIds);
     return BaseResponseDto.success(
       BlockConflictsResponseDto.fromConflicts(
         await this.calendarView.blockConflicts(locationId, dto),
@@ -201,40 +206,45 @@ export class CalendarController {
     const event = await this.calendar.findInLocation(locationId, eventId);
     if (staffId && event.staffId !== null && event.staffId !== staffId)
       throw new ForbiddenException('Access denied');
-    return BaseResponseDto.success(CalendarEventResponseDto.fromEntity(event));
+    return BaseResponseDto.success(
+      CalendarEventResponseDto.fromEntity(event, token.sub),
+    );
   }
 
   @ApiOperation({
     summary: 'Create a calendar block',
     description:
-      'Pass staffIds to create one per staff member; omit for a business-wide block.',
+      'Pass staffIds to create one per staff member; omit for a business-wide block. With calendar.blocks.own only: staffIds is the caller alone, otherwise 403.',
   })
   @ApiCreatedResponse({ type: ApiResponseArray(CalendarEventResponseDto) })
-  @Permissions(Write(Claim.CALENDAR_BLOCKS))
+  @Permissions([Write(Claim.CALENDAR_BLOCKS), Write(Claim.CALENDAR_BLOCKS_OWN)])
   @Post()
   async create(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Body() dto: CreateCalendarEventDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<BaseResponseDto<CalendarEventResponseDto[]>> {
+    await this.blockAccess.assertCreate(tokenPayload, locationId, dto.staffIds);
     const events = await this.calendar.create(
       locationId,
       dto,
       auditActorFromToken(tokenPayload, locationId),
     );
     return BaseResponseDto.success(
-      events.map(CalendarEventResponseDto.fromEntity),
+      events.map((event) =>
+        CalendarEventResponseDto.fromEntity(event, tokenPayload.sub),
+      ),
     );
   }
 
   @ApiOperation({
     summary: 'Move a calendar block',
     description:
-      'For a move on the grid. Only the interval changes; title, notes, reason, and repeat stay as stored.',
+      'For a move on the grid. Only the interval changes; title, notes, reason, and repeat stay as stored. With calendar.blocks.own only: a block of the caller that they made themselves, otherwise 403.',
   })
   @ApiOkResponse({ type: ApiResponse(CalendarEventResponseDto) })
   @ApiNotFoundResponse({ description: 'Calendar event not found' })
-  @Permissions(Write(Claim.CALENDAR_BLOCKS))
+  @Permissions([Write(Claim.CALENDAR_BLOCKS), Write(Claim.CALENDAR_BLOCKS_OWN)])
   @Put(':eventId/occurrence')
   async moveOccurrence(
     @Param('locationId', ParseUUIDPipe) locationId: string,
@@ -242,23 +252,26 @@ export class CalendarController {
     @Body() dto: MoveCalendarEventDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<BaseResponseDto<CalendarEventResponseDto>> {
+    await this.blockAccess.assertChange(tokenPayload, locationId, eventId);
     const event = await this.calendar.moveOccurrence(
       locationId,
       eventId,
       dto,
       auditActorFromToken(tokenPayload, locationId),
     );
-    return BaseResponseDto.success(CalendarEventResponseDto.fromEntity(event));
+    return BaseResponseDto.success(
+      CalendarEventResponseDto.fromEntity(event, tokenPayload.sub),
+    );
   }
 
   @ApiOperation({
     summary: 'Update a calendar block',
     description:
-      'Use thisOnly=true to update only a single occurrence of a repeating block.',
+      'Use thisOnly=true to update only a single occurrence of a repeating block. With calendar.blocks.own only: a block of the caller that they made themselves, otherwise 403. Such a caller cannot move it to another person or to the whole location.',
   })
   @ApiOkResponse({ type: ApiResponse(CalendarEventResponseDto) })
   @ApiNotFoundResponse({ description: 'Calendar event not found' })
-  @Permissions(Write(Claim.CALENDAR_BLOCKS))
+  @Permissions([Write(Claim.CALENDAR_BLOCKS), Write(Claim.CALENDAR_BLOCKS_OWN)])
   @Put(':eventId')
   async update(
     @Param('locationId', ParseUUIDPipe) locationId: string,
@@ -266,23 +279,31 @@ export class CalendarController {
     @Body() dto: UpdateCalendarEventDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<BaseResponseDto<CalendarEventResponseDto>> {
+    await this.blockAccess.assertChange(
+      tokenPayload,
+      locationId,
+      eventId,
+      dto.staffId,
+    );
     const event = await this.calendar.update(
       locationId,
       eventId,
       dto,
       auditActorFromToken(tokenPayload, locationId),
     );
-    return BaseResponseDto.success(CalendarEventResponseDto.fromEntity(event));
+    return BaseResponseDto.success(
+      CalendarEventResponseDto.fromEntity(event, tokenPayload.sub),
+    );
   }
 
   @ApiOperation({
     summary: 'Delete a calendar block',
     description:
-      'Use thisOnly=true to cancel only a single occurrence of a repeating block.',
+      'Use thisOnly=true to cancel only a single occurrence of a repeating block. With calendar.blocks.own only: a block of the caller that they made themselves, otherwise 403.',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Calendar event not found' })
-  @Permissions(Write(Claim.CALENDAR_BLOCKS))
+  @Permissions([Write(Claim.CALENDAR_BLOCKS), Write(Claim.CALENDAR_BLOCKS_OWN)])
   @Delete(':eventId')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(
@@ -291,6 +312,7 @@ export class CalendarController {
     @Query() dto: DeleteCalendarEventDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<void> {
+    await this.blockAccess.assertChange(tokenPayload, locationId, eventId);
     await this.calendar.delete(
       locationId,
       eventId,

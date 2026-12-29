@@ -238,6 +238,7 @@ describe('staff notification registry', () => {
     ): StaffNotificationAccess => ({
       bookings: null,
       manageBookings: false,
+      manageBlocks: false,
       manageSettings: false,
       inventory: false,
       loyalty: false,
@@ -260,6 +261,7 @@ describe('staff notification registry', () => {
         loyalty: true,
         staffSchedule: true,
         manageTeam: true,
+        manageBlocks: true,
         owner: true,
       });
       expect(topics(owner)).toEqual(Object.values(StaffNotificationTopic));

@@ -1,0 +1,15 @@
+{{> greeting name=recipientFirstName body=(tv "body")}}
+{{#if locationName}}
+<p style="margin: -16px 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-time-closed" "location"}}: <strong style="font-weight: 600; color: #1C252E;">{{locationName}}</strong></p>
+{{/if}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-time-closed" "who"}}: <strong style="font-weight: 600; color: #1C252E;">{{staffName}}</strong></p>
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-time-closed" "when"}}: <strong style="font-weight: 600; color: #1C252E;">{{whenLabel}}</strong></p>
+{{#if repeating}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-time-closed" "repeating"}}</p>
+{{/if}}
+{{#if bookingCount}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #1C252E;">{{t "email" "staff-time-closed" "inside"}} {{plural bookingCount "запись|записи|записей"}}</p>
+{{/if}}
+<div style="height: 16px;"></div>
+{{> button href=calendarUrl label=(tv "action") last=true}}
+{{> linkFallback href=calendarUrl}}

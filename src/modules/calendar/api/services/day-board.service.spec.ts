@@ -40,6 +40,7 @@ async function loadWindows(
     {} as never,
     {} as never,
     { readStaffId: async () => staffId } as never,
+    {} as never,
     occupancy,
   );
   const load = await controller.getLoad('loc', { from: DAY, to: DAY }, {

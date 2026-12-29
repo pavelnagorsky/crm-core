@@ -253,11 +253,11 @@
 | `GET /locations/:locationId/day-board` | `getDayBoard` | L: `booking:read` или `booking.own:read` | [DayBoardController](../../src/modules/calendar/api/controllers/day-board.controller.ts), для бота. При own-чтении только своя колонка. |
 | `GET /locations/:locationId/bookings/:bookingId/move-preview` | `getMovePreview` | L: `booking:write` или `booking.own:write` | Там же. При own-записи требует участия в записи, как сам перенос. |
 | `GET /locations/:locationId/calendar/:eventId` | `getEvent` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |
-| `GET /locations/:locationId/calendar/block-conflicts` | `getBlockConflicts` | L: `calendar.blocks:write` | Записи, которые пересекает блокировка до сохранения: до 20 строк и общее число. |
-| `POST /locations/:locationId/calendar` | `create` | L: `calendar.blocks:write` | — |
-| `PUT /locations/:locationId/calendar/:eventId/occurrence` | `moveOccurrence` | L: `calendar.blocks:write` | — |
-| `PUT /locations/:locationId/calendar/:eventId` | `update` | L: `calendar.blocks:write` | — |
-| `DELETE /locations/:locationId/calendar/:eventId` | `delete` | L: `calendar.blocks:write` | — |
+| `GET /locations/:locationId/calendar/block-conflicts` | `getBlockConflicts` | L: `calendar.blocks:write` или `calendar.blocks.own:write` | Записи, которые пересекает блокировка до сохранения: до 20 строк и общее число. own: только для себя. |
+| `POST /locations/:locationId/calendar` | `create` | L: `calendar.blocks:write` или `calendar.blocks.own:write` | own: ровно на себя. |
+| `PUT /locations/:locationId/calendar/:eventId/occurrence` | `moveOccurrence` | L: `calendar.blocks:write` или `calendar.blocks.own:write` | own: свой блок, созданный собой. |
+| `PUT /locations/:locationId/calendar/:eventId` | `update` | L: `calendar.blocks:write` или `calendar.blocks.own:write` | own: свой блок, созданный собой, без смены сотрудника. |
+| `DELETE /locations/:locationId/calendar/:eventId` | `delete` | L: `calendar.blocks:write` или `calendar.blocks.own:write` | own: свой блок, созданный собой. |
 
 ## clients-analytics
 

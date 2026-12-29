@@ -26,6 +26,7 @@ export const TOOL_ACTIONS: readonly ToolAction[] = [
     title: 'закрыть и открыть время сотрудника',
     tools: ['block_time', 'unblock_time'],
     full: [Write(Claim.CALENDAR_BLOCKS)],
+    own: [Write(Claim.CALENDAR_BLOCKS_OWN)],
   },
   {
     action: AiAction.REVIEWS,

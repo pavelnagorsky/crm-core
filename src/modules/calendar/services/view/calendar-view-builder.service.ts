@@ -118,6 +118,7 @@ export class CalendarViewBuilderService {
           windowStart,
           windowEnd,
           staffNames,
+          feed.viewerUserId,
         ),
         ...feed.bookings.map((booking) =>
           CalendarEventItemDto.booking(booking, timezone),

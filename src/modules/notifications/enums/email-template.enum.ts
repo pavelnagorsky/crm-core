@@ -26,6 +26,7 @@ export enum EmailTemplate {
   STAFF_WEEK_SUMMARY = 'staff-week-summary',
   STAFF_REQUESTS_UNANSWERED = 'staff-requests-unanswered',
   STAFF_SCHEDULE_ENDING = 'staff-schedule-ending',
+  STAFF_TIME_CLOSED = 'staff-time-closed',
   STAFF_SMS_BALANCE_LOW = 'staff-sms-balance-low',
   STAFF_CERTIFICATES_EXPIRING = 'staff-certificates-expiring',
   SUBSCRIPTION_TRIAL_ENDING = 'subscription-trial-ending',

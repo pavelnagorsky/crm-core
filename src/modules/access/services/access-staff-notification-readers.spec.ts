@@ -39,6 +39,7 @@ describe('AccessService staff notification access', () => {
           [Claim.LOCATION_SETTINGS]: PermissionAccess.READ_WRITE,
           [Claim.INVENTORY]: PermissionAccess.READ,
           [Claim.STAFF]: PermissionAccess.READ_WRITE,
+          [Claim.CALENDAR_BLOCKS]: PermissionAccess.WRITE,
           [Claim.ACCESS_STAFF]: PermissionAccess.READ_WRITE,
         },
         [other]: { [Claim.BOOKING]: PermissionAccess.READ_WRITE },
@@ -113,6 +114,7 @@ describe('AccessService staff notification access', () => {
   const nothing = {
     bookings: null,
     manageBookings: false,
+    manageBlocks: false,
     manageSettings: false,
     inventory: false,
     loyalty: false,
@@ -132,6 +134,7 @@ describe('AccessService staff notification access', () => {
       owner: {
         bookings: 'ALL',
         manageBookings: true,
+        manageBlocks: true,
         manageSettings: true,
         inventory: true,
         loyalty: true,

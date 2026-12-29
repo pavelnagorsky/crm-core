@@ -20,6 +20,7 @@ describe('Staff calendar visibility', () => {
     events as never,
     view as never,
     access,
+    {} as never,
     occupancy as never,
   );
   const range = { from: '2026-10-01', to: '2026-10-02' };
@@ -32,10 +33,14 @@ describe('Staff calendar visibility', () => {
       { ...range, staffIds: ['boris'] },
       tokenPayload('STAFF'),
     );
-    expect(view.getCalendar).toHaveBeenCalledWith('location-1', {
-      ...range,
-      staffIds: ['anna'],
-    });
+    expect(view.getCalendar).toHaveBeenCalledWith(
+      'location-1',
+      {
+        ...range,
+        staffIds: ['anna'],
+      },
+      expect.any(String),
+    );
   });
 
   it('keeps caller filters when broader calendar reading is enabled', async () => {
@@ -43,7 +48,7 @@ describe('Staff calendar visibility', () => {
     addGrant(token.permissions!['L:location-1'], Read(Claim.BOOKING));
     const dto = { ...range, staffIds: ['boris'] };
     await controller.getCalendar('location-1', dto, token);
-    expect(view.getCalendar).toHaveBeenCalledWith('location-1', dto);
+    expect(view.getCalendar).toHaveBeenCalledWith('location-1', dto, token.sub);
     expect(staff.resolveOwnProfile).not.toHaveBeenCalled();
   });
 

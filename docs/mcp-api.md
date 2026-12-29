@@ -208,7 +208,7 @@ ConsentRequestResponseDto {
   открывает.
 - `sections` и `actions` считаются из прав, уже урезанных `narrowClaims` по этому филиалу: разделы - на уровне
   «Только смотреть», действия - на уровне «Смотреть и вести записи» по таблице `assistant-tools/constants/tool-actions.ts`:
-  `bookings` - `booking` или `booking.own` запись, `calendar_blocks` - `calendar.blocks` запись, `reviews` - `review`
+  `bookings` - `booking` или `booking.own` запись, `calendar_blocks` - `calendar.blocks` или `calendar.blocks.own` запись, `reviews` - `review`
   запись. Экран обещает ровно то, что получит агент. Подписи - на фронтенде, порядок как в массиве.
 - `denyUrl` есть у `ok` и `forbidden`; у `expired` - только если запрос ещё существует и не был разрешён, иначе
   null и кнопка скрывается.

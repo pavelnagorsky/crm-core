@@ -17,6 +17,8 @@ export interface TelegramBookingScreen {
   /** Why a button people look for is not there. */
   hint: string | null;
   actions: ('confirm' | 'move' | 'cancel' | 'noShow' | 'restore')[];
+  /** «Записать ещё раз»: there is a client and the person may book here. */
+  canRepeat: boolean;
   /** The client card it was opened from. */
   client: string | null;
   /** The page in the cabinet; null: the person does not see the booking any more. */

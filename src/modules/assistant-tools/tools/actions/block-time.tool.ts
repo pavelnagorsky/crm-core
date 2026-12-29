@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { auditActorFromToken } from '../../../audit/utils/audit-actor-from-token.js';
 import { CalendarViewFacade } from '../../../calendar/api/calendar-view.facade.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
+import { CalendarBlockAccessService } from '../../../calendar/services/events/calendar-block-access.service.js';
 import { BlockConflictsRequestDto } from '../../../calendar/dto/block-conflicts-request.dto.js';
 import { CreateCalendarEventDto } from '../../../calendar/dto/create-calendar-event.dto.js';
 import { BlockConflicts } from '../../../calendar/interfaces/block-conflicts.interface.js';
@@ -117,6 +118,7 @@ export class BlockTimeTool implements AssistantTool<Input> {
     private readonly calendar: CalendarFacade,
     private readonly calendarView: CalendarViewFacade,
     private readonly closedTime: ClosedTime,
+    private readonly access: CalendarBlockAccessService,
     private readonly links: CabinetLinks,
   ) {}
 
@@ -187,6 +189,13 @@ export class BlockTimeTool implements AssistantTool<Input> {
           'Такого сотрудника нет в филиале.',
           'STAFF_NOT_FOUND',
           'Возьмите staff_id из list_staff.',
+        ),
+      };
+    if (!(await this.access.mayCreate(ctx.user, location.id, [member.id])))
+      return {
+        refusal: toolRefusal(
+          'Закрыть можно только своё время.',
+          'BLOCK_NOT_OWN',
         ),
       };
     const [day, startTime] = input.start_at.split('T');

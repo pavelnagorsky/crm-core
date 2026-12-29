@@ -89,6 +89,8 @@ Access JWT несёт только `sub`, `role`, `firstName`, `lastName` (и `i
 - Общие действия `booking.*` требуют `booking:read`; `booking.own:write` требует `booking.own:read`. Свои и общие права чтения независимы.
 - Действия `order.*`, кроме самого `order:read`, требуют `order:read`.
 - `calendar.blocks:write` требует `booking:read`; календарь и список записей используют общее право чтения.
+- `calendar.blocks.own:write` требует `booking.own:read`: только блок на своей карточке, а из существующих - только
+  созданный собой (`CalendarBlockAccessService`).
 - `group-session:write` требует `booking:read`; занятия читаются по правам записей.
 - Изменение/импорт/экспорт клиентов требует `client:read`; действия товаров требуют соответствующего чтения товара; изменение услуг — `service:read`.
 - Изменение/экспорт склада требует `inventory:read`; работа с персоналом и экспорт — `staff:read`; зарплатные изменения/экспорт — `payroll:read`.

@@ -239,10 +239,15 @@ export class TelegramSessionService {
               : may(Read(Claim.BOOKING_OWN))
                 ? 'OWN'
                 : null,
-            closeOwnTime: staffId !== null && may(Write(Claim.CALENDAR_BLOCKS)),
+            closeOwnTime:
+              staffId !== null &&
+              (may(Write(Claim.CALENDAR_BLOCKS)) ||
+                may(Write(Claim.CALENDAR_BLOCKS_OWN))),
+            closeAnyTime: may(Write(Claim.CALENDAR_BLOCKS)),
             revenue: may(Read(Claim.ANALYTICS_LOCATION)),
             clients: may(Read(Claim.CLIENT)),
             book: may(Write(Claim.BOOKING)) || may(Write(Claim.BOOKING_OWN)),
+            bookAnyone: may(Write(Claim.BOOKING)),
           },
           calendarUrl: this.pages.calendar(location.id),
           staffId,

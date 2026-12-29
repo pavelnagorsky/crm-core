@@ -118,6 +118,15 @@ export class BookingCommands {
     });
   }
 
+  /** The id of the booking a request with this key has made. */
+  async madeWithKey(
+    locationId: string,
+    idempotencyKey: string,
+  ): Promise<string | null> {
+    const booking = await this.store.findByKey(locationId, idempotencyKey);
+    return booking && !booking.deletedAt ? booking.id : null;
+  }
+
   /** A booking from the cabinet; the idempotency key is optional. */
   async createManual(
     locationId: string,

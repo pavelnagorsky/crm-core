@@ -23,6 +23,7 @@ import {
   transferCancelled,
   transferReceived,
 } from './transfer-received.definition.js';
+import { timeClosed } from './time-closed.definition.js';
 import { requestsUnanswered } from './requests-unanswered.definition.js';
 
 /** Every staff notification. A new one is a definition file added here. */
@@ -51,4 +52,5 @@ export const STAFF_NOTIFICATION_DEFINITIONS: readonly StaffNotificationDefinitio
     waitlistEnrolled,
     clientWaiting,
     clientBotNotice,
+    timeClosed,
   ];

@@ -13,6 +13,7 @@ export function staffBookingEmail(
     const { data, link } = context;
     if (
       link.type !== StaffNotificationLinkType.BOOKING ||
+      !('clientName' in data) ||
       !('startAt' in data) ||
       !data.startAt ||
       !data.endAt

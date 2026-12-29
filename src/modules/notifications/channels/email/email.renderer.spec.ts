@@ -229,6 +229,24 @@ describe('EmailRenderer', () => {
     expect(email.html).toContain('client-dialogs?chat');
   });
 
+  it('tells whose time was closed and how many visits are inside', () => {
+    const email = renderer.render(EmailTemplate.STAFF_TIME_CLOSED, {
+      brandName: 'STUDIO 12',
+      recipientFirstName: 'Ирина',
+      locationId: 'loc',
+      locationName: null,
+      variant: 'CLOSED',
+      staffName: 'Ольга',
+      whenLabel: '5 декабря, 14:00-18:00',
+      repeating: false,
+      bookingCount: 2,
+      calendarUrl: 'https://app.example.test/app/locations/loc/calendar',
+    });
+    expect(email.subject).toBe('Время закрыто: Ольга');
+    expect(email.html).toContain('5 декабря, 14:00-18:00');
+    expect(email.html).toContain('В это время 2 записи');
+  });
+
   it('tells the managers which SMS service stopped and why, with a link to its settings', () => {
     const email = renderer.render(EmailTemplate.STAFF_SMS_SERVICE_FAILED, {
       brandName: 'Салон',

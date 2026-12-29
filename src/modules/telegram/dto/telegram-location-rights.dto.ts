@@ -14,6 +14,12 @@ export class TelegramLocationRightsDto {
   })
   closeOwnTime: boolean;
 
+  @ApiProperty({
+    description:
+      'calendar.blocks: closes the time of anyone and of the location',
+  })
+  closeAnyTime: boolean;
+
   @ApiProperty({ description: 'analytics.location' })
   revenue: boolean;
 
@@ -24,4 +30,7 @@ export class TelegramLocationRightsDto {
     description: 'Creates and changes bookings, at least own ones',
   })
   book: boolean;
+
+  @ApiProperty({ description: 'Books clients to any master' })
+  bookAnyone: boolean;
 }

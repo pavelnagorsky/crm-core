@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus } from '@prisma/client';
 import { AccessService } from '../../access/services/access.service.js';
+import { canBookIn } from '../../access/utils/can-book-in.js';
 import { canReadBrandClients } from '../../access/utils/can-read-brand-clients.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { BookingAccessService } from '../../bookings/services/booking-access.service.js';
@@ -46,6 +47,13 @@ export class OpenedBookingAccess {
     booking: StaffNoticeCardBooking,
   ): Promise<boolean> {
     return this.bookings.canManage(reader, booking);
+  }
+
+  canBook(
+    reader: TokenPayloadDto,
+    { locationId }: StaffNoticeCardBooking,
+  ): boolean {
+    return canBookIn(reader, locationId);
   }
 
   async actions(

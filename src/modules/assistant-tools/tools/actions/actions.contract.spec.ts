@@ -36,6 +36,7 @@ import {
   bookingAccess,
   visit,
   writeContext,
+  blockAccess,
 } from './testing/actions-context.js';
 
 /**
@@ -320,15 +321,22 @@ describe('actions: route and tool contract', () => {
           calendar as never,
           calendarView as never,
           {} as never,
+          blockAccess(),
           {} as never,
         ),
         block: new BlockTimeTool(
           calendar as never,
           calendarView as never,
           blocks,
+          blockAccess(),
           testLinks(),
         ),
-        unblock: new UnblockTimeTool(calendar as never, blocks, testLinks()),
+        unblock: new UnblockTimeTool(
+          calendar as never,
+          blocks,
+          blockAccess(),
+          testLinks(),
+        ),
       };
     }
 

@@ -1,12 +1,20 @@
 import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
-import { Client, Location, TelegramCard } from '@prisma/client';
+import {
+  Client,
+  Location,
+  TeamBookingDraft,
+  TelegramCard,
+} from '@prisma/client';
 import { russianPlural } from '../../../shared/i18n/russian-plural.js';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { dateTimeText, dayText } from '../../../shared/time/date-text.js';
 import { Claim } from '../../access/enums/claim.enum.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { hasPermission } from '../../access/utils/assert-permission.js';
+import { canBookIn } from '../../access/utils/can-book-in.js';
 import { canReadBrandClients } from '../../access/utils/can-read-brand-clients.js';
 import { Read } from '../../access/utils/permission.js';
+import { BookingDraftRows } from '../../team-bot-booking/services/booking-draft-rows.service.js';
 import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
 import { ClientBookingSummary } from '../../bookings/interfaces/client-booking-summary.interface.js';
 import { ClientBookingVisit } from '../../bookings/interfaces/client-booking-visit.interface.js';
@@ -43,6 +51,7 @@ export class OpenedClientCardBuilder
     private readonly phones: ClientPhoneAccessService,
     private readonly locations: LocationService,
     private readonly pages: TelegramCabinetLinks,
+    private readonly drafts: BookingDraftRows,
   ) {}
 
   onModuleInit(): void {
@@ -54,12 +63,12 @@ export class OpenedClientCardBuilder
     return true;
   }
 
-  withdrawn({ id }: TelegramCard): TelegramScreen {
-    return { kind: 'client', data: gone(id) };
+  withdrawn({ id, brandId }: TelegramCard): TelegramScreen {
+    return { kind: 'client', data: gone(id, brandId) };
   }
 
   async build(
-    { id, brandId, sourceId }: TelegramCard,
+    { id, linkId, brandId, sourceId }: TelegramCard,
     userId: string,
     now: Date,
   ): Promise<TelegramScreen> {
@@ -76,11 +85,16 @@ export class OpenedClientCardBuilder
       !locations.length ||
       !canReadBrandClients(reader, brandId)
     )
-      return { kind: 'client', data: gone(id) };
+      return { kind: 'client', data: gone(id, brandId) };
     const [summary, phone] = await Promise.all([
       this.history.clientSummary(locations[0].id, client.id, now),
       this.finder.phone(client.id, await this.phones.reach(reader, brandId)),
     ]);
+    const bookable = locations
+      .filter((location) => canBookIn(reader, location.id))
+      .map((location) => location.id);
+    const waiting = await this.drafts.findWithoutClient(linkId, bookable, now);
+    const draft = isAhead(waiting, locations, now) ? waiting : null;
     const { upcoming, lastVisit } = summary;
     const opens =
       upcoming && (await this.bookings.canRead(reader, upcoming.booking));
@@ -88,6 +102,7 @@ export class OpenedClientCardBuilder
       kind: 'client',
       data: {
         id,
+        brand: brandId,
         client: client.id,
         name: `${client.firstName} ${client.lastName}`.trim() || 'Без имени',
         phone,
@@ -101,6 +116,8 @@ export class OpenedClientCardBuilder
         ].filter((line): line is string => !!line),
         note: client.notes?.trim() || null,
         booking: opens ? upcoming.booking.id : null,
+        canBook: bookable.length > 0,
+        draft: draft && { id: draft.id, day: draft.day!, time: draft.time },
         url: hasPermission(reader, Read(Claim.CLIENT), brandId)
           ? this.pages.client(brandId, client.id)
           : null,
@@ -155,16 +172,31 @@ function namesOf(
   return [...new Set(items.map((item) => item[field]))].join(', ');
 }
 
+/** The day, and the time when it is chosen, have not passed. */
+function isAhead(
+  draft: TeamBookingDraft | null,
+  locations: Location[],
+  now: Date,
+): boolean {
+  const location = locations.find(({ id }) => id === draft?.locationId);
+  if (!draft?.day || !location) return false;
+  const last = `${draft.day}T${draft.time ?? '23:59'}:00`;
+  return TimeUtils.localToUtc(last, location.timezone) > now;
+}
+
 /** Nothing of the client is left. */
-function gone(id: string): TelegramClientScreen {
+function gone(id: string, brand: string): TelegramClientScreen {
   return {
     id,
+    brand,
     client: null,
     name: 'Клиент недоступен',
     phone: null,
     lines: [],
     note: null,
     booking: null,
+    canBook: false,
+    draft: null,
     url: null,
   };
 }
