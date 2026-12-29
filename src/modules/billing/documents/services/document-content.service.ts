@@ -38,8 +38,10 @@ export class DocumentContentService {
     const texts = documents.paymentDocuments;
     const { labels } = texts;
     const day = (date: Date) => dayNumbers(date, timezone);
-    const money = (amount: Parameters<typeof MoneyUtils.format>[0]) =>
-      MoneyUtils.formatCurrency(MoneyUtils.format(amount), payment.currency);
+    const money = (
+      amount: Parameters<typeof MoneyUtils.format>[0],
+      currency = payment.currency,
+    ) => MoneyUtils.formatCurrency(MoneyUtils.format(amount), currency);
     const purpose = paymentPurposeText(payment, documents.platformPayments);
     const service: DocumentRow = {
       label: labels.service,
@@ -76,16 +78,15 @@ export class DocumentContentService {
             },
           ];
         case PaymentDocumentKind.REFUND: {
-          const { amount, finishedAt, reference } = payment.refunds.find(
-            ({ id }) => id === subjectId,
-          )!;
+          const { amount, currency, finishedAt, reference } =
+            payment.refunds.find(({ id }) => id === subjectId)!;
           return [
             {
               label: labels.payment,
               value: PaymentReference.format(payment.number),
             },
             service,
-            { label: labels.refunded, value: money(amount) },
+            { label: labels.refunded, value: money(amount, currency) },
             { label: labels.refundedAt, value: day(finishedAt!) },
             ...optional(labels.reference, reference),
           ];

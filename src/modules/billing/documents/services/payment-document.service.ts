@@ -12,7 +12,10 @@ import { PAYMENT_MONEY_INCLUDE } from '../../constants/payment-money-include.js'
 import { PaymentWithMoney } from '../../interfaces/payment-with-money.interface.js';
 import { ReceiptClient } from '../clients/receipt.client.js';
 import { PaymentDocumentsCalculator } from '../compute/payment-documents.calculator.js';
-import { RECEIPT_RETRY_DAYS } from '../constants/receipt-limits.js';
+import {
+  RECEIPT_FAILURES,
+  RECEIPT_RETRY_DAYS,
+} from '../constants/receipt-limits.js';
 import { DocumentFile } from '../interfaces/document-file.interface.js';
 import { PaymentDocumentRef } from '../interfaces/payment-document-ref.interface.js';
 import { undocumentedPaymentsSql } from '../rules/undocumented-payments.sql.js';
@@ -108,6 +111,7 @@ export class PaymentDocumentService {
   async storeMissing(now: Date, stopAt: number): Promise<number> {
     let stored = 0;
     let after = '';
+    let brokenReceipts = 0;
     while (Date.now() < stopAt) {
       const ids = await this.db.$queryRaw<{ id: string }[]>(
         undocumentedPaymentsSql({
@@ -118,29 +122,34 @@ export class PaymentDocumentService {
           take: PAGE,
         }),
       );
-      const payments = await this.db.subscriptionPayment.findMany({
-        where: { id: { in: ids.map(({ id }) => id) } },
-        include: DOCUMENT_INCLUDE,
-      });
-      for (const payment of payments)
+      for (const { id } of ids) {
+        // Read in its turn: a paper is for good, so it is made of what is true at this moment.
+        const payment = await this.db.subscriptionPayment.findUniqueOrThrow({
+          where: { id },
+          include: DOCUMENT_INCLUDE,
+        });
         for (const ref of PaymentDocumentsCalculator.list(payment, now)) {
           if (Date.now() >= stopAt) return stored;
           if (find(payment, ref)) continue;
+          const isReceipt = ref.kind === PaymentDocumentKind.RECEIPT;
           if (
-            ref.kind === PaymentDocumentKind.RECEIPT &&
-            ref.issuedAt < receiptsSince(now)
+            isReceipt &&
+            (ref.issuedAt < receiptsSince(now) ||
+              brokenReceipts >= RECEIPT_FAILURES)
           )
             continue;
           try {
             await this.ensure(payment, ref);
             stored++;
           } catch (error) {
-            // The rest must not wait for a broken one.
+            // The rest must not wait for a broken one, nor for a payment company that is down.
+            if (isReceipt) brokenReceipts++;
             this.logger.error(
               `${ref.kind} of payment ${payment.id} not stored: ${String(error)}`,
             );
           }
         }
+      }
       if (ids.length < PAGE) break;
       after = ids.at(-1)!.id;
     }
@@ -166,22 +175,27 @@ export class PaymentDocumentService {
       payment.brandId,
     );
     const { kind, subjectId } = ref;
-    const { count } = await this.db.paymentDocument.createMany({
-      data: {
-        kind,
-        subjectId,
-        paymentId: payment.id,
-        content: content
-          ? (JSON.parse(JSON.stringify(content)) as Prisma.InputJsonObject)
-          : undefined,
-        storageKey,
-        mimeType,
-        sha256: createHash('sha256').update(bytes).digest('hex'),
-      },
-      skipDuplicates: true,
-    });
-    // Two people have opened it at once: the first file is the document.
-    if (!count) await this.objects.delete([storageKey]);
+    let isFirst = false;
+    try {
+      const { count } = await this.db.paymentDocument.createMany({
+        data: {
+          kind,
+          subjectId,
+          paymentId: payment.id,
+          content: content
+            ? (JSON.parse(JSON.stringify(content)) as Prisma.InputJsonObject)
+            : undefined,
+          storageKey,
+          mimeType,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+        },
+        skipDuplicates: true,
+      });
+      isFirst = count > 0;
+    } finally {
+      // Two people have opened it at once: the first file is the document. A failed write leaves no file either.
+      if (!isFirst) await this.objects.delete([storageKey]);
+    }
     return this.db.paymentDocument.findUniqueOrThrow({
       where: { kind_subjectId: { kind, subjectId } },
     });

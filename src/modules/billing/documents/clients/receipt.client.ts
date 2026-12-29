@@ -21,12 +21,13 @@ export class ReceiptClient {
         responseType: 'arraybuffer',
         timeout: RECEIPT_TIMEOUT_MS,
         maxContentLength: RECEIPT_MAX_BYTES,
-        maxRedirects: 3,
+        // The address was checked, another one would not be.
+        maxRedirects: 0,
       }),
     );
     const contentType = String(headers['content-type'] ?? '').toLowerCase();
     if (!MIME_TYPES.some((type) => contentType.startsWith(type)))
       throw new Error(`the receipt came as "${contentType}"`);
-    return { bytes: Buffer.from(data), mimeType: contentType };
+    return { bytes: Buffer.from(data), mimeType: contentType.slice(0, 100) };
   }
 }

@@ -6,4 +6,5 @@ export const PAYMENT_MONEY_INCLUDE = {
   transactions: { orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] },
   periods: { select: { startsAt: true, endsAt: true } },
   addonPeriods: { select: { startsAt: true, endsAt: true } },
+  documents: { select: { kind: true, createdAt: true } },
 } satisfies Prisma.SubscriptionPaymentInclude;

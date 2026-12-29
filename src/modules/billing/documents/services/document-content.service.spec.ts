@@ -53,6 +53,7 @@ const PAYMENT = {
   ],
   periods: [{ startsAt: START, endsAt: END }],
   addonPeriods: [],
+  documents: [],
 } as unknown as PaymentWithMoney;
 const PAYER = {
   name: 'Локон',

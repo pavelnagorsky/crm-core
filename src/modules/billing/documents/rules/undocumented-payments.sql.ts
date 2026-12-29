@@ -1,15 +1,10 @@
 import { PaymentDocumentKind, Prisma } from '@prisma/client';
-import { moneySql } from '../../rules/received-payments.sql.js';
+import { keptMoneySql, moneySql } from '../../rules/received-payments.sql.js';
+import { Undocumented } from '../interfaces/undocumented.interface.js';
 
-interface Undocumented {
-  now: Date;
-  /** Payments touched later are left to the people who open them. */
-  settledAt: Date;
-  /** Older receipts nobody could copy are given up. */
-  receiptsSince: Date;
-  after: string;
-  take: number;
-}
+/** Test money `t` that has bought nothing. */
+const trialSql = Prisma.sql`(t."isTest" AND NOT EXISTS (SELECT 1 FROM "ProviderTransaction" a
+  WHERE a."paymentId" = t."paymentId" AND a."isTest" AND a."decision" = 'APPLIED'))`;
 
 /** Payments that lack a document they have a right to: `PaymentDocumentsCalculator.list` for raw queries, not narrower. */
 export const undocumentedPaymentsSql = ({
@@ -22,22 +17,21 @@ export const undocumentedPaymentsSql = ({
   SELECT p."id" FROM "SubscriptionPayment" p
   WHERE p."id" > ${after} AND p."updatedAt" < ${settledAt} AND (
     (${moneySql()} AND ${lacks(PaymentDocumentKind.CONFIRMATION, Prisma.sql`p."id"`)})
-    OR (${moneySql()} AND p."purpose" <> 'OTHER' AND ${lacks(PaymentDocumentKind.ACT, Prisma.sql`p."id"`)}
+    OR (${keptMoneySql()} AND p."purpose" <> 'OTHER' AND ${lacks(PaymentDocumentKind.ACT, Prisma.sql`p."id"`)}
       AND CASE
         WHEN EXISTS (SELECT 1 FROM "SubscriptionPeriod" s WHERE s."paymentId" = p."id")
           OR EXISTS (SELECT 1 FROM "AiAddonPeriod" a WHERE a."paymentId" = p."id")
         THEN NOT EXISTS (SELECT 1 FROM "SubscriptionPeriod" s WHERE s."paymentId" = p."id" AND s."endsAt" > ${now})
           AND NOT EXISTS (SELECT 1 FROM "AiAddonPeriod" a WHERE a."paymentId" = p."id" AND a."endsAt" > ${now})
-        ELSE p."periodEnd" <= ${now}
-      END
-      AND p."amount" > (
-        SELECT coalesce(sum(r."amount"), 0) FROM "PaymentRefund" r
-        WHERE r."paymentId" = p."id" AND r."state" = 'SUCCEEDED' AND r."reason" <> 'NOT_APPLIED'))
+        ELSE p."periodEnd" <= ${now} AND NOT EXISTS (SELECT 1 FROM "PaymentRefund" r
+          WHERE r."paymentId" = p."id" AND r."state" = 'SUCCEEDED' AND r."access" <> 'KEEP')
+      END)
     OR EXISTS (SELECT 1 FROM "PaymentRefund" r
-      WHERE r."paymentId" = p."id" AND r."state" = 'SUCCEEDED' AND ${lacks(PaymentDocumentKind.REFUND, Prisma.sql`r."id"`)})
+      WHERE r."paymentId" = p."id" AND r."state" = 'SUCCEEDED' AND ${lacks(PaymentDocumentKind.REFUND, Prisma.sql`r."id"`)}
+        AND NOT EXISTS (SELECT 1 FROM "ProviderTransaction" t WHERE t."id" = r."transactionId" AND ${trialSql}))
     OR EXISTS (SELECT 1 FROM "ProviderTransaction" t
       WHERE t."paymentId" = p."id" AND t."receiptUrl" IS NOT NULL AND t."occurredAt" >= ${receiptsSince}
-        AND ${lacks(PaymentDocumentKind.RECEIPT, Prisma.sql`t."id"`)})
+        AND ${lacks(PaymentDocumentKind.RECEIPT, Prisma.sql`t."id"`)} AND NOT ${trialSql})
   )
   ORDER BY p."id" LIMIT ${take}`;
 

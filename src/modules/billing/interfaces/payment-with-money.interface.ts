@@ -1,5 +1,6 @@
 import {
   AiAddonPeriod,
+  PaymentDocument,
   PaymentRefund,
   ProviderTransaction,
   SubscriptionPayment,
@@ -14,4 +15,6 @@ export interface PaymentWithMoney extends SubscriptionPayment {
   /** What it has bought and has not returned; empty when it was a service of ours. */
   periods: Pick<SubscriptionPeriod, 'startsAt' | 'endsAt'>[];
   addonPeriods: Pick<AiAddonPeriod, 'startsAt' | 'endsAt'>[];
+  /** Already made. */
+  documents: Pick<PaymentDocument, 'kind' | 'createdAt'>[];
 }

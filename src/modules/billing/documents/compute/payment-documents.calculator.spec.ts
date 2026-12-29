@@ -29,6 +29,7 @@ const payment = (over: object = {}) =>
     transactions: [],
     periods: [{ startsAt: START, endsAt: END }],
     addonPeriods: [],
+    documents: [],
     ...over,
   }) as unknown as PaymentWithMoney;
 
@@ -36,6 +37,7 @@ const refund = (over: object = {}) => ({
   id: 'refund-1',
   state: PaymentRefundState.SUCCEEDED,
   reason: 'REMAINDER',
+  access: 'KEEP',
   amount: new Prisma.Decimal(20),
   finishedAt: new Date('2027-01-20T10:00:00Z'),
   transactionId: null,
@@ -90,7 +92,55 @@ describe('PaymentDocumentsCalculator', () => {
       'CONFIRMATION KL-000123',
       'ACT KL-000123-А',
       'REFUND KL-000123-В1',
-      'REFUND KL-000123-В2',
+      'REFUND KL-000123-В3',
+    ]);
+  });
+
+  it('a refund has taken everything away, a part of the money was kept: no act', () => {
+    const item = payment({
+      periods: [],
+      refunds: [refund({ access: 'REMOVE' })],
+    });
+    expect(PaymentDocumentsCalculator.term(item)).toBeNull();
+    expect(numbers(item, END)).not.toContain('ACT KL-000123-А');
+    // The same months were never its own: a goodwill refund leaves them.
+    expect(
+      numbers(payment({ periods: [], refunds: [refund()] }), END),
+    ).toContain('ACT KL-000123-А');
+  });
+
+  it('an act that was made stays when all the money goes back later', () => {
+    const createdAt = new Date('2027-02-10T07:00:00Z');
+    const item = payment({
+      periods: [],
+      documents: [{ kind: PaymentDocumentKind.ACT, createdAt }],
+      refunds: [refund({ amount: new Prisma.Decimal(45), access: 'REMOVE' })],
+    });
+    expect(PaymentDocumentsCalculator.list(item, END)[1]).toMatchObject({
+      kind: PaymentDocumentKind.ACT,
+      issuedAt: createdAt,
+    });
+  });
+
+  it('test money that has bought nothing has no papers', () => {
+    const money = {
+      id: 't-1',
+      kind: 'PAYMENT',
+      isTest: true,
+      decision: 'NOT_APPLIED',
+      receiptUrl: 'https://x',
+      occurredAt: START,
+    };
+    const item = (decision: string) =>
+      payment({
+        status: SubscriptionPaymentStatus.CANCELED,
+        transactions: [{ ...money, decision }],
+        refunds: [refund({ transactionId: 't-1' })],
+      });
+    expect(numbers(item('NOT_APPLIED'), END)).toEqual([]);
+    expect(numbers(item('APPLIED'), END)).toEqual([
+      'REFUND KL-000123-В1',
+      'RECEIPT KL-000123',
     ]);
   });
 
