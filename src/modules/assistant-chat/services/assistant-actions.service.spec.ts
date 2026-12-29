@@ -2,6 +2,7 @@ import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { AssistantActionStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ToolExecutor } from '../../assistant-tools/services/tool-executor.service.js';
+import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 import { AssistantActionsService } from './assistant-actions.service.js';
 import { AssistantContextService } from './assistant-context.service.js';
 
@@ -21,6 +22,7 @@ function setup(
 ) {
   const row = {
     id: 'a',
+    requestId: 'r',
     tool: 'cancel_booking',
     input: { booking_id: 'b' },
     preview: {
@@ -50,8 +52,13 @@ function setup(
       .mockResolvedValue(options.result ?? { text: 'ok', notice: 'Сообщим' }),
     preview: vi.fn().mockResolvedValue(options.checked),
   };
+  const telegram = { redrawEnd: vi.fn() };
   const service = new AssistantActionsService(
-    { assistantAction: table } as unknown as DatabaseService,
+    {
+      assistantAction: table,
+      $transaction: (work: (tx: unknown) => unknown) =>
+        work({ assistantAction: table }),
+    } as unknown as DatabaseService,
     {
       build: () =>
         options.lost
@@ -59,8 +66,9 @@ function setup(
           : Promise.resolve({ ctx: { callerId: 'chat:u' } }),
     } as unknown as AssistantContextService,
     tools as unknown as ToolExecutor,
+    telegram as unknown as AssistantTelegramService,
   );
-  return { service, table, tools };
+  return { service, table, tools, telegram };
 }
 
 describe('confirm', () => {
@@ -140,14 +148,25 @@ describe('confirm', () => {
   });
 });
 
-it('drop leaves everything as it is', async () => {
-  const { service, table, tools } = setup();
+it('drop leaves everything as it is and takes the buttons away', async () => {
+  const { service, table, tools, telegram } = setup();
   await service.drop('u', 'a');
   expect(table.updateMany).toHaveBeenCalledWith({
     where: { id: 'a', status: WAITING },
     data: { status: DROPPED },
   });
   expect(tools.execute).not.toHaveBeenCalled();
+  expect(telegram.redrawEnd).toHaveBeenCalledExactlyOnceWith(
+    'r',
+    expect.anything(),
+  );
+});
+
+it('drop of an ended action draws nothing', async () => {
+  const { service, table, telegram } = setup({ status: DONE });
+  table.updateMany.mockResolvedValue({ count: 0 });
+  await service.drop('u', 'a');
+  expect(telegram.redrawEnd).not.toHaveBeenCalled();
 });
 
 describe('check', () => {

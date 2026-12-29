@@ -224,6 +224,71 @@ describe('AssistantDialogService', () => {
     expect(run.asked).toHaveLength(1);
   });
 
+  it('keeps the list the model wrote next to the buttons', async () => {
+    const next = { text: 'Что дальше?', choices: ['Ещё'], clarifies: false };
+    const run = setup([
+      calls(call('get_day')),
+      { ...calls(call('offer_choices', next)), text: '- Анна\n- Ольга' },
+    ]);
+    expect(await run.answer()).toEqual({
+      ...next,
+      text: '- Анна\n- Ольга\n\nЧто дальше?',
+    });
+  });
+
+  it('never shows buttons under nothing but «what next»', async () => {
+    const next = { text: 'Что дальше?', choices: ['Ещё'], clarifies: false };
+    const run = setup([
+      calls(call('get_day')),
+      calls(call('offer_choices', next)),
+      says('Анна и Ольга'),
+    ]);
+    expect(await run.answer()).toMatchObject({ text: 'Анна и Ольга' });
+    expect(run.asked[2].messages.at(-1)).toMatchObject({
+      content: expect.stringContaining('весь ответ') as string,
+    });
+  });
+
+  it('never answers with a bare «what next» in words either', async () => {
+    const run = setup([
+      calls(call('get_day')),
+      says('Что дальше?'),
+      says('Анна и Ольга'),
+    ]);
+    expect(await run.answer()).toMatchObject({ text: 'Анна и Ольга' });
+  });
+
+  it('takes a real question that the model marked as a next step', async () => {
+    const start = {
+      text: 'С чего начнём?',
+      choices: ['Отменить Анну', 'Записать Ольгу'],
+      clarifies: false,
+    };
+    const run = setup([calls(call('offer_choices', start))]);
+    expect(await run.answer()).toEqual(start);
+  });
+
+  it.each(['offer_choices', 'off_topic'])(
+    'reads what the tools found before it ends with %s',
+    async (ending) => {
+      const input = { text: 'Кого?', choices: ['Анна'], clarifies: true };
+      const run = setup([
+        calls(call('get_day'), call(ending, input)),
+        says('Завтра Анна'),
+      ]);
+      expect(await run.answer()).toMatchObject({ text: 'Завтра Анна' });
+      expect(run.execute).toHaveBeenCalledWith(
+        'get_day',
+        {},
+        expect.anything(),
+      );
+      expect(run.asked[1].messages.at(-1)).toMatchObject({
+        callId: ending,
+        content: expect.stringContaining('сначала прочитай') as string,
+      });
+    },
+  );
+
   it('offers an action and never does it', async () => {
     const run = setup([calls(call('create_booking', { a: 1 }))]);
     expect(await run.answer()).toEqual({
@@ -318,7 +383,9 @@ describe('AssistantDialogService', () => {
     const run = setup([calls(call('offer_choices', twins)), says('Какая?')]);
     expect(await run.answer()).toMatchObject({ text: 'Какая?' });
     expect(run.asked[1].messages.at(-1)).toMatchObject({
-      content: expect.stringContaining('отличаться') as string,
+      content: expect.stringMatching(
+        /не увидел.*отличаться.*весь ответ/,
+      ) as string,
     });
   });
 

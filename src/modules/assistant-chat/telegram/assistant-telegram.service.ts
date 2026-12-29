@@ -92,6 +92,11 @@ export class AssistantTelegramService {
     );
   }
 
+  /** The same message as it is now: its action was closed not by a press under it. */
+  redrawEnd(requestId: string, tx: Prisma.TransactionClient): Promise<void> {
+    return this.cards.refreshSource(TelegramCardKind.ASSISTANT, requestId, tx);
+  }
+
   /** The review a card of the person is about; null for another card and one that is gone. */
   async reviewOf(
     cardId: string,

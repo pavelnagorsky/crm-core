@@ -33,6 +33,9 @@ export const ACTION_LIFETIME_MINUTES = 15;
 /** An action still running after that was cut off by a restart: nobody knows how it ended. */
 export const ACTION_LOST_AFTER_SECONDS = 60;
 
+/** «Нет» or a bare day after that is not about the last answer any more. */
+export const WAITS_FOR_MINUTES = 10;
+
 /** What the model remembers. */
 export const HISTORY_REQUESTS = 10;
 export const HISTORY_HOURS = 2;

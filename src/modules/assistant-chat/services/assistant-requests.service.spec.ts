@@ -1,6 +1,11 @@
-import { AiFeature, AssistantRequestStatus } from '@prisma/client';
+import {
+  AiFeature,
+  AssistantActionStatus,
+  AssistantRequestStatus,
+} from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AiAllowanceService } from '../../ai-allowance/services/ai-allowance.service.js';
+import { AssistantWaitingKind } from '../enums/assistant-waiting-kind.enum.js';
 import { AssistantOutcome } from '../interfaces/assistant-outcome.type.js';
 import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 import { AssistantActionsService } from './assistant-actions.service.js';
@@ -311,5 +316,50 @@ it('erases old texts but keeps the counted requests', async () => {
   expect(written()).toEqual({
     where: { createdAt: { lt: before }, text: { not: null } },
     data: { text: null, answer: null, choices: [] },
+  });
+});
+
+describe('waiting', () => {
+  const recent = new Date('2026-12-24T09:51:00Z');
+  const old = new Date('2026-12-24T09:49:00Z');
+  const done = {
+    brandId: 'b',
+    status: DONE,
+    finishedAt: recent,
+    answer: 'Завтра Анна.',
+    clarifies: false,
+    action: null,
+  };
+  const words = {
+    kind: AssistantWaitingKind.WORDS,
+    brandId: 'b',
+    actionId: null,
+  };
+  const answering = {
+    kind: AssistantWaitingKind.ANSWERING,
+    brandId: 'b',
+    actionId: null,
+  };
+  const press = {
+    kind: AssistantWaitingKind.PRESS,
+    brandId: 'b',
+    actionId: 'a',
+  };
+  const action = { id: 'a', status: AssistantActionStatus.WAITING };
+  const dropped = { id: 'a', status: AssistantActionStatus.DROPPED };
+
+  it.each([
+    ['nothing was asked', null, null],
+    ['the answer is being made', { ...done, status: RUNNING }, answering],
+    ['a plain answer', done, null],
+    ['a question with buttons', { ...done, clarifies: true }, words],
+    ['a question in words', { ...done, answer: 'К кому?' }, words],
+    ['an old question', { ...done, answer: 'К кому?', finishedAt: old }, null],
+    ['an offered action', { ...done, answer: 'Записать?', action }, press],
+    ['a closed one', { ...done, answer: 'Записать?', action: dropped }, null],
+  ])('%s', async (_, last, waits) => {
+    const { service, table } = setup();
+    table.findFirst.mockResolvedValue(last);
+    expect(await service.waiting('u', NOW)).toEqual(waits);
   });
 });

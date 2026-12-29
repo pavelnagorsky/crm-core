@@ -1,0 +1,9 @@
+import { AssistantWaitingKind } from '../enums/assistant-waiting-kind.enum.js';
+
+export interface AssistantWaiting {
+  kind: AssistantWaitingKind;
+  /** The business the last answer is about: words said about another one are not for it. */
+  brandId: string;
+  /** Only for PRESS. */
+  actionId: string | null;
+}

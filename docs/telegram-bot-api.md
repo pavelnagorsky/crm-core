@@ -156,6 +156,7 @@ OpenAI Chat Completions.
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /assistant/messages` | 202 `{ id, draftId }`. Body: `{ externalId }` and exactly one of `text` (up to 2000) with `brandId`, `choice` `{ requestId, index }`, `retry` (id of a failed request), `invite` `{ locationId, day }` («Кого позвать?»), `reviewCard` (id of the card, «Ответить с ИИ»). The same `externalId` asks once. A button asks about the business of its own message, not the chosen one. For `choice` the answer has `pressed` `{ chosen, answer, action }`: the message with the button as it is now |
 | `POST /assistant/stop`     | 204. Body: `{ draftId }`. A finished or unknown one changes nothing                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `GET /assistant/waiting`    | `{ kind, brandId, actionId }` of the last answer, up to 10 minutes old: `PRESS` - an offered action, `WORDS` - the AI asked something, `ANSWERING` - it is still answering, `null` - nothing                                                                                                                                                                                                                                                                                                                             |
 
 | Refusal                      | When                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------ |
@@ -186,6 +187,8 @@ screen `action` with the words of crm-core and the buttons. The press does it wi
 | `POST /assistant/actions/:id/confirm` | Body: `{ index }`, the place of the button in `confirm`. Does it once                 |
 | `POST /assistant/actions/:id/drop`    | «Не записывать»                                                                       |
 | `POST /assistant/actions/:id/check`   | An `expired` action is checked again and gets fresh buttons; any other stays as it is |
+
+`drop` also comes from «нет» written in the chat: the card of the action is drawn again without its buttons.
 
 Each answers the action as it is now, so a second press shows the same end. A foreign or unknown id is 404. An action
 waits 15 minutes; a refusal of the domain is a `final` view with its reason, not an HTTP error. A person who has lost the

@@ -38,6 +38,7 @@ import {
   hideContacts,
 } from '../../ai-model/rules/hide-contacts.js';
 import { answerFault } from '../rules/answer-fault.js';
+import { saysNothing, withSaidBefore } from '../rules/asks-back.js';
 import { HistoryRow, historyMessages } from '../rules/history-messages.js';
 import { OFFER_CHOICES, readChoices } from '../rules/offer-choices.js';
 import { OFF_TOPIC, OFF_TOPIC_ANSWER } from '../rules/off-topic.js';
@@ -124,7 +125,9 @@ export class AssistantDialogService {
         spending,
       );
       if (isLast || !said.toolCalls.length) {
-        const fault = faultOf(said.text, told, messages, toolbox);
+        const fault = saysNothing(said.text)
+          ? ONLY_WHAT_NEXT
+          : faultOf(said.text, told, messages, toolbox);
         if (!fault && (isLast || !isUnread)) return plainAnswer(said);
         if (fault && (isLast || isRewritten)) return UNCLEAR_ANSWER;
         // A faulty answer has not been told to read first.
@@ -149,7 +152,7 @@ export class AssistantDialogService {
         const mistake = extra.get(call);
         let result: CallResult = mistake
           ? { forModel: mistake }
-          : await this.handle(call, toolbox);
+          : await this.handle(call, said.text, toolbox);
         if ('answer' in result) {
           const { answer } = result;
           // An action is worded by the server.
@@ -179,6 +182,8 @@ export class AssistantDialogService {
 
   private async handle(
     call: AiToolCall,
+    /** What the model wrote next to its calls. */
+    said: string,
     { ctx, actions, onProgress }: Toolbox,
   ): Promise<CallResult> {
     const input = readCall(call);
@@ -187,11 +192,15 @@ export class AssistantDialogService {
     if (call.name === OFF_TOPIC.name) return { answer: OFF_TOPIC_ANSWER };
     if (call.name === OFFER_CHOICES.name) {
       const choices = readChoices(input);
-      return 'mistake' in choices
-        ? { forModel: choices.mistake }
-        : {
-            answer: { ...choices.answer, text: cutAnswer(choices.answer.text) },
-          };
+      if ('mistake' in choices)
+        return {
+          forModel: `Человек этого не увидел. ${choices.mistake} Повтори в text весь ответ, со списком и цифрами.`,
+        };
+      const { answer } = choices;
+      const text = withSaidBefore(said, answer.text);
+      return saysNothing(text)
+        ? { forModel: rewriteRequest(ONLY_WHAT_NEXT) }
+        : { answer: { ...answer, text: cutAnswer(text) } };
     }
     onProgress(PROGRESS_TEXTS[call.name] ?? THINKING_TEXT);
     if (actions.has(call.name)) return this.offer(call.name, input, ctx);
@@ -243,13 +252,30 @@ export class AssistantDialogService {
   }
 }
 
+const ENDING_CALLS: ReadonlySet<string> = new Set([
+  OFFER_CHOICES.name,
+  OFF_TOPIC.name,
+]);
+
+const ONLY_WHAT_NEXT =
+  'В нём только «Что дальше?», а ответа на просьбу нет. Напиши весь ответ целиком, со списком и цифрами.';
+
 /** Calls of one step that are not run, with the words for the model. */
 function extraCalls(
   calls: readonly AiToolCall[],
   actions: ReadonlySet<string>,
 ): Map<AiToolCall, string> {
   const offered = calls.filter(({ name }) => actions.has(name));
+  const ends = calls.filter(({ name }) => ENDING_CALLS.has(name));
   return new Map([
+    // It would end the answer before the model has read what the others found.
+    ...(ends.length < calls.length ? ends : []).map(
+      (call) =>
+        [
+          call,
+          'Человек этого не увидел: сначала прочитай ответы других инструментов, потом заверши ответ отдельным вызовом.',
+        ] as const,
+    ),
     ...calls
       .slice(MAX_TOOL_CALLS_PER_STEP)
       .map(

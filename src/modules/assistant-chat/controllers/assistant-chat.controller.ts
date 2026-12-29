@@ -1,4 +1,11 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+} from '@nestjs/common';
 import {
   ApiAcceptedResponse,
   ApiBadRequestResponse,
@@ -6,6 +13,7 @@ import {
   ApiForbiddenResponse,
   ApiGoneResponse,
   ApiNoContentResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiResponse as ApiAnyResponse,
   ApiTags,
@@ -18,6 +26,7 @@ import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { AskAssistantDto } from '../dto/ask-assistant.dto.js';
 import { AssistantRequestDto } from '../dto/assistant-request.dto.js';
+import { AssistantWaitingDto } from '../dto/assistant-waiting.dto.js';
 import { StopAssistantDto } from '../dto/stop-assistant.dto.js';
 import { questionOf } from '../rules/question-of.js';
 import { AssistantAskService } from '../services/assistant-ask.service.js';
@@ -60,6 +69,21 @@ export class AssistantChatController {
       ? await this.asking.pressed(user.sub, dto.choice)
       : null;
     return BaseResponseDto.success(AssistantRequestDto.from(request, pressed));
+  }
+
+  @Get('waiting')
+  @ApiOperation({
+    summary: 'What the AI waits for from the person',
+    description:
+      'Tells a short word («нет», «завтра») said to the AI from one said to the bot.',
+  })
+  @ApiOkResponse({ type: ApiResponse(AssistantWaitingDto) })
+  async waiting(
+    @TokenPayload() user: TokenPayloadDto,
+  ): Promise<BaseResponseDto<AssistantWaitingDto>> {
+    return BaseResponseDto.success(
+      AssistantWaitingDto.from(await this.requests.waiting(user.sub)),
+    );
   }
 
   @Post('stop')

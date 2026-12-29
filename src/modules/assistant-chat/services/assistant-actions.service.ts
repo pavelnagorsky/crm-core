@@ -20,6 +20,7 @@ import {
 import { OfferedAction } from '../interfaces/offered-action.interface.js';
 import { ACTION_LOST, actionEnd } from '../rules/action-end.js';
 import { previewOf } from '../rules/action-view.js';
+import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 import { AssistantContextService } from './assistant-context.service.js';
 
 type ActionWithRequest = AssistantAction & {
@@ -35,6 +36,7 @@ export class AssistantActionsService {
     private readonly db: DatabaseService,
     private readonly contexts: AssistantContextService,
     private readonly tools: ToolExecutor,
+    private readonly telegram: AssistantTelegramService,
   ) {}
 
   async offer(
@@ -97,11 +99,15 @@ export class AssistantActionsService {
     });
   }
 
+  /** Also without a press, by «нет» in the chat: the card loses its buttons by itself. */
   async drop(userId: string, id: string): Promise<AssistantAction> {
-    await this.findOwn(userId, id);
-    await this.db.assistantAction.updateMany({
-      where: { id, status: WAITING },
-      data: { status: DROPPED },
+    const { requestId } = await this.findOwn(userId, id);
+    await this.db.$transaction(async (tx) => {
+      const { count } = await tx.assistantAction.updateMany({
+        where: { id, status: WAITING },
+        data: { status: DROPPED },
+      });
+      if (count) await this.telegram.redrawEnd(requestId, tx);
     });
     return this.findOwn(userId, id);
   }

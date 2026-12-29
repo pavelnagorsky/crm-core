@@ -2,10 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   AiFeature,
   AssistantAction,
+  AssistantActionStatus,
   AssistantRequest,
   AssistantRequestStatus,
 } from '@prisma/client';
-import { subDays, subHours, subSeconds } from 'date-fns';
+import { subDays, subHours, subMinutes, subSeconds } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AiAllowanceService } from '../../ai-allowance/services/ai-allowance.service.js';
 import {
@@ -15,9 +16,13 @@ import {
   QUEUED_LOST_AFTER_SECONDS,
   RUNNING_LOST_AFTER_SECONDS,
   TEXT_RETENTION_DAYS,
+  WAITS_FOR_MINUTES,
 } from '../constants/assistant-chat.constants.js';
+import { AssistantWaitingKind } from '../enums/assistant-waiting-kind.enum.js';
 import { AiRunCost } from '../../ai-model/interfaces/ai-run-cost.interface.js';
 import { AssistantOutcome } from '../interfaces/assistant-outcome.type.js';
+import { AssistantWaiting } from '../interfaces/assistant-waiting.interface.js';
+import { asksBack } from '../rules/asks-back.js';
 import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 import { AssistantActionsService } from './assistant-actions.service.js';
 
@@ -51,6 +56,35 @@ export class AssistantRequestsService {
 
   find(id: string): Promise<AssistantRequest | null> {
     return this.db.assistantRequest.findUnique({ where: { id } });
+  }
+
+  /** What the last answer waits for; null: nothing, so short words of the person are not about it. */
+  async waiting(
+    userId: string,
+    now = new Date(),
+  ): Promise<AssistantWaiting | null> {
+    const last = await this.db.assistantRequest.findFirst({
+      // One that ended without an answer hides nothing: the card before it still waits.
+      where: { userId, status: { in: [QUEUED, RUNNING, DONE] } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: { action: true },
+    });
+    if (!last) return null;
+    const { brandId, status, finishedAt, answer, clarifies, action } = last;
+    const waits = (
+      kind: AssistantWaitingKind,
+      actionId: string | null = null,
+    ) => ({ kind, brandId, actionId });
+    if (status !== DONE) return waits(AssistantWaitingKind.ANSWERING);
+    if (!finishedAt || finishedAt < subMinutes(now, WAITS_FOR_MINUTES))
+      return null;
+    if (action)
+      return action.status === AssistantActionStatus.WAITING
+        ? waits(AssistantWaitingKind.PRESS, action.id)
+        : null;
+    return clarifies || asksBack(answer ?? '')
+      ? waits(AssistantWaitingKind.WORDS)
+      : null;
   }
 
   /** For the worker; null: stopped or closed meanwhile. */

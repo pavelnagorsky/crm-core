@@ -60,6 +60,7 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
     spendings,
   );
   const execute = vi.fn();
+  const redrawEnd = vi.fn();
   const contexts = {
     assertOpenBrand: async () => undefined,
     build: async () => ({ ctx: {}, personName: 'Ольга' }),
@@ -68,6 +69,7 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
     db as never,
     contexts as never,
     { execute } as never,
+    { redrawEnd } as never,
   );
   const requests = new AssistantRequestsService(
     db as never,
@@ -225,8 +227,7 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
     });
   });
 
-  it('an action pressed twice at once is done once', async () => {
-    const { ask, userId } = await seed();
+  async function offered(ask: () => Promise<{ id: string }>) {
     const { id } = await ask();
     await requests.take(id);
     const preview = {
@@ -250,7 +251,15 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
       },
       spent,
     );
-    const action = await actions.findByRequest(id);
+    return { id, action: (await actions.findByRequest(id))! };
+  }
+
+  const statusOf = async (requestId: string) =>
+    (await actions.findByRequest(requestId))?.status;
+
+  it('an action pressed twice at once is done once', async () => {
+    const { ask, userId } = await seed();
+    const { id, action } = await offered(ask);
     let done = () => {};
     execute.mockImplementation(
       () =>
@@ -259,9 +268,9 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
         }),
     );
     const presses = Promise.all([
-      actions.confirm(userId, action!.id, 0),
-      actions.confirm(userId, action!.id, 0),
-      actions.confirm(userId, action!.id, 0),
+      actions.confirm(userId, action.id, 0),
+      actions.confirm(userId, action.id, 0),
+      actions.confirm(userId, action.id, 0),
     ]);
     await vi.waitFor(() => expect(execute).toHaveBeenCalled());
     // The slow one holds the others only until the row is taken.
@@ -276,6 +285,41 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
     expect((await actions.findByRequest(id))?.status).toBe(
       AssistantActionStatus.DONE,
     );
+  });
+
+  it('«нет» and the press at once: the action is done or dropped, never both', async () => {
+    const { ask, userId } = await seed();
+    const { id, action } = await offered(ask);
+    execute.mockResolvedValue({ text: 'ok' });
+    await Promise.all([
+      actions.drop(userId, action.id),
+      actions.confirm(userId, action.id, 0),
+    ]);
+    const isDone = (await statusOf(id)) === AssistantActionStatus.DONE;
+    expect(execute).toHaveBeenCalledTimes(isDone ? 1 : 0);
+    expect(redrawEnd).toHaveBeenCalledTimes(isDone ? 0 : 1);
+  });
+
+  it('an action stays offered when its card cannot be drawn again', async () => {
+    const { ask, userId } = await seed();
+    const { id, action } = await offered(ask);
+    redrawEnd.mockRejectedValueOnce(new Error('queue'));
+    await expect(actions.drop(userId, action.id)).rejects.toThrow('queue');
+    expect(await statusOf(id)).toBe(AssistantActionStatus.WAITING);
+  });
+
+  it('waits for the last answer of the person, past a stopped question', async () => {
+    const [person, other] = [await seed(), await seed()];
+    const { userId, brandId, ask } = person;
+    expect(await requests.waiting(userId)).toBeNull();
+    const { action } = await offered(ask);
+    const press = { kind: 'PRESS', brandId, actionId: action.id };
+    await other.ask();
+    expect(await requests.waiting(userId)).toEqual(press);
+    const { draftId } = await ask();
+    expect(await requests.waiting(userId)).toMatchObject({ kind: 'ANSWERING' });
+    await requests.stop(userId, draftId);
+    expect(await requests.waiting(userId)).toEqual(press);
   });
 
   it('an answer that comes together with «stop» ends the question once', async () => {
