@@ -8,11 +8,13 @@ import { LocationDirectoryModule } from '../../location/directory/location-direc
 import { LocationModule } from '../../location/location.module.js';
 import { UserDirectoryModule } from '../../user/directory/user-directory.module.js';
 import { BillingCoreModule } from '../billing-core.module.js';
+import { BillingDocumentsModule } from '../documents/billing-documents.module.js';
 import { BillingMailModule } from '../mail/billing-mail.module.js';
 import { BillingUsageModule } from '../usage/billing-usage.module.js';
 import { AdminAiPacksController } from './controllers/admin-ai-packs.controller.js';
 import { AdminBillingPlansController } from './controllers/admin-billing-plans.controller.js';
 import { AdminBillingSettingsController } from './controllers/admin-billing-settings.controller.js';
+import { AdminPaymentDocumentsController } from './controllers/admin-payment-documents.controller.js';
 import { AdminPaymentMoneyController } from './controllers/admin-payment-money.controller.js';
 import { AdminSubscriptionPaymentsController } from './controllers/admin-subscription-payments.controller.js';
 import { AdminSubscriptionsController } from './controllers/admin-subscriptions.controller.js';
@@ -34,6 +36,7 @@ import { PaymentsExportService } from './services/payments-export.service.js';
     BillingCoreModule,
     BillingUsageModule,
     BillingMailModule,
+    BillingDocumentsModule,
     BrandModule,
     BrandDirectoryModule,
     AccessModule,
@@ -50,6 +53,7 @@ import { PaymentsExportService } from './services/payments-export.service.js';
     AdminSubscriptionsController,
     AdminSubscriptionPaymentsController,
     AdminPaymentMoneyController,
+    AdminPaymentDocumentsController,
   ],
   providers: [
     AdminBillingPlansService,

@@ -4600,11 +4600,42 @@ model SubscriptionPayment {
   transactions ProviderTransaction[]
   periods      SubscriptionPeriod[]
   refunds      PaymentRefund[]
+  documents    PaymentDocument[]
 
   // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING', except OTHER.
   @@index([brandId, createdAt, id])
   @@index([status, createdAt, id])
   @@index([status, expiresAt])
+}
+
+enum PaymentDocumentKind {
+  /// The money has come.
+  CONFIRMATION
+  /// The paid period is over.
+  ACT
+  REFUND
+  /// A copy of what the payment company has made.
+  RECEIPT
+}
+
+/// A document as it was made, once: its file is never changed or deleted. Which documents there are is counted from the payment.
+model PaymentDocument {
+  id         String              @id @default(uuid())
+  paymentId  String
+  kind       PaymentDocumentKind
+  /// The payment, the refund or the movement of money it is about.
+  subjectId  String
+  /// What is printed; null: a copy of somebody else's document.
+  content    Json?
+  storageKey String              @db.VarChar(512)
+  mimeType   String              @db.VarChar(100)
+  sha256     String              @db.VarChar(64)
+  createdAt  DateTime            @default(now())
+
+  payment SubscriptionPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@unique([kind, subjectId])
+  @@index([paymentId])
 }
 
 /// Who an email is addressed to: CLIENT emails follow CLIENT_NOTIFICATIONS_ENABLED, ACCOUNT emails always go out.

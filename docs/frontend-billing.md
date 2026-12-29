@@ -252,10 +252,13 @@ Backend API кабинета **не закрывает**: блокирует т�
   refundedAmount: string, // сколько вернули, '0.00' - ничего
   isRefunding: boolean,   // возврат начат и ещё не закончен
   isMoneyHeld: boolean,   // деньги пришли, но не засчитаны, мы разбираемся
+  documents: [{ kind: 'CONFIRMATION' | 'ACT' | 'REFUND' | 'RECEIPT', subjectId, number, issuedAt }],
 }
 ```
 
 Подпись статуса в истории: `isRefunding` - «Возвращаем», `refundedAmount` равно `amount` - «Возвращена», больше нуля - «Возвращена часть», `isMoneyHeld` - «Не засчитана». Возврат не меняет `status`: платёж остаётся `PAID`.
+
+**Документы.** Подписи: `CONFIRMATION` - «Подтверждение оплаты», `ACT` - «Акт», `REFUND` - «Возврат», `RECEIPT` - «Квитанция». Открыть: `GET /brands/:brandId/subscription/payments/:id/documents/:kind/:subjectId` → `{ url, expiresAt }`. Ссылка живёт час, запрашивать по нажатию. `PAYMENT_DOCUMENT_UNAVAILABLE` (502) - предложить попробовать позже.
 
 
 - `GIFT` — дни, подаренные поддержкой (сумма `0.00`).
@@ -347,6 +350,8 @@ responseValue: {
 | `PAYMENT_QUOTE_CHANGED` | 409 | Цена не та, что на экране | — |
 | `ONLINE_PAYMENT_NOT_AVAILABLE` | 409 | В этой стране или валюте картой не оплатить | — |
 | `PAYMENT_PAGE_FAILED` | 502 | Страница оплаты не открылась, можно повторить | — |
+| `PAYMENT_DOCUMENT_NOT_FOUND` | 404 | У платежа нет такого документа | — |
+| `PAYMENT_DOCUMENT_UNAVAILABLE` | 502 | Документ сейчас не открыть, можно повторить | — |
 | `PAYMENT_OPENING` | 409 | Страница оплаты открывается прямо сейчас | — |
 | `PAYMENT_IN_PROGRESS` | 409 | Деньги по открытой оплате в пути | — |
 | `PAYMENT_JUST_PAID` | 409 | Открытая оплата уже оплачена: перечитать подписку | — |
@@ -448,7 +453,7 @@ responseValue: {
 | POST | `/admin/billing/money/:id/record` | `{ idempotencyKey, access, comment?, reference? }` | платёж; учесть возврат или спор, о котором сообщил платёжный сервис |
 | POST | `/admin/billing/money/:id/close` | `{ comment }` | платёж; закрыть без действий |
 
-Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById`, `refundedAmount`, `refunds[]`, `unresolvedMoney[]`, `actions[]`.
+Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById`, `refundedAmount`, `refunds[]`, `unresolvedMoney[]`, `actions[]`. Документы открываются через `GET /admin/billing/payments/:id/documents/:kind/:subjectId`.
 
 **Возврат.** `actions` платежа: `REFUND` - «Вернуть деньги», `RECORD_REFUND` - «Записать возврат». У каждой строки `unresolvedMoney` свои `actions`: `REFUND`, `APPLY`, `RECORD`, `CLOSE`. Показывать только пришедшие.
 

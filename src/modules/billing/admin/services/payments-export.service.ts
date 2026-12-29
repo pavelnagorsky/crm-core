@@ -1,9 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import {
-  AiAddonPaymentKind,
-  SubscriptionPayment,
-  SubscriptionPaymentPurpose,
-} from '@prisma/client';
 import { ExportService } from '../../../../shared/export/export.service.js';
 import {
   DEFAULT_LANG,
@@ -11,7 +6,7 @@ import {
 } from '../../../../shared/i18n/locale.service.js';
 import { DocumentMessages } from '../../../../shared/interfaces/document-messages.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
-import { TimeUtils } from '../../../../shared/time/time.utils.js';
+import { dayNumbers } from '../../../../shared/time/date-text.js';
 import { XlsxColumn } from '../../../../shared/xlsx/interfaces/xlsx-column.interface.js';
 import { XlsxFile } from '../../../../shared/xlsx/interfaces/xlsx-file.interface.js';
 import { BrandDirectoryEntry } from '../../../brand/directory/interfaces/brand-directory-entry.interface.js';
@@ -22,6 +17,7 @@ import { PaymentReference } from '../../compute/payment-reference.js';
 import { PaymentFilter } from '../../interfaces/payment-filter.interface.js';
 import { PaymentWithMoney } from '../../interfaces/payment-with-money.interface.js';
 import { PaymentSort } from '../../interfaces/payment-sort.interface.js';
+import { paymentPurposeText } from '../../rules/payment-purpose.text.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 
 type Labels = DocumentMessages['platformPayments'];
@@ -122,7 +118,7 @@ function rowOf(
     business: brand?.name ?? '',
     legalName: brand?.legalName ?? '',
     taxId: brand?.taxId ?? '',
-    purpose: purposeOf(payment, labels),
+    purpose: paymentPurposeText(payment, labels),
     billingPeriod: payment.billingPeriod
       ? labels.billingPeriods[payment.billingPeriod]
       : '',
@@ -145,27 +141,5 @@ function rowOf(
   };
 }
 
-function purposeOf(
-  { purpose, planName, addonKind, addonDialogs, title }: SubscriptionPayment,
-  labels: Labels,
-): string {
-  switch (purpose) {
-    case SubscriptionPaymentPurpose.PLAN:
-      return labels.plan.replace('{{name}}', planName ?? '');
-    case SubscriptionPaymentPurpose.AI_CLIENT_BOOKING:
-      return (
-        addonKind === AiAddonPaymentKind.UPGRADE ? labels.aiUpgrade : labels.ai
-      ).replace('{{dialogs}}', String(addonDialogs ?? 0));
-    case SubscriptionPaymentPurpose.OTHER:
-      return title ?? '';
-  }
-}
-
-function day(date: Date | null): string {
-  if (!date) return '';
-  const [year, month, dayOfMonth] = TimeUtils.zonedDateStr(
-    date,
-    DEFAULT_ADMIN_TIMEZONE,
-  ).split('-');
-  return `${dayOfMonth}.${month}.${year}`;
-}
+const day = (date: Date | null) =>
+  date ? dayNumbers(date, DEFAULT_ADMIN_TIMEZONE) : '';

@@ -1242,6 +1242,14 @@ export const ErrorCode = {
     code: 'BILLING_REFUND_REFERENCE_REQUIRED',
     message: 'A refund made by hand needs the number of its document',
   },
+  PAYMENT_DOCUMENT_NOT_FOUND: {
+    code: 'PAYMENT_DOCUMENT_NOT_FOUND',
+    message: 'The payment has no such document',
+  },
+  PAYMENT_DOCUMENT_UNAVAILABLE: {
+    code: 'PAYMENT_DOCUMENT_UNAVAILABLE',
+    message: 'The document could not be made, try again later',
+  },
   PAYMENT_QUOTE_CHANGED: {
     code: 'PAYMENT_QUOTE_CHANGED',
     message: 'The amount has changed since it was shown',

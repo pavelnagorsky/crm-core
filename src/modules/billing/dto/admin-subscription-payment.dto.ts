@@ -4,6 +4,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { PaymentMoneyCalculator } from '../compute/payment-money.calculator.js';
 import { PaymentAction } from '../enums/payment-action.enum.js';
 import { PaymentWithMoney } from '../interfaces/payment-with-money.interface.js';
+import { PaymentDocumentDto } from './payment-document.dto.js';
 import { PaymentRefundDto } from './payment-refund.dto.js';
 import { SubscriptionPaymentDto } from './subscription-payment.dto.js';
 import { UnresolvedMoneyDto } from './unresolved-money.dto.js';
@@ -65,6 +66,13 @@ export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
   })
   actions: PaymentAction[];
 
+  @ApiProperty({
+    type: () => PaymentDocumentDto,
+    isArray: true,
+    description: 'What can be downloaded',
+  })
+  documents: PaymentDocumentDto[];
+
   static fromAdmin(
     payment: PaymentWithMoney,
     brandName: string | null,
@@ -87,6 +95,7 @@ export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
         unresolvedMoney: PaymentMoneyCalculator.unresolved(payment).map(
           (money) => UnresolvedMoneyDto.of(money, payment),
         ),
+        documents: PaymentDocumentDto.listOf(payment),
         actions: PaymentMoneyCalculator.actions(payment),
       },
     );

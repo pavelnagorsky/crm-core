@@ -1,11 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
+  PaymentRefundReason,
   PaymentRefundState,
   Prisma,
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
-  TransactionDecision,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { keysetWhere } from '../../../../shared/database/pagination/keyset-where.js';
@@ -92,10 +92,10 @@ export class SubscriptionPaymentService {
       const unresolved = PaymentMoneyCalculator.unresolved(row);
       const last = row.refunds.at(-1);
       const isDecided = row.transactions.some(
-        ({ id, resolution, decision }) =>
-          id === last?.transactionId &&
-          resolution &&
-          decision !== TransactionDecision.APPLIED,
+        ({ id, resolution }) =>
+          last?.reason === PaymentRefundReason.NOT_APPLIED &&
+          id === last.transactionId &&
+          resolution,
       );
       const declinedRefund =
         last?.state === PaymentRefundState.DECLINED && !isDecided ? last : null;

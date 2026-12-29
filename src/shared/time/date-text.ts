@@ -29,6 +29,12 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
+/** «22.12.2026» in the time zone. */
+export function dayNumbers(date: Date, timezone: string): string {
+  const { day, month, year } = TimeUtils.toZonedParts(date, timezone);
+  return `${pad(day)}.${pad(month)}.${year}`;
+}
+
 /** «22 декабря», with the year when it is not the current year of the location: «3 ноября 2025». */
 export function dayText(date: Date, timezone: string, now: Date): string {
   const parts = TimeUtils.toZonedParts(date, timezone);

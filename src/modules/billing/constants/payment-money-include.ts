@@ -4,4 +4,6 @@ import { Prisma } from '@prisma/client';
 export const PAYMENT_MONEY_INCLUDE = {
   refunds: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   transactions: { orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] },
+  periods: { select: { startsAt: true, endsAt: true } },
+  addonPeriods: { select: { startsAt: true, endsAt: true } },
 } satisfies Prisma.SubscriptionPaymentInclude;

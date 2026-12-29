@@ -81,7 +81,13 @@ describe('SubscriptionPaymentDto', () => {
   it('keeps the admin note for the platform admin', () => {
     expect(
       AdminSubscriptionPaymentDto.fromAdmin(
-        { ...PAYMENT, refunds: [], transactions: [] },
+        {
+          ...PAYMENT,
+          refunds: [],
+          transactions: [],
+          periods: [],
+          addonPeriods: [],
+        },
         null,
       ),
     ).toMatchObject({

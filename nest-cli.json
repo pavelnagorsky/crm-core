@@ -8,6 +8,7 @@
       { "include": "modules/audit/templates/**/*.hbs", "watchAssets": true },
       { "include": "modules/notifications/channels/email/templates/**/*.hbs", "watchAssets": true },
       { "include": "modules/notifications/channels/email/assets/**/*", "watchAssets": true },
+      { "include": "modules/billing/documents/assets/**/*", "watchAssets": true },
       { "include": "shared/i18n/*.json", "watchAssets": true }
     ]
   }

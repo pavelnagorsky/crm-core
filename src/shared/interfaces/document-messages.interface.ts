@@ -5,6 +5,28 @@ import {
 } from '@prisma/client';
 
 export interface DocumentMessages {
+  paymentDocuments: {
+    titles: Record<'CONFIRMATION' | 'ACT' | 'REFUND', string>;
+    notes: Record<'CONFIRMATION' | 'ACT' | 'REFUND', string>;
+    fileNames: Record<'CONFIRMATION' | 'ACT' | 'REFUND' | 'RECEIPT', string>;
+    service: string;
+    card: string;
+    labels: {
+      seller: string;
+      payer: string;
+      taxId: string;
+      address: string;
+      service: string;
+      period: string;
+      amount: string;
+      paidAt: string;
+      method: string;
+      reference: string;
+      payment: string;
+      refunded: string;
+      refundedAt: string;
+    };
+  };
   platformPayments: {
     sheet: string;
     columns: {

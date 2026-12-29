@@ -63,6 +63,8 @@ describe('PaymentsExportService', () => {
           ...row,
           refunds: [],
           transactions: [],
+          periods: [],
+          addonPeriods: [],
         })),
     );
     const findMany = vi.fn(async (_ids: string[]) => [

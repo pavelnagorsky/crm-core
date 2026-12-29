@@ -52,7 +52,7 @@ export const BepaidMapper = {
       paidAt: date(raw.paid_at),
       card: cardOf(card),
       savedCardRef: text(card.token),
-      receiptUrl: text(raw.receipt_url),
+      receiptUrl: ownUrl(text(raw.receipt_url)),
       decline:
         outcome === OnlineOutcome.DECLINED
           ? BepaidMapper.decline(codeOf(raw))
@@ -69,6 +69,15 @@ export const BepaidMapper = {
     };
   },
 };
+
+/** We open it ourselves: only an address of bePaid. */
+function ownUrl(value: string | null): string | null {
+  if (!value || !URL.canParse(value)) return null;
+  const { protocol, hostname } = new URL(value);
+  return protocol === 'https:' && hostname.endsWith('.bepaid.by')
+    ? value
+    : null;
+}
 
 function outcomeOf(raw: JsonObject): OnlineOutcome {
   switch (text(raw.status)) {

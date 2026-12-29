@@ -224,6 +224,18 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     reason: MONEY,
   },
   {
+    method: 'GET',
+    template: '/admin/billing/payments/{id}/documents',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
+    method: 'GET',
+    template: '/brands/{brandId}/subscription/payments/{id}/documents',
+    prefix: true,
+    reason: MONEY,
+  },
+  {
     method: 'POST',
     template: '/admin/billing/subscriptions/{brandId}/custom-plan/close',
     reason: MONEY,

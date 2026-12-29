@@ -2,8 +2,10 @@ import { Module } from '@nestjs/common';
 import { BrandModule } from '../../brand/brand.module.js';
 import { UserModule } from '../../user/user.module.js';
 import { BillingCoreModule } from '../billing-core.module.js';
+import { BillingDocumentsModule } from '../documents/billing-documents.module.js';
 import { BillingMailModule } from '../mail/billing-mail.module.js';
 import { BillingUsageModule } from '../usage/billing-usage.module.js';
+import { BrandPaymentDocumentsController } from './controllers/brand-payment-documents.controller.js';
 import { BrandSubscriptionController } from './controllers/brand-subscription.controller.js';
 import { PublicBillingPlansController } from './controllers/public-billing-plans.controller.js';
 import { UserSubscriptionStatesController } from './controllers/user-subscription-states.controller.js';
@@ -22,6 +24,7 @@ import { UserSubscriptionStatesService } from './services/user-subscription-stat
     BillingCoreModule,
     BillingUsageModule,
     BillingMailModule,
+    BillingDocumentsModule,
     BrandModule,
     UserModule,
   ],
@@ -29,6 +32,7 @@ import { UserSubscriptionStatesService } from './services/user-subscription-stat
     PublicBillingPlansController,
     UserSubscriptionStatesController,
     BrandSubscriptionController,
+    BrandPaymentDocumentsController,
   ],
   providers: [
     BrandQuoteContextService,

@@ -17,6 +17,8 @@ import { OnlineMoneyMailService } from '../src/modules/billing/mail/services/onl
 import { ONLINE_PROVIDERS } from '../src/modules/billing/payments/online/constants/online-providers.token.js';
 import { OnlineOutcome } from '../src/modules/billing/payments/online/enums/online-outcome.enum.js';
 import { OpenedPage } from '../src/modules/billing/payments/online/interfaces/opened-page.interface.js';
+import { ReceiptClient } from '../src/modules/billing/documents/clients/receipt.client.js';
+import { PaymentDocumentService } from '../src/modules/billing/documents/services/payment-document.service.js';
 import { ProviderRequest } from '../src/modules/billing/payments/online/interfaces/provider-request.interface.js';
 import { PreAuthorizationService } from '../src/modules/billing/payments/online/services/pre-authorization.service.js';
 import { ProviderOperationService } from '../src/modules/billing/payments/online/services/provider-operation.service.js';
@@ -27,6 +29,7 @@ import {
   BEPAID_TEST_SETTINGS,
   BepaidStand,
 } from '../src/modules/billing/payments/providers/bepaid/testing/bepaid-stand.js';
+import { PrivateObjectsService } from '../src/modules/files/services/private-objects.service.js';
 import { NotificationsService } from '../src/modules/notifications/services/notifications.service.js';
 import { GlobalExceptionFilter } from '../src/shared/filters/exception.filter.js';
 import { ResponseInterceptor } from '../src/shared/interceptors/response.interceptor.js';
@@ -68,6 +71,17 @@ describe('online payments', () => {
   let prices: Record<string, string>;
 
   const http = () => request(app.getHttpServer());
+
+  /** Nothing is written into the real storage. */
+  const files = {
+    save: vi.fn(async () => `${mark}/${randomUUID()}.pdf`),
+    sign: vi.fn(async (key: string, name: string) => ({
+      url: `https://files.example.test/${key}?name=${name}`,
+      expiresAt: inMs(HOUR),
+    })),
+    delete: vi.fn(async (keys: string[]) => keys),
+  };
+  const receipts = { read: vi.fn() };
 
   async function person(role?: UserRole): Promise<string> {
     const { id } = await db.user.create({
@@ -227,6 +241,10 @@ describe('online payments', () => {
       .useValue([provider, bepaid.provider])
       .overrideProvider(NotificationsService)
       .useValue({ enqueue: vi.fn(), sendSecret: vi.fn(), sendEmail: vi.fn() })
+      .overrideProvider(PrivateObjectsService)
+      .useValue(files)
+      .overrideProvider(ReceiptClient)
+      .useValue(receipts)
       .compile();
     app = module.createNestApplication({ rawBody: true });
     app.useGlobalFilters(new GlobalExceptionFilter());
@@ -274,6 +292,10 @@ describe('online payments', () => {
     const brandId = { in: brands };
     if (db) {
       const payment = { brandId };
+      // The job has made them for other businesses of this database too.
+      await db.paymentDocument.deleteMany({
+        where: { storageKey: { startsWith: `${mark}/` } },
+      });
       await db.paymentRefund.deleteMany({ where: { payment } });
       await db.subscriptionPeriod.deleteMany({ where: { payment } });
       await db.providerTransaction.deleteMany({ where: { payment } });
@@ -1261,6 +1283,34 @@ describe('online payments', () => {
       });
     });
 
+    it.each([
+      ['apply', {}],
+      ['close', { comment: 'договорились' }],
+    ])(
+      'held money, its return refused, then %s: nothing is left to look at',
+      async (action, body) => {
+        const opened = await openNew();
+        const other = await open(opened.brandId, 'team');
+        provider.pay(other.page, 'good');
+        await notify(provider.webhook(other.page)).expect(200);
+        provider.pay(opened.page, 'good');
+        await notify(provider.webhook(opened.page)).expect(200);
+        const money = await expectHeld(opened, NotAppliedReason.SUPERSEDED);
+        const isTroubled = async () =>
+          (await app.get(BillingDirectoryService).troubledPayments()).some(
+            ({ payment }) => payment.id === opened.id,
+          );
+        provider.refundOutcome = OnlineOutcome.DECLINED;
+        await asAdmin(`money/${money.id}/refund`, {
+          idempotencyKey: randomUUID(),
+        }).expect(200);
+        provider.refundOutcome = OnlineOutcome.PENDING;
+        expect(await isTroubled()).toBe(true);
+        await asAdmin(`money/${money.id}/${action}`, body).expect(200);
+        expect(await isTroubled()).toBe(false);
+      },
+    );
+
     it('the second money of a payment is only returned', async () => {
       const opened = await paid();
       provider.pay(opened.page, 'good');
@@ -1315,6 +1365,126 @@ describe('online payments', () => {
         refunds: [{ state: 'SUCCEEDED', reference: 'п/п 15' }],
       });
       expect((await subscriptionOf(brandId)).paidUntil).toBeNull();
+    });
+  });
+
+  describe('documents', () => {
+    const list = async ({ brandId, id }: Opened) => {
+      const { body } = await http()
+        .get(`/brands/${brandId}/subscription/payments`)
+        .set('Authorization', `Bearer ${owner}`)
+        .expect(200);
+      return body.responseValue.items.find(
+        (item: { id: string }) => item.id === id,
+      ).documents as { kind: string; subjectId: string; number: string }[];
+    };
+    const file = (
+      { brandId, id }: Opened,
+      kind = 'CONFIRMATION',
+      subjectId = id,
+    ) =>
+      http()
+        .get(
+          `/brands/${brandId}/subscription/payments/${id}/documents/${kind}/${subjectId}`,
+        )
+        .set('Authorization', `Bearer ${owner}`);
+    const stored = (paymentId: string) =>
+      db.paymentDocument.findMany({
+        where: { paymentId },
+        orderBy: { kind: 'asc' },
+      });
+    const paid = async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      return opened;
+    };
+    /** The job as if it were this moment; payments touched just now are not its business. */
+    const store = (now: Date) =>
+      app
+        .get(PaymentDocumentService)
+        .storeMissing(now, Date.now() + 10 * MINUTE);
+
+    it('the confirmation is made once and stays as it was', async () => {
+      const opened = await paid();
+      expect(await list(opened)).toMatchObject([
+        { kind: 'CONFIRMATION', subjectId: opened.id },
+      ]);
+      files.save.mockClear();
+      files.delete.mockClear();
+      const [first, second] = await Promise.all([file(opened), file(opened)]);
+      expect([first.status, second.status]).toEqual([200, 200]);
+      const [document, ...rest] = await stored(opened.id);
+      expect(rest).toEqual([]);
+      expect(
+        files.save.mock.calls.length - files.delete.mock.calls.length,
+      ).toBe(1);
+      expect(first.body.responseValue.url).toContain(document.storageKey);
+      expect(second.body.responseValue.url).toContain(document.storageKey);
+      expect(document.sha256).toMatch(/^[0-9a-f]{64}$/);
+
+      await db.brand.update({
+        where: { id: opened.brandId },
+        data: { legalName: 'Другое название' },
+      });
+      files.save.mockClear();
+      await file(opened).expect(200);
+      expect(files.save).not.toHaveBeenCalled();
+      expect(JSON.stringify(document.content)).not.toContain('Другое');
+    });
+
+    it('nobody else opens it, and there is no act before the period is over', async () => {
+      const opened = await paid();
+      const other = await business();
+      const { body } = await file({ ...opened, brandId: other }).expect(404);
+      expect(JSON.stringify(body)).toContain('PAYMENT_DOCUMENT_NOT_FOUND');
+      await file(opened, 'ACT').expect(404);
+      await file(opened, 'NOTHING').expect(400);
+      const admins = `/admin/billing/payments/${opened.id}/documents/CONFIRMATION/${opened.id}`;
+      await http()
+        .get(admins)
+        .set('Authorization', `Bearer ${owner}`)
+        .expect(403);
+      await http()
+        .get(admins)
+        .set('Authorization', `Bearer ${admin}`)
+        .expect(200);
+    });
+
+    it('the job makes what nobody has opened, one broken receipt stops nothing', async () => {
+      const opened = await paid();
+      const [money] = await moneyOf(opened.id);
+      await db.providerTransaction.update({
+        where: { id: money.id },
+        data: { receiptUrl: 'https://receipts.example.test/1' },
+      });
+      receipts.read.mockRejectedValue(new Error('down'));
+      await store(new Date());
+      expect(await stored(opened.id)).toEqual([]);
+      await store(inMs(2 * HOUR));
+      expect(await stored(opened.id)).toMatchObject([{ kind: 'CONFIRMATION' }]);
+      const { body } = await file(opened, 'RECEIPT', money.id).expect(502);
+      expect(JSON.stringify(body)).toContain('PAYMENT_DOCUMENT_UNAVAILABLE');
+
+      receipts.read.mockResolvedValue({
+        bytes: Buffer.from('<p>receipt</p>'),
+        mimeType: 'text/html; charset=utf-8',
+      });
+      await store(inMs(3 * HOUR));
+      expect(await stored(opened.id)).toMatchObject([
+        { kind: 'CONFIRMATION' },
+        { kind: 'RECEIPT', subjectId: money.id, content: null },
+      ]);
+
+      await store(inMs(60 * DAY));
+      expect((await stored(opened.id)).map(({ kind }) => kind)).toEqual([
+        'CONFIRMATION',
+        'ACT',
+        'RECEIPT',
+      ]);
+      files.save.mockClear();
+      expect(await store(inMs(60 * DAY))).toBe(0);
+      expect(files.save).not.toHaveBeenCalled();
     });
   });
 
