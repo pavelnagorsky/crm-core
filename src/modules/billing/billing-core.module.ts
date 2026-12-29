@@ -12,6 +12,13 @@ import { ProviderWebhookService } from './payments/online/services/provider-webh
 import { ReceivedMoneyService } from './payments/online/services/received-money.service.js';
 import { SettlementService } from './payments/online/services/settlement.service.js';
 import { OnlineProvidersModule } from './payments/online/online-providers.module.js';
+import { AiRefundService } from './payments/refunds/services/ai-refund.service.js';
+import { PaymentRefundService } from './payments/refunds/services/payment-refund.service.js';
+import { PlanRefundService } from './payments/refunds/services/plan-refund.service.js';
+import { RefundCompletionService } from './payments/refunds/services/refund-completion.service.js';
+import { RefundLedgerService } from './payments/refunds/services/refund-ledger.service.js';
+import { RefundProjectionService } from './payments/refunds/services/refund-projection.service.js';
+import { RefundSettlementService } from './payments/refunds/services/refund-settlement.service.js';
 import { PaymentCompletionService } from './payments/services/payment-completion.service.js';
 import { AiPaymentApplicationService } from './payments/services/ai-payment-application.service.js';
 import { ManualPaymentService } from './payments/services/manual-payment.service.js';
@@ -25,6 +32,7 @@ import { PaymentRequestService } from './payments/services/payment-request.servi
 import { SubscriptionPaymentService } from './payments/services/subscription-payment.service.js';
 import { BillingPlanService } from './plans/services/billing-plan.service.js';
 import { BillingSettingsService } from './settings/services/billing-settings.service.js';
+import { PaidPeriodService } from './subscriptions/services/paid-period.service.js';
 import { SubscriptionAccessService } from './subscriptions/services/subscription-access.service.js';
 import { SubscriptionCustomPlanService } from './subscriptions/services/subscription-custom-plan.service.js';
 import { SubscriptionEventService } from './subscriptions/services/subscription-event.service.js';
@@ -49,6 +57,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     SubscriptionEventService,
     SubscriptionNoticeService,
     SubscriptionStartService,
+    PaidPeriodService,
     SubscriptionPeriodService,
     SubscriptionPlanService,
     SubscriptionTermsService,
@@ -71,6 +80,13 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     ProviderWebhookService,
     ReceivedMoneyService,
     SettlementService,
+    AiRefundService,
+    PaymentRefundService,
+    PlanRefundService,
+    RefundCompletionService,
+    RefundLedgerService,
+    RefundProjectionService,
+    RefundSettlementService,
     ManualPaymentService,
     SubscriptionProlongService,
     PaymentPreviewService,
@@ -82,6 +98,8 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     OnlineProvidersModule,
     OnlinePaymentCheckService,
     PaymentPageService,
+    PaymentRefundService,
+    RefundLedgerService,
     ProviderOperationService,
     ProviderWebhookService,
     ReceivedMoneyService,

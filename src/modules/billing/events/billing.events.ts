@@ -64,6 +64,17 @@ export const SubscriptionPaymentReversed = defineDomainEvent<{
 }>('billing.payment-reversed');
 
 /**
+ * Money went back to the client, by us or written down by an administrator; what it had bought is in order already.
+ * Actor is the admin. Published in the transaction that ends the refund.
+ */
+export const SubscriptionPaymentRefunded = defineDomainEvent<{
+  subscriptionId: string;
+  paymentId: string;
+  /** PaymentRefund. */
+  refundId: string;
+}>('billing.payment-refunded');
+
+/**
  * The platform admin made the trial longer, for one business or for many at once. Actor is the admin.
  * Published in the transaction that moves the end.
  */

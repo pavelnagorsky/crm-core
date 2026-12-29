@@ -141,17 +141,23 @@ describe('AiAddonService', () => {
       );
 
     it.each([
-      ['2026-12-10', '2027-01-10', '2027-01-17'],
+      ['2026-12-10', '2027-01-10', '2027-01-17', 7],
       // Grace days: from today, not from the end that has passed.
-      ['2026-12-03', '2027-01-03', '2027-01-12'],
-    ])('a month until %s-%s gets longer', async (startsOn, endsOn, until) => {
-      const { service, tx } = setup({ months: [aiMonth(startsOn, endsOn)] });
-      await give(service);
-      expect(tx.aiAddonPeriod.update).toHaveBeenCalledWith({
-        where: { id: `month-${startsOn}` },
-        data: { endsAt: minsk(until) },
-      });
-    });
+      ['2026-12-03', '2027-01-03', '2027-01-12', 9],
+    ])(
+      'a month until %s-%s gets longer',
+      async (startsOn, endsOn, until, given) => {
+        const { service, tx } = setup({ months: [aiMonth(startsOn, endsOn)] });
+        await give(service);
+        expect(tx.aiAddonPeriod.update).toHaveBeenCalledWith({
+          where: { id: `month-${startsOn}` },
+          data: {
+            endsAt: minsk(until),
+            giftedDays: { increment: given },
+          },
+        });
+      },
+    );
 
     it('a trial that goes on gets longer', async () => {
       const { service, tx } = setup({
@@ -179,6 +185,7 @@ describe('AiAddonService', () => {
           feature: FEATURE,
           startsAt: minsk('2027-01-05'),
           endsAt: minsk('2027-01-12'),
+          giftedDays: 7,
           dialogs,
         },
       });

@@ -1,6 +1,6 @@
-import { SubscriptionPayment } from '@prisma/client';
+import { PaymentWithMoney } from './payment-with-money.interface.js';
 
 export interface AdminPaymentWithBrand {
-  payment: SubscriptionPayment;
+  payment: PaymentWithMoney;
   brandName: string | null;
 }

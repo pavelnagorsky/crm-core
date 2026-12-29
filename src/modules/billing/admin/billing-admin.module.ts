@@ -13,9 +13,11 @@ import { BillingUsageModule } from '../usage/billing-usage.module.js';
 import { AdminAiPacksController } from './controllers/admin-ai-packs.controller.js';
 import { AdminBillingPlansController } from './controllers/admin-billing-plans.controller.js';
 import { AdminBillingSettingsController } from './controllers/admin-billing-settings.controller.js';
+import { AdminPaymentMoneyController } from './controllers/admin-payment-money.controller.js';
 import { AdminSubscriptionPaymentsController } from './controllers/admin-subscription-payments.controller.js';
 import { AdminSubscriptionsController } from './controllers/admin-subscriptions.controller.js';
 import { AdminBillingPlansService } from './services/admin-billing-plans.service.js';
+import { AdminPaymentMoneyService } from './services/admin-payment-money.service.js';
 import { AdminSubscriptionAssessor } from './services/admin-subscription-assessor.service.js';
 import { AdminSubscriptionBillingService } from './services/admin-subscription-billing.service.js';
 import { AdminSubscriptionFilter } from './services/admin-subscription-filter.service.js';
@@ -47,6 +49,7 @@ import { PaymentsExportService } from './services/payments-export.service.js';
     AdminBillingSettingsController,
     AdminSubscriptionsController,
     AdminSubscriptionPaymentsController,
+    AdminPaymentMoneyController,
   ],
   providers: [
     AdminBillingPlansService,
@@ -56,6 +59,7 @@ import { PaymentsExportService } from './services/payments-export.service.js';
     AdminSubscriptionLifecycleService,
     AdminSubscriptionBillingService,
     AdminSubscriptionPaymentsService,
+    AdminPaymentMoneyService,
     BrandsWithoutSubscriptionService,
     EnforcementPreviewService,
     PaymentsExportService,

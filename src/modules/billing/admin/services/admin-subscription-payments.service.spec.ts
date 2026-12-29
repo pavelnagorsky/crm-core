@@ -28,6 +28,7 @@ function payment(
     addonKind: null,
     addonDialogs: null,
     addonPeriodIds: [],
+    upgradedFrom: null,
     currency: 'BYN',
     amount: new Prisma.Decimal('25'),
     source: PaymentSource.MANUAL,
@@ -59,6 +60,7 @@ import { nothingOnline } from '../../testing/online.stubs.js';
 function setup() {
   const payments = {
     findById: vi.fn(),
+    findWithMoney: vi.fn(),
     search: vi.fn().mockResolvedValue({ items: [], totalItems: 0 }),
     receivedTotals: vi.fn().mockResolvedValue([]),
     pendingTotals: vi.fn().mockResolvedValue([]),
@@ -95,7 +97,7 @@ describe('AdminSubscriptionPaymentsService', () => {
     it('confirms on behalf of the administrator', async () => {
       const ctx = setup();
       const paid = payment({ status: SubscriptionPaymentStatus.PAID });
-      ctx.confirmation.confirm.mockResolvedValue(paid);
+      ctx.payments.findWithMoney.mockResolvedValue(paid);
 
       const result = await ctx.service.confirm('pay-1', dto, 'admin-1', NOW);
 

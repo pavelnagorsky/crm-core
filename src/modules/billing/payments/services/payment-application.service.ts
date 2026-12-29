@@ -61,6 +61,7 @@ export class PaymentApplicationService {
       projection,
       actor,
       tx,
+      now,
       complimentary,
     );
     await this.publisher.publish(tx, SubscriptionPaymentReceived, {

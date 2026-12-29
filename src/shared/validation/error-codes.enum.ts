@@ -1198,6 +1198,50 @@ export const ErrorCode = {
     code: 'SUBSCRIPTION_PAYMENT_PENDING',
     message: 'The business has a request to pay for the same',
   },
+  BILLING_MONEY_NOT_APPLICABLE: {
+    code: 'BILLING_MONEY_NOT_APPLICABLE',
+    message: 'This money can only be returned or closed',
+  },
+  BILLING_MONEY_RESOLVED: {
+    code: 'BILLING_MONEY_RESOLVED',
+    message: 'This money is already in order',
+  },
+  BILLING_REFUND_NOT_POSSIBLE: {
+    code: 'BILLING_REFUND_NOT_POSSIBLE',
+    message: 'No money of this payment can be returned',
+  },
+  BILLING_REFUND_PENDING: {
+    code: 'BILLING_REFUND_PENDING',
+    message: 'A refund of this payment has not ended yet',
+  },
+  BILLING_REFUND_CHANGED: {
+    code: 'BILLING_REFUND_CHANGED',
+    message: 'The refund has changed since it was shown',
+  },
+  BILLING_REFUND_TOO_BIG: {
+    code: 'BILLING_REFUND_TOO_BIG',
+    message: 'More than is left of the payment',
+  },
+  BILLING_REFUND_COMMENT_REQUIRED: {
+    code: 'BILLING_REFUND_COMMENT_REQUIRED',
+    message: 'Another amount needs a comment',
+  },
+  BILLING_REFUND_ACCESS_INVALID: {
+    code: 'BILLING_REFUND_ACCESS_INVALID',
+    message: 'The refund cannot change the access this way',
+  },
+  BILLING_REFUND_LATER_UPGRADE: {
+    code: 'BILLING_REFUND_LATER_UPGRADE',
+    message: 'A later payment for a bigger pack is refunded first',
+  },
+  BILLING_REFUND_NOT_SUPPORTED: {
+    code: 'BILLING_REFUND_NOT_SUPPORTED',
+    message: 'The payment company does not take refunds from us',
+  },
+  BILLING_REFUND_REFERENCE_REQUIRED: {
+    code: 'BILLING_REFUND_REFERENCE_REQUIRED',
+    message: 'A refund made by hand needs the number of its document',
+  },
   PAYMENT_QUOTE_CHANGED: {
     code: 'PAYMENT_QUOTE_CHANGED',
     message: 'The amount has changed since it was shown',
@@ -1857,7 +1901,8 @@ export const ErrorCode = {
   },
   HISTORY_DATE_INVALID: {
     code: 'HISTORY_DATE_INVALID',
-    message: 'The moment is in the future or in the part that is filled already',
+    message:
+      'The moment is in the future or in the part that is filled already',
   },
   HISTORY_DATE_NOT_ACCEPTED: {
     code: 'HISTORY_DATE_NOT_ACCEPTED',

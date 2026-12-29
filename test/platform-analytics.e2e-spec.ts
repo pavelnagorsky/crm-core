@@ -289,6 +289,8 @@ describe('platform analytics', () => {
       status: 'PENDING',
       paidAt: null,
       confirmedAt: null,
+      periodStart: null,
+      periodEnd: null,
     });
     const left = await business('left', 'old', 59, -20, true);
     leftPayment = left.payment;
@@ -599,7 +601,12 @@ describe('platform analytics', () => {
     await pay(20);
     await pay(10);
     await pay(5, { source: 'GIFT', amount: 0 });
-    await pay(4, { status: 'PENDING', paidAt: null });
+    await pay(4, {
+      status: 'PENDING',
+      paidAt: null,
+      periodStart: null,
+      periodEnd: null,
+    });
     const counts = await app
       .get(BillingDirectoryService)
       .monthlyPaymentCounts([brands.left, brands.trial]);

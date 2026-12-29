@@ -7,7 +7,7 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { AiAddonMonth } from '../../interfaces/ai-addon-month.interface.js';
 import { AiPaymentTerms } from '../../interfaces/ai-payment-terms.interface.js';
-import { aiMonth, aiTerms } from '../../testing/ai-addon.fixtures.js';
+import { AI_PACKS, aiMonth, aiTerms } from '../../testing/ai-addon.fixtures.js';
 import { minsk, pendingPayment } from '../../testing/payment.fixtures.js';
 import { AiPaymentApplicationService } from './ai-payment-application.service.js';
 
@@ -16,7 +16,10 @@ const admin = BillingActors.admin('admin-1');
 
 function setup(months: AiAddonMonth[] = []) {
   const terms = aiTerms({ months });
-  const tx = { aiAddonPeriod: { createMany: vi.fn(), updateMany: vi.fn() } };
+  const tx = {
+    aiAddonPeriod: { createMany: vi.fn(), updateMany: vi.fn() },
+    subscriptionPayment: { update: vi.fn() },
+  };
   const requests = { closePaidOtherwise: vi.fn() };
   const publish = vi.fn();
   const persist = vi.fn(async (period: object) =>
@@ -27,6 +30,7 @@ function setup(months: AiAddonMonth[] = []) {
   );
   const service = new AiPaymentApplicationService(
     { termsOf: async () => terms } as never,
+    { findAll: async () => AI_PACKS } as never,
     requests as never,
     { record: vi.fn() } as never,
     { publish } as never,
@@ -67,6 +71,8 @@ describe('AiPaymentApplicationService', () => {
       dialogs: 500,
       paymentId: 'pay-1',
     });
+    // A started month of a year costs as much as a month does.
+    expect(data[1].monthlyPrice.toFixed(2)).toBe('69.00');
     expect(requests.closePaidOtherwise.mock.calls[0][1]).toBe(
       SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
     );
@@ -98,6 +104,10 @@ describe('AiPaymentApplicationService', () => {
         data: { dialogs: 500 },
       });
       expect(tx.aiAddonPeriod.createMany).not.toHaveBeenCalled();
+      const [{ data }] = tx.subscriptionPayment.update.mock.calls[0];
+      expect(data.upgradedFrom).toEqual(
+        paid.map(({ id }) => ({ id, dialogs: 150, amount: '14.50' })),
+      );
     });
 
     it('a month that ended while the money was on its way gets it too', async () => {

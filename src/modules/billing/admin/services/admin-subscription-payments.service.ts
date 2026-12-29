@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { SubscriptionPayment } from '@prisma/client';
 import { XlsxFile } from '../../../../shared/xlsx/interfaces/xlsx-file.interface.js';
 import { BrandDirectoryService } from '../../../brand/directory/services/brand-directory.service.js';
 import { DEFAULT_ADMIN_TIMEZONE } from '../../../notifications/constants/email-admin.constants.js';
@@ -83,7 +82,7 @@ export class AdminSubscriptionPaymentsService {
     actorId: string,
     now = new Date(),
   ): Promise<AdminPaymentWithBrand> {
-    const payment = await this.confirmation.confirm(
+    await this.confirmation.confirm(
       id,
       {
         paidAt: new Date(dto.paidAt),
@@ -94,7 +93,7 @@ export class AdminSubscriptionPaymentsService {
       },
       now,
     );
-    return this.withBrand(payment);
+    return this.find(id);
   }
 
   /** The new end before «Оплачено». */
@@ -107,9 +106,8 @@ export class AdminSubscriptionPaymentsService {
     id: string,
     actorId: string,
   ): Promise<AdminPaymentWithBrand> {
-    return this.withBrand(
-      await this.requests.markDetailsSent(id, BillingActors.admin(actorId)),
-    );
+    await this.requests.markDetailsSent(id, BillingActors.admin(actorId));
+    return this.find(id);
   }
 
   /** Cancels an open request or closes an expired one. */
@@ -120,10 +118,16 @@ export class AdminSubscriptionPaymentsService {
   ): Promise<AdminPaymentWithBrand> {
     const actor = BillingActors.admin(actorId);
     await this.checks.beforeClosing(await this.payments.findById(id), actor);
-    const payment = await this.requests.cancel(id, actor, {
+    await this.requests.cancel(id, actor, {
       adminNote: dto.adminNote ?? null,
     });
-    return this.withBrand(payment);
+    return this.find(id);
+  }
+
+  async find(id: string): Promise<AdminPaymentWithBrand> {
+    const payment = await this.payments.findWithMoney(id);
+    const [brand] = await this.brands.findMany([payment.brandId]);
+    return { payment, brandName: brand?.name ?? null };
   }
 
   private async filterOf({
@@ -134,12 +138,14 @@ export class AdminSubscriptionPaymentsService {
     from,
     to,
     search,
+    unresolvedMoney,
   }: AdminSubscriptionPaymentsRequestDto): Promise<PaymentFilter> {
     return {
       status,
       source,
       purpose,
       brandId,
+      unresolvedMoney,
       from: from ? new Date(from) : undefined,
       to: to ? new Date(to) : undefined,
       search: search
@@ -149,12 +155,5 @@ export class AdminSubscriptionPaymentsService {
           }
         : undefined,
     };
-  }
-
-  private async withBrand(
-    payment: SubscriptionPayment,
-  ): Promise<AdminPaymentWithBrand> {
-    const [brand] = await this.brands.findMany([payment.brandId]);
-    return { payment, brandName: brand?.name ?? null };
   }
 }

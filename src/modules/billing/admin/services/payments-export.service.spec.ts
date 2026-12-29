@@ -58,7 +58,12 @@ describe('PaymentsExportService', () => {
       }),
     ]);
     const exportPage = vi.fn<SubscriptionPaymentService['exportPage']>(
-      async (_, __, after, take) => pages(after, take),
+      async (_, __, after, take) =>
+        (await pages(after, take)).map((row) => ({
+          ...row,
+          refunds: [],
+          transactions: [],
+        })),
     );
     const findMany = vi.fn(async (_ids: string[]) => [
       { id: 'brand-1', name: 'Локон', legalName: 'ООО «Локон»', taxId: '191' },
@@ -79,7 +84,7 @@ describe('PaymentsExportService', () => {
 
     expect(file.filename).toBe('payments-2026-12-27.xlsx');
     const [header, ...rows] = await readExportTable(file);
-    expect(header).toHaveLength(17);
+    expect(header).toHaveLength(18);
     expect(header.slice(0, 8)).toEqual([
       'Номер',
       'Создан',
@@ -99,6 +104,7 @@ describe('PaymentsExportService', () => {
       'Тариф «START»',
       'Месяц',
       '29.5',
+      '0',
       'BYN',
       'Оплачен',
       'ЕРИП',

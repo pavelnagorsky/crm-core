@@ -27,6 +27,7 @@ describe('resolveEmailSender', () => {
     EmailTemplate.SUBSCRIPTION_PAYMENT_REQUESTED,
     EmailTemplate.SUBSCRIPTION_PAYMENT_RECEIVED,
     EmailTemplate.SUBSCRIPTION_MONEY_HELD,
+    EmailTemplate.SUBSCRIPTION_PAYMENT_REFUNDED,
     EmailTemplate.AI_STOPPED,
     EmailTemplate.FEEDBACK_RECEIVED,
     EmailTemplate.LEAD_REPLY,

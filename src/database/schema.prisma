@@ -4128,6 +4128,8 @@ enum SubscriptionEventType {
   PAYMENT_REFUNDED_OUTSIDE
   /// The cardholder disputes a payment in their bank.
   PAYMENT_DISPUTED
+  /// We returned the money, or an administrator wrote down that it was returned.
+  PAYMENT_REFUNDED
 }
 
 enum SubscriptionNoticeKind {
@@ -4259,11 +4261,31 @@ model Subscription {
   brand    Brand                 @relation(fields: [brandId], references: [id], onDelete: Cascade)
   plan     BillingPlan?          @relation(fields: [planId], references: [id], onDelete: Restrict)
   payments SubscriptionPayment[]
+  periods  SubscriptionPeriod[]
   events   SubscriptionEvent[]
   notices  SubscriptionNotice[]
 
   @@index([accessEndsAt])
   @@index([planId])
+}
+
+/// Which payment paid for which days of the plan: what a refund takes back (docs/online-payments-tech-plan.md, section 9).
+/// The spans of a subscription follow each other, the last one ends at `paidUntil`.
+model SubscriptionPeriod {
+  id             String   @id @default(uuid())
+  subscriptionId String
+  paymentId      String
+  /// The price of a month that was in force; null: given for free.
+  monthlyPrice   Decimal? @db.Decimal(10, 2)
+  startsAt       DateTime
+  endsAt         DateTime
+
+  subscription Subscription        @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  payment      SubscriptionPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  // Raw SQL: SubscriptionPeriod_dates_ck CHECK (endsAt > startsAt).
+  @@unique([subscriptionId, startsAt])
+  @@index([paymentId])
 }
 
 model SubscriptionEvent {
@@ -4332,21 +4354,22 @@ model ProviderOperation {
   isTest   Boolean
 
   /// PAGE: how a browser gets there.
-  pageAction   Json?
+  pageAction    Json?
   /// The money may be moving since then: until it ends nothing replaces the payment.
-  authorizedAt DateTime?
+  authorizedAt  DateTime?
   /// By which transaction: no other one may take money on the same page.
-  authorizedUid String?  @db.VarChar(128)
-  expiresAt    DateTime
+  authorizedUid String?   @db.VarChar(128)
+  expiresAt     DateTime
   /// When to ask the provider again; null: never.
-  nextCheckAt  DateTime?
-  declineCode  String?   @db.VarChar(64)
+  nextCheckAt   DateTime?
+  declineCode   String?   @db.VarChar(64)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   payment      SubscriptionPayment   @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   transactions ProviderTransaction[]
+  refund       PaymentRefund?
 
   // Raw SQL: ProviderOperation_one_open UNIQUE (paymentId) WHERE state IN ('CREATED', 'OPEN') AND kind <> 'REFUND'.
   @@unique([providerCode, providerAccount, externalRef])
@@ -4389,6 +4412,17 @@ enum NotAppliedReason {
   RULE
 }
 
+/// What an administrator did with money that bought nothing, was returned past us or is disputed.
+enum MoneyResolution {
+  REFUNDED
+  /// It has bought what it was for after all.
+  APPLIED
+  /// The access was put in order after a refund past us or a dispute.
+  RECORDED
+  /// Nothing had to be done.
+  CLOSED
+}
+
 /// Money a provider has moved. Refusals are not here: the operation remembers them.
 model ProviderTransaction {
   id              String                  @id @default(uuid())
@@ -4413,8 +4447,17 @@ model ProviderTransaction {
   reason    NotAppliedReason?
   decidedAt DateTime?
 
+  resolution   MoneyResolution?
+  resolvedAt   DateTime?
+  resolvedById String?
+  note         String?          @db.VarChar(2000)
+
   createdAt DateTime @default(now())
 
+  /// The refunds of this money.
+  refunds   PaymentRefund[]     @relation("RefundedMoney")
+  /// The refund this movement is.
+  refund    PaymentRefund?      @relation("RefundMovement")
   operation ProviderOperation   @relation(fields: [operationId], references: [id], onDelete: Restrict)
   payment   SubscriptionPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
@@ -4422,6 +4465,78 @@ model ProviderTransaction {
   @@unique([providerCode, providerAccount, uid])
   @@index([paymentId])
   @@index([operationId])
+}
+
+enum PaymentRefundReason {
+  /// The client has asked for the rest of what they paid.
+  REMAINDER
+  /// Paid twice or by mistake.
+  MISTAKE
+  /// The access has not opened.
+  NO_ACCESS
+  /// The money bought nothing.
+  NOT_APPLIED
+  /// It was returned past us, we only wrote it down.
+  OUTSIDE
+  OTHER
+}
+
+/// What becomes of the days or the months the payment has paid for.
+enum PaymentRefundAccess {
+  KEEP
+  /// The month that goes on stays.
+  MONTH_END
+  REMOVE
+}
+
+enum PaymentRefundState {
+  PENDING
+  SUCCEEDED
+  DECLINED
+}
+
+/// Money we return, whoever returns it (docs/online-payments-tech-plan.md, section 9).
+model PaymentRefund {
+  id                  String              @id @default(uuid())
+  /// Of the request: a repeated one returns nothing twice.
+  idempotencyKey      String              @unique @db.VarChar(64)
+  paymentId           String
+  /// The money that is returned; null: it did not come through a provider.
+  transactionId       String?
+  /// How it went back; null: past the providers or not yet.
+  refundTransactionId String?             @unique
+  /// What we asked the provider for; null: we only wrote it down.
+  operationId         String?             @unique
+  state               PaymentRefundState  @default(PENDING)
+  reason              PaymentRefundReason
+  access              PaymentRefundAccess
+
+  amount      Decimal   @db.Decimal(10, 2)
+  currency    String    @db.VarChar(3)
+  /// The lines the amount was counted by.
+  calculation Json
+  comment     String?   @db.VarChar(2000)
+  /// The day of the letter of the client.
+  requestedOn DateTime  @db.Date
+  /// The document of a refund made by hand.
+  reference   String?   @db.VarChar(255)
+  /// Exclusive ends of what the payment was for, before and after; null before the refund has succeeded.
+  endsBefore  DateTime?
+  endsAfter   DateTime?
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  payment           SubscriptionPayment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  transaction       ProviderTransaction? @relation("RefundedMoney", fields: [transactionId], references: [id], onDelete: Restrict)
+  refundTransaction ProviderTransaction? @relation("RefundMovement", fields: [refundTransactionId], references: [id], onDelete: Restrict)
+  operation         ProviderOperation?   @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  // Raw SQL: PaymentRefund_one_pending UNIQUE (paymentId) WHERE state = 'PENDING'.
+  @@index([paymentId])
+  @@index([transactionId])
+  @@index([state, finishedAt])
 }
 
 // Money and requests for it, whoever takes it. The rows are never deleted: the brand cannot be erased while it has them.
@@ -4445,6 +4560,8 @@ model SubscriptionPayment {
   addonKind      AiAddonPaymentKind?
   /// UPGRADE: the months the bigger pack is for.
   addonPeriodIds String[]
+  /// UPGRADE: the size of each of them before and its part of the amount, `[{ id, dialogs, amount }]`.
+  upgradedFrom   Json?
 
   /// OTHER: what it is for, as the client sees it.
   title String? @db.VarChar(200)
@@ -4481,6 +4598,8 @@ model SubscriptionPayment {
   addonPeriods AiAddonPeriod[]
   operations   ProviderOperation[]
   transactions ProviderTransaction[]
+  periods      SubscriptionPeriod[]
+  refunds      PaymentRefund[]
 
   // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING', except OTHER.
   @@index([brandId, createdAt, id])
@@ -5949,15 +6068,19 @@ model AiAddon {
 /// A paid month of the AI with its own allowance; a year is twelve of them. They never overlap: written under the
 /// lock of the subscription.
 model AiAddonPeriod {
-  id        String    @id @default(uuid())
-  brandId   String
-  feature   AiFeature
-  startsAt  DateTime
-  endsAt    DateTime
-  dialogs   Int
+  id           String    @id @default(uuid())
+  brandId      String
+  feature      AiFeature
+  startsAt     DateTime
+  endsAt       DateTime
+  dialogs      Int
   /// Given by an administrator, for this month only.
-  extra     Int       @default(0)
-  paymentId String?
+  extra        Int       @default(0)
+  /// Of `endsAt`: how many of its days are given by an administrator.
+  giftedDays   Int       @default(0)
+  /// The price of a month that was in force; null: given for free.
+  monthlyPrice Decimal?  @db.Decimal(10, 2)
+  paymentId    String?
 
   brand   Brand                @relation(fields: [brandId], references: [id], onDelete: Cascade)
   payment SubscriptionPayment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
@@ -6217,6 +6340,10 @@ model PlatformRequestAttachment {
 }
 
 enum PlatformAttentionReason {
+  /// Money that bought nothing or went back past us.
+  MONEY_UNRESOLVED
+  /// The provider has refused a refund.
+  REFUND_DECLINED
   PAYMENT_REQUESTED
   PAYMENT_WAITING
   PAYMENT_OVERDUE

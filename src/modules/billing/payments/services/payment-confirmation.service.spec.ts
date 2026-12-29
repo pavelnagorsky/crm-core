@@ -102,6 +102,7 @@ describe('PaymentConfirmationService', () => {
         APPLIED_PROJECTION,
         admin,
         m.tx,
+        now,
         undefined,
       );
       expect(result.status).toBe(SubscriptionPaymentStatus.PAID);

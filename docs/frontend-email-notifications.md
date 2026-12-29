@@ -117,6 +117,7 @@
 | `subscription-access-limited` | владелец | Доступ ограничен |
 | `subscription-payment-requested` | владелец | Создана заявка на оплату |
 | `subscription-payment-received` | владелец | Оплата получена |
+| `subscription-payment-refunded` | владелец | Деньги за подписку или ИИ вернули |
 | `admin-subscription-payment-requested` | админ | Новая заявка на оплату |
 | `smtp-test` | админ | Проверка отправки |
 | `support-request-received` | автор обращения | Обращение в поддержку получено |

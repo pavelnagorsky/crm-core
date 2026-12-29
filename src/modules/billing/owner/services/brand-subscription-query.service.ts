@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { SubscriptionEvent, SubscriptionPayment } from '@prisma/client';
+import { SubscriptionEvent } from '@prisma/client';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { SubscriptionEventsRequestDto } from '../../dto/subscription-events-request.dto.js';
 import { SubscriptionPaymentsRequestDto } from '../../dto/subscription-payments-request.dto.js';
 import { BrandSubscriptionDetails } from '../../interfaces/brand-subscription-details.interface.js';
+import { PaymentWithMoney } from '../../interfaces/payment-with-money.interface.js';
 import { PaymentWithNextAction } from '../../interfaces/payment-with-next-action.interface.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
@@ -66,7 +67,7 @@ export class BrandSubscriptionQueryService {
   paymentHistory(
     brandId: string,
     dto: SubscriptionPaymentsRequestDto,
-  ): Promise<PaginatedResult<SubscriptionPayment>> {
+  ): Promise<PaginatedResult<PaymentWithMoney>> {
     return this.payments.searchForBrand(brandId, dto);
   }
 

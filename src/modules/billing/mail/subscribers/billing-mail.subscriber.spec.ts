@@ -31,6 +31,8 @@ function message<T>(
   };
 }
 
+const REFUND = { id: 'refund-1' };
+
 function setup(claimed = true) {
   const db = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(TX)),
@@ -55,6 +57,7 @@ function setup(claimed = true) {
   const moneyMail = {
     notApplied: vi.fn().mockResolvedValue(['held', 'admin']),
     reversed: vi.fn().mockResolvedValue(['admin']),
+    refunded: vi.fn().mockResolvedValue(['refunded']),
     acceptedWhileSuspended: vi.fn().mockResolvedValue([]),
   };
   const subscriber = new BillingMailSubscriber(
@@ -68,6 +71,7 @@ function setup(claimed = true) {
     customPlanMail as never,
     { findById: vi.fn().mockResolvedValue(MONEY) } as never,
     moneyMail as never,
+    { findById: vi.fn().mockResolvedValue(REFUND) } as never,
   );
   return {
     subscriber,
@@ -105,6 +109,19 @@ describe('BillingMailSubscriber', () => {
       ['admin', TX],
       ['admin', TX],
     ]);
+  });
+
+  it('tells the owners about a refund', async () => {
+    const ctx = setup();
+    await ctx.subscriber.onPaymentRefunded(
+      message('billing.payment-refunded', {
+        subscriptionId: 'sub-1',
+        paymentId: PAYMENT.id,
+        refundId: REFUND.id,
+      }),
+    );
+    expect(ctx.moneyMail.refunded).toHaveBeenCalledWith(PAYMENT, REFUND);
+    expect(ctx.notifications.enqueue.mock.calls).toEqual([['refunded', TX]]);
   });
 
   it('queues the notice emails with the mark of the event in one transaction', async () => {

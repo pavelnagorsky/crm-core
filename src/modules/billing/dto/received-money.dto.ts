@@ -1,22 +1,22 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { SubscriptionPaymentPurpose } from '@prisma/client';
-import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
+import { ApiSignedAmount } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ReceivedTotal } from '../interfaces/received-total.interface.js';
 import { sumByCurrency } from '../rules/platform-money.rules.js';
 
-/** Money that came in a period, in one currency. */
+/** Money that came in a period less what went back in it, in one currency. */
 export class ReceivedMoneyDto {
-  @ApiPrice()
+  @ApiSignedAmount()
   total: string;
 
-  @ApiPrice()
+  @ApiSignedAmount()
   plans: string;
 
-  @ApiPrice()
+  @ApiSignedAmount()
   ai: string;
 
-  @ApiPrice()
+  @ApiSignedAmount()
   other: string;
 
   @ApiProperty({ description: 'Number of payments' })

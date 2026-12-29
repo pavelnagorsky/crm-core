@@ -26,6 +26,7 @@ const PAYMENT: SubscriptionPayment = {
   addonKind: null,
   addonDialogs: null,
   addonPeriodIds: [],
+  upgradedFrom: null,
   planId: 'plan-solo',
   planName: 'Solo',
   billingPeriod: BillingPeriod.MONTH,
@@ -78,7 +79,12 @@ describe('SubscriptionPaymentDto', () => {
   });
 
   it('keeps the admin note for the platform admin', () => {
-    expect(AdminSubscriptionPaymentDto.fromAdmin(PAYMENT, null)).toMatchObject({
+    expect(
+      AdminSubscriptionPaymentDto.fromAdmin(
+        { ...PAYMENT, refunds: [], transactions: [] },
+        null,
+      ),
+    ).toMatchObject({
       adminNote: 'checked the bank statement',
     });
   });

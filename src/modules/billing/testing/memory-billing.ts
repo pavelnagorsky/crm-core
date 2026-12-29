@@ -1,6 +1,7 @@
 import { BillingPeriod, Prisma, Subscription } from '@prisma/client';
 import { vi } from 'vitest';
 import { AiAddonService } from '../addons/services/ai-addon.service.js';
+import { AiPackService } from '../addons/services/ai-pack.service.js';
 import { BillingActors } from '../constants/billing-actors.js';
 import { AiPaymentApplicationService } from '../payments/services/ai-payment-application.service.js';
 import { ManualPaymentService } from '../payments/services/manual-payment.service.js';
@@ -11,6 +12,7 @@ import { PaymentPreviewService } from '../payments/services/payment-preview.serv
 import { PaymentRequestService } from '../payments/services/payment-request.service.js';
 import { SubscriptionPaymentService } from '../payments/services/subscription-payment.service.js';
 import { SubscriptionProlongService } from '../payments/services/subscription-prolong.service.js';
+import { PaidPeriodService } from '../subscriptions/services/paid-period.service.js';
 import { SubscriptionEventService } from '../subscriptions/services/subscription-event.service.js';
 import { SubscriptionMoneyService } from '../subscriptions/services/subscription-money.service.js';
 import { SubscriptionPeriodService } from '../subscriptions/services/subscription-period.service.js';
@@ -42,7 +44,9 @@ export function memoryBilling(subscription: Subscription, now: Date) {
   } as never);
   const payments = new SubscriptionPaymentService(db);
   const events = new SubscriptionEventService(db);
-  const periods = new SubscriptionPeriodService(events, settings, plans);
+  const paid = new PaidPeriodService(settings, plans);
+  const periods = new SubscriptionPeriodService(events, settings, plans, paid);
+  const addons = new AiAddonService(db, subscriptions, events, settings);
   const requests = new PaymentRequestService(
     db,
     payments,
@@ -59,7 +63,8 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     publisher as never,
   );
   const aiApplication = new AiPaymentApplicationService(
-    new AiAddonService(db, subscriptions, events, settings),
+    addons,
+    new AiPackService(db, addons),
     requests,
     events,
     publisher as never,
@@ -106,7 +111,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     confirmation,
     /** The owner asks to pay for a month of START. */
     request,
-    plans: new SubscriptionPlanService(events, settings, plans),
+    plans: new SubscriptionPlanService(events, settings, plans, paid),
     money: new SubscriptionMoneyService(events),
     manual: new ManualPaymentService(
       subscriptions,

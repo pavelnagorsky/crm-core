@@ -6,6 +6,7 @@ import {
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
+  SubscriptionPeriod,
 } from '@prisma/client';
 
 type Where = Record<string, unknown>;
@@ -23,6 +24,7 @@ export function memoryBillingDb(
   const payments = new Map<string, SubscriptionPayment>();
   const events: SubscriptionEvent[] = [];
   const months: AiAddonPeriod[] = [];
+  let periods: SubscriptionPeriod[] = [];
   let lastNumber = 0;
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -32,6 +34,8 @@ export function memoryBillingDb(
         return (condition.in as unknown[]).includes(row[key]);
       if (condition && typeof condition === 'object' && 'lt' in condition)
         return (row[key] as Date) < (condition.lt as Date);
+      if (condition && typeof condition === 'object' && 'gt' in condition)
+        return (row[key] as Date) > (condition.gt as Date);
       return row[key] === condition;
     });
   const withPlan = (s: Subscription) => ({
@@ -111,6 +115,7 @@ export function memoryBillingDb(
           addonKind: null,
           addonDialogs: null,
           addonPeriodIds: [],
+          upgradedFrom: null,
           title: null,
           providerCode: null,
           providerAccount: null,
@@ -156,6 +161,20 @@ export function memoryBillingDb(
       },
       findMany: async () => events.map((event) => ({ ...event })),
     },
+    subscriptionPeriod: {
+      findMany: async ({ where }: { where: Where }) =>
+        periods.filter((period) => matches({ ...period }, where)),
+      create: async ({ data }: { data: SubscriptionPeriod }) => {
+        periods.push(data);
+      },
+      createMany: async ({ data }: { data: SubscriptionPeriod[] }) => {
+        periods.push(...data);
+      },
+      deleteMany: async ({ where }: { where: Where }) => {
+        periods = periods.filter((period) => !matches({ ...period }, where));
+      },
+    },
+    aiPack: { findMany: async () => [] },
     aiAddon: { findUnique: async () => null },
     aiAddonPeriod: {
       findMany: async () => months.map((month) => ({ ...month })),
@@ -178,5 +197,12 @@ export function memoryBillingDb(
       },
     },
   };
-  return { db, subscriptions, payments, events, months };
+  return {
+    db,
+    subscriptions,
+    payments,
+    events,
+    months,
+    periods: () => periods,
+  };
 }

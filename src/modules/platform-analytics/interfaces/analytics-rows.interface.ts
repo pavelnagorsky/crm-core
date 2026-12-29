@@ -1,4 +1,4 @@
-import { SubscriptionPayment } from '@prisma/client';
+import { PaymentWithMoney } from '../../billing/interfaces/payment-with-money.interface.js';
 import { PlatformBusinessRow } from '../../platform-businesses/interfaces/platform-business-row.interface.js';
 import { PlatformUserListItem } from '../../platform-users/interfaces/platform-user-list-item.interface.js';
 import { AnalyticsRowKind } from '../enums/analytics-row-kind.enum.js';
@@ -9,6 +9,6 @@ export type AnalyticsRows = { totalItems: number } & (
   | { kind: AnalyticsRowKind.PEOPLE; items: PlatformUserListItem[] }
   | {
       kind: AnalyticsRowKind.PAYMENTS;
-      items: { payment: SubscriptionPayment; brandName: string | null }[];
+      items: { payment: PaymentWithMoney; brandName: string | null }[];
     }
 );

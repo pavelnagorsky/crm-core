@@ -24,3 +24,6 @@ export const CHECK_CLAIM_MS = 5 * MINUTE;
 export const CHECKS_PER_RUN = 50;
 /** Shorter than the claim: what is not reached is not checked twice at once. */
 export const CHECK_RUN_MS = 4 * MINUTE;
+
+/** A command with the same id is sent again no later: a provider remembers our ids for a day. */
+export const LAST_REPEAT_MS = 23 * HOUR;

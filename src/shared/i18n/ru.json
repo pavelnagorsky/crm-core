@@ -727,6 +727,14 @@
       "action": "Открыть кабинет",
       "hint": "Вопросы по оплате: support@klendo.by."
     },
+    "subscription-payment-refunded": {
+      "subject": "Возвращаем деньги за оплату {{paymentNumber}}",
+      "chip": "Возврат",
+      "heading": "Мы вернули деньги",
+      "body": "Деньги придут тем же способом, которым вы платили. Обычно это занимает несколько дней, срок зависит от банка.",
+      "action": "Открыть кабинет",
+      "hint": "Вопросы по возврату: support@klendo.by."
+    },
     "admin-online-money": {
       "subject": "Деньги не засчитаны, {{paymentNumber}}: {{brandName}}",
       "chip": "Нужно решение",
@@ -1267,6 +1275,7 @@
         "purpose": "За что",
         "billingPeriod": "Период",
         "amount": "Сумма",
+        "refundedAmount": "Возвращено",
         "currency": "Валюта",
         "status": "Статус",
         "method": "Способ оплаты",

@@ -23,6 +23,7 @@ import {
   subscriptionClients,
   withoutPrices,
 } from '../../testing/subscription.fixtures.js';
+import { PaidPeriodService } from './paid-period.service.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
 import { SubscriptionPeriodService } from './subscription-period.service.js';
 
@@ -44,6 +45,7 @@ describe('SubscriptionPeriodService', () => {
       new SubscriptionEventService(clients.db as never),
       settings as never,
       plans as never,
+      new PaidPeriodService(settings as never, plans as never),
     );
   });
 
@@ -74,6 +76,7 @@ describe('SubscriptionPeriodService', () => {
         projection,
         actor,
         tx as never,
+        now,
         complimentary,
       );
       return projection.period;

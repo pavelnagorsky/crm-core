@@ -192,7 +192,17 @@ export class AiAddonService {
         endsAt = after(last.endsAt);
         await tx.aiAddonPeriod.update({
           where: { id: last.id },
-          data: { endsAt },
+          data: {
+            endsAt,
+            // Grace days that have passed are given too.
+            giftedDays: {
+              increment: SubscriptionStateCalculator.calendarDaysBetween(
+                last.endsAt,
+                endsAt,
+                timezone,
+              ),
+            },
+          },
         });
       } else if (!last && AiAddonTermCalculator.isTrialRunning(terms, now)) {
         endsAt = after(terms.addon!.trialEndsAt!);
@@ -205,6 +215,7 @@ export class AiAddonService {
             feature,
             startsAt: today,
             endsAt,
+            giftedDays: days,
             dialogs: last?.dialogs ?? AI_FEATURES[feature].trialLimit,
           },
         });

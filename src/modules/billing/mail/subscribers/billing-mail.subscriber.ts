@@ -14,11 +14,13 @@ import {
   SubscriptionNoticeDue,
   SubscriptionPaymentNotApplied,
   SubscriptionPaymentReceived,
+  SubscriptionPaymentRefunded,
   SubscriptionPaymentRequested,
   SubscriptionPaymentReversed,
 } from '../../events/billing.events.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import { ReceivedMoneyService } from '../../payments/online/services/received-money.service.js';
+import { RefundLedgerService } from '../../payments/refunds/services/refund-ledger.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { CustomPlanMailService } from '../services/custom-plan-mail.service.js';
@@ -30,6 +32,7 @@ type NoticeDue = DomainEventData<typeof SubscriptionNoticeDue>;
 type PaymentRequested = DomainEventData<typeof SubscriptionPaymentRequested>;
 type PaymentReceived = DomainEventData<typeof SubscriptionPaymentReceived>;
 type PaymentNotApplied = DomainEventData<typeof SubscriptionPaymentNotApplied>;
+type PaymentRefunded = DomainEventData<typeof SubscriptionPaymentRefunded>;
 type PaymentReversed = DomainEventData<typeof SubscriptionPaymentReversed>;
 type CustomPlanRequested = DomainEventData<
   typeof SubscriptionCustomPlanRequested
@@ -56,6 +59,7 @@ export class BillingMailSubscriber {
     private readonly customPlanMail: CustomPlanMailService,
     private readonly money: ReceivedMoneyService,
     private readonly moneyMail: OnlineMoneyMailService,
+    private readonly refunds: RefundLedgerService,
   ) {}
 
   /** The trial or the period is ending, access got limited or ended. */
@@ -125,6 +129,20 @@ export class BillingMailSubscriber {
     const [payment, money] = await this.paymentWithMoney(message.data);
     const emails = await this.moneyMail.reversed(payment, money);
     await this.queue(message, emails, `payment ${payment.id} reversed`);
+  }
+
+  /** A refund has succeeded: the owners. */
+  @OnDomainEvent(SubscriptionPaymentRefunded)
+  async onPaymentRefunded(
+    message: DomainEventMessage<PaymentRefunded>,
+  ): Promise<void> {
+    const { paymentId, refundId } = message.data;
+    const [payment, refund] = await Promise.all([
+      this.payments.findById(paymentId),
+      this.refunds.findById(refundId),
+    ]);
+    const emails = await this.moneyMail.refunded(payment, refund);
+    await this.queue(message, emails, `payment ${payment.id} refunded`);
   }
 
   /** The owner asked for «Сеть»: the request to the admin address. */

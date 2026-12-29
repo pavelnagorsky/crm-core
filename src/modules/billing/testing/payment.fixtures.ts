@@ -126,6 +126,7 @@ export function pendingPayment(
     addonKind: null,
     addonDialogs: null,
     addonPeriodIds: [],
+    upgradedFrom: null,
     amount: new Prisma.Decimal('29.00'),
     source: PaymentSource.MANUAL,
     providerCode: null,

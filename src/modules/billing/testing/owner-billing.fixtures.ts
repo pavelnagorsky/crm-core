@@ -173,6 +173,7 @@ export function payment(
     addonKind: null,
     addonDialogs: null,
     addonPeriodIds: [],
+    upgradedFrom: null,
     currency: 'BYN',
     amount: new Prisma.Decimal('25'),
     source: PaymentSource.MANUAL,

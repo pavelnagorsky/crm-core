@@ -32,9 +32,10 @@ export const RECEIVED_PAYMENT_WHERE = {
 export const MONEY_EVENT_TYPES: SubscriptionEventType[] = [
   SubscriptionEventType.PAYMENT_APPLIED,
   SubscriptionEventType.PLAN_CHANGED,
+  SubscriptionEventType.PAYMENT_REFUNDED,
 ];
 
-/** A payment for the AI writes the same event with its own period: it is not a step. */
+/** A payment for the AI and its refund write the same events: they are not steps. */
 export function moneyStep({
   type,
   payload,
@@ -50,6 +51,12 @@ export function moneyStep({
       paidUntilBefore: dateOf(values.paidUntilBefore),
       paidUntilAfter: dateOf(values.paidUntilAfter),
     };
+  if (type === SubscriptionEventType.PAYMENT_REFUNDED)
+    // Without the fact the refund has left the access as it was.
+    return values.purpose === SubscriptionPaymentPurpose.PLAN &&
+      'moneyPaidUntil' in values
+      ? { at: createdAt, moneyPaidUntil: dateOf(values.moneyPaidUntil) }
+      : null;
   const periodEnd = dateOf(values.periodEnd);
   return type === SubscriptionEventType.PAYMENT_APPLIED &&
     values.purpose === SubscriptionPaymentPurpose.PLAN &&
@@ -60,19 +67,17 @@ export function moneyStep({
 
 /**
  * Up to when the plan is paid with money; null: never. The end of the last payment, moved by every change of the plan
- * after it. `paidUntil` cannot be taken instead: it holds the days given for free.
+ * and every refund after it. `paidUntil` cannot be taken instead: it holds the days given for free.
  */
 export function moneyPaidUntil(
   steps: readonly MoneyStep[],
   trialEndsAt: Date,
 ): Date | null {
-  return steps.reduce<Date | null>(
-    (paid, step) =>
-      'periodEnd' in step
-        ? step.periodEnd
-        : paid && afterPlanChange(paid, step, trialEndsAt),
-    null,
-  );
+  return steps.reduce<Date | null>((paid, step) => {
+    if ('periodEnd' in step) return step.periodEnd;
+    if ('moneyPaidUntil' in step) return step.moneyPaidUntil;
+    return paid && afterPlanChange(paid, step, trialEndsAt);
+  }, null);
 }
 
 /** «Платит». During the trial too, when the plan is paid ahead. */

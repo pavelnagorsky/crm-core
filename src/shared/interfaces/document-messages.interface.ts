@@ -16,6 +16,7 @@ export interface DocumentMessages {
       purpose: string;
       billingPeriod: string;
       amount: string;
+      refundedAmount: string;
       currency: string;
       status: string;
       method: string;

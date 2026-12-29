@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   Prisma,
+  ProviderOperationKind,
   ProviderOperationState,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
@@ -20,6 +21,7 @@ import { OnlineTransaction } from '../interfaces/online-transaction.interface.js
 import { OperationAnswer } from '../interfaces/operation-answer.interface.js';
 import { OperationWithPayment } from '../interfaces/operation-with-payment.interface.js';
 import { PaymentPageSnapshot } from '../interfaces/payment-page-snapshot.interface.js';
+import { RefundSettlementService } from '../../refunds/services/refund-settlement.service.js';
 import { OnlineProviders } from './online-providers.service.js';
 import {
   isOpening,
@@ -52,6 +54,7 @@ export class SettlementService {
     private readonly operations: ProviderOperationService,
     private readonly money: ReceivedMoneyService,
     private readonly requests: PaymentRequestService,
+    private readonly refunds: RefundSettlementService,
   ) {}
 
   /** `uid`: a transaction the provider has named, it may be missing on the page. */
@@ -60,6 +63,8 @@ export class SettlementService {
     uid: string | null = null,
     now = new Date(),
   ): Promise<SettlementResult> {
+    if (operation.kind === ProviderOperationKind.REFUND)
+      return this.refunds.settle(operation, now);
     // Nobody has the address of its page, but money the provider names is money.
     if (!operation.externalRef && !uid)
       return this.dropUnanswered(operation, now);
@@ -67,7 +72,7 @@ export class SettlementService {
     if (!answer) return this.unheard(operation, now);
     for (const transaction of answer.transactions)
       if (transaction.outcome === OnlineOutcome.SUCCEEDED)
-        await this.money.receive(operation, transaction);
+        await this.receive(operation, transaction, now);
 
     const payments = answer.transactions.filter(
       ({ kind }) => kind === OnlineTransactionKind.PAYMENT,
@@ -90,6 +95,21 @@ export class SettlementService {
     return operation.externalRef
       ? this.withoutMoney(operation, answer.state, payments, now)
       : this.dropUnanswered(operation, now);
+  }
+
+  /** A refund we have asked for is shown next to its payment: it is not money that went back past us. */
+  private async receive(
+    operation: OperationWithPayment,
+    money: OnlineTransaction,
+    now: Date,
+  ): Promise<void> {
+    const own =
+      money.kind === OnlineTransactionKind.REFUND && money.operationId
+        ? await this.operations.find(money.operationId)
+        : null;
+    if (own?.kind === ProviderOperationKind.REFUND)
+      await this.refunds.settle(own, now);
+    else await this.money.receive(operation, money);
   }
 
   /** We go on asking until somebody answers; the business may pay anew as soon as the usual time is over. */

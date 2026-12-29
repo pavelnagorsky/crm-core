@@ -79,7 +79,7 @@ describe('ManualPaymentService', () => {
       });
       expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
       expect(m.periods.applyPayment).toHaveBeenCalledTimes(1);
-      expect(m.periods.applyPayment.mock.calls[0][5]).toBeUndefined();
+      expect(m.periods.applyPayment.mock.calls[0][6]).toBeUndefined();
       expect(result).toMatchObject({
         periodStart: APPLIED_PERIOD.periodStart,
         periodEnd: APPLIED_PERIOD.periodEnd,

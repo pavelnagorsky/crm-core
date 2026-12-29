@@ -61,6 +61,12 @@ function setup(
           wheres[table] = args?.where;
           return data[table] ?? [];
         };
+        // Raw: the only one here is «Получено».
+        if (table === '$queryRaw')
+          return async () => {
+            queries += 1;
+            return data.received ?? [];
+          };
         return { findMany: read, groupBy: read };
       },
     },
@@ -183,12 +189,12 @@ describe('BillingDirectoryService', () => {
       {
         paid: ['month', 'own'],
         tables: {
-          subscriptionPayment: [
+          received: [
             {
               currency: 'BYN',
               purpose: SubscriptionPaymentPurpose.PLAN,
-              _sum: { amount: new Prisma.Decimal('54') },
-              _count: { _all: 2 },
+              amount: new Prisma.Decimal('54'),
+              count: 2,
             },
           ],
           aiAddonPeriod: [
@@ -214,10 +220,6 @@ describe('BillingDirectoryService', () => {
     expect(text(money.aiIncome)).toEqual(['29.00 BYN']);
     expect(money.payingCount).toBe(2);
     expect(wheres.subscription).toMatchObject({ brandId: { notIn: ['test'] } });
-    expect(wheres.subscriptionPayment).toMatchObject({
-      paidAt: { gte: NOW, lt: PAID_TILL },
-      brandId: { notIn: ['test'] },
-    });
   });
 
   it('expiring: the soonest first, the money is expected from payers, the 30th day is inside', async () => {

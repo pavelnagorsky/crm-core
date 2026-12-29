@@ -6,6 +6,7 @@ import {
 } from '@prisma/client';
 import {
   IsArray,
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsOptional,
@@ -14,6 +15,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { PaginationRequestDto } from '../../../shared/dto/pagination-request.dto.js';
+import { ParseBoolean } from '../../../shared/transforms/parse-boolean.transform.js';
 import { ToArray } from '../../../shared/transforms/to-array.transform.js';
 import { TrimString } from '../../../shared/transforms/trim-string.transform.js';
 import { SubscriptionPaymentOrderBy } from '../enums/subscription-payment-order-by.enum.js';
@@ -83,6 +85,15 @@ export class AdminSubscriptionPaymentsRequestDto extends PaginationRequestDto<Su
   @IsString()
   @MaxLength(100)
   search?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'true: only with money nobody has decided about, `unresolvedMoney` of the payment',
+  })
+  @IsOptional()
+  @ParseBoolean()
+  @IsBoolean()
+  unresolvedMoney?: boolean;
 
   @ApiPropertyOptional({
     enum: SubscriptionPaymentOrderBy,

@@ -4,6 +4,7 @@ import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { SubscriptionPaymentOrderBy } from '../enums/subscription-payment-order-by.enum.js';
 import { PaymentFilter } from '../interfaces/payment-filter.interface.js';
 import { PaymentSort } from '../interfaces/payment-sort.interface.js';
+import { UNRESOLVED_MONEY_WHERE } from './unresolved-money.rules.js';
 
 export function paymentWhere({
   status,
@@ -13,6 +14,7 @@ export function paymentWhere({
   from,
   to,
   search,
+  unresolvedMoney,
 }: PaymentFilter): Prisma.SubscriptionPaymentWhereInput {
   const and: Prisma.SubscriptionPaymentWhereInput[] = [];
   if (from || to) {
@@ -34,6 +36,8 @@ export function paymentWhere({
         { brandId: { in: search.brandIds } },
       ],
     });
+  if (unresolvedMoney)
+    and.push({ transactions: { some: UNRESOLVED_MONEY_WHERE } });
   return {
     status: status?.length ? { in: status } : undefined,
     source: source?.length ? { in: source } : undefined,

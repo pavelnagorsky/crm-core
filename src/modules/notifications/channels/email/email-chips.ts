@@ -58,6 +58,7 @@ export const EMAIL_CHIP_TONES: Record<string, EmailChipTone> = {
   'subscription-payment-received': EmailChipTone.SUCCESS,
   'admin-subscription-payment-requested': EmailChipTone.INFO,
   'subscription-money-held': EmailChipTone.WARNING,
+  'subscription-payment-refunded': EmailChipTone.INFO,
   'admin-online-money': EmailChipTone.ERROR,
   'admin-custom-plan-requested': EmailChipTone.INFO,
   'admin-custom-plan-requested.NEEDED': EmailChipTone.WARNING,

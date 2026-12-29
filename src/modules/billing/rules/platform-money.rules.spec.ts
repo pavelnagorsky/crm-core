@@ -47,6 +47,37 @@ describe('moneyPaidUntil', () => {
     );
   });
 
+  it('ends where a refund has left it, and a later payment counts anew', () => {
+    const back = (moneyPaidUntil: Date | null) => ({
+      at: minsk('2026-03-05'),
+      moneyPaidUntil,
+    });
+    expect(until([YEAR, back(minsk('2026-04-01'))])).toEqual(
+      minsk('2026-04-01'),
+    );
+    expect(until([YEAR, back(null)])).toBeNull();
+    expect(until([YEAR, back(null), paid('2026-06-01', '2026-07-01')])).toEqual(
+      minsk('2026-07-01'),
+    );
+  });
+
+  it('a refund that has left the access as it was is not a step', () => {
+    const step = (payload: object) =>
+      moneyStep({
+        type: SubscriptionEventType.PAYMENT_REFUNDED,
+        payload: payload as never,
+        createdAt: minsk('2026-03-05'),
+      });
+    const until = minsk('2026-04-01');
+    expect(step({ purpose: 'PLAN' })).toBeNull();
+    expect(
+      step({ purpose: 'AI_CLIENT_BOOKING', moneyPaidUntil: null }),
+    ).toBeNull();
+    expect(
+      step({ purpose: 'PLAN', moneyPaidUntil: until.toISOString() }),
+    ).toEqual({ at: minsk('2026-03-05'), moneyPaidUntil: until });
+  });
+
   it('follows a change of the plan when nothing was given for free', () => {
     expect(
       until([YEAR, changed('2026-07-01', '2027-01-01', '2026-10-01')]),

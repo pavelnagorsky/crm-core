@@ -7,11 +7,14 @@ import {
   SubscriptionEventType,
   SubscriptionPayment,
 } from '@prisma/client';
+import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { AiAddonService } from '../../addons/services/ai-addon.service.js';
+import { AiPackService } from '../../addons/services/ai-pack.service.js';
 import { AiAddonTermCalculator } from '../../compute/ai-addon-term.calculator.js';
+import { AiPackOfferResolver } from '../../compute/ai-pack-offer.resolver.js';
 import { AiPackQuoteCalculator } from '../../compute/ai-pack-quote.calculator.js';
 import { BillingPeriodCalculator } from '../../compute/billing-period.calculator.js';
 import { EventPayload } from '../../compute/event-payload.js';
@@ -20,6 +23,7 @@ import { BillingActors } from '../../constants/billing-actors.js';
 import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
 import { SubscriptionPaymentReceived } from '../../events/billing.events.js';
 import { AdminAiPaymentInput } from '../../interfaces/admin-ai-payment-input.interface.js';
+import { AiAddonMonth } from '../../interfaces/ai-addon-month.interface.js';
 import { AiAddonTerms } from '../../interfaces/ai-addon-terms.interface.js';
 import { AiPaymentProjection } from '../../interfaces/ai-payment-projection.interface.js';
 import { AiPaymentTerms } from '../../interfaces/ai-payment-terms.interface.js';
@@ -41,6 +45,7 @@ const FEATURE = AiFeature.CLIENT_BOOKING;
 export class AiPaymentApplicationService {
   constructor(
     private readonly addons: AiAddonService,
+    private readonly packs: AiPackService,
     private readonly requests: PaymentRequestService,
     private readonly events: SubscriptionEventService,
     private readonly publisher: DomainEventPublisher,
@@ -97,18 +102,42 @@ export class AiPaymentApplicationService {
     tx: Tx,
     now: Date,
   ): Promise<SubscriptionPayment> {
-    const { months } = await this.project(subscription, bought, tx, now);
+    const terms = await this.addons.termsOf(subscription, FEATURE, tx, now);
+    const packs = await this.packs.findAll(tx);
+    const upgraded =
+      bought.kind === AiAddonPaymentKind.UPGRADE
+        ? upgradedMonths(terms, bought, now)
+        : null;
+    const months = upgraded ?? newMonths(terms, bought, now);
     const payment = await persist({
       periodStart: months[0].startsAt,
       periodEnd: months.at(-1)!.endsAt,
     });
-    if (bought.kind === AiAddonPaymentKind.UPGRADE)
+    if (upgraded) {
       // The dates and what is used stay: 150 of 150 becomes 150 of 500.
       await tx.aiAddonPeriod.updateMany({
         where: { id: { in: bought.monthIds } },
         data: { dialogs: bought.dialogs },
       });
-    else
+      const upgradedFrom = AiPackQuoteCalculator.shares(
+        terms,
+        packs,
+        bought.dialogs,
+        upgraded,
+        payment.amount,
+      );
+      await tx.subscriptionPayment.update({
+        where: { id: payment.id },
+        data: {
+          upgradedFrom: upgradedFrom as unknown as Prisma.InputJsonValue,
+        },
+      });
+    } else {
+      const monthlyPrice =
+        bought.billingPeriod === BillingPeriod.YEAR
+          ? (AiPackOfferResolver.find(packs, terms, bought.dialogs)?.month ??
+            MoneyUtils.quantize(payment.amount.div(12)))
+          : payment.amount;
       await tx.aiAddonPeriod.createMany({
         data: months.map(({ startsAt, endsAt }) => ({
           startsAt,
@@ -116,9 +145,11 @@ export class AiPaymentApplicationService {
           brandId: subscription.brandId,
           feature: FEATURE,
           dialogs: bought.dialogs,
+          monthlyPrice,
           paymentId: payment.id,
         })),
       });
+    }
     await this.requests.closePaidOtherwise(
       subscription,
       AI_FEATURES[FEATURE].purpose,
@@ -168,7 +199,7 @@ function upgradedMonths(
   terms: AiAddonTerms,
   { dialogs, monthIds, paidAt }: AiPaymentTerms,
   now: Date,
-): AiPaymentProjection['months'] {
+): AiAddonMonth[] {
   // A month may end between the payment and the news about it.
   const at = paidAt < now ? paidAt : now;
   const months = AiAddonTermCalculator.remaining(terms, at).filter(

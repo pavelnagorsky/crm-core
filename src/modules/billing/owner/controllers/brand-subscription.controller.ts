@@ -37,6 +37,7 @@ import { SubscriptionEventDto } from '../../dto/subscription-event.dto.js';
 import { SubscriptionEventsRequestDto } from '../../dto/subscription-events-request.dto.js';
 import { SubscriptionEventsResponseDto } from '../../dto/subscription-events-response.dto.js';
 import { SubscriptionPaymentWithNextActionResponseDto } from '../../dto/subscription-payment-with-next-action-response.dto.js';
+import { OwnerSubscriptionPaymentDto } from '../../dto/owner-subscription-payment.dto.js';
 import { SubscriptionPaymentDto } from '../../dto/subscription-payment.dto.js';
 import { SubscriptionPaymentsRequestDto } from '../../dto/subscription-payments-request.dto.js';
 import { SubscriptionPaymentsResponseDto } from '../../dto/subscription-payments-response.dto.js';
@@ -161,7 +162,7 @@ export class BrandSubscriptionController {
     const { items, totalItems } = await this.query.paymentHistory(brandId, dto);
     return BaseResponseDto.success(
       new SubscriptionPaymentsResponseDto(
-        items.map(SubscriptionPaymentDto.fromEntity),
+        items.map(OwnerSubscriptionPaymentDto.fromHistory),
         dto.page,
         dto.pageSize,
         totalItems,

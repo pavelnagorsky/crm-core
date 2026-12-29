@@ -20,6 +20,7 @@ import { PaymentTerms } from '../../interfaces/payment-terms.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
+import { PaidPeriodService } from './paid-period.service.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -33,6 +34,7 @@ export class SubscriptionPeriodService {
     private readonly events: SubscriptionEventService,
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
+    private readonly paid: PaidPeriodService,
   ) {}
 
   /**
@@ -78,9 +80,10 @@ export class SubscriptionPeriodService {
     { period, convertedPaidUntil, conversionFailed }: PaymentProjection,
     actor: BillingActor,
     tx: Tx,
+    now: Date,
     complimentary?: ComplimentaryLength,
   ): Promise<void> {
-    await tx.subscription.update({
+    const updated = await tx.subscription.update({
       where: { id: subscription.id },
       data: {
         planId: payment.planId,
@@ -95,6 +98,15 @@ export class SubscriptionPeriodService {
         ...GRACE_EXTENSION_RESET,
       },
     });
+    if (convertedPaidUntil)
+      await this.paid.convert(
+        subscription,
+        updated,
+        convertedPaidUntil,
+        tx,
+        now,
+      );
+    await this.paid.append(updated, payment, period, tx);
     await this.events.record(
       subscription,
       complimentary

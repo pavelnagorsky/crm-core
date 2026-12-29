@@ -189,6 +189,36 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     reason: MONEY,
   },
   {
+    method: 'POST',
+    template: '/admin/billing/payments/{id}/refunds',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/payments/{id}/refunds/outside',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/money/{id}/refund',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/money/{id}/apply',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/money/{id}/record',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/money/{id}/close',
+    reason: MONEY,
+  },
+  {
     method: 'GET',
     template: '/admin/billing/payments/export',
     reason: MONEY,

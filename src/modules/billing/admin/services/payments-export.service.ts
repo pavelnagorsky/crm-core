@@ -17,8 +17,10 @@ import { XlsxFile } from '../../../../shared/xlsx/interfaces/xlsx-file.interface
 import { BrandDirectoryEntry } from '../../../brand/directory/interfaces/brand-directory-entry.interface.js';
 import { BrandDirectoryService } from '../../../brand/directory/services/brand-directory.service.js';
 import { DEFAULT_ADMIN_TIMEZONE } from '../../../notifications/constants/email-admin.constants.js';
+import { PaymentMoneyCalculator } from '../../compute/payment-money.calculator.js';
 import { PaymentReference } from '../../compute/payment-reference.js';
 import { PaymentFilter } from '../../interfaces/payment-filter.interface.js';
+import { PaymentWithMoney } from '../../interfaces/payment-with-money.interface.js';
 import { PaymentSort } from '../../interfaces/payment-sort.interface.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 
@@ -33,6 +35,7 @@ type PaymentExportRow = {
   purpose: string;
   billingPeriod: string;
   amount: number;
+  refundedAmount: number;
   currency: string;
   status: string;
   method: string;
@@ -53,6 +56,7 @@ const WIDTHS: Record<keyof PaymentExportRow, number> = {
   purpose: 32,
   billingPeriod: 12,
   amount: 12,
+  refundedAmount: 14,
   currency: 10,
   status: 16,
   method: 16,
@@ -87,7 +91,7 @@ export class PaymentsExportService {
         width,
       }),
     );
-    return this.exports.table<SubscriptionPayment, PaymentExportRow>({
+    return this.exports.table<PaymentWithMoney, PaymentExportRow>({
       basename: 'payments',
       sheet: labels.sheet,
       timezone: DEFAULT_ADMIN_TIMEZONE,
@@ -108,7 +112,7 @@ export class PaymentsExportService {
 }
 
 function rowOf(
-  payment: SubscriptionPayment,
+  payment: PaymentWithMoney,
   brand: BrandDirectoryEntry | undefined,
   labels: Labels,
 ): PaymentExportRow {
@@ -123,6 +127,9 @@ function rowOf(
       ? labels.billingPeriods[payment.billingPeriod]
       : '',
     amount: Number(MoneyUtils.format(payment.amount)),
+    refundedAmount: Number(
+      MoneyUtils.format(PaymentMoneyCalculator.returned(payment)),
+    ),
     currency: payment.currency,
     status: labels.statuses[payment.status],
     method: payment.method ? labels.methods[payment.method] : '',

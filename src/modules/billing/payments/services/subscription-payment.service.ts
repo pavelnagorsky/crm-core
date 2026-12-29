@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
+  PaymentRefundState,
   Prisma,
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
@@ -9,28 +10,33 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { keysetWhere } from '../../../../shared/database/pagination/keyset-where.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
+import { PaymentMoneyCalculator } from '../../compute/payment-money.calculator.js';
 import { PaymentReference } from '../../compute/payment-reference.js';
+import { PAYMENT_MONEY_INCLUDE } from '../../constants/payment-money-include.js';
 import { SubscriptionPaymentsRequestDto } from '../../dto/subscription-payments-request.dto.js';
 import { OpenPayment } from '../../interfaces/open-payment.interface.js';
 import { OpenPaymentsTotal } from '../../interfaces/open-payments-total.interface.js';
 import { PageWindow } from '../../interfaces/page-window.interface.js';
 import { PaymentFilter } from '../../interfaces/payment-filter.interface.js';
 import { PaymentSort } from '../../interfaces/payment-sort.interface.js';
+import { PaymentWithMoney } from '../../interfaces/payment-with-money.interface.js';
 import { PaymentWithPlan } from '../../interfaces/payment-with-plan.interface.js';
 import { ReceivedMonthTotal } from '../../interfaces/received-month-total.interface.js';
 import { ReceivedScope } from '../../interfaces/received-scope.interface.js';
 import { ReceivedTotal } from '../../interfaces/received-total.interface.js';
+import { TroubledPayment } from '../../interfaces/troubled-payment.interface.js';
 import { AWAITS_MANAGER_WHERE } from '../../rules/awaits-manager.rules.js';
 import {
   paymentOrder,
   paymentWhere,
 } from '../../rules/payment-filter.rules.js';
-import { RECEIVED_PAYMENT_WHERE } from '../../rules/platform-money.rules.js';
 import {
-  moneySql,
-  receivedMonthSql,
+  keptMoneySql,
+  monthSql,
+  movedMoneySql,
   receivedSql,
 } from '../../rules/received-payments.sql.js';
+import { UNRESOLVED_MONEY_WHERE } from '../../rules/unresolved-money.rules.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -58,6 +64,38 @@ export class SubscriptionPaymentService {
     });
     if (!payment) throw new NotFoundException('Payment not found');
     return payment;
+  }
+
+  async findWithMoney(id: string): Promise<PaymentWithMoney> {
+    const payment = await this.db.subscriptionPayment.findUnique({
+      where: { id },
+      include: PAYMENT_MONEY_INCLUDE,
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    return payment;
+  }
+
+  /** Payments with money nobody has decided about or with a last refund the provider has refused. */
+  async findTroubled(): Promise<TroubledPayment[]> {
+    const rows = await this.db.subscriptionPayment.findMany({
+      where: {
+        OR: [
+          { transactions: { some: UNRESOLVED_MONEY_WHERE } },
+          { refunds: { some: { state: PaymentRefundState.DECLINED } } },
+        ],
+      },
+      include: PAYMENT_MONEY_INCLUDE,
+      orderBy: OLDEST_FIRST,
+    });
+    return rows.flatMap((row) => {
+      const unresolved = PaymentMoneyCalculator.unresolved(row);
+      const last = row.refunds.at(-1);
+      const declinedRefund =
+        last?.state === PaymentRefundState.DECLINED ? last : null;
+      return unresolved.length || declinedRefund
+        ? [{ payment: openPayment(row), unresolved, declinedRefund }]
+        : [];
+    });
   }
 
   /** A payment of this brand only; another brand's id is "not found". */
@@ -128,38 +166,29 @@ export class SubscriptionPaymentService {
     return rows.map(openPayment);
   }
 
-  /** Money that came in the period, by currency and purpose; the days given for free are not in it. */
+  /**
+   * Money that came in the period less what went back in it, by currency and purpose; the days given for free are not in
+   * it.
+   */
   async receivedTotals(
     from: Date,
     to: Date,
     exceptBrandIds: string[] = [],
+    knownAt = new Date(),
   ): Promise<ReceivedTotal[]> {
-    const rows = await this.db.subscriptionPayment.groupBy({
-      by: ['currency', 'purpose'],
-      where: {
-        ...RECEIVED_PAYMENT_WHERE,
-        paidAt: { gte: from, lt: to },
-        brandId: { notIn: exceptBrandIds },
-      },
-      _sum: { amount: true },
-      _count: { _all: true },
-      orderBy: [{ currency: 'asc' }, { purpose: 'asc' }],
-    });
-    return rows.map(({ currency, purpose, _sum, _count }) => ({
-      currency,
-      purpose,
-      amount: MoneyUtils.quantize(_sum.amount ?? 0),
-      count: _count._all,
-    }));
+    return this.db.$queryRaw<ReceivedTotal[]>`
+      SELECT m."currency", m."purpose", sum(m."amount") AS "amount", sum(m."payments")::int AS "count"
+      FROM (${movedMoneySql({ from, to, knownAt, exceptBrandIds })}) m
+      GROUP BY 1, 2
+      ORDER BY 1, 2`;
   }
 
-  /** The money of `receivedTotals` by calendar month of the zone; a month without payments is absent. */
+  /** The money of `receivedTotals` by calendar month of the zone; a month without any is absent. */
   async receivedByMonth(scope: ReceivedScope): Promise<ReceivedMonthTotal[]> {
     return this.db.$queryRaw<ReceivedMonthTotal[]>`
-      SELECT ${receivedMonthSql(scope)} AS "month", p."currency", p."purpose",
-             sum(p."amount") AS "amount", count(*)::int AS "count"
-      FROM "SubscriptionPayment" p
-      WHERE ${receivedSql(scope)}
+      SELECT ${monthSql(Prisma.sql`m."at"`, scope)} AS "month", m."currency", m."purpose",
+             sum(m."amount") AS "amount", sum(m."payments")::int AS "count"
+      FROM (${movedMoneySql(scope)}) m
       GROUP BY 1, 2, 3
       ORDER BY 1, 2, 3`;
   }
@@ -169,9 +198,9 @@ export class SubscriptionPaymentService {
     scope: ReceivedScope,
     month: string | undefined,
     { skip, take }: Required<PageWindow>,
-  ): Promise<PaginatedResult<SubscriptionPayment>> {
+  ): Promise<PaginatedResult<PaymentWithMoney>> {
     const where = month
-      ? Prisma.sql`${receivedSql(scope)} AND ${receivedMonthSql(scope)} = ${month}`
+      ? Prisma.sql`${receivedSql(scope)} AND ${monthSql(Prisma.sql`p."paidAt"`, scope)} = ${month}`
       : receivedSql(scope);
     const [ids, [{ count }]] = await Promise.all([
       this.db.$queryRaw<{ id: string }[]>`
@@ -182,6 +211,7 @@ export class SubscriptionPaymentService {
     ]);
     const items = await this.db.subscriptionPayment.findMany({
       where: { id: { in: ids.map(({ id }) => id) } },
+      include: PAYMENT_MONEY_INCLUDE,
       orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
     });
     return { items, totalItems: count };
@@ -189,18 +219,18 @@ export class SubscriptionPaymentService {
 
   /**
    * How many times a business has paid for a month of its plan since it last paid for a year; one that never did is
-   * absent.
+   * absent. A payment returned in full does not count.
    */
   async monthlyPaymentCounts(brandIds: string[]): Promise<Map<string, number>> {
     if (!brandIds.length) return new Map();
     const rows = await this.db.$queryRaw<{ brandId: string; count: number }[]>`
       SELECT p."brandId", count(*)::int AS "count"
       FROM "SubscriptionPayment" p
-      WHERE p."brandId" = ANY(${brandIds}::text[]) AND ${moneySql()}
+      WHERE p."brandId" = ANY(${brandIds}::text[]) AND ${keptMoneySql()}
         AND p."purpose" = 'PLAN' AND p."billingPeriod" = 'MONTH'
         AND NOT EXISTS (
           SELECT 1 FROM "SubscriptionPayment" y
-          WHERE y."brandId" = p."brandId" AND ${moneySql(Prisma.sql`y`)}
+          WHERE y."brandId" = p."brandId" AND ${keptMoneySql(Prisma.sql`y`)}
             AND y."purpose" = 'PLAN' AND y."billingPeriod" = 'YEAR' AND y."paidAt" >= p."paidAt"
         )
       GROUP BY 1`;
@@ -226,8 +256,9 @@ export class SubscriptionPaymentService {
     brandId: string,
     take: number,
     purpose?: SubscriptionPaymentPurpose,
-  ): Promise<SubscriptionPayment[]> {
+  ): Promise<PaymentWithMoney[]> {
     return this.db.subscriptionPayment.findMany({
+      include: PAYMENT_MONEY_INCLUDE,
       where: { brandId, purpose },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take,
@@ -237,7 +268,7 @@ export class SubscriptionPaymentService {
   searchForBrand(
     brandId: string,
     dto: SubscriptionPaymentsRequestDto,
-  ): Promise<PaginatedResult<SubscriptionPayment>> {
+  ): Promise<PaginatedResult<PaymentWithMoney>> {
     return this.search({ brandId }, dto, {
       skip: (dto.page - 1) * dto.pageSize,
       take: dto.pageSize,
@@ -248,11 +279,12 @@ export class SubscriptionPaymentService {
     filter: PaymentFilter,
     sort: PaymentSort,
     window: PageWindow,
-  ): Promise<PaginatedResult<SubscriptionPayment>> {
+  ): Promise<PaginatedResult<PaymentWithMoney>> {
     const where = paymentWhere(filter);
     const [items, totalItems] = await this.db.$transaction([
       this.db.subscriptionPayment.findMany({
         where,
+        include: PAYMENT_MONEY_INCLUDE,
         orderBy: paymentOrder(sort),
         ...window,
       }),
@@ -267,11 +299,12 @@ export class SubscriptionPaymentService {
     sort: PaymentSort,
     after: SubscriptionPayment | null,
     take: number,
-  ): Promise<SubscriptionPayment[]> {
+  ): Promise<PaymentWithMoney[]> {
     const where = paymentWhere(filter);
     const orderBy = paymentOrder(sort);
     return this.db.subscriptionPayment.findMany({
       where: after ? { AND: [where, keysetWhere(orderBy, after)] } : where,
+      include: PAYMENT_MONEY_INCLUDE,
       orderBy,
       take,
     });

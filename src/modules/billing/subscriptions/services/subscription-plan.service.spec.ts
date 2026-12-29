@@ -12,6 +12,7 @@ import {
   subscriptionClients,
   withoutPrices,
 } from '../../testing/subscription.fixtures.js';
+import { PaidPeriodService } from './paid-period.service.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
 import { SubscriptionPlanService } from './subscription-plan.service.js';
 
@@ -31,6 +32,7 @@ describe('SubscriptionPlanService', () => {
       new SubscriptionEventService(clients.db as never),
       settings as never,
       plans as never,
+      new PaidPeriodService(settings as never, plans as never),
     );
   });
 

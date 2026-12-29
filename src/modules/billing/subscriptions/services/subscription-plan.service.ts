@@ -19,6 +19,7 @@ import { PlanChangeData } from '../../interfaces/plan-change-data.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
+import { PaidPeriodService } from './paid-period.service.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -33,6 +34,7 @@ export class SubscriptionPlanService {
     private readonly events: SubscriptionEventService,
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
+    private readonly paid: PaidPeriodService,
   ) {}
 
   /** Owner plan change: the paid remainder becomes days of the new plan. */
@@ -59,7 +61,7 @@ export class SubscriptionPlanService {
       tx,
       now,
     );
-    return this.write(subscription, { ...terms, paidUntil }, actor, tx, {
+    return this.write(subscription, { ...terms, paidUntil }, actor, tx, now, {
       planIdBefore: subscription.planId,
       planId: newPlan.id,
       planCode: newPlan.code,
@@ -128,6 +130,7 @@ export class SubscriptionPlanService {
       { ...terms, ...closeRequest, paidUntil },
       actor,
       tx,
+      now,
       {
         planIdBefore: subscription.planId,
         planCode: input.plan.code,
@@ -196,6 +199,7 @@ export class SubscriptionPlanService {
     data: PlanChangeData,
     actor: BillingActor,
     tx: Tx,
+    now: Date,
     payload: Record<string, unknown>,
     type: SubscriptionEventType = SubscriptionEventType.PLAN_CHANGED,
   ): Promise<Subscription> {
@@ -210,6 +214,8 @@ export class SubscriptionPlanService {
       where: { id: subscription.id },
       data: { ...terms, ...dates },
     });
+    if (paidUntil)
+      await this.paid.convert(subscription, updated, paidUntil, tx, now);
     await this.events.record(
       subscription,
       type,

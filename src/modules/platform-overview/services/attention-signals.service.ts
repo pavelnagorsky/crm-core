@@ -16,6 +16,7 @@ import {
   NO_BUSINESS_AFTER_DAYS,
 } from '../constants/attention.constants.js';
 import { AttentionSignal } from '../interfaces/attention-signal.interface.js';
+import { moneySignals } from '../rules/money-signals.js';
 import {
   paymentSignals,
   stageSignals,
@@ -81,6 +82,13 @@ export class AttentionSignalsService {
       ),
       attempt(
         [
+          PlatformAttentionReason.MONEY_UNRESOLVED,
+          PlatformAttentionReason.REFUND_DECLINED,
+        ],
+        () => this.money(rows),
+      ),
+      attempt(
+        [
           PlatformAttentionReason.REQUEST_NEW,
           PlatformAttentionReason.REQUEST_WAITING,
         ],
@@ -117,6 +125,16 @@ export class AttentionSignalsService {
         row,
         payments.filter((payment) => payment.brandId === row.id),
         now,
+      ),
+    );
+  }
+
+  private async money(rows: PlatformBusinessRow[]): Promise<AttentionSignal[]> {
+    const troubled = await this.billing.troubledPayments();
+    return rows.flatMap((row) =>
+      moneySignals(
+        row,
+        troubled.filter(({ payment }) => payment.brandId === row.id),
       ),
     );
   }

@@ -37,6 +37,8 @@ export function aiMonth(
     endsAt: minsk(endsOn),
     dialogs: 150,
     extra: 0,
+    giftedDays: 0,
+    monthlyPrice: new Prisma.Decimal('29.00'),
     paymentId: 'pay-1',
     payment: { billingPeriod: period },
     ...rest,

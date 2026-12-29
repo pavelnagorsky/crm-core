@@ -1,6 +1,8 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import {
+  MoneyResolution,
   NotAppliedReason,
+  PaymentRefundState,
   Prisma,
   ProviderTransaction,
   ProviderTransactionKind,
@@ -9,6 +11,7 @@ import {
   SubscriptionPaymentStatus,
   TransactionDecision,
 } from '@prisma/client';
+import { MoneyAction } from '../../../enums/money-action.enum.js';
 import { PaymentCloseReason } from '../../../enums/payment-close-reason.enum.js';
 import { DatabaseService } from '../../../../../database/database.service.js';
 import { AppException } from '../../../../../shared/exceptions/app.exception.js';
@@ -22,7 +25,12 @@ import {
   SubscriptionPaymentNotApplied,
   SubscriptionPaymentReversed,
 } from '../../../events/billing.events.js';
+import { BillingActor } from '../../../interfaces/billing-actor.interface.js';
 import { SubscriptionWithPlan } from '../../../interfaces/subscription-with-plan.interface.js';
+import {
+  moneyActions,
+  UNRESOLVED_MONEY_WHERE,
+} from '../../../rules/unresolved-money.rules.js';
 import { SubscriptionEventService } from '../../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionService } from '../../../subscriptions/services/subscription.service.js';
 import { PaymentCompletionService } from '../../services/payment-completion.service.js';
@@ -31,6 +39,7 @@ import { SubscriptionPaymentService } from '../../services/subscription-payment.
 import { OnlineTransactionKind } from '../enums/online-transaction-kind.enum.js';
 import { OnlineTransaction } from '../interfaces/online-transaction.interface.js';
 import { OperationWithPayment } from '../interfaces/operation-with-payment.interface.js';
+import { RefundLedgerService } from '../../refunds/services/refund-ledger.service.js';
 import { MoneyAcceptanceService } from './money-acceptance.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -54,6 +63,7 @@ export class ReceivedMoneyService {
     private readonly requests: PaymentRequestService,
     private readonly events: SubscriptionEventService,
     private readonly publisher: DomainEventPublisher,
+    private readonly ledger: RefundLedgerService,
   ) {}
 
   /** `money` has succeeded and belongs to the operation. Safe to repeat and to run side by side. */
@@ -123,9 +133,116 @@ export class ReceivedMoneyService {
       const row = await tx.providerTransaction.findUniqueOrThrow({
         where: { providerCode_providerAccount_uid: key },
       });
-      if (count && !isPayment) await this.tellReversed(operation, row, tx);
+      if (count && !isPayment && !(await this.isRecorded(row, tx)))
+        await this.tellReversed(operation, row, tx);
       return row;
     });
+  }
+
+  /** «Засчитать»: an administrator gives what the money was for after all. Our own rules may still refuse. */
+  async applyByHand(
+    transactionId: string,
+    actor: BillingActor,
+  ): Promise<string> {
+    const { paymentId } = await this.ledger.findTransaction(transactionId);
+    const { brandId } = await this.payments.findById(paymentId);
+    await this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      const row = await this.ledger.findTransaction(transactionId, tx);
+      const { status } = await this.payments.findById(paymentId, tx);
+      if (
+        !isHeld(row) ||
+        !moneyActions(row, status === SubscriptionPaymentStatus.PAID).includes(
+          MoneyAction.APPLY,
+        )
+      )
+        throw new AppException(
+          ErrorCode.BILLING_MONEY_NOT_APPLICABLE,
+          HttpStatus.CONFLICT,
+        );
+      if (await this.ledger.hasPending(paymentId, tx))
+        throw new AppException(
+          ErrorCode.BILLING_REFUND_PENDING,
+          HttpStatus.CONFLICT,
+        );
+      const now = new Date();
+      await this.apply(subscription, row, tx, now, actor);
+      await tx.providerTransaction.update({
+        where: { id: row.id },
+        data: {
+          resolution: MoneyResolution.APPLIED,
+          resolvedAt: now,
+          resolvedById: actor.id,
+        },
+      });
+    });
+    return paymentId;
+  }
+
+  /** «Закрыть без действий». */
+  async close(
+    transactionId: string,
+    note: string,
+    actor: BillingActor,
+  ): Promise<string> {
+    const { paymentId } = await this.ledger.findTransaction(transactionId);
+    const { brandId } = await this.payments.findById(paymentId);
+    await this.subscriptions.withLock(brandId, async (_, tx) => {
+      if (await this.ledger.hasPending(paymentId, tx))
+        throw new AppException(
+          ErrorCode.BILLING_REFUND_PENDING,
+          HttpStatus.CONFLICT,
+        );
+      const { count } = await tx.providerTransaction.updateMany({
+        where: { id: transactionId, ...UNRESOLVED_MONEY_WHERE },
+        data: {
+          resolution: MoneyResolution.CLOSED,
+          resolvedAt: new Date(),
+          resolvedById: actor.id,
+          note,
+        },
+      });
+      if (!count)
+        throw new AppException(
+          ErrorCode.BILLING_MONEY_RESOLVED,
+          HttpStatus.CONFLICT,
+        );
+    });
+    return paymentId;
+  }
+
+  /** Nobody has to be told: an administrator has written it down before, or it is the held money going back. */
+  private async isRecorded(row: ProviderTransaction, tx: Tx): Promise<boolean> {
+    if (
+      !(await this.ledger.claimRecorded(row, tx)) &&
+      !(await this.returnsHeld(row, tx))
+    )
+      return false;
+    await tx.providerTransaction.update({
+      where: { id: row.id },
+      data: { resolution: MoneyResolution.RECORDED, resolvedAt: new Date() },
+    });
+    return true;
+  }
+
+  /** Money that bought nothing has been returned whole past us: nothing is left to decide. */
+  private async returnsHeld(
+    { parentUid, providerCode, providerAccount, amount }: ProviderTransaction,
+    tx: Tx,
+  ): Promise<boolean> {
+    if (!parentUid) return false;
+    const { count } = await tx.providerTransaction.updateMany({
+      where: {
+        providerCode,
+        providerAccount,
+        uid: parentUid,
+        decision: TransactionDecision.NOT_APPLIED,
+        resolution: null,
+        amount,
+        refunds: { none: { state: PaymentRefundState.PENDING } },
+      },
+      data: { resolution: MoneyResolution.REFUNDED, resolvedAt: new Date() },
+    });
+    return count > 0;
   }
 
   private async decide(
@@ -184,6 +301,7 @@ export class ReceivedMoneyService {
     row: ProviderTransaction,
     tx: Tx,
     now: Date,
+    actor: BillingActor = BillingActors.provider(),
   ): Promise<void> {
     const payment = await this.payments.findById(row.paymentId, tx);
     const paidAt = clamp(row.occurredAt, payment.createdAt, now);
@@ -191,13 +309,17 @@ export class ReceivedMoneyService {
       subscription,
       payment,
       { paidAt, method: SubscriptionPaymentMethod.CARD },
-      BillingActors.provider(),
+      actor,
       tx,
       now,
     );
     await tx.providerTransaction.update({
       where: { id: row.id },
-      data: { decision: TransactionDecision.APPLIED, decidedAt: now },
+      data: {
+        decision: TransactionDecision.APPLIED,
+        reason: null,
+        decidedAt: now,
+      },
     });
   }
 
@@ -269,6 +391,9 @@ export class ReceivedMoneyService {
     });
   }
 }
+
+const isHeld = ({ decision, resolution }: ProviderTransaction) =>
+  decision === TransactionDecision.NOT_APPLIED && !resolution;
 
 function reasonOf(error: HttpException): NotAppliedReason {
   return error instanceof AppException &&

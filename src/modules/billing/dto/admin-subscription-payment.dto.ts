@@ -1,6 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { SubscriptionPayment } from '@prisma/client';
+import { SubscriptionPaymentStatus } from '@prisma/client';
+import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
+import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { PaymentMoneyCalculator } from '../compute/payment-money.calculator.js';
+import { PaymentAction } from '../enums/payment-action.enum.js';
+import { PaymentWithMoney } from '../interfaces/payment-with-money.interface.js';
+import { PaymentRefundDto } from './payment-refund.dto.js';
 import { SubscriptionPaymentDto } from './subscription-payment.dto.js';
+import { UnresolvedMoneyDto } from './unresolved-money.dto.js';
 
 export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
   @ApiProperty({ format: 'uuid' })
@@ -32,8 +39,35 @@ export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   confirmedById: string | null;
 
+  @ApiPrice({
+    description: 'What has been returned, by us or not; «0.00»: nothing',
+  })
+  refundedAmount: string;
+
+  @ApiProperty({
+    type: () => PaymentRefundDto,
+    isArray: true,
+    description: 'The oldest first',
+  })
+  refunds: PaymentRefundDto[];
+
+  @ApiProperty({
+    type: () => UnresolvedMoneyDto,
+    isArray: true,
+    description: 'Money nobody has decided about, the oldest first',
+  })
+  unresolvedMoney: UnresolvedMoneyDto[];
+
+  @ApiProperty({
+    enum: PaymentAction,
+    enumName: 'PaymentAction',
+    isArray: true,
+    description: 'What can be done about a paid payment',
+  })
+  actions: PaymentAction[];
+
   static fromAdmin(
-    payment: SubscriptionPayment,
+    payment: PaymentWithMoney,
     brandName: string | null,
   ): AdminSubscriptionPaymentDto {
     return Object.assign(
@@ -47,6 +81,18 @@ export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
         detailsSentAt: payment.detailsSentAt,
         createdById: payment.createdById,
         confirmedById: payment.confirmedById,
+        refundedAmount: MoneyUtils.format(
+          PaymentMoneyCalculator.returned(payment),
+        ),
+        refunds: payment.refunds.map(PaymentRefundDto.fromEntity),
+        unresolvedMoney: PaymentMoneyCalculator.unresolved(payment).map(
+          (money) =>
+            UnresolvedMoneyDto.of(
+              money,
+              payment.status === SubscriptionPaymentStatus.PAID,
+            ),
+        ),
+        actions: PaymentMoneyCalculator.actions(payment),
       },
     );
   }

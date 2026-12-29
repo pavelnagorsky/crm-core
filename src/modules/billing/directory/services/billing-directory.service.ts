@@ -1,10 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  AiFeature,
-  BillingPeriod,
-  BillingSettings,
-  SubscriptionPayment,
-} from '@prisma/client';
+import { AiFeature, BillingPeriod, BillingSettings } from '@prisma/client';
 import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
@@ -21,12 +16,14 @@ import { ExpiringSubscription } from '../../interfaces/expiring-subscription.int
 import { FoundPayment } from '../../interfaces/found-payment.interface.js';
 import { OpenPayment } from '../../interfaces/open-payment.interface.js';
 import { PageWindow } from '../../interfaces/page-window.interface.js';
+import { PaymentWithMoney } from '../../interfaces/payment-with-money.interface.js';
 import { PlanIncome } from '../../interfaces/plan-income.interface.js';
 import { PlatformMoney } from '../../interfaces/platform-money.interface.js';
 import { ReceivedMonthTotal } from '../../interfaces/received-month-total.interface.js';
 import { ReceivedScope } from '../../interfaces/received-scope.interface.js';
 import { SubscriptionPrice } from '../../interfaces/subscription-price.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
+import { TroubledPayment } from '../../interfaces/troubled-payment.interface.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import {
@@ -194,7 +191,7 @@ export class BillingDirectoryService {
     scope: ReceivedScope,
     month: string | undefined,
     window: Required<PageWindow>,
-  ): Promise<PaginatedResult<SubscriptionPayment>> {
+  ): Promise<PaginatedResult<PaymentWithMoney>> {
     return this.payments.receivedPage(scope, month, window);
   }
 
@@ -206,6 +203,11 @@ export class BillingDirectoryService {
   /** Requests that wait for the money, and expired ones with no newer request and no payment after them. */
   openPayments(): Promise<OpenPayment[]> {
     return this.payments.findUnsettled();
+  }
+
+  /** Payments whose money or refund an administrator has to look at. */
+  troubledPayments(): Promise<TroubledPayment[]> {
+    return this.payments.findTroubled();
   }
 
   /** By the whole number, «KL-000123» or «123»; any other text finds nothing. */

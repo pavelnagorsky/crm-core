@@ -11,6 +11,7 @@ import {
 import request from 'supertest';
 import { DatabaseService } from '../src/database/database.service.js';
 import { AuthService } from '../src/modules/auth/services/auth.service.js';
+import { BillingDirectoryService } from '../src/modules/billing/directory/services/billing-directory.service.js';
 import { PaymentReconcileCron } from '../src/modules/billing/jobs/services/payment-reconcile.cron.js';
 import { OnlineMoneyMailService } from '../src/modules/billing/mail/services/online-money-mail.service.js';
 import { ONLINE_PROVIDERS } from '../src/modules/billing/payments/online/constants/online-providers.token.js';
@@ -246,6 +247,8 @@ describe('online payments', () => {
     const brandId = { in: brands };
     if (db) {
       const payment = { brandId };
+      await db.paymentRefund.deleteMany({ where: { payment } });
+      await db.subscriptionPeriod.deleteMany({ where: { payment } });
       await db.providerTransaction.deleteMany({ where: { payment } });
       await db.providerOperation.deleteMany({ where: { payment } });
       await db.aiAddonPeriod.deleteMany({ where: { brandId } });
@@ -784,6 +787,389 @@ describe('online payments', () => {
     expect(
       await events(opened.brandId, 'billing.payment-reversed'),
     ).toHaveLength(1);
+  });
+
+  describe('refunds', () => {
+    const asAdmin = (path: string, body: object = {}) =>
+      http()
+        .post(`/admin/billing/${path}`)
+        .set('Authorization', `Bearer ${admin}`)
+        .send(body);
+    const today = () =>
+      new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Minsk' });
+    const paid = async (plan?: string) => {
+      const opened = await openNew(plan);
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      return opened;
+    };
+    const preview = async (id: string, reason = 'REMAINDER') =>
+      (
+        await asAdmin(`payments/${id}/refunds/preview`, {
+          reason,
+          requestedOn: today(),
+        }).expect(200)
+      ).body.responseValue;
+
+    /** What the dialog sends when nothing is changed by hand. */
+    async function command(id: string, reason = 'REMAINDER') {
+      const { amount, outcomes } = await preview(id, reason);
+      const [{ access, endsAfter }] = outcomes;
+      return {
+        idempotencyKey: randomUUID(),
+        reason,
+        requestedOn: today(),
+        access,
+        amount,
+        shownAmount: amount,
+        shownEndsAfter: endsAfter ?? undefined,
+      };
+    }
+
+    const refundsOf = (paymentId: string) =>
+      db.paymentRefund.findMany({
+        where: { paymentId },
+        orderBy: { createdAt: 'asc' },
+      });
+    const receivedNow = async () => {
+      const { body } = await http()
+        .get('/admin/billing/payments/summary')
+        .query({
+          from: inMs(-HOUR).toISOString(),
+          to: inMs(HOUR).toISOString(),
+        })
+        .set('Authorization', `Bearer ${admin}`)
+        .expect(200);
+      const [byn] = body.responseValue.currencies.filter(
+        ({ currency }: { currency: string }) => currency === 'BYN',
+      );
+      return Number(byn?.received.total ?? 0);
+    };
+
+    /** The provider has finished what it was doing, the job asks. */
+    async function finish(paymentId: string) {
+      provider.settle();
+      await db.providerOperation.updateMany({
+        where: { paymentId, kind: 'REFUND', nextCheckAt: { not: null } },
+        data: { nextCheckAt: inMs(-MINUTE) },
+      });
+      await cron.reconcile(new Date());
+    }
+
+    it('the remainder: asked for once, the access goes when the money has gone', async () => {
+      const monthsPaid = async () =>
+        (
+          await app.get(BillingDirectoryService).monthlyPaymentCounts([brandId])
+        ).get(brandId);
+      const before = await receivedNow();
+      const { id, brandId } = await paid();
+      expect(await monthsPaid()).toBe(1);
+      const { accessEndsAt, trialEndsAt } = await subscriptionOf(brandId);
+      expect(await preview(id)).toMatchObject({
+        paid: prices.master,
+        amount: prices.master,
+        rest: prices.master,
+        lines: [],
+        isByHand: false,
+        outcomes: [
+          {
+            access: 'MONTH_END',
+            endsBefore: accessEndsAt.toISOString(),
+            endsAfter: trialEndsAt.toISOString(),
+          },
+        ],
+      });
+      const sent = await command(id);
+      const { body } = await asAdmin(`payments/${id}/refunds`, sent).expect(
+        200,
+      );
+      expect(body.responseValue).toMatchObject({
+        refundedAmount: '0.00',
+        refunds: [{ state: 'PENDING' }],
+        actions: [],
+      });
+      expect((await subscriptionOf(brandId)).accessEndsAt).toEqual(
+        accessEndsAt,
+      );
+      // The same button pressed again.
+      await asAdmin(`payments/${id}/refunds`, sent).expect(200);
+      await finish(id);
+      await finish(id);
+      expect(await refundsOf(id)).toMatchObject([{ state: 'SUCCEEDED' }]);
+      expect(await monthsPaid()).toBeUndefined();
+      expect(await moneyOf(id)).toMatchObject([
+        { kind: 'PAYMENT' },
+        { kind: 'REFUND', decision: 'RECORDED' },
+      ]);
+      expect(await subscriptionOf(brandId)).toMatchObject({
+        paidUntil: null,
+        accessEndsAt: trialEndsAt,
+      });
+      expect(await events(brandId, 'billing.payment-refunded')).toHaveLength(1);
+      expect(await events(brandId, 'billing.payment-reversed')).toHaveLength(0);
+      expect(await receivedNow()).toBeCloseTo(before, 2);
+      const history = await http()
+        .get(`/brands/${brandId}/subscription/payments`)
+        .set('Authorization', `Bearer ${owner}`)
+        .expect(200);
+      expect(history.body.responseValue.items).toMatchObject([
+        { id, refundedAmount: prices.master, isRefunding: false },
+      ]);
+      const [mail] = await app
+        .get(OnlineMoneyMailService)
+        .refunded(await paymentOf(id), (await refundsOf(id))[0]);
+      expect(JSON.stringify(mail)).toContain('subscription-payment-refunded');
+    });
+
+    it('the answer is lost: the money goes back once', async () => {
+      const { id } = await paid();
+      const moved = provider.moved('refund');
+      provider.loseNextAnswer();
+      await asAdmin(`payments/${id}/refunds`, await command(id)).expect(200);
+      expect(await refundsOf(id)).toMatchObject([{ state: 'PENDING' }]);
+      await db.providerOperation.updateMany({
+        where: { paymentId: id, kind: 'REFUND' },
+        data: { createdAt: inMs(-HOUR) },
+      });
+      await finish(id);
+      expect(await refundsOf(id)).toMatchObject([{ state: 'SUCCEEDED' }]);
+      expect(provider.moved('refund')).toBe(moved + 1);
+    });
+
+    it('the provider never heard us: the job sends it again, once', async () => {
+      const { id } = await paid();
+      const moved = provider.moved('refund');
+      const sent = await command(id);
+      provider.goSilent();
+      await asAdmin(`payments/${id}/refunds`, sent).expect(200);
+      provider.hearAgain();
+      expect(provider.moved('refund')).toBe(moved);
+      await db.providerOperation.updateMany({
+        where: { paymentId: id, kind: 'REFUND' },
+        data: { createdAt: inMs(-HOUR) },
+      });
+      await finish(id);
+      await finish(id);
+      expect(await refundsOf(id)).toMatchObject([{ state: 'SUCCEEDED' }]);
+      expect(provider.moved('refund')).toBe(moved + 1);
+    });
+
+    it('two administrators at once: one refund', async () => {
+      const { id } = await paid();
+      const moved = provider.moved('refund');
+      const [one, other] = [await command(id), await command(id)];
+      const answers = await Promise.all([
+        asAdmin(`payments/${id}/refunds`, one),
+        asAdmin(`payments/${id}/refunds`, other),
+      ]);
+      expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+      expect(await refundsOf(id)).toHaveLength(1);
+      expect(provider.moved('refund')).toBe(moved + 1);
+    });
+
+    it('is refused: another amount without a comment, too much, not what was shown', async () => {
+      const { id } = await paid();
+      const sent = await command(id);
+      const refused = async (change: object, code: string) => {
+        const { body } = await asAdmin(`payments/${id}/refunds`, {
+          ...sent,
+          ...change,
+        }).expect(409);
+        expect(JSON.stringify(body)).toContain(code);
+      };
+      await refused({ amount: '1.00' }, 'BILLING_REFUND_COMMENT_REQUIRED');
+      await refused(
+        { amount: '9999.00', comment: 'много' },
+        'BILLING_REFUND_TOO_BIG',
+      );
+      await refused({ shownAmount: '1.00' }, 'BILLING_REFUND_CHANGED');
+      await refused({ access: 'KEEP' }, 'BILLING_REFUND_ACCESS_INVALID');
+      expect(await refundsOf(id)).toHaveLength(0);
+      await asAdmin(`payments/${id}/refunds/preview`, {
+        reason: 'NOT_APPLIED',
+        requestedOn: today(),
+      }).expect(400);
+      await http().post(`/admin/billing/payments/${id}/refunds`).expect(401);
+      await http()
+        .post(`/admin/billing/payments/${id}/refunds`)
+        .set('Authorization', `Bearer ${owner}`)
+        .send(sent)
+        .expect(403);
+    });
+
+    it('in parts: the second one is not more than the rest', async () => {
+      const { id, brandId } = await paid();
+      const part = {
+        ...(await command(id, 'OTHER')),
+        amount: '10.00',
+        access: 'KEEP',
+        comment: 'скидка',
+      };
+      const { paidUntil, accessEndsAt } = await subscriptionOf(brandId);
+      await asAdmin(`payments/${id}/refunds`, {
+        ...part,
+        shownEndsAfter: accessEndsAt.toISOString(),
+      }).expect(200);
+      await finish(id);
+      expect((await subscriptionOf(brandId)).paidUntil).toEqual(paidUntil);
+      const rest = (Number(prices.master) - 10).toFixed(2);
+      expect(await preview(id, 'MISTAKE')).toMatchObject({
+        refunded: '10.00',
+        amount: rest,
+        rest,
+        outcomes: [{ access: 'REMOVE' }],
+      });
+    });
+
+    it('made past us: written down before the news, nobody is alarmed', async () => {
+      const { id, brandId, page } = await paid();
+      const news = provider.refundOutside(page);
+      await asAdmin(`payments/${id}/refunds/outside`, {
+        idempotencyKey: randomUUID(),
+        amount: prices.master,
+        refundedOn: today(),
+        access: 'REMOVE',
+      }).expect(200);
+      await notify(news).expect(200);
+      expect((await moneyOf(id)).at(-1)).toMatchObject({
+        kind: 'REFUND',
+        resolution: 'RECORDED',
+      });
+      expect(await refundsOf(id)).toMatchObject([
+        { state: 'SUCCEEDED', refundTransactionId: expect.any(String) },
+      ]);
+      expect(await events(brandId, 'billing.payment-reversed')).toHaveLength(0);
+      expect((await subscriptionOf(brandId)).paidUntil).toBeNull();
+    });
+
+    it('a dispute: the access is put in order once', async () => {
+      const { id, brandId, page } = await paid();
+      await notify(provider.dispute(page)).expect(200);
+      const [money] = (await moneyOf(id)).slice(-1);
+      const list = async () =>
+        (
+          await http()
+            .get('/admin/billing/payments')
+            .query({ unresolvedMoney: true, brandId, page: 1, pageSize: 10 })
+            .set('Authorization', `Bearer ${admin}`)
+            .expect(200)
+        ).body.responseValue.items;
+      expect(await list()).toMatchObject([
+        {
+          id,
+          unresolvedMoney: [
+            { id: money.id, kind: 'CHARGEBACK', actions: ['RECORD', 'CLOSE'] },
+          ],
+        },
+      ]);
+      const record = { idempotencyKey: randomUUID(), access: 'REMOVE' };
+      await asAdmin(`money/${money.id}/record`, record).expect(200);
+      await asAdmin(`money/${money.id}/record`, record).expect(200);
+      expect(await list()).toEqual([]);
+      expect(await refundsOf(id)).toHaveLength(1);
+      expect((await subscriptionOf(brandId)).paidUntil).toBeNull();
+      await asAdmin(`money/${money.id}/close`, { comment: 'поздно' }).expect(
+        409,
+      );
+    });
+
+    it('money that bought nothing: returned whole, applied or closed', async () => {
+      const held = async () => {
+        const left = await openNew();
+        const other = await open(left.brandId, 'team');
+        provider.pay(other.page, 'good');
+        await notify(provider.webhook(other.page)).expect(200);
+        provider.pay(left.page, 'good');
+        await notify(provider.webhook(left.page)).expect(200);
+        const money = await expectHeld(left, NotAppliedReason.SUPERSEDED);
+        return { ...left, money };
+      };
+      const returned = await held();
+      const { accessEndsAt } = await subscriptionOf(returned.brandId);
+      await asAdmin(`money/${returned.money.id}/refund`, {
+        idempotencyKey: randomUUID(),
+      }).expect(200);
+      await asAdmin(`money/${returned.money.id}/apply`).expect(409);
+      await finish(returned.id);
+      expect((await moneyOf(returned.id))[0]).toMatchObject({
+        resolution: 'REFUNDED',
+      });
+      expect((await subscriptionOf(returned.brandId)).accessEndsAt).toEqual(
+        accessEndsAt,
+      );
+
+      const applied = await held();
+      await asAdmin(`money/${applied.money.id}/apply`).expect(200);
+      expect(await paymentOf(applied.id)).toMatchObject({ status: 'PAID' });
+      expect((await subscriptionOf(applied.brandId)).plan?.code).toBe('master');
+      await asAdmin(`money/${applied.money.id}/apply`).expect(409);
+
+      const closed = await held();
+      await asAdmin(`money/${closed.money.id}/close`).expect(400);
+      await asAdmin(`money/${closed.money.id}/close`, {
+        comment: 'договорились',
+      }).expect(200);
+      expect((await moneyOf(closed.id))[0]).toMatchObject({
+        resolution: 'CLOSED',
+        note: 'договорились',
+      });
+    });
+
+    it('the second money of a payment is only returned', async () => {
+      const opened = await paid();
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      const money = await expectHeld(opened, NotAppliedReason.SECOND_PAYMENT);
+      await asAdmin(`money/${money.id}/apply`).expect(409);
+      await asAdmin(`money/${money.id}/refund`, {
+        idempotencyKey: randomUUID(),
+      }).expect(200);
+      await finish(opened.id);
+      expect((await subscriptionOf(opened.brandId)).paidUntil).not.toBeNull();
+      expect(await preview(opened.id)).toMatchObject({
+        refunded: '0.00',
+        rest: prices.master,
+      });
+    });
+
+    it('of a deleted business is returned as well', async () => {
+      const opened = await openNew();
+      await db.brand.update({
+        where: { id: opened.brandId },
+        data: { deletedAt: new Date() },
+      });
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      const money = await expectHeld(opened, NotAppliedReason.BRAND_DELETED);
+      await asAdmin(`money/${money.id}/refund`, {
+        idempotencyKey: randomUUID(),
+      }).expect(200);
+      await finish(opened.id);
+      expect((await moneyOf(opened.id))[0]).toMatchObject({
+        resolution: 'REFUNDED',
+      });
+    });
+
+    it('a payment made by hand is returned by hand, with a document', async () => {
+      const brandId = await business();
+      const { body } = await ask(brandId, 'master', 'MANUAL').expect(201);
+      const { id } = (body.responseValue as Started).payment;
+      await asAdmin(`payments/${id}/confirm`, {
+        paidAt: new Date().toISOString(),
+        method: 'BANK_TRANSFER',
+      }).expect((response) => expect(response.status).toBeLessThan(300));
+      const sent = await command(id);
+      await asAdmin(`payments/${id}/refunds`, sent).expect(409);
+      const { body: done } = await asAdmin(`payments/${id}/refunds`, {
+        ...sent,
+        reference: 'п/п 15',
+      }).expect(200);
+      expect(done.responseValue).toMatchObject({
+        refundedAmount: prices.master,
+        refunds: [{ state: 'SUCCEEDED', reference: 'п/п 15' }],
+      });
+      expect((await subscriptionOf(brandId)).paidUntil).toBeNull();
+    });
   });
 
   describe('«may I take this money?»', () => {

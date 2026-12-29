@@ -2,6 +2,8 @@ import { PlatformAttentionReason as Reason } from '@prisma/client';
 
 /** From the most urgent: the first reason of a business is its line, the others are its caption. */
 export const TODAY_REASONS: readonly Reason[] = [
+  Reason.MONEY_UNRESOLVED,
+  Reason.REFUND_DECLINED,
   Reason.PAYMENT_REQUESTED,
   Reason.PAYMENT_WAITING,
   Reason.PAYMENT_OVERDUE,
@@ -23,6 +25,7 @@ export const WATCH_REASONS: readonly Reason[] = [
 
 /** These can be done or closed, not put off. */
 export const URGENT_REASONS: ReadonlySet<Reason> = new Set([
+  Reason.MONEY_UNRESOLVED,
   Reason.PAYMENT_REQUESTED,
   Reason.NETWORK_REQUESTED,
   Reason.REQUEST_NEW,
@@ -31,6 +34,8 @@ export const URGENT_REASONS: ReadonlySet<Reason> = new Set([
 
 /** What is left of a business marked «Не продлевает»: money, requests and what the administrator promised. */
 export const NOT_RENEWING_REASONS: ReadonlySet<Reason> = new Set([
+  Reason.MONEY_UNRESOLVED,
+  Reason.REFUND_DECLINED,
   Reason.PAYMENT_REQUESTED,
   Reason.PAYMENT_WAITING,
   Reason.PAYMENT_OVERDUE,

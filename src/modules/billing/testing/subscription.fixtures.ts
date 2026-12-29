@@ -126,6 +126,7 @@ export function payment(
     addonKind: null,
     addonDialogs: null,
     addonPeriodIds: [],
+    upgradedFrom: null,
     amount: new Prisma.Decimal('29.00'),
     source: PaymentSource.MANUAL,
     providerCode: null,
@@ -166,6 +167,12 @@ export function subscriptionClient() {
       update: vi.fn(),
     },
     subscriptionEvent: { create: vi.fn(), createMany: vi.fn() },
+    subscriptionPeriod: {
+      findMany: vi.fn().mockResolvedValue([]),
+      create: vi.fn(),
+      createMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
     subscriptionNotice: { createMany: vi.fn(), count: vi.fn() },
   };
 }

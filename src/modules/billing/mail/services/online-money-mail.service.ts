@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
+  PaymentRefund,
+  PaymentRefundReason,
   PaymentSource,
   ProviderTransaction,
   ProviderTransactionKind,
@@ -9,13 +11,14 @@ import { BrandService } from '../../../brand/services/brand.service.js';
 import { SubscriptionEmailData } from '../../../notifications/interfaces/subscription-email-data.interface.js';
 import { AdminOnlineMoneyNotification } from '../../../notifications/messages/admin-online-money.notification.js';
 import { SubscriptionMoneyHeldNotification } from '../../../notifications/messages/subscription-money-held.notification.js';
+import { SubscriptionPaymentRefundedNotification } from '../../../notifications/messages/subscription-payment-refunded.notification.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { BillingEmailFormat } from '../billing-email-format.js';
 import { BillingLinkService } from './billing-link.service.js';
 import { BillingMailSender } from './billing-mail-sender.service.js';
 
-/** Emails about online money that needs a person: it bought nothing, was disputed or went back past us. */
+/** Emails about money that bought nothing, was disputed or went back. */
 @Injectable()
 export class OnlineMoneyMailService {
   constructor(
@@ -45,6 +48,31 @@ export class OnlineMoneyMailService {
       ),
       ...toAdmins,
     ];
+  }
+
+  /**
+   * The money is on its way back, with the new last day when it has changed. Of a refund past us the client knows already:
+   * they asked the bank or the payment company for it.
+   */
+  async refunded(
+    payment: SubscriptionPayment,
+    refund: PaymentRefund,
+  ): Promise<BillingEmail[]> {
+    if (refund.reason === PaymentRefundReason.OUTSIDE) return [];
+    const { endsBefore, endsAfter } = refund;
+    const isMoved = endsBefore?.getTime() !== endsAfter?.getTime();
+    return this.sender.build(
+      await this.sender.owners(payment.brandId),
+      {
+        ...(await this.data(payment, refund)),
+        variant: undefined,
+        lastDay:
+          isMoved && endsAfter
+            ? BillingEmailFormat.lastMoment(endsAfter)
+            : null,
+      },
+      (to, d) => new SubscriptionPaymentRefundedNotification(to, d),
+    );
   }
 
   async reversed(

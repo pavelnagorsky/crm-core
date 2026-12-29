@@ -1,9 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  PaymentRefund,
   Prisma,
   ProviderOperation,
   ProviderOperationKind,
   ProviderOperationState,
+  ProviderTransaction,
   SubscriptionPayment,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../../database/database.service.js';
@@ -46,6 +48,29 @@ export class ProviderOperationService {
         currency: payment.currency,
         isTest: provider.isTest,
         expiresAt: payment.expiresAt!,
+        createdAt: now,
+        nextCheckAt: after(now, FIRST_CHECK_MS),
+      },
+    });
+  }
+
+  /** Written in the transaction of the refund, before the provider is called. */
+  async createRefund(
+    refund: Pick<PaymentRefund, 'paymentId' | 'amount' | 'currency'>,
+    { providerCode, providerAccount, isTest }: ProviderTransaction,
+    tx: Tx,
+    now: Date,
+  ): Promise<ProviderOperation> {
+    return tx.providerOperation.create({
+      data: {
+        kind: ProviderOperationKind.REFUND,
+        paymentId: refund.paymentId,
+        providerCode,
+        providerAccount,
+        amount: refund.amount,
+        currency: refund.currency,
+        isTest,
+        expiresAt: now,
         createdAt: now,
         nextCheckAt: after(now, FIRST_CHECK_MS),
       },

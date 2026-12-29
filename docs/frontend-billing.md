@@ -248,8 +248,15 @@ Backend API кабинета **не закрывает**: блокирует т�
   expiresAt, paidAt, periodStart, periodEnd: string | null,
   createdAt: string,
   createdByRole: 'OWNER' | 'ADMIN' | 'SYSTEM' | 'PROVIDER',
+  // только в истории платежей
+  refundedAmount: string, // сколько вернули, '0.00' - ничего
+  isRefunding: boolean,   // возврат начат и ещё не закончен
+  isMoneyHeld: boolean,   // деньги пришли, но не засчитаны, мы разбираемся
 }
 ```
+
+Подпись статуса в истории: `isRefunding` - «Возвращаем», `refundedAmount` равно `amount` - «Возвращена», больше нуля - «Возвращена часть», `isMoneyHeld` - «Не засчитана». Возврат не меняет `status`: платёж остаётся `PAID`.
+
 
 - `GIFT` — дни, подаренные поддержкой (сумма `0.00`).
 - `EXPIRED` — заявка не оплачена за `paymentRequestTtlDays` (по умолчанию 14 дней) и закрыта автоматически (крон раз в час). Срок конкретной заявки — её `expiresAt`.
@@ -347,6 +354,17 @@ responseValue: {
 | `SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE` | 409 | Админ: уже `PAID` или не `MANUAL` | `{ status, source }` |
 | `SUBSCRIPTION_PAYMENT_DATE_INVALID` | 400 | Админ: `paidAt` в будущем или раньше заявки | — |
 | `SUBSCRIPTION_PLAN_REQUIRED` | 409 | Админ: продление без тарифа у подписки | — |
+| `BILLING_REFUND_NOT_POSSIBLE` | 409 | Админ: по этому платежу возвращать нечего | — |
+| `BILLING_REFUND_PENDING` | 409 | Админ: предыдущий возврат ещё не закончен | — |
+| `BILLING_REFUND_CHANGED` | 409 | Админ: расчёт изменился с момента показа, запросить заново | — |
+| `BILLING_REFUND_TOO_BIG` | 409 | Админ: больше, чем осталось от платежа | — |
+| `BILLING_REFUND_COMMENT_REQUIRED` | 409 | Админ: сумма не по расчёту, нужен комментарий | — |
+| `BILLING_REFUND_REFERENCE_REQUIRED` | 409 | Админ: возврат вручную, нужен номер документа | — |
+| `BILLING_REFUND_ACCESS_INVALID` | 409 | Админ: такого изменения доступа нет в расчёте | — |
+| `BILLING_REFUND_LATER_UPGRADE` | 409 | Админ: сначала вернуть более позднюю доплату за пакет ИИ | — |
+| `BILLING_REFUND_NOT_SUPPORTED` | 409 | Админ: платёжный сервис не принимает возвраты от нас | — |
+| `BILLING_MONEY_NOT_APPLICABLE` | 409 | Админ: эти деньги можно только вернуть или закрыть | — |
+| `BILLING_MONEY_RESOLVED` | 409 | Админ: деньги уже разобраны, перечитать платёж | — |
 | `SUBSCRIPTION_ALREADY_EXISTS` | 409 | Админ: старт подписки для бренда, у которого она уже есть | — |
 
 Не найдено — обычный `404`. Ошибки валидации — стандартный `400`; так же, без отдельного кода, отвечают «сумма должна быть больше 0» (`…/payments` админа), «ровно одно из `days` и `until`» (`…/prolong`) и «`trialEndsOn` в прошлом» (`…/start`).
@@ -415,15 +433,31 @@ responseValue: {
 
 | Метод | Путь | Тело / query | Ответ |
 | --- | --- | --- | --- |
-| GET | `/admin/billing/payments` | `status[]`, `source[]`, `purpose`, `brandId`, `from`, `to` (ISO, `to` не входит; оплаченные - по `paidAt`, остальные - по `createdAt`), `search` (`KL-000123`, `KL123`, `123`, название, юрлицо, УНП), `orderBy`: `createdAt` / `number` / `paidAt` | страница платежей админа (ниже) |
+| GET | `/admin/billing/payments` | `status[]`, `source[]`, `purpose`, `unresolvedMoney` (`true` - с неразобранными деньгами), `brandId`, `from`, `to` (ISO, `to` не входит; оплаченные - по `paidAt`, остальные - по `createdAt`), `search` (`KL-000123`, `KL123`, `123`, название, юрлицо, УНП), `orderBy`: `createdAt` / `number` / `paidAt` | страница платежей админа (ниже) |
 | GET | `/admin/billing/payments/summary` | `from`, `to` | `{ previousFrom, previousTo, currencies: [{ currency, received: { total, plans, ai, other, count }, previous: { … }, openAmount, openCount }] }` |
 | GET | `/admin/billing/payments/export` | фильтры списка | файл xlsx |
 | POST | `/admin/billing/payments/:id/details-sent` | — | платёж с `detailsSentAt` |
 | POST | `/admin/billing/payments/:id/preview` | `{ paidAt }` | `{ accessUntil, lastAccessDate, periodStart, periodEnd }` |
 | POST | `/admin/billing/payments/:id/confirm` | `{ paidAt, method, reference?, adminNote? }` | платёж; кнопка «Оплачено». 409 `PAYMENT_OPENING`, `PAYMENT_IN_PROGRESS`, `PAYMENT_JUST_PAID`, если за то же открыта онлайн-оплата |
 | POST | `/admin/billing/payments/:id/cancel` | `{ adminNote? }` | платёж; `PENDING` и `EXPIRED` |
+| POST | `/admin/billing/payments/:id/refunds/preview` | `{ reason, requestedOn }` | расчёт возврата (ниже), ничего не пишет |
+| POST | `/admin/billing/payments/:id/refunds` | `{ idempotencyKey, reason, requestedOn, access, amount, shownAmount, shownEndsAfter?, comment?, reference? }` | платёж; вернуть деньги |
+| POST | `/admin/billing/payments/:id/refunds/outside` | `{ idempotencyKey, access, amount, refundedOn, comment?, reference? }` | платёж; записать возврат, сделанный мимо нас |
+| POST | `/admin/billing/money/:id/refund` | `{ idempotencyKey, comment? }` | платёж; вернуть деньги, которые ничего не купили |
+| POST | `/admin/billing/money/:id/apply` | — | платёж; засчитать их |
+| POST | `/admin/billing/money/:id/record` | `{ idempotencyKey, access, comment?, reference? }` | платёж; учесть возврат или спор, о котором сообщил платёжный сервис |
+| POST | `/admin/billing/money/:id/close` | `{ comment }` | платёж; закрыть без действий |
 
-Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById`.
+Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById`, `refundedAmount`, `refunds[]`, `unresolvedMoney[]`, `actions[]`.
+
+**Возврат.** `actions` платежа: `REFUND` - «Вернуть деньги», `RECORD_REFUND` - «Записать возврат». У каждой строки `unresolvedMoney` свои `actions`: `REFUND`, `APPLY`, `RECORD`, `CLOSE`. Показывать только пришедшие.
+
+- `reason`: `REMAINDER` (по заявлению клиента), `MISTAKE` (двойная или ошибочная оплата), `NO_ACCESS` (доступ не открылся), `OTHER`. `OUTSIDE` - только в расчёте для «Записать возврат».
+- Расчёт: `{ paid, lines: [{ startsAt, endsAt, months, price }], refunded, amount, rest, currency, isByHand, outcomes: [{ access, endsBefore, endsAfter, dialogs }] }`. `lines` - начатые месяцы, они остаются оплаченными. `amount` - сумма по правилу, `rest` - больше не вернуть. `isByHand`: деньги возвращает админ, нужен `reference`.
+- `access`: `KEEP` (не меняется), `MONTH_END` (до конца начатого месяца), `REMOVE` (убрать весь срок платежа). Несколько `outcomes` - админ выбирает.
+- В запрос отправить то, что было на экране: `shownAmount` и `shownEndsAfter` выбранного `outcome`. `amount` отличается от `shownAmount` - нужен `comment`.
+- `idempotencyKey`: новый на каждое действие, при повторе тот же.
+- Онлайн-возврат может закончиться не сразу: `refunds[].state` `PENDING`, затем `SUCCEEDED` или `DECLINED`. Доступ меняется только после `SUCCEEDED`.
 
 `search` ищет и по номеру платежа, и по бизнесу.
 
