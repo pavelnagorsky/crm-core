@@ -4,7 +4,7 @@ export enum OnlineOutcome {
   DECLINED = 'DECLINED',
   /** Started, the final answer comes later. */
   PENDING = 'PENDING',
-  /** The bank wants the cardholder: they have to pay on a page. */
+  /** The bank waits for the cardholder. Not final: it may still end either way. */
   ACTION_REQUIRED = 'ACTION_REQUIRED',
   /** Closed without money: nobody paid in time. */
   EXPIRED = 'EXPIRED',

@@ -7,4 +7,6 @@ export interface RefundCommand {
   amount: Prisma.Decimal;
   currency: string;
   reason: string;
+  /** Sent before with no known end: then a refusal of the request says nothing about the first try, it is UNKNOWN. */
+  isRepeat: boolean;
 }

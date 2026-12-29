@@ -7,28 +7,37 @@ import { OnlineDecline } from '../../../online/interfaces/online-decline.interfa
 import { OnlineTransaction } from '../../../online/interfaces/online-transaction.interface.js';
 import {
   BEPAID_DECLINE_CODES,
-  BEPAID_DUPLICATE_CODES,
+  BEPAID_THREE_D_SECURE_CODES,
+  BEPAID_UNPROVEN_CODES,
 } from '../constants/bepaid-decline-codes.js';
 import { JsonObject, JsonReader } from './json-reader.js';
 
 const { object, text, integer, date } = JsonReader;
 
 /** An authorization is not here on purpose: it holds money and does not take it, and we never ask for one. */
-const KINDS: Readonly<Record<string, OnlineTransactionKind>> = {
-  payment: OnlineTransactionKind.PAYMENT,
-  refund: OnlineTransactionKind.REFUND,
-  chargeback: OnlineTransactionKind.CHARGEBACK,
-};
+const KINDS: ReadonlyMap<string | null, OnlineTransactionKind> = new Map([
+  ['payment', OnlineTransactionKind.PAYMENT],
+  ['refund', OnlineTransactionKind.REFUND],
+  ['chargeback', OnlineTransactionKind.CHARGEBACK],
+]);
 
 /** Words of bePaid into ours. */
 export const BepaidMapper = {
   /** Null when it is not a movement of money we know, or lacks what makes it one. */
   transaction(raw: JsonObject): OnlineTransaction | null {
-    const kind = KINDS[text(raw.type) ?? ''];
+    const kind = KINDS.get(text(raw.type));
     const uid = text(raw.uid);
     const minor = integer(raw.amount);
     const currency = text(raw.currency);
-    if (!kind || !uid || minor === null || !currency) return null;
+    // Without the mark of a test we cannot tell real money from play money.
+    if (
+      !kind ||
+      !uid ||
+      minor === null ||
+      !currency ||
+      typeof raw.test !== 'boolean'
+    )
+      return null;
     const outcome = outcomeOf(raw);
     const card = object(raw.credit_card);
     return {
@@ -39,7 +48,7 @@ export const BepaidMapper = {
       outcome,
       amount: MoneyUtils.fromMinor(minor),
       currency: currency.toUpperCase(),
-      isTest: raw.test === true,
+      isTest: raw.test,
       paidAt: date(raw.paid_at),
       card: cardOf(card),
       savedCardRef: text(card.token),
@@ -52,7 +61,7 @@ export const BepaidMapper = {
   },
 
   decline(code: string | null): OnlineDecline {
-    const known = code ? BEPAID_DECLINE_CODES[code] : undefined;
+    const known = BEPAID_DECLINE_CODES.get(code ?? '');
     return {
       reason: known?.reason ?? OnlineDeclineReason.DECLINED,
       canRetry: known?.canRetry ?? false,
@@ -66,12 +75,11 @@ function outcomeOf(raw: JsonObject): OnlineOutcome {
     case 'successful':
       return OnlineOutcome.SUCCEEDED;
     case 'failed':
-      return BEPAID_DUPLICATE_CODES.has(codeOf(raw) ?? '')
+      return BEPAID_UNPROVEN_CODES.has(codeOf(raw) ?? '')
         ? OnlineOutcome.UNKNOWN
         : OnlineOutcome.DECLINED;
     case 'incomplete':
-      return (text(raw.redirect_url) ??
-        text(object(raw.three_d_secure_verification).redirect_url))
+      return waitsForCardholder(raw)
         ? OnlineOutcome.ACTION_REQUIRED
         : OnlineOutcome.PENDING;
     case 'pending':
@@ -83,6 +91,15 @@ function outcomeOf(raw: JsonObject): OnlineOutcome {
     default:
       return OnlineOutcome.UNKNOWN;
   }
+}
+
+/** `redirect_url` says nothing: successful payments have it too. */
+function waitsForCardholder(raw: JsonObject): boolean {
+  return (
+    text(raw.type) === 'payment' &&
+    (text(object(raw.three_d_secure_verification).status) === 'incomplete' ||
+      BEPAID_THREE_D_SECURE_CODES.has(codeOf(raw) ?? ''))
+  );
 }
 
 function codeOf(raw: JsonObject): string | null {

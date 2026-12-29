@@ -1,9 +1,7 @@
 import { Module } from '@nestjs/common';
+import { BEPAID_PROVIDER } from './constants/bepaid-provider.token.js';
 import { BepaidConfig } from './services/bepaid-config.service.js';
 import { BepaidPaymentProvider } from './services/bepaid-payment.provider.js';
-
-/** Token of the provider of this folder: null while the keys are not set. */
-export const BEPAID_PROVIDER = Symbol('BEPAID_PROVIDER');
 
 @Module({
   providers: [

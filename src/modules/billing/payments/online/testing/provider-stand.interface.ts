@@ -1,4 +1,5 @@
 import { OnlinePaymentProvider } from '../interfaces/online-payment-provider.interface.js';
+import { OnlineSale } from '../interfaces/online-sale.interface.js';
 import { OpenedPage } from '../interfaces/opened-page.interface.js';
 import { ProviderRequest } from '../interfaces/provider-request.interface.js';
 
@@ -6,7 +7,7 @@ import { ProviderRequest } from '../interfaces/provider-request.interface.js';
 export interface ProviderStand {
   provider: OnlinePaymentProvider;
   /** A sale this provider takes. */
-  sale: { countryCode: string; currency: string };
+  sale: OnlineSale;
   /** Somebody enters a card on the page. */
   pay(page: OpenedPage, card: 'good' | 'empty'): void;
   /** Nobody paid in time. */
@@ -21,4 +22,6 @@ export interface ProviderStand {
   moved(kind: 'payment' | 'refund'): number;
   /** The notification about a paid page. */
   webhook(page: OpenedPage): ProviderRequest;
+  /** The payer disputes the payment in their bank; the notification about it. */
+  dispute(page: OpenedPage): ProviderRequest;
 }

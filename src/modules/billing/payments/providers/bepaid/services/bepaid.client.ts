@@ -7,9 +7,10 @@ import {
 } from '../constants/bepaid.constants.js';
 import { BepaidAnswer } from '../interfaces/bepaid-answer.interface.js';
 import { BepaidSettings } from '../interfaces/bepaid-settings.interface.js';
+import { basicAuthorization } from '../mapping/basic-authorization.js';
 import { JsonObject, JsonReader } from '../mapping/json-reader.js';
 
-/** HTTP of bePaid. Throws when there was no answer; what an answer means is decided above. */
+/** HTTP of bePaid. Throws when there was no answer; what an answer means is decided by BepaidPaymentProvider. */
 export class BepaidClient {
   constructor(private readonly settings: BepaidSettings) {}
 
@@ -23,7 +24,7 @@ export class BepaidClient {
   page(token: string): Promise<BepaidAnswer> {
     return this.ask(
       'GET',
-      `${BEPAID_CHECKOUT_URL}/ctp/api/checkouts/${encodeURIComponent(token)}`,
+      `${BEPAID_CHECKOUT_URL}/ctp/api/checkouts/${segment(token)}`,
       { version: BEPAID_CHECKOUT_VERSION },
     );
   }
@@ -31,7 +32,7 @@ export class BepaidClient {
   transaction(uid: string): Promise<BepaidAnswer> {
     return this.ask(
       'GET',
-      `${BEPAID_GATEWAY_URL}/transactions/${encodeURIComponent(uid)}`,
+      `${BEPAID_GATEWAY_URL}/transactions/${segment(uid)}`,
       { version: BEPAID_GATEWAY_VERSION },
     );
   }
@@ -39,7 +40,7 @@ export class BepaidClient {
   transactionsOf(operationId: string): Promise<BepaidAnswer> {
     return this.ask(
       'GET',
-      `${BEPAID_GATEWAY_URL}/v2/transactions/tracking_id/${encodeURIComponent(operationId)}`,
+      `${BEPAID_GATEWAY_URL}/v2/transactions/tracking_id/${segment(operationId)}`,
       { version: BEPAID_GATEWAY_VERSION },
     );
   }
@@ -62,7 +63,6 @@ export class BepaidClient {
     url: string,
     options: { version: string; requestId?: string; body?: JsonObject },
   ): Promise<BepaidAnswer> {
-    const { shopId, secretKey } = this.settings;
     const response = await fetch(url, {
       method,
       // The keys never follow a redirect.
@@ -71,7 +71,7 @@ export class BepaidClient {
         Accept: 'application/json',
         'Content-Type': 'application/json',
         'X-API-Version': options.version,
-        Authorization: `Basic ${Buffer.from(`${shopId}:${secretKey}`).toString('base64')}`,
+        Authorization: basicAuthorization(this.settings),
         ...(options.requestId && { RequestID: options.requestId }),
       },
       ...(options.body && { body: JSON.stringify(options.body) }),
@@ -82,4 +82,10 @@ export class BepaidClient {
       body: JsonReader.parse(await response.text()),
     };
   }
+}
+
+/** `..` survives the encoding and would lead to another address. */
+function segment(id: string): string {
+  if (!id || id.startsWith('.')) throw new Error('bePaid has no such id');
+  return encodeURIComponent(id);
 }

@@ -8,12 +8,17 @@ import { PaymentPageState } from '../enums/payment-page-state.enum.js';
 import { ChargeCardCommand } from '../interfaces/charge-card-command.interface.js';
 import { OnlinePaymentProvider } from '../interfaces/online-payment-provider.interface.js';
 import { OnlineRefunds } from '../interfaces/online-refunds.interface.js';
+import { OnlineSale } from '../interfaces/online-sale.interface.js';
 import { OnlineTransaction } from '../interfaces/online-transaction.interface.js';
 import { OpenPageCommand } from '../interfaces/open-page-command.interface.js';
 import { OpenedPage } from '../interfaces/opened-page.interface.js';
+import { OperationRef } from '../interfaces/operation-ref.interface.js';
 import { OperationResult } from '../interfaces/operation-result.type.js';
+import { PageRef } from '../interfaces/page-ref.interface.js';
+import { PaymentPageSnapshot } from '../interfaces/payment-page-snapshot.interface.js';
 import { ProviderRequest } from '../interfaces/provider-request.interface.js';
 import { SavedCards } from '../interfaces/saved-cards.interface.js';
+import { WebhookReading } from '../interfaces/webhook-reading.type.js';
 import { ProviderStand } from './provider-stand.interface.js';
 
 interface FakePage {
@@ -35,7 +40,7 @@ export class FakeOnlineProvider
   readonly account = 'fake-shop';
   readonly isTest = true;
   readonly provider = this;
-  readonly sale = { countryCode: 'BY', currency: 'BYN' };
+  readonly sale: OnlineSale = { countryCode: 'BY', currency: 'BYN' };
   readonly refunds: OnlineRefunds = {
     partial: true,
     start: async (command) =>
@@ -64,7 +69,7 @@ export class FakeOnlineProvider
   private silent = false;
   private losesNext = false;
 
-  supports(sale: { countryCode: string; currency: string }): boolean {
+  supports(sale: OnlineSale): boolean {
     return (
       sale.countryCode === this.sale.countryCode &&
       sale.currency === this.sale.currency
@@ -77,6 +82,7 @@ export class FakeOnlineProvider
     this.pages.set(ref, { command, closed: false, uids: [] });
     return {
       ref,
+      expiresAt: command.expiresAt,
       action: {
         type: PageActionType.FORM_POST,
         url: 'https://pay.fake.test/form',
@@ -85,7 +91,7 @@ export class FakeOnlineProvider
     };
   }
 
-  async fetchPage(ref: string) {
+  async fetchPage({ ref }: PageRef): Promise<PaymentPageSnapshot> {
     const page = this.pages.get(ref);
     if (this.silent || !page)
       return { state: PaymentPageState.UNKNOWN, transactions: [] };
@@ -95,7 +101,9 @@ export class FakeOnlineProvider
     };
   }
 
-  async findOperation(operationId: string): Promise<OnlineTransaction | null> {
+  async findOperation({
+    operationId,
+  }: OperationRef): Promise<OnlineTransaction | null> {
     this.assertHeard();
     return this.ofOperation(operationId);
   }
@@ -105,21 +113,21 @@ export class FakeOnlineProvider
     return this.rows.get(uid) ?? null;
   }
 
-  readWebhook({ body, headers }: ProviderRequest) {
+  readWebhook({ body, headers }: ProviderRequest): WebhookReading {
     const reply = (status: number) => ({
       status,
       body: 'OK',
       contentType: 'text/plain',
     });
     if (headers['x-fake-signature'] !== sign(body))
-      return { genuine: false as const, reply: reply(403) };
-    const { operationId } = JSON.parse(body.toString()) as {
-      operationId: string;
-    };
-    return { genuine: true as const, operationId, reply: reply(200) };
+      return { genuine: false, reply: reply(403) };
+    const { operationId = null, transactionUid = null } = JSON.parse(
+      body.toString(),
+    ) as { operationId?: string; transactionUid?: string };
+    return { genuine: true, operationId, transactionUid, reply: reply(200) };
   }
 
-  pay({ ref }: Pick<OpenedPage, 'ref'>, card: 'good' | 'empty' = 'good'): void {
+  pay({ ref }: PageRef, card: 'good' | 'empty'): void {
     const page = this.pages.get(ref)!;
     const { command } = page;
     const { uid } = this.record({
@@ -136,22 +144,22 @@ export class FakeOnlineProvider
     page.closed = true;
   }
 
-  expire({ ref }: Pick<OpenedPage, 'ref'>): void {
+  expire({ ref }: PageRef): void {
     this.pages.get(ref)!.closed = true;
   }
 
-  goSilent(silent = true): void {
-    this.silent = silent;
+  goSilent(): void {
+    this.silent = true;
   }
 
   loseNextAnswer(): void {
     this.losesNext = true;
   }
 
-  settle(outcome: OnlineOutcome = OnlineOutcome.SUCCEEDED): void {
+  settle(): void {
     for (const row of this.rows.values())
       if (row.outcome === OnlineOutcome.PENDING) {
-        row.outcome = outcome;
+        row.outcome = OnlineOutcome.SUCCEEDED;
         row.paidAt = new Date();
       }
   }
@@ -166,10 +174,22 @@ export class FakeOnlineProvider
     ).length;
   }
 
-  webhook({ ref }: Pick<OpenedPage, 'ref'>): ProviderRequest {
+  webhook({ ref }: PageRef): ProviderRequest {
     const { operationId } = this.pages.get(ref)!.command;
-    const body = Buffer.from(JSON.stringify({ operationId }));
-    return { body, headers: { 'x-fake-signature': sign(body) } };
+    return signed({ operationId });
+  }
+
+  dispute({ ref }: PageRef): ProviderRequest {
+    const payment = this.rows.get(this.pages.get(ref)!.uids[0])!;
+    const { uid } = this.record({
+      operationId: null,
+      parentUid: payment.uid,
+      kind: OnlineTransactionKind.CHARGEBACK,
+      outcome: OnlineOutcome.SUCCEEDED,
+      amount: payment.amount,
+      currency: payment.currency,
+    });
+    return signed({ transactionUid: uid });
   }
 
   private charge(command: ChargeCardCommand): Promise<OperationResult> {
@@ -266,6 +286,11 @@ export class FakeOnlineProvider
   private assertHeard(): void {
     if (this.silent) throw new Error('fake provider is silent');
   }
+}
+
+function signed(payload: object): ProviderRequest {
+  const body = Buffer.from(JSON.stringify(payload));
+  return { body, headers: { 'x-fake-signature': sign(body) } };
 }
 
 function sign(body: Buffer): string {

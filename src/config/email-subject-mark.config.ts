@@ -1,4 +1,5 @@
-const PRODUCTION_HOST = 'klendo.by';
+import { isProductionDomain } from './production-domain.js';
+
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 /**
@@ -13,7 +14,7 @@ export function emailSubjectMark(domain = process.env.DOMAIN): string {
   } catch {
     return '[test] ';
   }
-  if (host === PRODUCTION_HOST) return '';
+  if (isProductionDomain(domain)) return '';
   if (LOCAL_HOSTS.has(host)) return '[local] ';
   return `[${host.split('.')[0]}] `;
 }

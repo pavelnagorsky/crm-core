@@ -11,8 +11,11 @@ import { OnlineSale } from '../../../online/interfaces/online-sale.interface.js'
 import { OnlineTransaction } from '../../../online/interfaces/online-transaction.interface.js';
 import { OpenPageCommand } from '../../../online/interfaces/open-page-command.interface.js';
 import { OpenedPage } from '../../../online/interfaces/opened-page.interface.js';
+import { OperationRef } from '../../../online/interfaces/operation-ref.interface.js';
 import { OperationResult } from '../../../online/interfaces/operation-result.type.js';
+import { PageRef } from '../../../online/interfaces/page-ref.interface.js';
 import { PaymentPageSnapshot } from '../../../online/interfaces/payment-page-snapshot.interface.js';
+import { PreAuthorizeCheck } from '../../../online/interfaces/pre-authorize-check.interface.js';
 import { ProviderRequest } from '../../../online/interfaces/provider-request.interface.js';
 import { RefundCommand } from '../../../online/interfaces/refund-command.interface.js';
 import { SavedCards } from '../../../online/interfaces/saved-cards.interface.js';
@@ -24,18 +27,25 @@ import {
   BEPAID_COUNTRY,
   BEPAID_CURRENCY,
 } from '../constants/bepaid.constants.js';
+import { BEPAID_UNPROVEN_CODES } from '../constants/bepaid-decline-codes.js';
 import { BepaidAnswer } from '../interfaces/bepaid-answer.interface.js';
 import { BepaidSettings } from '../interfaces/bepaid-settings.interface.js';
 import { BepaidMapper } from '../mapping/bepaid.mapper.js';
 import { JsonObject, JsonReader } from '../mapping/json-reader.js';
 import { BepaidClient } from './bepaid.client.js';
-import { BepaidRequestsReader } from './bepaid-requests.reader.js';
+import { BepaidPreAuthorizeCheck } from './bepaid-pre-authorize.check.js';
+import { BepaidWebhookReader } from './bepaid-webhook.reader.js';
 
 const { object, text } = JsonReader;
 
 const UNKNOWN: OperationResult = {
   outcome: OnlineOutcome.UNKNOWN,
   transaction: null,
+};
+
+const UNKNOWN_PAGE: PaymentPageSnapshot = {
+  state: PaymentPageState.UNKNOWN,
+  transactions: [],
 };
 
 /** Answers that say the request was wrong, so nothing was started. Any other one without a transaction proves nothing. */
@@ -45,24 +55,25 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
   readonly code = BEPAID_CODE;
   readonly account: string;
   readonly isTest: boolean;
-  readonly preAuthorize: BepaidRequestsReader;
+  readonly preAuthorize: PreAuthorizeCheck;
   readonly refunds: OnlineRefunds = {
     partial: true,
     start: (command) => this.refund(command),
   };
-  /** There is no call to delete a card at bePaid. */
   readonly savedCards: SavedCards = {
     charge: (command) => this.charge(command),
   };
 
   private readonly logger = new Logger(BepaidPaymentProvider.name);
   private readonly client: BepaidClient;
+  private readonly webhooks: BepaidWebhookReader;
 
   constructor(settings: BepaidSettings) {
     this.account = settings.shopId;
     this.isTest = settings.isTest;
     this.client = new BepaidClient(settings);
-    this.preAuthorize = new BepaidRequestsReader(settings);
+    this.webhooks = new BepaidWebhookReader(settings);
+    this.preAuthorize = new BepaidPreAuthorizeCheck(settings);
   }
 
   supports({ countryCode, currency }: OnlineSale): boolean {
@@ -71,88 +82,86 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
 
   async openPage(command: OpenPageCommand): Promise<OpenedPage> {
     const answer = await this.client.createPage(this.pageRequest(command));
-    const checkout = object(answer.body.checkout);
+    const checkout = object(answer.body?.checkout);
     const ref = text(checkout.token);
     const url = text(checkout.redirect_url);
     if (!ref || !url)
       throw new Error(`bePaid did not open a page: ${reasonOf(answer)}`);
     if (!URL.canParse(url) || new URL(url).origin !== BEPAID_CHECKOUT_URL)
       throw new Error('bePaid gave a page on another site');
-    return { ref, action: { type: PageActionType.REDIRECT, url } };
+    return {
+      ref,
+      expiresAt: command.expiresAt,
+      action: { type: PageActionType.REDIRECT, url },
+    };
   }
 
-  async fetchPage(ref: string): Promise<PaymentPageSnapshot> {
+  async fetchPage({ ref }: PageRef): Promise<PaymentPageSnapshot> {
     try {
       const { status, body } = await this.client.page(ref);
-      const checkout = object(body.checkout);
+      const checkout = object(body?.checkout);
       if (status !== 200 || text(checkout.shop_id) !== this.account)
-        return { state: PaymentPageState.UNKNOWN, transactions: [] };
-      const found = object(checkout.gateway_response);
-      const uid = Object.values(found)
-        .map((value) => text(object(value).uid))
-        .find((value) => value !== null);
+        return UNKNOWN_PAGE;
+      const uids = Object.values(object(checkout.gateway_response)).flatMap(
+        (value) => text(object(value).uid) ?? [],
+      );
       // The page itself knows neither the time of the payment nor the card.
-      const transaction = uid ? await this.findTransaction(uid) : null;
-      if (uid && !transaction)
-        return { state: PaymentPageState.UNKNOWN, transactions: [] };
+      const transactions = await Promise.all(
+        uids.map((uid) => this.findTransaction(uid)),
+      );
+      if (transactions.includes(null)) return UNKNOWN_PAGE;
       return {
-        state:
-          checkout.expired === true || checkout.finished === true
-            ? PaymentPageState.CLOSED
-            : PaymentPageState.OPEN,
-        transactions: transaction ? [transaction] : [],
+        state: pageState(checkout, uids.length > 0),
+        transactions: transactions as OnlineTransaction[],
       };
     } catch (error) {
-      this.logger.warn(`bePaid did not tell about a page: ${nameOf(error)}`);
-      return { state: PaymentPageState.UNKNOWN, transactions: [] };
+      this.logger.warn(`bePaid did not tell about a page: ${messageOf(error)}`);
+      return UNKNOWN_PAGE;
     }
   }
 
   async findTransaction(uid: string): Promise<OnlineTransaction | null> {
     const answer = await this.client.transaction(uid);
-    if (answer.status === 404) return null;
-    const found = BepaidMapper.transaction(object(answer.body.transaction));
+    if (knowsNothing(answer)) return null;
+    const found = BepaidMapper.transaction(object(answer.body?.transaction));
     if (!found)
       throw new Error(`bePaid did not show a transaction: ${reasonOf(answer)}`);
     return found;
   }
 
-  async findOperation(operationId: string): Promise<OnlineTransaction | null> {
+  async findOperation({
+    operationId,
+    kind,
+  }: OperationRef): Promise<OnlineTransaction | null> {
     const answer = await this.client.transactionsOf(operationId);
-    if (answer.status === 404) return null;
-    if (answer.status !== 200)
+    if (knowsNothing(answer)) return null;
+    const rows = answer.body?.transactions;
+    if (answer.status !== 200 || !Array.isArray(rows))
       throw new Error(`bePaid did not search: ${reasonOf(answer)}`);
-    const { transaction, transactions } = answer.body;
-    const rows: unknown[] = Array.isArray(transactions)
-      ? transactions
-      : transaction
-        ? [transaction]
-        : [];
-    // The search is by our id, but a shared test shop may hold somebody else's.
-    const found = rows
-      .map((row) => {
-        const outer = object(row);
-        return BepaidMapper.transaction({
-          ...outer,
-          ...object(outer.transaction),
-        });
-      })
-      .filter((row) => row?.operationId === operationId);
-    if (rows.length && !found.length)
-      throw new Error('bePaid found something unknown');
+    const found = rows.map((row: unknown) => {
+      const outer = object(row);
+      const transaction = BepaidMapper.transaction({
+        ...outer,
+        ...object(outer.transaction),
+      });
+      if (transaction?.operationId !== operationId)
+        throw new Error('bePaid found something unknown');
+      return transaction;
+    });
+    // A refund made in the cabinet of bePaid carries the id of its payment.
     return (
-      found.find((row) => row?.outcome === OnlineOutcome.SUCCEEDED) ??
-      found[0] ??
-      null
+      found
+        .filter((row) => row.kind === kind)
+        .sort((a, b) => certaintyOf(a) - certaintyOf(b))[0] ?? null
     );
   }
 
   readWebhook(request: ProviderRequest): WebhookReading {
-    return this.preAuthorize.webhook(request);
+    return this.webhooks.read(request);
   }
 
-  private charge(command: ChargeCardCommand): Promise<OperationResult> {
-    return this.move('payments', command.operationId, {
+  private async charge(command: ChargeCardCommand): Promise<OperationResult> {
+    return this.move('payments', command, {
       amount: MoneyUtils.toMinor(command.amount),
       currency: command.currency,
       description: command.description,
@@ -164,14 +173,14 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
       additional_data: {
         card_on_file: {
           initiator: 'merchant',
-          type: command.isRetry ? 'resubmission' : 'delayed_charge',
+          type: command.afterDecline ? 'resubmission' : 'delayed_charge',
         },
       },
     });
   }
 
-  private refund(command: RefundCommand): Promise<OperationResult> {
-    return this.move('refunds', command.operationId, {
+  private async refund(command: RefundCommand): Promise<OperationResult> {
+    return this.move('refunds', command, {
       parent_uid: command.paymentUid,
       amount: MoneyUtils.toMinor(command.amount),
       reason: command.reason,
@@ -182,7 +191,7 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
 
   private async move(
     kind: 'payments' | 'refunds',
-    operationId: string,
+    { operationId, isRepeat }: Pick<RefundCommand, 'operationId' | 'isRepeat'>,
     request: JsonObject,
   ): Promise<OperationResult> {
     let answer: BepaidAnswer;
@@ -190,18 +199,18 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
       answer = await this.client.move(kind, operationId, request);
     } catch (error) {
       this.logger.warn(
-        `bePaid did not answer ${kind} ${operationId}: ${nameOf(error)}`,
+        `bePaid did not answer ${kind} ${operationId}: ${messageOf(error)}`,
       );
       return UNKNOWN;
     }
     const transaction = BepaidMapper.transaction(
-      object(answer.body.transaction),
+      object(answer.body?.transaction),
     );
     if (transaction) return { outcome: transaction.outcome, transaction };
     this.logger.warn(
       `bePaid refused ${kind} ${operationId}: ${reasonOf(answer)}`,
     );
-    return REFUSED_STATUSES.has(answer.status)
+    return !isRepeat && refusedToBegin(answer)
       ? {
           outcome: OnlineOutcome.DECLINED,
           transaction: null,
@@ -249,12 +258,41 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
   }
 }
 
-/** For the log: the message of bePaid names a field, never a key or a card. */
-function reasonOf({ status, body }: BepaidAnswer): string {
-  const message = text(body.message) ?? text(object(body.response).message);
-  return message ? `${status} ${message}` : String(status);
+/** Without a transaction on it only the end of its time proves that nobody paid. */
+function pageState(checkout: JsonObject, paid: boolean): PaymentPageState {
+  if (checkout.expired === true) return PaymentPageState.CLOSED;
+  if (checkout.finished === false) return PaymentPageState.OPEN;
+  return checkout.finished === true && paid
+    ? PaymentPageState.CLOSED
+    : PaymentPageState.UNKNOWN;
 }
 
-function nameOf(error: unknown): string {
-  return error instanceof Error ? error.name : 'unknown error';
+/** A 404 of bePaid itself, not of something on the way to it. */
+function knowsNothing({ status, body }: BepaidAnswer): boolean {
+  return status === 404 && body !== null;
+}
+
+/** The request was wrong, so nothing was started. */
+function refusedToBegin({ status, body }: BepaidAnswer): boolean {
+  if (!REFUSED_STATUSES.has(status) || !body || body.transaction) return false;
+  const code = text(body.code) ?? text(object(body.response).code);
+  return !BEPAID_UNPROVEN_CODES.has(code ?? '');
+}
+
+/** The lower, the more it matters: money that moved, then money that may, then a refusal. */
+function certaintyOf({ outcome }: OnlineTransaction): number {
+  if (outcome === OnlineOutcome.SUCCEEDED) return 0;
+  return outcome === OnlineOutcome.DECLINED || outcome === OnlineOutcome.EXPIRED
+    ? 2
+    : 1;
+}
+
+/** For the log. */
+function reasonOf({ status, body }: BepaidAnswer): string {
+  const message = text(body?.message) ?? text(object(body?.response).message);
+  return message ? `${status} ${message.slice(0, 200)}` : String(status);
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

@@ -1,4 +1,5 @@
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { OnlineSale } from '../../../online/interfaces/online-sale.interface.js';
 import { OpenedPage } from '../../../online/interfaces/opened-page.interface.js';
 import { ProviderRequest } from '../../../online/interfaces/provider-request.interface.js';
 import { ProviderStand } from '../../../online/testing/provider-stand.interface.js';
@@ -27,7 +28,7 @@ interface StandPage {
 /** bePaid in memory behind `fetch`: shapes of the answers are from docs.bepaid.by, read 2026-12-29. */
 export class BepaidStand implements ProviderStand {
   readonly provider = new BepaidPaymentProvider(BEPAID_TEST_SETTINGS);
-  readonly sale = { countryCode: 'BY', currency: 'BYN' };
+  readonly sale: OnlineSale = { countryCode: 'BY', currency: 'BYN' };
   readonly requests: { url: string; headers: Headers; body: JsonObject }[] = [];
 
   private readonly pages = new Map<string, StandPage>();
@@ -38,7 +39,7 @@ export class BepaidStand implements ProviderStand {
   readonly fetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     const headers = new Headers(init?.headers);
-    const body = JsonReader.parse(String(init?.body ?? ''));
+    const body = object(JsonReader.parse(String(init?.body ?? '')));
     this.requests.push({ url: url.href, headers, body });
     if (this.silent) throw new TypeError('fetch failed');
     const answer = this.route(init?.method ?? 'GET', url, headers, body);
@@ -87,6 +88,25 @@ export class BepaidStand implements ProviderStand {
   webhook({ ref }: OpenedPage): ProviderRequest {
     const { uid } = this.pages.get(ref)!;
     return BepaidStand.signed({ transaction: this.rows.get(uid!) });
+  }
+
+  /** As in the documentation: no `tracking_id` of its own, sent to the address of the whole shop. */
+  dispute({ ref }: OpenedPage): ProviderRequest {
+    const parent = this.rows.get(this.pages.get(ref)!.uid!)!;
+    const row = this.transaction(
+      'chargeback',
+      { ...parent, tracking_id: null, parent_uid: parent.uid },
+      true,
+    );
+    return BepaidStand.signed({
+      transaction: {
+        ...row,
+        parent_transaction: {
+          uid: parent.uid,
+          tracking_id: parent.tracking_id,
+        },
+      },
+    });
   }
 
   static signed(payload: object): ProviderRequest {
@@ -190,6 +210,8 @@ export class BepaidStand implements ProviderStand {
     }
     const row = this.transaction(kind.slice(0, -1), request, true);
     row.request_id = requestId;
+    // A refund may take days.
+    if (kind === 'refunds') row.status = 'incomplete';
     return { status: 201, body: { transaction: row } };
   }
 
@@ -209,6 +231,8 @@ export class BepaidStand implements ProviderStand {
       tracking_id: source.tracking_id,
       parent_uid: source.parent_uid,
       test: true,
+      // Of every transaction, paid ones too.
+      redirect_url: `https://gateway.bepaid.by/process/${uid}`,
       paid_at: good ? new Date().toISOString() : null,
       credit_card: {
         brand: 'visa',

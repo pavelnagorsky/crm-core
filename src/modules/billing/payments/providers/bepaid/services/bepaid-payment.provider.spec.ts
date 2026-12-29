@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { OnlineOutcome } from '../../../online/enums/online-outcome.enum.js';
 import { PaymentPageState } from '../../../online/enums/payment-page-state.enum.js';
+import { OnlineTransactionKind } from '../../../online/enums/online-transaction-kind.enum.js';
 import { OpenPageCommand } from '../../../online/interfaces/open-page-command.interface.js';
 import { describeOnlineProvider } from '../../../online/testing/describe-online-provider.js';
 import { JsonObject } from '../mapping/json-reader.js';
@@ -12,6 +13,8 @@ function createStand(): BepaidStand {
   vi.stubGlobal('fetch', stand.fetch);
   return stand;
 }
+
+const PAGE = { ref: 't', expiresAt: new Date('2026-12-29T18:00:00Z') };
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -71,7 +74,6 @@ describe('BepaidPaymentProvider', () => {
   });
 
   it('refuses a page on another site', async () => {
-    createStand();
     vi.stubGlobal('fetch', async () =>
       Response.json({
         checkout: { token: 't', redirect_url: 'https://evil.test/pay' },
@@ -82,11 +84,10 @@ describe('BepaidPaymentProvider', () => {
   });
 
   it('does not believe a page of another shop', async () => {
-    createStand();
     vi.stubGlobal('fetch', async () =>
       Response.json({ checkout: { shop_id: 2, finished: true } }),
     );
-    expect(await new BepaidStand().provider.fetchPage('t')).toEqual({
+    expect(await new BepaidStand().provider.fetchPage(PAGE)).toEqual({
       state: PaymentPageState.UNKNOWN,
       transactions: [],
     });
@@ -104,11 +105,107 @@ describe('BepaidPaymentProvider', () => {
         currency: 'BYN',
         description: 'Klendo',
         notifyUrl: 'https://api.klendo.test/notify',
-        isRetry: false,
+        afterDecline: false,
+        isRepeat: false,
       });
       expect(outcome).toBe(OnlineOutcome.UNKNOWN);
     },
   );
+
+  const answers = (body: object | string, status = 200) =>
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+          status,
+        }),
+    );
+  const row = (over: object) => ({
+    uid: 'u-1',
+    type: 'payment',
+    status: 'successful',
+    amount: 5900,
+    currency: 'BYN',
+    tracking_id: 'operation-1',
+    test: true,
+    ...over,
+  });
+  const PAYMENT = {
+    operationId: 'operation-1',
+    kind: OnlineTransactionKind.PAYMENT,
+    paymentUid: null,
+  };
+  const { provider: bepaid } = new BepaidStand();
+
+  describe('a wrong request', () => {
+    const refund = (isRepeat: boolean) =>
+      bepaid.refunds.start({
+        operationId: 'operation-2',
+        paymentUid: 'u-1',
+        amount: new Prisma.Decimal(1),
+        currency: 'BYN',
+        reason: 'По заявлению клиента',
+        isRepeat,
+      });
+
+    it('is a refusal the first time and nothing after a lost answer', async () => {
+      answers({ message: 'wrong' }, 422);
+      expect((await refund(false)).outcome).toBe(OnlineOutcome.DECLINED);
+      expect((await refund(true)).outcome).toBe(OnlineOutcome.UNKNOWN);
+    });
+
+    it.each([
+      ['a page of a proxy', '<html>'],
+      ['a duplicate', { response: { code: 'E.1018' } }],
+      ['a transaction we cannot read', { transaction: { uid: 'u-9' } }],
+    ])('is not a refusal with %s', async (_, body) => {
+      answers(body, 422);
+      expect((await refund(false)).outcome).toBe(OnlineOutcome.UNKNOWN);
+    });
+  });
+
+  describe('search by our id', () => {
+    it.each([
+      ['a page of a proxy', '<html>', 404],
+      ['a broken answer', '{"transactions": [', 200],
+      ['another shape', { transactions: {} }, 200],
+      ['an error', { message: 'later' }, 503],
+      ['a row we cannot read', { transactions: [row({ type: 'new' })] }, 200],
+    ])('does not say «never happened» after %s', async (_, body, status) => {
+      answers(body, status);
+      await expect(bepaid.findOperation(PAYMENT)).rejects.toThrow();
+    });
+
+    it('takes the payment, not a refund with the same id', async () => {
+      answers({
+        transactions: [row({ uid: 'r-1', type: 'refund' }), row({})],
+      });
+      expect((await bepaid.findOperation(PAYMENT))?.uid).toBe('u-1');
+    });
+
+    it('prefers money that may still move to a refusal', async () => {
+      answers({
+        transactions: [
+          row({ uid: 'no', status: 'failed', code: 'F.0114' }),
+          row({ uid: 'maybe', status: 'incomplete' }),
+        ],
+      });
+      expect((await bepaid.findOperation(PAYMENT))?.uid).toBe('maybe');
+    });
+  });
+
+  it('does not believe that nobody paid on a finished page without a transaction', async () => {
+    answers({
+      checkout: { shop_id: 1000, finished: true, expired: false },
+    });
+    expect((await bepaid.fetchPage(PAGE)).state).toBe(PaymentPageState.UNKNOWN);
+  });
+
+  it('asks for nothing outside of its own addresses', async () => {
+    const stand = createStand();
+    await expect(stand.provider.findTransaction('..')).rejects.toThrow();
+    expect(stand.requests).toHaveLength(0);
+  });
 
   describe('question before a charge', () => {
     const authorization = `Basic ${Buffer.from(`${BEPAID_TEST_SETTINGS.shopId}:${BEPAID_TEST_SETTINGS.secretKey}`).toString('base64')}`;
@@ -122,20 +219,33 @@ describe('BepaidPaymentProvider', () => {
         test: true,
       }),
     );
-    const { preAuthorize } = new BepaidStand().provider;
+    const { preAuthorize } = bepaid;
 
     it('is read with the keys of the shop only', () => {
       expect(
         preAuthorize.read({ body, headers: { authorization } }),
-      ).toMatchObject({ operationId: 'operation-1', uid: 'u-1', isTest: true });
+      ).toMatchObject({
+        genuine: true,
+        question: { operationId: 'operation-1', uid: 'u-1', isTest: true },
+      });
       expect(
         preAuthorize.read({ body, headers: { authorization: 'Basic eDp5' } }),
-      ).toBeNull();
-      expect(preAuthorize.read({ body, headers: {} })).toBeNull();
+      ).toMatchObject({ genuine: false, reply: { status: 401 } });
+      expect(preAuthorize.read({ body, headers: {} }).genuine).toBe(false);
+    });
+
+    it('tells an unreadable question from a stranger', () => {
+      const changed = Buffer.from('{"new":"format"}');
+      expect(
+        preAuthorize.read({ body: changed, headers: { authorization } }),
+      ).toEqual({ genuine: true, question: null });
+      expect(preAuthorize.reply(null, false).status).toBe(200);
     });
 
     it('is answered by code 0 or 1', () => {
-      const question = preAuthorize.read({ body, headers: { authorization } })!;
+      const reading = preAuthorize.read({ body, headers: { authorization } });
+      if (!reading.genuine) throw new Error('not genuine');
+      const { question } = reading;
       const answer = (allowed: boolean) =>
         JSON.parse(preAuthorize.reply(question, allowed).body) as JsonObject;
       expect(answer(true)).toMatchObject({ code: 0, uid: 'u-1', amount: 5900 });

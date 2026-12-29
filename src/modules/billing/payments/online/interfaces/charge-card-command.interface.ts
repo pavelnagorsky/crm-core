@@ -8,6 +8,8 @@ export interface ChargeCardCommand {
   currency: string;
   description: string;
   notifyUrl: string;
-  /** A repeat after a refusal: banks want to know. */
-  isRetry: boolean;
+  /** The bank refused an earlier charge for the same: banks want to know. */
+  afterDecline: boolean;
+  /** Sent before with no known end: then a refusal of the request says nothing about the first try, it is UNKNOWN. */
+  isRepeat: boolean;
 }

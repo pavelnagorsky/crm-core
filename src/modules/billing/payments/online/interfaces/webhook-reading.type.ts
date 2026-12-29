@@ -10,6 +10,8 @@ export type WebhookReading =
       genuine: true;
       /** For providers with one address per shop; otherwise the address itself names the operation. */
       operationId: string | null;
+      /** A dispute names only itself and its payment. */
+      transactionUid: string | null;
       /** After we have handled it. */
       reply: ProviderReply;
     };

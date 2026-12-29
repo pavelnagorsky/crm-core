@@ -44,6 +44,27 @@ describe('BepaidConfig', () => {
     );
   });
 
+  it('does not take a key of another kind', () => {
+    const { publicKey: other } = generateKeyPairSync('ed25519');
+    expect(() =>
+      read({
+        ...KEYS,
+        BEPAID_PUBLIC_KEY: other
+          .export({ type: 'spki', format: 'pem' })
+          .toString(),
+      }),
+    ).toThrow('BEPAID_PUBLIC_KEY is not a public key');
+  });
+
+  it('never plays with test money in production', () => {
+    expect(() => read({ ...KEYS, DOMAIN: 'https://klendo.by' })).toThrow(
+      'production',
+    );
+    expect(read({ ...KEYS, DOMAIN: 'https://stage.klendo.by' })?.isTest).toBe(
+      true,
+    );
+  });
+
   it('knows only two test modes', () => {
     expect(() => read({ ...KEYS, BEPAID_TEST_MODE: 'yes' })).toThrow();
   });

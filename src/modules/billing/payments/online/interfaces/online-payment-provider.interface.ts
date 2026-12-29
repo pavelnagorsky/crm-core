@@ -3,6 +3,8 @@ import { OnlineSale } from './online-sale.interface.js';
 import { OnlineTransaction } from './online-transaction.interface.js';
 import { OpenPageCommand } from './open-page-command.interface.js';
 import { OpenedPage } from './opened-page.interface.js';
+import { OperationRef } from './operation-ref.interface.js';
+import { PageRef } from './page-ref.interface.js';
 import { PaymentPageSnapshot } from './payment-page-snapshot.interface.js';
 import { PreAuthorizeCheck } from './pre-authorize-check.interface.js';
 import { ProviderRequest } from './provider-request.interface.js';
@@ -32,10 +34,13 @@ export interface OnlinePaymentProvider {
   openPage(command: OpenPageCommand): Promise<OpenedPage>;
 
   /** Never throws: no answer is the state UNKNOWN. */
-  fetchPage(ref: string): Promise<PaymentPageSnapshot>;
+  fetchPage(page: PageRef): Promise<PaymentPageSnapshot>;
 
-  /** A charge or a refund by our id. Null: the provider has never heard of it. Throws when it did not answer. */
-  findOperation(operationId: string): Promise<OnlineTransaction | null>;
+  /**
+   * The money moved under our id: a payment on a page, a charge or a refund. Null: none so far; a search may lag, so a
+   * repeat keeps the id. Throws when the answer is missing or unreadable.
+   */
+  findOperation(operation: OperationRef): Promise<OnlineTransaction | null>;
 
   /** A transaction by its own id. Null and throws as above. */
   findTransaction(uid: string): Promise<OnlineTransaction | null>;

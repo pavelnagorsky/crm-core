@@ -5,6 +5,7 @@ import { OnlineOutcome } from '../enums/online-outcome.enum.js';
 import { OnlineTransactionKind } from '../enums/online-transaction-kind.enum.js';
 import { PaymentPageState } from '../enums/payment-page-state.enum.js';
 import { OnlineTransaction } from '../interfaces/online-transaction.interface.js';
+import { OperationRef } from '../interfaces/operation-ref.interface.js';
 import { OpenPageCommand } from '../interfaces/open-page-command.interface.js';
 import { ProviderStand } from './provider-stand.interface.js';
 
@@ -36,12 +37,18 @@ export function describeOnlineProvider(
       ...over,
     });
 
+    const payment = (operationId: string): OperationRef => ({
+      operationId,
+      kind: OnlineTransactionKind.PAYMENT,
+      paymentUid: null,
+    });
+
     const paid = async (
       over: Partial<OpenPageCommand> = {},
     ): Promise<OnlineTransaction> => {
       const page = await stand.provider.openPage(command(over));
       stand.pay(page, 'good');
-      const { transactions } = await stand.provider.fetchPage(page.ref);
+      const { transactions } = await stand.provider.fetchPage(page);
       return transactions[0];
     };
 
@@ -59,7 +66,7 @@ export function describeOnlineProvider(
       it('is open and without money until somebody pays', async () => {
         const page = await stand.provider.openPage(command());
         expect(page.action.url).toMatch(/^https:/);
-        expect(await stand.provider.fetchPage(page.ref)).toEqual({
+        expect(await stand.provider.fetchPage(page)).toEqual({
           state: PaymentPageState.OPEN,
           transactions: [],
         });
@@ -80,7 +87,9 @@ export function describeOnlineProvider(
               decline: null,
             }),
           );
-          const again = await stand.provider.findOperation(operationId);
+          const again = await stand.provider.findOperation(
+            payment(operationId),
+          );
           expect(again?.amount.toFixed(2)).toBe(amount);
         },
       );
@@ -88,7 +97,7 @@ export function describeOnlineProvider(
       it('names a refusal in our words', async () => {
         const page = await stand.provider.openPage(command());
         stand.pay(page, 'empty');
-        const { transactions } = await stand.provider.fetchPage(page.ref);
+        const { transactions } = await stand.provider.fetchPage(page);
         expect(transactions[0]).toMatchObject({
           outcome: OnlineOutcome.DECLINED,
           decline: {
@@ -102,7 +111,7 @@ export function describeOnlineProvider(
       it('closes without money when nobody paid in time', async () => {
         const page = await stand.provider.openPage(command());
         stand.expire(page);
-        expect(await stand.provider.fetchPage(page.ref)).toEqual({
+        expect(await stand.provider.fetchPage(page)).toEqual({
           state: PaymentPageState.CLOSED,
           transactions: [],
         });
@@ -118,17 +127,19 @@ export function describeOnlineProvider(
         const page = await stand.provider.openPage(command());
         stand.goSilent();
         await expect(stand.provider.openPage(command())).rejects.toThrow();
-        expect((await stand.provider.fetchPage(page.ref)).state).toBe(
+        expect((await stand.provider.fetchPage(page)).state).toBe(
           PaymentPageState.UNKNOWN,
         );
         await expect(
-          stand.provider.findOperation(randomUUID()),
+          stand.provider.findOperation(payment(randomUUID())),
         ).rejects.toThrow();
         await expect(stand.provider.findTransaction('any')).rejects.toThrow();
       });
 
       it('differs from an operation nobody has heard of', async () => {
-        expect(await stand.provider.findOperation(randomUUID())).toBeNull();
+        expect(
+          await stand.provider.findOperation(payment(randomUUID())),
+        ).toBeNull();
       });
     });
 
@@ -149,6 +160,20 @@ export function describeOnlineProvider(
         });
       });
 
+      it('leads to a dispute and to the payment it is about', async () => {
+        const page = await stand.provider.openPage(command());
+        stand.pay(page, 'good');
+        const { transactions } = await stand.provider.fetchPage(page);
+        const reading = stand.provider.readWebhook(stand.dispute(page));
+        if (!reading.genuine) throw new Error('not genuine');
+        expect(
+          await stand.provider.findTransaction(reading.transactionUid!),
+        ).toMatchObject({
+          kind: OnlineTransactionKind.CHARGEBACK,
+          parentUid: transactions[0].uid,
+        });
+      });
+
       it('is refused when a byte differs or nobody signed it', async () => {
         const { request } = await notified();
         const changed = Buffer.from(request.body);
@@ -165,62 +190,86 @@ export function describeOnlineProvider(
     });
 
     describe('refund', () => {
-      const refund = (payment: OnlineTransaction, amount: string) => ({
+      const refund = (of: OnlineTransaction, amount: string) => ({
         operationId: randomUUID(),
-        paymentUid: payment.uid,
+        paymentUid: of.uid,
         amount: money(amount),
-        currency: payment.currency,
+        currency: of.currency,
         reason: 'По заявлению клиента',
+        isRepeat: false,
+      });
+      const refundRef = (
+        { operationId }: { operationId: string },
+        { uid }: OnlineTransaction,
+      ): OperationRef => ({
+        operationId,
+        kind: OnlineTransactionKind.REFUND,
+        paymentUid: uid,
       });
 
-      it('returns the money and points to the payment', async () => {
+      it('returns the money and points to the payment', async ({ skip }) => {
         const { refunds } = stand.provider;
-        if (!refunds) return;
-        const payment = await paid();
-        const asked = refund(payment, '59.00');
+        if (!refunds) return skip();
+        const done = await paid();
+        const asked = refund(done, '59.00');
         const { outcome } = await refunds.start(asked);
         expect([OnlineOutcome.SUCCEEDED, OnlineOutcome.PENDING]).toContain(
           outcome,
         );
         stand.settle();
-        const done = await stand.provider.findOperation(asked.operationId);
-        expect(done).toMatchObject({
+        const returned = await stand.provider.findOperation(
+          refundRef(asked, done),
+        );
+        expect(returned).toMatchObject({
           kind: OnlineTransactionKind.REFUND,
           outcome: OnlineOutcome.SUCCEEDED,
-          parentUid: payment.uid,
+          parentUid: done.uid,
           operationId: asked.operationId,
         });
-        expect(done?.uid).not.toBe(payment.uid);
+        expect(returned?.uid).not.toBe(done.uid);
       });
 
-      it('returns a payment in parts, never above it', async () => {
+      it('is unknown while the provider is silent', async ({ skip }) => {
         const { refunds } = stand.provider;
-        if (!refunds?.partial) return;
-        const payment = await paid();
+        if (!refunds) return skip();
+        const asked = refund(await paid(), '59.00');
+        stand.goSilent();
+        expect((await refunds.start(asked)).outcome).toBe(
+          OnlineOutcome.UNKNOWN,
+        );
+      });
+
+      it('returns a payment in parts, never above it', async ({ skip }) => {
+        const { refunds } = stand.provider;
+        if (!refunds?.partial) return skip();
+        const done = await paid();
         for (const part of ['20.00', '39.00']) {
-          const { outcome } = await refunds.start(refund(payment, part));
+          const { outcome } = await refunds.start(refund(done, part));
           expect(outcome).not.toBe(OnlineOutcome.DECLINED);
           stand.settle();
         }
-        expect((await refunds.start(refund(payment, '0.01'))).outcome).toBe(
+        expect((await refunds.start(refund(done, '0.01'))).outcome).toBe(
           OnlineOutcome.DECLINED,
         );
         expect(stand.moved('refund')).toBe(2);
       });
 
-      it('is found after a lost answer and never made twice', async () => {
+      it('is found after a lost answer and never made twice', async ({
+        skip,
+      }) => {
         const { refunds } = stand.provider;
-        if (!refunds) return;
-        const asked = refund(await paid(), '59.00');
+        if (!refunds) return skip();
+        const done = await paid();
+        const asked = refund(done, '59.00');
         stand.loseNextAnswer();
         expect(await refunds.start(asked)).toEqual({
           outcome: OnlineOutcome.UNKNOWN,
           transaction: null,
         });
         expect(
-          await stand.provider.findOperation(asked.operationId),
+          await stand.provider.findOperation(refundRef(asked, done)),
         ).not.toBeNull();
-        await refunds.start(asked);
+        await refunds.start({ ...asked, isRepeat: true });
         expect(stand.moved('refund')).toBe(1);
       });
     });
@@ -233,12 +282,13 @@ export function describeOnlineProvider(
         currency: stand.sale.currency,
         description: 'Klendo, тариф «Команда», месяц',
         notifyUrl: 'https://api.klendo.test/notify',
-        isRetry: false,
+        afterDecline: false,
+        isRepeat: false,
       });
 
-      it('is charged without the owner', async () => {
+      it('is charged without the owner', async ({ skip }) => {
         const { savedCards } = stand.provider;
-        if (!savedCards) return;
+        if (!savedCards) return skip();
         const { savedCardRef } = await paid({ saveCard: true });
         const { outcome, transaction } = await savedCards.charge(
           charge(savedCardRef!),
@@ -247,9 +297,21 @@ export function describeOnlineProvider(
         expect(transaction?.amount.toFixed(2)).toBe('59.00');
       });
 
-      it('is found after a lost answer and never charged twice', async () => {
+      it('is unknown while the provider is silent', async ({ skip }) => {
         const { savedCards } = stand.provider;
-        if (!savedCards) return;
+        if (!savedCards) return skip();
+        const { savedCardRef } = await paid({ saveCard: true });
+        stand.goSilent();
+        expect((await savedCards.charge(charge(savedCardRef!))).outcome).toBe(
+          OnlineOutcome.UNKNOWN,
+        );
+      });
+
+      it('is found after a lost answer and never charged twice', async ({
+        skip,
+      }) => {
+        const { savedCards } = stand.provider;
+        if (!savedCards) return skip();
         const { savedCardRef } = await paid({ saveCard: true });
         const asked = charge(savedCardRef!);
         const before = stand.moved('payment');
@@ -258,9 +320,9 @@ export function describeOnlineProvider(
           OnlineOutcome.UNKNOWN,
         );
         expect(
-          await stand.provider.findOperation(asked.operationId),
+          await stand.provider.findOperation(payment(asked.operationId)),
         ).toMatchObject({ outcome: OnlineOutcome.SUCCEEDED });
-        await savedCards.charge(asked);
+        await savedCards.charge({ ...asked, isRepeat: true });
         expect(stand.moved('payment')).toBe(before + 1);
       });
     });

@@ -3,8 +3,6 @@ import { OperationResult } from './operation-result.type.js';
 
 /** Of providers that keep cards for later charges. */
 export interface SavedCards {
-  /** Never throws: no answer is UNKNOWN. */
+  /** No answer is UNKNOWN, never an exception. Rejects only a broken command, before anything is sent. */
   charge(command: ChargeCardCommand): Promise<OperationResult>;
-  /** Absent: the provider has no such call, we only forget the card. */
-  revoke?(savedCardRef: string): Promise<void>;
 }
