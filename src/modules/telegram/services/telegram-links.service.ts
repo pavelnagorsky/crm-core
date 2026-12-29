@@ -7,10 +7,20 @@ import { hasGlobalPermission } from '../../access/utils/has-global-permission.js
 import { AccessService } from '../../access/services/access.service.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { BrandService } from '../../brand/services/brand.service.js';
+import { LocationService } from '../../location/services/location.service.js';
 import { LINK_USED_STEP_MS } from '../constants/link-used.constants.js';
+import { RECENT_BRANDS } from '../constants/telegram.constants.js';
+import { TelegramBotState } from '../interfaces/telegram-bot-state.interface.js';
 import { TelegramContact } from '../interfaces/telegram-contact.interface.js';
 import { isLinkLive } from '../rules/is-link-live.js';
 import { contactColumns } from '../utils/contact-columns.js';
+
+/** Nothing of the previous business is kept. */
+const NEW_BRAND = {
+  currentLocationId: null,
+  awaitedText: null,
+  askedText: null,
+} as const;
 
 /** Who is who: reads give only live links (`isLinkLive`), a dead one is the same as none. */
 @Injectable()
@@ -19,6 +29,7 @@ export class TelegramLinksService {
     private readonly db: DatabaseService,
     private readonly access: AccessService,
     private readonly brands: BrandService,
+    private readonly locations: LocationService,
   ) {}
 
   async isLive(
@@ -95,18 +106,39 @@ export class TelegramLinksService {
     await this.db.telegramLink.deleteMany({ where: { id: linkId } });
   }
 
-  /** The business of the schedule, free time and answers. */
+  /** The business of the schedule, free time and answers. Another one starts anew: without a location and a screen. */
   async chooseBrand(user: TokenPayloadDto, brandId: string): Promise<void> {
     if (!(await this.mayOpen(user, brandId))) throw new ForbiddenException();
-    const link = await this.findByUser(user.sub);
-    if (!link)
-      throw new AppException(
-        ErrorCode.TELEGRAM_NOT_CONNECTED,
-        HttpStatus.NOT_FOUND,
-      );
+    const { id, currentBrandId, recentBrandIds } = await this.requireLink(user);
+    await this.db.telegramLink.updateMany({
+      where: { id },
+      data: {
+        currentBrandId: brandId,
+        recentBrandIds: [
+          brandId,
+          ...recentBrandIds.filter((recent) => recent !== brandId),
+        ].slice(0, RECENT_BRANDS),
+        ...(currentBrandId !== brandId && NEW_BRAND),
+      },
+    });
+  }
+
+  /** What the bot remembers between messages. */
+  async saveState(
+    user: TokenPayloadDto,
+    { locationId, screen, menuVersion }: TelegramBotState,
+    now = new Date(),
+  ): Promise<void> {
+    const link = await this.requireLink(user);
+    if (locationId && !(await this.mayChoose(user, link, locationId)))
+      throw new ForbiddenException();
     await this.db.telegramLink.updateMany({
       where: { id: link.id },
-      data: { currentBrandId: brandId },
+      data: {
+        ...(locationId && { currentLocationId: locationId }),
+        ...(screen && { screenOpenedAt: now, ...screen }),
+        ...(menuVersion !== undefined && { menuVersion }),
+      },
     });
   }
 
@@ -118,9 +150,36 @@ export class TelegramLinksService {
   ): Promise<boolean> {
     const { count } = await this.db.telegramLink.updateMany({
       where: { id: linkId, currentBrandId: lostId },
-      data: { currentBrandId: brandId },
+      data: { currentBrandId: brandId, ...NEW_BRAND },
     });
     return count > 0;
+  }
+
+  private async requireLink(user: TokenPayloadDto): Promise<TelegramLink> {
+    const link = await this.findByUser(user.sub);
+    if (!link)
+      throw new AppException(
+        ErrorCode.TELEGRAM_NOT_CONNECTED,
+        HttpStatus.NOT_FOUND,
+      );
+    return link;
+  }
+
+  /** A location of the current business the person works in; any one of it for an administrator of Klendo. */
+  private async mayChoose(
+    user: TokenPayloadDto,
+    { currentBrandId }: TelegramLink,
+    locationId: string,
+  ): Promise<boolean> {
+    if (
+      !hasGlobalPermission(user.permissions) &&
+      !user.locationMemberships.some((row) => row.locationId === locationId)
+    )
+      return false;
+    const [location] = await this.locations.findActiveByIds([locationId]);
+    return (
+      !!location && (!currentBrandId || location.brandId === currentBrandId)
+    );
   }
 
   /** An administrator of Klendo works in any business that is not deleted. */

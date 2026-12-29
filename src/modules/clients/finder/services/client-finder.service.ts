@@ -68,9 +68,10 @@ export class ClientFinderService {
 
   private knownSql(reach: ClientPhoneReach): Prisma.Sql {
     if (reach.all) return Prisma.sql`TRUE`;
-    return Prisma.sql`c."id" IN (${this.bookings.clientIdsBookedSql(
+    return this.bookings.clientBookedSql(
+      Prisma.sql`c."id"`,
       reach.locationIds,
       reach.staffIds,
-    )})`;
+    );
   }
 }

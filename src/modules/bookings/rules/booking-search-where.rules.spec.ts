@@ -13,6 +13,20 @@ describe('bookingSearchWhere, narrow search', () => {
       expect(narrow(part)).not.toMatch(/endsWith|"clientPhone":\{"contains"/);
   });
 
+  it('finds a master their own clients by a part, cancelled bookings aside', () => {
+    const { OR } = bookingSearchWhere(
+      'location-1',
+      { search: '29 12' },
+      'staff-1',
+      undefined,
+      true,
+    );
+    expect(OR).toContainEqual({
+      clientPhone: { contains: '2912' },
+      status: { not: 'CANCELLED' },
+    });
+  });
+
   it('looks at no email and no notes', () => {
     expect(narrow('anna')).not.toMatch(/clientEmail|otes|cancellationReason/);
   });

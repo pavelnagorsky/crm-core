@@ -4,6 +4,7 @@ import { StaffNoticeCardPayload } from '../../staff-notifications/interfaces/sta
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { TelegramRecipient } from '../../telegram/interfaces/telegram-recipient.interface.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
+import { TelegramLinksService } from '../../telegram/services/telegram-links.service.js';
 import { DRAFT_REPEAT_MS } from '../constants/assistant-chat.constants.js';
 import { THINKING_TEXT } from '../constants/progress-texts.js';
 
@@ -18,7 +19,10 @@ interface AssistantProgress {
 export class AssistantTelegramService {
   private readonly logger = new Logger(AssistantTelegramService.name);
 
-  constructor(private readonly cards: TelegramCardsService) {}
+  constructor(
+    private readonly cards: TelegramCardsService,
+    private readonly links: TelegramLinksService,
+  ) {}
 
   /** Telegram hides the growing message, so the same words are repeated. A lost one hurts nothing. */
   showProgress({
@@ -64,6 +68,12 @@ export class AssistantTelegramService {
   /** Null: the person has no chat with the bot any more. */
   async recipient(userId: string): Promise<TelegramRecipient | null> {
     return (await this.cards.liveLinks([userId])).get(userId) ?? null;
+  }
+
+  /** The person opened a screen of the bot after the moment. */
+  async openedSince(userId: string, at: Date): Promise<boolean> {
+    const link = await this.links.findByUser(userId);
+    return !!link?.screenOpenedAt && link.screenOpenedAt > at;
   }
 
   /** The end of the request in the chat, `AssistantCardBuilder` draws it. */

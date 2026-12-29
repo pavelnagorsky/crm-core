@@ -193,6 +193,11 @@ describe('TelegramSessionService', () => {
           staffId: null,
         },
       ],
+      currentLocationId: null,
+      recentBrands: [],
+      awaitedText: null,
+      askedText: null,
+      menuVersion: 0,
       assistant: { on: false, allowance: null },
       links: {
         cabinet: 'https://klendo.by/app',
@@ -203,6 +208,31 @@ describe('TelegramSessionService', () => {
     });
     expect(auth.issueShortAccessToken).toHaveBeenCalledWith('user-1', 600);
   });
+
+  it.each([
+    ['11:51', 'CLIENT', 'Анна'],
+    ['11:49', null, null],
+  ])(
+    'remembers a screen opened at %s for ten minutes, and a location the person still has',
+    async (time, awaitedText, askedText) => {
+      const { service, link } = setup({ currentBrandId: 'brand-1' });
+      Object.assign(link, {
+        currentLocationId: 'l-1',
+        screenOpenedAt: new Date(`2026-12-24T${time}:00Z`),
+        awaitedText: 'CLIENT',
+        askedText: 'Анна',
+      });
+      await expect(service.build(link, NOW)).resolves.toMatchObject({
+        currentLocationId: 'l-1',
+        awaitedText,
+        askedText,
+      });
+      link.currentLocationId = 'lost';
+      await expect(service.build(link, NOW)).resolves.toMatchObject({
+        currentLocationId: null,
+      });
+    },
+  );
 
   it('tells what is used of the AI', async () => {
     const used = { used: 5, limit: 100, renewsOn: '2027-01-01' };
@@ -320,6 +350,17 @@ describe('TelegramSessionService', () => {
           id: 'brand-2-l',
           can: { bookings: 'ALL', closeOwnTime: false, revenue: true },
         },
+      ],
+    });
+  });
+
+  it('gives an administrator the recent businesses that still work', async () => {
+    const { service, link } = setup({ userAccess: administrator([]) });
+    link.recentBrandIds = ['brand-2', 'brand-3', 'brand-1'];
+    await expect(service.build(link, NOW)).resolves.toMatchObject({
+      recentBrands: [
+        { id: 'brand-2', name: 'Аура' },
+        { id: 'brand-1', name: 'Локон' },
       ],
     });
   });

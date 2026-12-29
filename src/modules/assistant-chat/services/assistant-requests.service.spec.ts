@@ -51,6 +51,7 @@ function setup(
       .fn()
       .mockResolvedValue(options.chat === false ? null : { linkId: 'l' }),
     sendEnd: vi.fn(),
+    openedSince: vi.fn().mockResolvedValue(false),
   };
   const service = new AssistantRequestsService(
     db,
@@ -334,16 +335,19 @@ describe('waiting', () => {
     kind: AssistantWaitingKind.WORDS,
     brandId: 'b',
     actionId: null,
+    openedSince: false,
   };
   const answering = {
     kind: AssistantWaitingKind.ANSWERING,
     brandId: 'b',
     actionId: null,
+    openedSince: false,
   };
   const press = {
     kind: AssistantWaitingKind.PRESS,
     brandId: 'b',
     actionId: 'a',
+    openedSince: false,
   };
   const action = { id: 'a', status: AssistantActionStatus.WAITING };
   const dropped = { id: 'a', status: AssistantActionStatus.DROPPED };
@@ -361,5 +365,22 @@ describe('waiting', () => {
     const { service, table } = setup();
     table.findFirst.mockResolvedValue(last);
     expect(await service.waiting('u', NOW)).toEqual(waits);
+  });
+
+  it.each([
+    ['the answer', { ...done, clarifies: true }, recent],
+    [
+      'the question while it is answered',
+      { ...done, status: RUNNING, createdAt: old, finishedAt: null },
+      old,
+    ],
+  ])('says a screen was opened after %s', async (_, last, since) => {
+    const { service, table, telegram } = setup();
+    table.findFirst.mockResolvedValue(last);
+    telegram.openedSince.mockResolvedValue(true);
+    expect(await service.waiting('u', NOW)).toMatchObject({
+      openedSince: true,
+    });
+    expect(telegram.openedSince).toHaveBeenCalledWith('u', since);
   });
 });

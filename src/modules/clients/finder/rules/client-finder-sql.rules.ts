@@ -26,19 +26,22 @@ export function clientFinderMatchSql(
   if (isPhoneTail(digits))
     conditions.push(Prisma.sql`c."phone" LIKE ${`%${digits}`}`);
   if (isPhoneSearchable(digits))
-    conditions.push(Prisma.sql`(${known} AND ${phoneMatchSql(digits)})`);
+    conditions.push(Prisma.sql`(${phoneMatchSql(digits)} AND ${known})`);
   return Prisma.sql`(${Prisma.join(conditions, ' OR ')})`;
 }
 
 /** Every typed word starts a word of the name, in any order; «е» finds «ё». */
 function nameMatchSql(query: string): Prisma.Sql {
-  const terms = query.split(regularExpressions.whitespace).filter(Boolean);
+  const terms = query
+    .replaceAll('-', ' ')
+    .split(regularExpressions.whitespace)
+    .filter(Boolean);
   if (!terms.length) return Prisma.sql`FALSE`;
   const name = Prisma.sql`translate(c."firstName" || ' ' || c."lastName", 'Ёё-', 'Ее ')`;
   return Prisma.sql`(${Prisma.join(
     terms.map((term) => {
       const start = prefixPattern(
-        term.replaceAll('ё', 'е').replaceAll('Ё', 'Е').replaceAll('-', ' '),
+        term.replaceAll('ё', 'е').replaceAll('Ё', 'Е'),
       );
       return Prisma.sql`(${name} ILIKE ${start} OR ${name} ILIKE ${`% ${start}`})`;
     }),

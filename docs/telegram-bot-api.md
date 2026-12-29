@@ -38,6 +38,11 @@ Settings of «Мои уведомления» (`staff-notifications` settings) g
 `analytics.location`). In an update `telegram` of a topic, `tomorrowSchedule` and `daySummary` are optional: absent or
 `null` keeps the saved value.
 
+`PUT /users/me/telegram/state` `{ locationId?, screen?: { awaitedText, askedText }, menuVersion? }` -> 204: what the bot
+asks to remember about its chat, it has no memory of its own. Absent fields stay as they are; `screen` also marks the
+moment a screen was opened. 403 for a location that is not one of the current business and the person. Another business
+forgets the location and the screen.
+
 ## The bot (its key)
 
 `POST /telegram/links` `{ token, telegramUserId, chatId, username | null, name }` ->
@@ -94,6 +99,16 @@ interface Session {
     /** The person's staff card in this location. */
     staffId: string | null;
   }[];
+  /** Chosen in the bot, one of `locations`. */
+  currentLocationId: string | null;
+  /** Up to five businesses an administrator of Klendo opened lately, the newest first; empty for others. */
+  recentBrands: { id: string; name: string }[];
+  /** What the next text is, up to 10 minutes after the screen was opened. */
+  awaitedText: 'CLIENT' | 'BRAND' | null;
+  /** What the person typed on that screen, for «Спросить ИИ», 10 minutes too. */
+  askedText: string | null;
+  /** The menu under the field of text the chat has; 0 - the first one. */
+  menuVersion: number;
   /** The AI of the chosen business; `allowance` is null when it is off and for an administrator: not counted. */
   assistant: {
     on: boolean;
@@ -156,7 +171,7 @@ OpenAI Chat Completions.
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /assistant/messages` | 202 `{ id, draftId }`. Body: `{ externalId }` and exactly one of `text` (up to 2000) with `brandId`, `choice` `{ requestId, index }`, `retry` (id of a failed request), `invite` `{ locationId, day }` («Кого позвать?»), `reviewCard` (id of the card, «Ответить с ИИ»). The same `externalId` asks once. A button asks about the business of its own message, not the chosen one. For `choice` the answer has `pressed` `{ chosen, answer, action }`: the message with the button as it is now |
 | `POST /assistant/stop`     | 204. Body: `{ draftId }`. A finished or unknown one changes nothing                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `GET /assistant/waiting`    | `{ kind, brandId, actionId }` of the last answer, up to 10 minutes old: `PRESS` - an offered action, `WORDS` - the AI asked something, `ANSWERING` - it is still answering, `null` - nothing                                                                                                                                                                                                                                                                                                                             |
+| `GET /assistant/waiting`   | `{ kind, brandId, actionId, openedSince }` of the last answer, up to 10 minutes old: `PRESS` - an offered action, `WORDS` - the AI asked something, `ANSWERING` - it is still answering, `null` - nothing. `openedSince`: the person opened a screen of the bot after it                                                                                                                                                                                                                         |
 
 | Refusal                      | When                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------ |

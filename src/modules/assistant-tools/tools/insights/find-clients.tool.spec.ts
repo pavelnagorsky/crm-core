@@ -67,6 +67,7 @@ function setup() {
   };
   const phones = {
     reach: vi.fn(async () => ({ all: false, locationIds: [], staffIds: [] })),
+    mayTry: vi.fn(async (_userId: string, query: string) => query !== 'over'),
   };
   const mailingAudience = {
     audience: vi.fn(async () => [
@@ -164,6 +165,21 @@ describe('find_clients', () => {
     expect(plain(result.text)).toContain(
       'Анна Ковалёва, 4 визита, последний 10 декабря [client_id=c1]',
     );
+  });
+
+  it('stops trying whole numbers when the day is over', async () => {
+    const { tool, finder } = setup();
+    const result = await tool.run(tool.input.parse({ query: 'over' }), {
+      ...insightsContext(
+        { [LOC_1]: BusinessRole.STAFF },
+        [LOC_1],
+        testLocation(LOC_1),
+        AiAccessLevel.WRITE,
+      ),
+      connectionId: null,
+    });
+    expect(result).toMatchObject({ isError: true, errorCode: 'RATE_LIMITED' });
+    expect(finder.find).not.toHaveBeenCalled();
   });
 
   it('keeps the search of the client base for who reads it, also in the bot', async () => {

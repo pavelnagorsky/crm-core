@@ -70,11 +70,27 @@ export class AssistantRequestsService {
       include: { action: true },
     });
     if (!last) return null;
-    const { brandId, status, finishedAt, answer, clarifies, action } = last;
-    const waits = (
+    const {
+      brandId,
+      status,
+      createdAt,
+      finishedAt,
+      answer,
+      clarifies,
+      action,
+    } = last;
+    const waits = async (
       kind: AssistantWaitingKind,
       actionId: string | null = null,
-    ) => ({ kind, brandId, actionId });
+    ) => ({
+      kind,
+      brandId,
+      actionId,
+      openedSince: await this.telegram.openedSince(
+        userId,
+        finishedAt ?? createdAt,
+      ),
+    });
     if (status !== DONE) return waits(AssistantWaitingKind.ANSWERING);
     if (!finishedAt || finishedAt < subMinutes(now, WAITS_FOR_MINUTES))
       return null;

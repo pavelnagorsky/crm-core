@@ -9,6 +9,7 @@ import { BookingSearchRequestDto } from '../../../bookings/dto/booking-search-re
 import { BookingSearchOrderBy } from '../../../bookings/enums/booking-search-order-by.enum.js';
 import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
+import { ClientPhoneAccessService } from '../../../clients/finder/services/client-phone-access.service.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
@@ -33,6 +34,11 @@ import {
 } from '../../utils/tool-result.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
+import { RATE_LIMITED } from '../../constants/tool-error-messages.js';
+import {
+  NARROW_SEARCH_HINT,
+  WHOLE_PHONES_OVER,
+} from '../../constants/narrow-search-texts.js';
 import { bookingLine } from './booking-line.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
@@ -87,6 +93,7 @@ export class ListBookingsTool implements AssistantTool<Input> {
   constructor(
     private readonly bookings: BookingsFacade,
     private readonly access: BookingAccessService,
+    private readonly phones: ClientPhoneAccessService,
     private readonly links: CabinetLinks,
     private readonly locale: LocaleService,
   ) {}
@@ -120,6 +127,13 @@ export class ListBookingsTool implements AssistantTool<Input> {
       ? undefined
       : TimeUtils.addDaysStr(period.toExclusive, -1);
     const ownStaffId = await this.access.readStaffId(ctx.user, locationId);
+    const hidesPhones = this.hidesPhones(ctx, location);
+    if (
+      hidesPhones &&
+      input.search &&
+      !(await this.phones.mayTry(ctx.user.sub, input.search))
+    )
+      return toolError(WHOLE_PHONES_OVER, RATE_LIMITED);
     const { items, totalItems } = await this.bookings.search(
       locationId,
       validateDto(BookingSearchRequestDto, {
@@ -135,7 +149,7 @@ export class ListBookingsTool implements AssistantTool<Input> {
         orderDirection: OrderDirection.ASC,
       }),
       ownStaffId,
-      this.hidesPhones(ctx, location),
+      hidesPhones,
     );
 
     const days = isAhead
@@ -160,6 +174,7 @@ export class ListBookingsTool implements AssistantTool<Input> {
       ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
       totalItems === 0 &&
         `Записей нет.${isAhead ? ' Прошедшие - с period=custom, from и to.' : ''}`,
+      totalItems === 0 && hidesPhones && !!input.search && NARROW_SEARCH_HINT,
       ...items.map((booking) => bookingLine(booking, scope)),
       totalItems > 0 && pageText(input.page, items.length, totalItems),
       this.links.check(this.links.bookings(locationId)),

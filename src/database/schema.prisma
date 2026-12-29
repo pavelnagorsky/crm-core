@@ -1030,6 +1030,7 @@ model BrandCounter {
 }
 
 model Location {
+  telegramLinks                 TelegramLink[]
   permissionOverrides           LocationPermissionOverride[]
   aiConnections                 AiConnectionLocation[]
   id                            String                       @id @default(uuid())
@@ -5171,26 +5172,45 @@ enum TelegramCardStatus {
   CLOSED
 }
 
+/// Whose name the bot asked to type.
+enum TelegramAwaitedText {
+  CLIENT
+  BRAND
+}
+
 /// A person's Telegram: one per person and one person per Telegram. Deleted on disconnect. A link older than
 /// User.sessionsRevokedAt counts as absent everywhere.
 model TelegramLink {
-  id             String    @id @default(uuid())
-  userId         String    @unique
-  telegramUserId BigInt    @unique
-  chatId         BigInt
+  id                String               @id @default(uuid())
+  userId            String               @unique
+  telegramUserId    BigInt               @unique
+  chatId            BigInt
   /// Without «@».
-  username       String?   @db.VarChar(64)
-  name           String    @db.VarChar(130)
+  username          String?              @db.VarChar(64)
+  name              String               @db.VarChar(130)
   /// The business of the schedule, free time and AI answers; null: not chosen or lost.
-  currentBrandId String?
-  connectedAt    DateTime  @default(now())
+  currentBrandId    String?
+  /// The location of that business the person works with in the bot; null: not chosen.
+  currentLocationId String?
+  /// The last five businesses chosen in the bot, the newest first: an administrator of Klendo goes back by a button.
+  recentBrandIds    String[]             @default([])
+  connectedAt       DateTime             @default(now())
   /// Last message or button press in the bot, precise to an hour.
-  lastUsedAt     DateTime?
+  lastUsedAt        DateTime?
+  /// When the person opened the last screen of the bot; the two columns below belong to that screen.
+  screenOpenedAt    DateTime?
+  /// What the next text is.
+  awaitedText       TelegramAwaitedText?
+  /// What the person typed, for the button «Спросить ИИ».
+  askedText         String?              @db.VarChar(500)
+  /// The menu under the field of text the chat has: a new one is sent once.
+  menuVersion       Int                  @default(0)
 
-  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  currentBrand Brand?                 @relation(fields: [currentBrandId], references: [id], onDelete: SetNull)
-  cards        TelegramCard[]
-  replyPrompts ClientBotReplyPrompt[]
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentBrand    Brand?                 @relation(fields: [currentBrandId], references: [id], onDelete: SetNull)
+  currentLocation Location?              @relation(fields: [currentLocationId], references: [id], onDelete: SetNull)
+  cards           TelegramCard[]
+  replyPrompts    ClientBotReplyPrompt[]
 }
 
 /// A one-time link of 10 minutes that connects a Telegram.

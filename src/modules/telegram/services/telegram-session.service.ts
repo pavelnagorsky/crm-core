@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AiFeature, BusinessRole, TelegramLink } from '@prisma/client';
+import { subMinutes } from 'date-fns';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -19,7 +20,10 @@ import { BrandService } from '../../brand/services/brand.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { UserService } from '../../user/services/user.service.js';
-import { BOT_SESSION_SECONDS } from '../constants/telegram.constants.js';
+import {
+  BOT_SESSION_SECONDS,
+  SCREEN_STATE_MINUTES,
+} from '../constants/telegram.constants.js';
 import { TelegramContact } from '../interfaces/telegram-contact.interface.js';
 import { TelegramSessionLocation } from '../interfaces/telegram-session-location.interface.js';
 import { TelegramSession } from '../interfaces/telegram-session.interface.js';
@@ -62,20 +66,25 @@ export class TelegramSessionService {
       brands.map((brand) => brand.id),
     );
     const current = brands.find((brand) => brand.id === currentBrandId);
-    const [accessToken, user, locations, assistant] = await Promise.all([
-      this.auth.issueShortAccessToken(link.userId, BOT_SESSION_SECONDS),
-      this.users.findById(link.userId),
-      current && !current.closed
-        ? this.locationsOf(link.userId, access, admin, current.id, now)
-        : [],
-      currentBrandId
-        ? this.allowance.view(
-            access,
-            { brandId: currentBrandId, feature: AiFeature.TEAM_ASSISTANT },
-            now,
-          )
-        : { on: false, allowance: null },
-    ]);
+    const [accessToken, user, locations, assistant, recentBrands] =
+      await Promise.all([
+        this.auth.issueShortAccessToken(link.userId, BOT_SESSION_SECONDS),
+        this.users.findById(link.userId),
+        current && !current.closed
+          ? this.locationsOf(link.userId, access, admin, current.id, now)
+          : [],
+        currentBrandId
+          ? this.allowance.view(
+              access,
+              { brandId: currentBrandId, feature: AiFeature.TEAM_ASSISTANT },
+              now,
+            )
+          : { on: false, allowance: null },
+        admin ? this.recentBrandsOf(link) : [],
+      ]);
+    const isScreenFresh =
+      !!link.screenOpenedAt &&
+      link.screenOpenedAt >= subMinutes(now, SCREEN_STATE_MINUTES);
     const name =
       tidy(`${user.firstName ?? ''} ${user.lastName ?? ''}`) || tidy(link.name);
     // Also of a closed business: «Мои уведомления» is where the bot is disconnected.
@@ -91,6 +100,12 @@ export class TelegramSessionService {
       lostBrand,
       currentBrandId,
       locations,
+      currentLocationId:
+        locations.find(({ id }) => id === link.currentLocationId)?.id ?? null,
+      recentBrands,
+      awaitedText: isScreenFresh ? link.awaitedText : null,
+      askedText: isScreenFresh ? link.askedText : null,
+      menuVersion: link.menuVersion,
       assistant,
       links: {
         cabinet: this.pages.cabinet(),
@@ -137,6 +152,19 @@ export class TelegramSessionService {
     return brands.sort(
       (a, b) => a.name.localeCompare(b.name, 'ru') || (a.id < b.id ? -1 : 1),
     );
+  }
+
+  /** Businesses an administrator of Klendo opened lately, those that still work. */
+  private async recentBrandsOf({
+    recentBrandIds,
+  }: TelegramLink): Promise<TelegramSession['recentBrands']> {
+    const [active, names] = await Promise.all([
+      this.brands.findActiveIds(recentBrandIds),
+      this.brands.findNames(recentBrandIds),
+    ]);
+    return recentBrandIds
+      .filter((id) => active.has(id))
+      .map((id) => ({ id, name: names.get(id) ?? '' }));
   }
 
   /**

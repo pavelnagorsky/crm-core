@@ -6,4 +6,6 @@ export interface AssistantWaiting {
   brandId: string;
   /** Only for PRESS. */
   actionId: string | null;
+  /** The person opened a screen of the bot after the answer: ordinary words are about that screen. */
+  openedSince: boolean;
 }

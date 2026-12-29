@@ -35,6 +35,11 @@ import {
   toolText,
 } from '../../utils/tool-result.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
+import { RATE_LIMITED } from '../../constants/tool-error-messages.js';
+import {
+  NARROW_SEARCH_HINT,
+  WHOLE_PHONES_OVER,
+} from '../../constants/narrow-search-texts.js';
 import { clientLine } from './client-line.js';
 import { INSIGHTS_TEXT } from './constants/insights-texts.js';
 import {
@@ -67,7 +72,9 @@ const input = z.object({
     .min(1)
     .max(100)
     .optional()
-    .describe('Name or phone digits, as the client search of Klendo.'),
+    .describe(
+      'Name or phone digits. For a person without the client base: the start of a name, the last 4 digits or a whole number.',
+    ),
   segment: z
     .enum(Object.keys(SEGMENTS) as [keyof typeof SEGMENTS])
     .optional()
@@ -228,6 +235,8 @@ export class FindClientsTool implements AssistantTool<Input> {
   ): Promise<ToolResult> {
     const brandId = ctx.brandId!;
     const query = input.query!;
+    if (!(await this.phones.mayTry(ctx.user.sub, query)))
+      return toolError(WHOLE_PHONES_OVER, RATE_LIMITED);
     const { timezone } = connected[0];
     const { items, totalItems } = await this.finder.find({
       brandId,
@@ -241,7 +250,7 @@ export class FindClientsTool implements AssistantTool<Input> {
     });
     if (totalItems === 0)
       return toolText(
-        `Клиентов по запросу «${query}» не нашлось. Ищем по началу имени или фамилии, по четырём последним цифрам телефона или по полному номеру.`,
+        `Клиентов по запросу «${query}» не нашлось. ${NARROW_SEARCH_HINT}`,
       );
     return toolText([
       ...items.map((client) =>

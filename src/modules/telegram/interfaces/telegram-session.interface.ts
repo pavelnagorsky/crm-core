@@ -1,3 +1,4 @@
+import { TelegramAwaitedText } from '@prisma/client';
 import { AiAllowance } from '../../ai-allowance/interfaces/ai-allowance.interface.js';
 import { BrandClosedReason } from '../../billing/enums/brand-closed-reason.enum.js';
 import { TelegramSessionLocation } from './telegram-session-location.interface.js';
@@ -18,6 +19,12 @@ export interface TelegramSession {
   lostBrand: string | null;
   currentBrandId: string | null;
   locations: TelegramSessionLocation[];
+  /** One of `locations`. */
+  currentLocationId: string | null;
+  recentBrands: { id: string; name: string }[];
+  awaitedText: TelegramAwaitedText | null;
+  askedText: string | null;
+  menuVersion: number;
   assistant: AiAllowance;
   links: {
     cabinet: string;

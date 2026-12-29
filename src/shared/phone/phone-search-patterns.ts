@@ -59,6 +59,17 @@ export function wholePhones(digits: string): string[] {
   return phoneSearchPatterns(digits).rankPrefixes;
 }
 
+/** Fewest digits of a stored number (`regularExpressions.phone`). */
+const WHOLE_PHONE_DIGITS = 7;
+
+/** Whether the text may be a whole number: `wholePhones` of it may find one. */
+export function isWholePhone(text: string): boolean {
+  return (
+    regularExpressions.phoneLike.test(text) &&
+    text.replace(regularExpressions.nonDigit, '').length >= WHOLE_PHONE_DIGITS
+  );
+}
+
 /** Whether typed digits are the end of a number. */
 export function isPhoneTail(digits: string): boolean {
   return digits.length === PHONE_TAIL_DIGITS;

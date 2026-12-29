@@ -13,9 +13,23 @@ function setup(card: object | null = null) {
     cards,
     service: new AssistantTelegramService(
       cards as unknown as TelegramCardsService,
+      {
+        findByUser: async () => ({
+          screenOpenedAt: new Date('2026-12-24T10:00:00Z'),
+        }),
+      } as never,
     ),
   };
 }
+
+it.each([
+  ['2026-12-24T09:59:00Z', true],
+  ['2026-12-24T10:01:00Z', false],
+])('a screen opened since %s: %s', async (at, opened) => {
+  await expect(setup().service.openedSince('u', new Date(at))).resolves.toBe(
+    opened,
+  );
+});
 
 describe('showProgress', () => {
   beforeEach(() => vi.useFakeTimers());

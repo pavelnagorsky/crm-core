@@ -21,6 +21,7 @@ import {
 import { ClientActivitySegment } from '../src/modules/clients/enums/client-activity-segment.enum.js';
 import { ClientSearchOrderBy } from '../src/modules/clients/enums/client-search-order-by.enum.js';
 import { ClientSegment } from '../src/modules/clients/enums/client-segment.enum.js';
+import { ClientPhoneReach } from '../src/modules/clients/finder/interfaces/client-phone-reach.interface.js';
 import { ClientFinderService } from '../src/modules/clients/finder/services/client-finder.service.js';
 import { ClientActivityService } from '../src/modules/clients/services/client-activity.service.js';
 import { ClientListService } from '../src/modules/clients/services/client-list.service.js';
@@ -512,7 +513,7 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
         },
       });
       const master = { all: false, locationIds: [], staffIds: [anna.id] };
-      const find = async (query: string, reach = master) =>
+      const find = async (query: string, reach: ClientPhoneReach = master) =>
         (
           await finder.find({
             brandId: brand.id,
@@ -551,6 +552,15 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
       };
       expect(await find('111 43 21', administrator)).toEqual([
         [cancelled.id, '+375291114321'],
+      ]);
+      expect(
+        await find('291', { ...administrator, staffIds: [anna.id] }),
+      ).toEqual([
+        [cancelled.id, '+375291114321'],
+        [mine.id, '+375291234567'],
+      ]);
+      expect(await find('Алена - Петрова')).toEqual([
+        [mine.id, '+375291234567'],
       ]);
       const nobody = { all: false, locationIds: [], staffIds: [] };
       expect(await find('4567', nobody)).toEqual([[mine.id, '···-45-67']]);

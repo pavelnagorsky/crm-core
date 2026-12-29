@@ -25,6 +25,7 @@ function setup(ownStaffId?: string, totalItems = 34) {
   const tool = new ListBookingsTool(
     bookings as never,
     access as never,
+    { mayTry: async (_: string, query: string) => query !== 'over' } as never,
     testLinks(),
     testLocale(),
   );
@@ -109,6 +110,16 @@ describe('ListBookingsTool', () => {
       );
     },
   );
+
+  it('stops trying whole numbers when the day is over, and hints how to search', async () => {
+    const { tool, bookings } = setup(undefined, 0);
+    const context = runContext(BusinessRole.STAFF, { connectionId: null });
+    const over = await tool.run({ ...base, search: 'over' }, context);
+    expect(over).toMatchObject({ isError: true, errorCode: 'RATE_LIMITED' });
+    expect(bookings.search).not.toHaveBeenCalled();
+    const none = await tool.run({ ...base, search: '291' }, context);
+    expect(none.text).toContain('по четырём последним цифрам телефона');
+  });
 
   it('looks for a client from today on, and says how to see the past', async () => {
     const { tool, bookings } = setup(undefined, 0);

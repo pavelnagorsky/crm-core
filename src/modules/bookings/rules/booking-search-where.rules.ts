@@ -7,6 +7,7 @@ import {
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingSearchFilterDto } from '../dto/booking-search-filter.dto.js';
+import { BookingStatus } from '../enums/booking-status.enum.js';
 import { catalogItemMatch } from '../utils/catalog-item-filter.js';
 import { parseSerialNumberQuery } from '../../../shared/utils/serial-number-query.js';
 
@@ -74,7 +75,9 @@ export function bookingSearchWhere(
     where.OR = [
       { clientFirstName: { contains: search, mode: 'insensitive' } },
       { clientLastName: { contains: search, mode: 'insensitive' } },
-      ...(narrowSearch ? wholeOrTailPhone(search) : contactsAndNotes(search)),
+      ...(narrowSearch
+        ? hiddenPhone(search, !!participantStaffId)
+        : contactsAndNotes(search)),
       {
         items: {
           some: { serviceTitle: { contains: search, mode: 'insensitive' } },
@@ -123,13 +126,25 @@ function contactsAndNotes(search: string): Prisma.BookingWhereInput[] {
 }
 
 /** For a person who may not see the number: a part of it would let them guess it digit by digit. */
-function wholeOrTailPhone(search: string): Prisma.BookingWhereInput[] {
+function hiddenPhone(
+  search: string,
+  ownBookings: boolean,
+): Prisma.BookingWhereInput[] {
   if (!regularExpressions.phoneLike.test(search)) return [];
   const digits = search.replace(regularExpressions.nonDigit, '');
   if (!digits) return [];
   return [
     { clientPhone: { in: wholePhones(digits) } },
     ...(isPhoneTail(digits) ? [{ clientPhone: { endsWith: digits } }] : []),
+    // A master sees the numbers of the people booked with them, except cancelled ones.
+    ...(ownBookings
+      ? [
+          {
+            clientPhone: { contains: digits },
+            status: { not: BookingStatus.CANCELLED },
+          },
+        ]
+      : []),
   ];
 }
 

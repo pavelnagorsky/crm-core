@@ -23,11 +23,18 @@ export class AssistantWaitingDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   actionId: string | null;
 
+  @ApiProperty({
+    description:
+      'The person opened a screen of the bot after it: only «нет» and «отмена» are said to the AI',
+  })
+  openedSince: boolean;
+
   static from(waiting: AssistantWaiting | null): AssistantWaitingDto {
     return Object.assign(new AssistantWaitingDto(), {
       kind: waiting?.kind ?? null,
       brandId: waiting?.brandId ?? null,
       actionId: waiting?.actionId ?? null,
+      openedSince: waiting?.openedSince ?? false,
     });
   }
 }
