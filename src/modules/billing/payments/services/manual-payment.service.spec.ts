@@ -94,8 +94,10 @@ describe('ManualPaymentService', () => {
 
     it.each([START_PLAN, PRO_PLAN])('closes the open request', async (plan) => {
       const open = pendingPayment({ id: 'pay-old' });
-      m.db.subscriptionPayment.findFirst.mockResolvedValue(open);
-      m.tx.subscriptionPayment.findFirst.mockResolvedValue(open);
+      m.db.subscriptionPayment.findMany.mockResolvedValue([open]);
+      m.tx.subscriptionPayment.findFirst
+        .mockResolvedValueOnce(open)
+        .mockResolvedValueOnce(null);
       m.tx.subscriptionPayment.findMany.mockResolvedValue([open]);
       await service.recordPayment('brand-1', input({ plan }), now);
       expect(m.tx.subscriptionPayment.update).toHaveBeenCalledWith({
@@ -105,6 +107,23 @@ describe('ManualPaymentService', () => {
           failureReason: 'paid_otherwise',
         },
       });
+    });
+
+    it('refuses when a payment by a link has got its money meanwhile', async () => {
+      const byLink = pendingPayment({ id: 'pay-link', linkId: 'link-1' });
+      m.db.subscriptionPayment.findMany.mockResolvedValue([byLink]);
+      m.tx.subscriptionPayment.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          ...byLink,
+          status: SubscriptionPaymentStatus.PAID,
+        });
+      await expect(
+        service.recordPayment('brand-1', input(), now),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.SUBSCRIPTION_PAYMENT_PENDING.code,
+      });
+      expect(m.tx.subscriptionPayment.create).not.toHaveBeenCalled();
     });
 
     it('refuses «Сеть» before its terms are agreed', async () => {

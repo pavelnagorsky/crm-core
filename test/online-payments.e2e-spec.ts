@@ -1818,6 +1818,27 @@ describe('online payments', () => {
       ]);
     });
 
+    it('the owner and the payer enter their cards at once: one of them is refused before the charge', async () => {
+      const allow = async (id: string, uid: string) => {
+        const { id: operationId, amount, currency } = await operationOf(id);
+        return app
+          .get(PreAuthorizationService)
+          .allow(
+            { operationId, uid, amount, currency, isTest: true },
+            provider,
+          );
+      };
+      const brandId = await business();
+      const byPayer = await pay(await forPlan(brandId));
+      const byOwner = await open(brandId);
+      const uid = randomUUID();
+      expect(await allow(byOwner.id, uid)).toBe(true);
+      expect(await allow(byPayer.id, randomUUID())).toBe(false);
+      provider.pay(byOwner.page, 'empty', { uid });
+      await notify(provider.webhook(byOwner.page)).expect(200);
+      expect(await allow(byPayer.id, randomUUID())).toBe(true);
+    });
+
     it('another plan switches it off; money that comes later is seen as held until somebody decides', async () => {
       const brandId = await business();
       const link = await forPlan(brandId);

@@ -130,6 +130,23 @@ export class SubscriptionPaymentService {
     });
   }
 
+  /** The open payments whose money would buy the same. Services of ours are apart from each other. */
+  findRivals(
+    {
+      brandId,
+      purpose,
+      linkId,
+    }: Pick<SubscriptionPayment, 'brandId' | 'purpose' | 'linkId'>,
+    tx: Tx,
+  ): Promise<SubscriptionPayment[]> {
+    return this.findAllPending(
+      purpose === SubscriptionPaymentPurpose.OTHER
+        ? { brandId, purpose, linkId }
+        : { brandId, purpose },
+      tx,
+    );
+  }
+
   /** The open request of the business itself, not of a link: the plan and the AI may have one each. */
   findPendingByBrand(
     brandId: string,

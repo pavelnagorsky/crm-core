@@ -44,7 +44,6 @@ import { SubscriptionPaymentService } from './subscription-payment.service.js';
 type Tx = Prisma.TransactionClient;
 type RequestedBy = Pick<PaymentRequestInput, 'price' | 'actor' | 'provider'>;
 type UnpaidStatus = keyof typeof UNPAID_EVENTS;
-type RivalOf = Pick<SubscriptionPayment, 'brandId' | 'purpose' | 'linkId'>;
 type CloseReason = PaymentCloseReason | OnlineDeclineReason | null;
 
 const UNPAID_EVENTS = {
@@ -238,7 +237,7 @@ export class PaymentRequestService {
         actor,
         tx,
       );
-    for (const payment of await this.findRivals(paid, tx))
+    for (const payment of await this.payments.findRivals(paid, tx))
       await this.closeUnpaid(
         payment,
         actor,
@@ -436,19 +435,6 @@ export class PaymentRequestService {
     return closed;
   }
 
-  /** The open payments whose money would buy the same. Services of ours are apart from each other. */
-  private findRivals(
-    { brandId, purpose, linkId }: RivalOf,
-    tx: Tx,
-  ): Promise<SubscriptionPayment[]> {
-    return this.payments.findAllPending(
-      purpose === SubscriptionPaymentPurpose.OTHER
-        ? { brandId, purpose, linkId }
-        : { brandId, purpose },
-      tx,
-    );
-  }
-
   private async closeAll(
     open: SubscriptionPayment[],
     actor: BillingActor,
@@ -487,7 +473,7 @@ export class PaymentRequestService {
       createdById: actor.id,
       createdByRole: actor.role,
     };
-    const rivals = await this.findRivals(
+    const rivals = await this.payments.findRivals(
       { brandId, purpose: what.purpose, linkId },
       tx,
     );

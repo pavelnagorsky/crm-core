@@ -1,8 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   ProviderOperationState,
+  Prisma,
+  SubscriptionPayment,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { SubscriptionPaymentService } from '../../services/subscription-payment.service.js';
 import { SubscriptionService } from '../../../subscriptions/services/subscription.service.js';
 import { OnlinePaymentProvider } from '../interfaces/online-payment-provider.interface.js';
 import { PreAuthorizeQuestion } from '../interfaces/pre-authorize-question.interface.js';
@@ -18,6 +21,7 @@ export class PreAuthorizationService {
     private readonly subscriptions: SubscriptionService,
     private readonly operations: ProviderOperationService,
     private readonly acceptance: MoneyAcceptanceService,
+    private readonly payments: SubscriptionPaymentService,
   ) {}
 
   /** `shop`: who asks. It answers for its own operations only. */
@@ -44,6 +48,8 @@ export class PreAuthorizationService {
         // The page is open twice: the first try may still end with money.
         if (operation.authorizedUid && operation.authorizedUid !== uid)
           return 'another try is going on';
+        if (await this.isRivalPaying(operation.payment, tx, now))
+          return 'somebody else is paying for the same';
         // Money does not lift a suspension.
         if (subscription.suspendedAt) return 'suspended';
         const reason = await this.acceptance.refusal(
@@ -65,5 +71,20 @@ export class PreAuthorizationService {
     if (refusal)
       this.logger.warn(`money refused: operation ${asked.id}: ${refusal}`);
     return !refusal;
+  }
+
+  /** The owner and whoever has the link may stand on two pages for one month. */
+  private async isRivalPaying(
+    payment: SubscriptionPayment,
+    tx: Prisma.TransactionClient,
+    now: Date,
+  ): Promise<boolean> {
+    for (const { id } of await this.payments.findRivals(payment, tx))
+      if (
+        id !== payment.id &&
+        (await this.operations.isMoneyMoving(id, null, tx, now))
+      )
+        return true;
+    return false;
   }
 }

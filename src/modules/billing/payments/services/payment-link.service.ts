@@ -28,11 +28,16 @@ const WITH_PAYMENTS = {
   },
 } satisfies Prisma.PaymentLinkInclude;
 
-/** ACTIVE of `paymentLinkState` for queries. */
-const workingWhere = (now: Date) =>
+const notRevokedWhere = (now: Date) =>
   ({
     revokedAt: null,
     expiresAt: { gt: now },
+  }) satisfies Prisma.PaymentLinkWhereInput;
+
+/** ACTIVE of `paymentLinkState` for queries. */
+const workingWhere = (now: Date) =>
+  ({
+    ...notRevokedWhere(now),
     payments: {
       none: {
         OR: [
@@ -147,7 +152,13 @@ export class PaymentLinkService {
     now = new Date(),
   ): Promise<void> {
     const links = await tx.paymentLink.findMany({
-      where: { ...workingWhere(now), subscriptionId: id, purpose },
+      where: {
+        ...notRevokedWhere(now),
+        subscriptionId: id,
+        purpose,
+        // One whose money is held too: returned, it would let the link work again.
+        payments: { none: { status: SubscriptionPaymentStatus.PAID } },
+      },
     });
     for (const link of links) await this.revoke(link, reason, actor, tx, now);
   }

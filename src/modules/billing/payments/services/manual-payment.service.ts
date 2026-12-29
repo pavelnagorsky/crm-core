@@ -54,7 +54,7 @@ export class ManualPaymentService {
     ]);
     const purpose = SubscriptionPaymentPurpose.PLAN;
     await this.checks.beforeChange(brandId, purpose, input.actor);
-    const seen = await this.payments.findPendingByBrand(brandId, purpose);
+    const seen = await this.payments.findAllPending({ brandId, purpose });
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
       const recorded = await this.recorded(brandId, input, tx);
       if (recorded) return recorded;
@@ -111,7 +111,7 @@ export class ManualPaymentService {
     const amount = paidAmount(input, now);
     const purpose = SubscriptionPaymentPurpose.AI_CLIENT_BOOKING;
     await this.checks.beforeChange(brandId, purpose, input.actor);
-    const seen = await this.payments.findPendingByBrand(brandId, purpose);
+    const seen = await this.payments.findAllPending({ brandId, purpose });
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
       const recorded = await this.recorded(brandId, input, tx);
       if (recorded) return recorded;
@@ -169,12 +169,12 @@ export class ManualPaymentService {
 
   /**
    * An open request for the same is a question to the administrator: confirm it or, with `replacePending`, close it by
-   * this payment. `seen` was read before the lock: when the request was paid meanwhile, the same money would come twice.
+   * this payment. `seen` was read before the lock: when one of them was paid meanwhile, the same money would come twice.
    */
   private async assertNoPending(
     brandId: string,
     purpose: SubscriptionPaymentPurpose,
-    seen: SubscriptionPayment | null,
+    seen: SubscriptionPayment[],
     replacePending: boolean,
     tx: Tx,
   ): Promise<void> {
@@ -184,12 +184,15 @@ export class ManualPaymentService {
       new Date(),
     );
     const open = await this.payments.findPendingByBrand(brandId, purpose, tx);
-    if (open && !(replacePending && open.id === seen?.id))
+    if (open && !(replacePending && seen.some(({ id }) => id === open.id)))
       throw paymentPending(open);
-    if (open || !seen) return;
-    const current = await this.payments.findById(seen.id, tx);
-    if (current.status === SubscriptionPaymentStatus.PAID)
-      throw paymentPending(current);
+    const paid = await tx.subscriptionPayment.findFirst({
+      where: {
+        id: { in: seen.map(({ id }) => id) },
+        status: SubscriptionPaymentStatus.PAID,
+      },
+    });
+    if (paid) throw paymentPending(paid);
   }
 }
 
