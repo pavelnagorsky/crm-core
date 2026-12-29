@@ -39,6 +39,7 @@ function payment(
     method: null,
     reference: null,
     failureReason: null,
+    linkId: null,
     ownerComment: null,
     expiresAt: null,
     paidAt: null,

@@ -4130,6 +4130,9 @@ enum SubscriptionEventType {
   PAYMENT_DISPUTED
   /// We returned the money, or an administrator wrote down that it was returned.
   PAYMENT_REFUNDED
+  /// The administrator made a link to pay by, or switched it off.
+  PAYMENT_LINK_CREATED
+  PAYMENT_LINK_REVOKED
 }
 
 enum SubscriptionNoticeKind {
@@ -4161,6 +4164,8 @@ enum BillingActorRole {
   ADMIN
   SYSTEM
   PROVIDER
+  /// Whoever has opened a payment link: we do not know them.
+  PAYER
 }
 
 model BillingPlan {
@@ -4258,12 +4263,13 @@ model Subscription {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  brand    Brand                 @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  plan     BillingPlan?          @relation(fields: [planId], references: [id], onDelete: Restrict)
-  payments SubscriptionPayment[]
-  periods  SubscriptionPeriod[]
-  events   SubscriptionEvent[]
-  notices  SubscriptionNotice[]
+  brand        Brand                 @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  plan         BillingPlan?          @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments     SubscriptionPayment[]
+  paymentLinks PaymentLink[]
+  periods      SubscriptionPeriod[]
+  events       SubscriptionEvent[]
+  notices      SubscriptionNotice[]
 
   @@index([accessEndsAt])
   @@index([planId])
@@ -4462,6 +4468,7 @@ model ProviderTransaction {
   payment   SubscriptionPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   // Raw SQL: ProviderTransaction_one_applied UNIQUE (paymentId) WHERE decision = 'APPLIED'.
+  // Raw SQL: ProviderTransaction_unresolved_idx, partial: the money «Требует внимания» asks about.
   @@unique([providerCode, providerAccount, uid])
   @@index([paymentId])
   @@index([operationId])
@@ -4570,6 +4577,9 @@ model SubscriptionPayment {
   status SubscriptionPaymentStatus  @default(PENDING)
   method SubscriptionPaymentMethod?
 
+  /// ONLINE only: paid by a link of the administrator.
+  linkId String?
+
   /// ONLINE only: who takes the money and in which shop, for refunds later.
   providerCode    String? @db.VarChar(32)
   providerAccount String? @db.VarChar(64)
@@ -4601,11 +4611,45 @@ model SubscriptionPayment {
   periods      SubscriptionPeriod[]
   refunds      PaymentRefund[]
   documents    PaymentDocument[]
+  link         PaymentLink?          @relation(fields: [linkId], references: [id], onDelete: Restrict)
 
   // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING', except OTHER.
+  // Raw SQL: SubscriptionPayment_link_pending UNIQUE (linkId) WHERE status = 'PENDING'.
+  @@index([linkId])
   @@index([brandId, createdAt, id])
   @@index([status, createdAt, id])
   @@index([status, expiresAt])
+}
+
+/// What an administrator offers to pay for by a link, without a sign-in. A payment appears when somebody presses «Оплатить».
+/// It is sold for this amount or not at all: other terms today make the link useless.
+model PaymentLink {
+  id             String                     @id @default(uuid())
+  subscriptionId String
+  brandId        String
+  purpose        SubscriptionPaymentPurpose
+  planId         String?
+  planName       String?                    @db.VarChar(100)
+  billingPeriod  BillingPeriod?
+  addonKind      AiAddonPaymentKind?
+  addonDialogs   Int?
+  title          String?                    @db.VarChar(200)
+  countryCode    String                     @db.VarChar(2)
+  currency       String                     @db.VarChar(3)
+  amount         Decimal                    @db.Decimal(10, 2)
+  /// The token itself is not stored: it is counted from the id with our key.
+  tokenHash      String                     @unique @db.VarChar(64)
+  expiresAt      DateTime
+  createdById    String
+  createdAt      DateTime                   @default(now())
+  revokedAt      DateTime?
+  revokeReason   String?                    @db.VarChar(32)
+
+  subscription Subscription          @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  payments     SubscriptionPayment[]
+
+  @@index([brandId, createdAt, id])
+  @@index([createdAt, id])
 }
 
 enum PaymentDocumentKind {

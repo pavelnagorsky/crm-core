@@ -9,6 +9,7 @@ import {
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { LinkRevokeReason } from '../../enums/link-revoke-reason.enum.js';
 import { PaymentCloseReason } from '../../enums/payment-close-reason.enum.js';
 import { OnlineDeclineReason } from '../online/enums/online-decline-reason.enum.js';
 import { DatabaseService } from '../../../../database/database.service.js';
@@ -26,14 +27,18 @@ import { SubscriptionPaymentRequested } from '../../events/billing.events.js';
 import { AiPaymentRequestInput } from '../../interfaces/ai-payment-request-input.interface.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { PaymentCancelOptions } from '../../interfaces/payment-cancel-options.interface.js';
+import { PaymentLinkWithPayments } from '../../interfaces/payment-link-with-payments.interface.js';
 import { PaymentRequestInput } from '../../interfaces/payment-request-input.interface.js';
 import { RequestedPurchase } from '../../interfaces/requested-purchase.type.js';
+import { ServicePaymentInput } from '../../interfaces/service-payment-input.interface.js';
+import { openPaymentOf } from '../../rules/open-payment.rules.js';
 import { AWAITS_MANAGER_WHERE } from '../../rules/awaits-manager.rules.js';
 import { isSamePurchase } from '../../rules/same-purchase.rules.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionPeriodService } from '../../subscriptions/services/subscription-period.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { PaymentLinkService } from './payment-link.service.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -47,6 +52,13 @@ const UNPAID_EVENTS = {
   [SubscriptionPaymentStatus.EXPIRED]: SubscriptionEventType.PAYMENT_EXPIRED,
 } as const;
 
+/** After these a link made before offers what is not sold any more. */
+const OUTDATING: ReadonlySet<PaymentCloseReason> = new Set([
+  PaymentCloseReason.PlanChanged,
+  PaymentCloseReason.TermsChanged,
+  PaymentCloseReason.CountryChanged,
+]);
+
 /** Lifecycle of a PENDING request: created, canceled or expired (plan section 4.2). */
 @Injectable()
 export class PaymentRequestService {
@@ -59,6 +71,7 @@ export class PaymentRequestService {
     private readonly settings: BillingSettingsService,
     private readonly publisher: DomainEventPublisher,
     private readonly operations: ProviderOperationService,
+    private readonly links: PaymentLinkService,
   ) {}
 
   /**
@@ -79,6 +92,7 @@ export class PaymentRequestService {
         planName: input.plan.name,
         billingPeriod: input.billingPeriod,
         ownerComment: input.comment,
+        linkId: input.linkId,
       },
       input,
       tx,
@@ -97,7 +111,7 @@ export class PaymentRequestService {
   /** Request for the AI: another one than of the plan, both may be open. It gives no grace days to anything. */
   createForAi(
     subscription: Subscription,
-    { quote, actor, provider }: AiPaymentRequestInput,
+    { quote, actor, provider, linkId }: AiPaymentRequestInput,
     tx: Tx,
     now = new Date(),
   ): Promise<SubscriptionPayment> {
@@ -109,11 +123,28 @@ export class PaymentRequestService {
         addonKind: quote.kind,
         addonDialogs: quote.dialogs,
         addonPeriodIds: quote.monthIds,
+        linkId,
       },
       { price: quote.price, actor, provider },
       tx,
       now,
       quote.validUntil,
+    );
+  }
+
+  /** A service of ours: several may be open side by side, one for a link. */
+  createForService(
+    subscription: Subscription,
+    { title, price, actor, provider, linkId }: ServicePaymentInput,
+    tx: Tx,
+    now = new Date(),
+  ): Promise<SubscriptionPayment> {
+    return this.open(
+      subscription,
+      { purpose: SubscriptionPaymentPurpose.OTHER, title, linkId },
+      { price, actor, provider },
+      tx,
+      now,
     );
   }
 
@@ -126,10 +157,35 @@ export class PaymentRequestService {
     tx: Tx,
     now = new Date(),
   ): Promise<SubscriptionPayment | null> {
-    const pending = await this.findOpen(subscription, purpose, tx);
+    if (OUTDATING.has(reason))
+      await this.links.revokeAll(
+        subscription,
+        purpose,
+        LinkRevokeReason.TermsChanged,
+        actor,
+        tx,
+        now,
+      );
+    const pending = await this.findOpen(subscription, { purpose }, tx);
     if (!pending) return null;
     await this.operations.assertLeftAlone(pending.id, tx, now);
     return this.closeUnpaid(pending, actor, reason, tx);
+  }
+
+  /** «Отключить ссылку»: the payment somebody has begun by it is closed too, unless its money is moving. */
+  async closeLink(
+    link: PaymentLinkWithPayments,
+    actor: BillingActor,
+    tx: Tx,
+    now = new Date(),
+  ): Promise<void> {
+    const open = openPaymentOf(link);
+    if (open) {
+      await this.operations.assertLeftAlone(open.id, tx, now);
+      await this.closeUnpaid(open, actor, PaymentCloseReason.LinkRevoked, tx);
+    }
+    if (!link.revokedAt)
+      await this.links.revoke(link, LinkRevokeReason.ByAdmin, actor, tx, now);
   }
 
   /** Money has come: an open payment left beside it would be taken a second time. */
@@ -139,7 +195,14 @@ export class PaymentRequestService {
     actor: BillingActor,
     tx: Tx,
   ): Promise<void> {
-    const pending = await this.findOpen(subscription, purpose, tx);
+    await this.links.revokeAll(
+      subscription,
+      purpose,
+      LinkRevokeReason.PaidOtherwise,
+      actor,
+      tx,
+    );
+    const pending = await this.findOpen(subscription, { purpose }, tx);
     if (pending)
       await this.closeUnpaid(
         pending,
@@ -340,10 +403,12 @@ export class PaymentRequestService {
 
   private findOpen(
     { brandId }: Pick<Subscription, 'brandId'>,
-    purpose: SubscriptionPaymentPurpose,
+    { purpose, linkId = null }: Pick<RequestedPurchase, 'purpose' | 'linkId'>,
     tx: Tx,
   ): Promise<SubscriptionPayment | null> {
-    return this.payments.findPendingByBrand(brandId, purpose, tx);
+    return purpose === SubscriptionPaymentPurpose.OTHER
+      ? this.payments.findPendingByLink(linkId, tx)
+      : this.payments.findPendingByBrand(brandId, purpose, tx);
   }
 
   /** A new open payment instead of the one of the same purpose. The same one online is offered again as it is. */
@@ -366,7 +431,7 @@ export class PaymentRequestService {
       createdById: actor.id,
       createdByRole: actor.role,
     };
-    const pending = await this.findOpen(subscription, what.purpose, tx);
+    const pending = await this.findOpen(subscription, what, tx);
     if (pending) {
       await this.operations.assertLeftAlone(pending.id, tx, now);
       if (

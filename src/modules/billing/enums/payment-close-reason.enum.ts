@@ -9,6 +9,8 @@ export enum PaymentCloseReason {
   CountryChanged = 'country_changed',
   PaidOtherwise = 'paid_otherwise',
   BrandDeleted = 'brand_deleted',
+  /** The administrator has switched the link off. */
+  LinkRevoked = 'link_revoked',
   /** The provider did not open its page. */
   PageFailed = 'page_failed',
   /** The money has come and waits for a person. */

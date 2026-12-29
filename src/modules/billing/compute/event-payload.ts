@@ -1,4 +1,4 @@
-import { Prisma, SubscriptionPayment } from '@prisma/client';
+import { PaymentLink, Prisma, SubscriptionPayment } from '@prisma/client';
 
 /** JSON for SubscriptionEvent.payload: dates as ISO strings, amounts as 2dp strings. */
 export class EventPayload {
@@ -26,8 +26,24 @@ export class EventPayload {
       addonKind: payment.addonKind ?? undefined,
       addonDialogs: payment.addonDialogs ?? undefined,
       title: payment.title ?? undefined,
+      linkId: payment.linkId ?? undefined,
       amount: payment.amount,
       currency: payment.currency,
+    };
+  }
+
+  static link(link: PaymentLink): Record<string, unknown> {
+    return {
+      linkId: link.id,
+      purpose: link.purpose,
+      planName: link.planName ?? undefined,
+      billingPeriod: link.billingPeriod ?? undefined,
+      addonKind: link.addonKind ?? undefined,
+      addonDialogs: link.addonDialogs ?? undefined,
+      title: link.title ?? undefined,
+      amount: link.amount,
+      currency: link.currency,
+      expiresAt: link.expiresAt,
     };
   }
 

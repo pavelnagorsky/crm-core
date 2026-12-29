@@ -1250,6 +1250,14 @@ export const ErrorCode = {
     code: 'PAYMENT_DOCUMENT_UNAVAILABLE',
     message: 'The document could not be made, try again later',
   },
+  PAYMENT_LINK_NOT_FOUND: {
+    code: 'PAYMENT_LINK_NOT_FOUND',
+    message: 'Payment link not found',
+  },
+  PAYMENT_LINK_NOT_ACTIVE: {
+    code: 'PAYMENT_LINK_NOT_ACTIVE',
+    message: 'This payment link does not work any more',
+  },
   PAYMENT_QUOTE_CHANGED: {
     code: 'PAYMENT_QUOTE_CHANGED',
     message: 'The amount has changed since it was shown',

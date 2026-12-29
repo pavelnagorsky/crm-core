@@ -468,6 +468,36 @@ responseValue: {
 
 Экран по умолчанию — очередь «Ожидают оплаты» (`status=PENDING`). Сумма в заявке зафиксирована: подтверждение не меняет её. В письме админу о новой заявке ссылка ведёт на `/admin/payments?search=KL-000123`.
 
+### 10.5 «Ссылка на оплату»
+
+| Метод | Путь | Тело | Ответ |
+|---|---|---|---|
+| POST | `/admin/billing/payment-links/preview` | `{ brandId, purpose, planCode?, billingPeriod?, dialogs?, title?, amount? }` | `purpose, planName, billingPeriod, addonKind, addonDialogs, title, amount, currency, expiresAt, canPayOnline, active` |
+| POST | `/admin/billing/payment-links` | то же и `expectedAmount` - сумма из предпросмотра | ссылка: поля выше, `id, brandId, brandName, state, url, createdAt` |
+| GET | `/admin/billing/payment-links` | `brandId?, page, pageSize` | список, новые сверху |
+| POST | `/admin/billing/payment-links/:id/revoke` | - | ссылка |
+
+- Тарифу нужны `planCode` и `billingPeriod`, ИИ - `dialogs` и `billingPeriod`, своей услуге (`OTHER`) - `title` и `amount`.
+- `active` в предпросмотре: ссылка того же назначения, которая работает сейчас. Новая её отключит, об этом спрашиваем.
+- `state`: `ACTIVE`, `PAID`, `HELD` (деньги пришли, решает админ в «Оплатах»), `EXPIRED`, `REVOKED`. `url` есть только у `ACTIVE`.
+- `canPayOnline: false` - ссылку создать нельзя.
+
+### 10.6 Страница оплаты `/pay`
+
+Адрес `/pay#<token>`. Страница убирает токен из адреса, хранит его в `sessionStorage` и шлёт в теле запроса. После оплаты платёжка возвращает на `/pay?returned=1`.
+
+| Метод | Путь | Тело | Ответ |
+|---|---|---|---|
+| POST | `/public/payment-links/view` | `{ token }` | `{ state, businessName, terms, seller, isChecking, failureReason }` |
+| POST | `/public/payment-links/pay` | `{ token, email? }` | `{ nextAction }`: `REDIRECT`, `FORM_POST` или `NONE` |
+| POST | `/public/payment-links/check` | `{ token }` | как `view`; для вернувшегося плательщика |
+| POST | `/public/payment-links/document` | `{ token }` | `{ url, expiresAt }`, только после оплаты |
+
+- `state`: `READY` - можно платить; `PAID` - оплачено, есть «Скачать подтверждение»; `HELD` - деньги получили, проверяем; `UNAVAILABLE` - ссылка не работает, причину не говорим.
+- `isChecking: true` - банк проводит платёж: кнопки нет, спрашиваем `check` раз в несколько секунд.
+- `failureReason` - почему не прошла прошлая попытка.
+- `pay` может ответить `409`: `PAYMENT_LINK_NOT_ACTIVE` - запросить `view` ещё раз; `PAYMENT_JUST_PAID` - показать оплаченной; `PAYMENT_STATUS_UNKNOWN`, `PAYMENT_OPENING` - «Попробуйте позже».
+
 ## 11. Чеклист интеграции
 
 1. `/pricing`: перейти на `GET /public/billing/plans?country=BY` с ISR, `TARIFFS` оставить запасным вариантом.

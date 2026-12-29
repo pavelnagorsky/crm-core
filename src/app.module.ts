@@ -25,6 +25,7 @@ import { ClientsModule } from './modules/clients/clients.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { FilesModule } from './modules/files/files.module.js';
 import { BillingAdminModule } from './modules/billing/admin/billing-admin.module.js';
+import { BillingLinksModule } from './modules/billing/links/billing-links.module.js';
 import { BillingOwnerModule } from './modules/billing/owner/billing-owner.module.js';
 import { BillingWebhooksModule } from './modules/billing/payments/online/billing-webhooks.module.js';
 import { BillingJobsModule } from './modules/billing/jobs/billing-jobs.module.js';
@@ -138,6 +139,7 @@ import { PlatformOverviewModule } from './modules/platform-overview/platform-ove
     FilesModule,
     BillingOwnerModule,
     BillingWebhooksModule,
+    BillingLinksModule,
     BillingAdminModule,
     BillingJobsModule,
     ReviewImportModule,

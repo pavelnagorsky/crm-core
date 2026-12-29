@@ -14,10 +14,8 @@ import { PaymentQuoteRequestDto } from '../../dto/payment-quote-request.dto.js';
 import { PaymentQuote } from '../../interfaces/payment-quote.interface.js';
 import { PaymentWithNextAction } from '../../interfaces/payment-with-next-action.interface.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
-import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
-import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
-import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { PurchaseOfferService } from '../../usage/services/purchase-offer.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
 import { BrandQuoteContextService } from './brand-quote-context.service.js';
 import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
@@ -30,10 +28,8 @@ export class BrandPaymentRequestService {
   constructor(
     private readonly context: BrandQuoteContextService,
     private readonly subscriptions: SubscriptionService,
-    private readonly access: SubscriptionAccessService,
     private readonly requests: PaymentRequestService,
-    private readonly settings: BillingSettingsService,
-    private readonly plans: BillingPlanService,
+    private readonly offers: PurchaseOfferService,
     private readonly usage: BillingUsageService,
     private readonly payments: SubscriptionPaymentService,
     private readonly starts: BrandPaymentStartService,
@@ -96,41 +92,17 @@ export class BrandPaymentRequestService {
       SubscriptionPaymentPurpose.PLAN,
       actor,
     );
-    const [usage, plans] = await Promise.all([
-      this.usage.usage(brandId),
-      this.plans.findAllCached(),
-    ]);
+    const usage = await this.usage.usage(brandId);
     const payment = await this.subscriptions.withLock(
       brandId,
       async (subscription, tx) => {
-        // Money does not lift a suspension.
-        if (subscription.suspendedAt)
-          throw new AppException(
-            ErrorCode.SUBSCRIPTION_SUSPENDED,
-            HttpStatus.CONFLICT,
-          );
-        const settings = await this.settings.read(tx);
-        const offer = PlanOfferResolver.offer(
-          subscription,
-          dto.planCode,
-          dto.billingPeriod,
-          plans,
-          settings.defaultCountryCode,
-          now,
-        );
+        const offer = await this.offers.plan(subscription, dto, usage, tx, now);
         // The owner pays what the screen showed or sees a new sum.
         if (!offer.price.amount.eq(dto.expectedAmount))
           throw new AppException(
             ErrorCode.PAYMENT_QUOTE_CHANGED,
             HttpStatus.CONFLICT,
           );
-        const { view } = this.access.compose(
-          { subscription, pendingPayment: null },
-          settings,
-          now,
-        );
-        // A blocked brand cannot remove staff, so it may pay and land over the limit (5.4).
-        if (!view.isBlocked) this.usage.assertFits(offer.limits, usage);
         return this.requests.create(
           subscription,
           {

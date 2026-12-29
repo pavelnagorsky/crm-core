@@ -51,6 +51,16 @@ export class BillingLinkService {
     return url.toString();
   }
 
+  /** After `#`: the token never reaches a server in an address. */
+  payPage(token: string): string {
+    return new URL(`/pay#${token}`, this.domain).toString();
+  }
+
+  /** A provider brings the payer back here; the page keeps the token itself. */
+  afterPayPage(): string {
+    return new URL('/pay?returned=1', this.domain).toString();
+  }
+
   adminSettings(): string {
     return new URL('/admin/settings', this.domain).toString();
   }

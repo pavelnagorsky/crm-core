@@ -10,6 +10,7 @@ export const OPEN_OPERATIONS: ReadonlySet<string> = new Set([
   'POST /admin/billing/plans/{id}/prices',
   'DELETE /admin/billing/plans/{id}/prices/{priceId}',
   'POST /admin/billing/plans/{id}/restore',
+  'POST /admin/billing/payment-links/preview',
   'POST /admin/billing/payments/{id}/preview',
   'POST /admin/billing/payments/{id}/refunds/preview',
   'POST /admin/billing/subscriptions/extend-trials',

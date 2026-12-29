@@ -6,6 +6,7 @@ import { BrandPaymentStartService } from '../owner/services/brand-payment-start.
 import { OnlineProviders } from '../payments/online/services/online-providers.service.js';
 import { SubscriptionAccessService } from '../subscriptions/services/subscription-access.service.js';
 import { SubscriptionService } from '../subscriptions/services/subscription.service.js';
+import { PurchaseOfferService } from '../usage/services/purchase-offer.service.js';
 import { BillingUsageService } from '../usage/services/billing-usage.service.js';
 import { nothingOnline } from './online.stubs.js';
 import {
@@ -32,7 +33,10 @@ export function ownerBillingHarness(
     get: vi.fn().mockResolvedValue(settings),
     read: vi.fn().mockResolvedValue(settings),
   };
-  const plans = { findAllCached: vi.fn().mockResolvedValue(PLANS) };
+  const plans = {
+    findAll: vi.fn().mockResolvedValue(PLANS),
+    findAllCached: vi.fn().mockResolvedValue(PLANS),
+  };
   const usageCounts = options.usage ?? { staff: 1, locations: 1 };
   const staff = {
     countActiveSeats: vi.fn().mockResolvedValue(usageCounts.staff),
@@ -71,7 +75,19 @@ export function ownerBillingHarness(
     nextActions,
   );
 
+  /** The real rules of a sale over these mocks. */
+  const sales = (packs: unknown = {}, addons: unknown = {}) =>
+    new PurchaseOfferService(
+      settingsService as never,
+      plans as never,
+      access,
+      usage,
+      addons as never,
+      packs as never,
+    );
+
   return {
+    sales,
     settings,
     settingsService,
     plans,

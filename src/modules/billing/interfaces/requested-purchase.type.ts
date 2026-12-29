@@ -13,4 +13,6 @@ export type RequestedPurchase = Required<
     | 'addonKind'
     | 'addonDialogs'
     | 'addonPeriodIds'
+    | 'title'
+    | 'linkId'
   >;

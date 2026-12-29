@@ -24,6 +24,7 @@ import { RefundSettlementService } from './payments/refunds/services/refund-sett
 import { PaymentCompletionService } from './payments/services/payment-completion.service.js';
 import { AiPaymentApplicationService } from './payments/services/ai-payment-application.service.js';
 import { ManualPaymentService } from './payments/services/manual-payment.service.js';
+import { PaymentLinkService } from './payments/services/payment-link.service.js';
 import { PaymentNextActionService } from './payments/services/payment-next-action.service.js';
 import { PaymentPreviewService } from './payments/services/payment-preview.service.js';
 import { SubscriptionProlongService } from './payments/services/subscription-prolong.service.js';
@@ -71,6 +72,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     PaymentApplicationService,
     AiPaymentApplicationService,
     PaymentRequestService,
+    PaymentLinkService,
     PaymentCompletionService,
     PaymentConfirmationService,
     PaymentNextActionService,
@@ -123,6 +125,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     SubscriptionAccessService,
     SubscriptionPaymentService,
     PaymentRequestService,
+    PaymentLinkService,
     PaymentConfirmationService,
     PaymentNextActionService,
     ManualPaymentService,

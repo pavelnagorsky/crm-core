@@ -1,0 +1,1 @@
+export const PAYMENT_LINK_LIFETIME_MS = 7 * 86_400_000;

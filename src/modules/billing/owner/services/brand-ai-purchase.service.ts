@@ -22,6 +22,7 @@ import { OnlinePaymentCheckService } from '../../payments/online/services/online
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { PurchaseOfferService } from '../../usage/services/purchase-offer.service.js';
 import { BrandPaymentStartService } from './brand-payment-start.service.js';
 
 const FEATURE = AiFeature.CLIENT_BOOKING;
@@ -34,6 +35,7 @@ export class BrandAiPurchaseService {
     private readonly subscriptions: SubscriptionService,
     private readonly addons: AiAddonService,
     private readonly packs: AiPackService,
+    private readonly sales: PurchaseOfferService,
     private readonly requests: PaymentRequestService,
     private readonly payments: SubscriptionPaymentService,
     private readonly starts: BrandPaymentStartService,
@@ -80,23 +82,7 @@ export class BrandAiPurchaseService {
     const payment = await this.subscriptions.withLock(
       brandId,
       async (subscription, tx) => {
-        // Money does not lift a suspension.
-        if (subscription.suspendedAt)
-          throw new AppException(
-            ErrorCode.SUBSCRIPTION_SUSPENDED,
-            HttpStatus.CONFLICT,
-          );
-        const terms = await this.addons.termsOf(subscription, FEATURE, tx, now);
-        if (terms.addon?.disabledAt)
-          throw new AppException(ErrorCode.AI_OFF, HttpStatus.CONFLICT, {
-            brandId,
-          });
-        const quote = AiPackQuoteCalculator.quote(
-          terms,
-          await this.packs.findAll(tx),
-          choice,
-          now,
-        );
+        const quote = await this.sales.ai(subscription, choice, tx, now);
         if (!quote.price.amount.eq(expectedAmount))
           throw new AppException(
             ErrorCode.AI_QUOTE_CHANGED,

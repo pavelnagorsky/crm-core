@@ -31,10 +31,8 @@ function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
   const service = new BrandPaymentRequestService(
     {} as never,
     h.subscriptions,
-    h.access,
     requests as never,
-    h.settingsService as never,
-    h.plans as never,
+    h.sales(),
     h.usage,
     {} as never,
     h.starts,

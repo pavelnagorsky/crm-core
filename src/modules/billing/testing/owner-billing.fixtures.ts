@@ -184,6 +184,7 @@ export function payment(
     method: null,
     reference: null,
     failureReason: null,
+    linkId: null,
     ownerComment: null,
     expiresAt: new Date('2026-06-29T00:00:00Z'),
     paidAt: null,

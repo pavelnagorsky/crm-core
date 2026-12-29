@@ -26,10 +26,12 @@ function setup(
     ),
   };
   const requests = { createForAi: vi.fn().mockResolvedValue(payment()) };
+  const packs = { findAll: async () => AI_PACKS };
   const service = new BrandAiPurchaseService(
     h.subscriptions,
     addons as never,
-    { findAll: async () => AI_PACKS } as never,
+    packs as never,
+    h.sales(packs, addons),
     requests as never,
     {} as never,
     h.starts,

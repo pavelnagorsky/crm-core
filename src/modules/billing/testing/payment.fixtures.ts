@@ -15,7 +15,7 @@ import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.inter
 import { PaymentApplicationService } from '../payments/services/payment-application.service.js';
 import { PaymentRequestService } from '../payments/services/payment-request.service.js';
 import { SubscriptionPaymentService } from '../payments/services/subscription-payment.service.js';
-import { noOperations } from './online.stubs.js';
+import { noLinks, noOperations } from './online.stubs.js';
 
 /** 00:00 of a day in Minsk (UTC+3). */
 export const minsk = (date: string) =>
@@ -136,6 +136,7 @@ export function pendingPayment(
     method: null,
     reference: null,
     failureReason: null,
+    linkId: null,
     ownerComment: null,
     expiresAt: minsk('2026-12-04'),
     paidAt: null,
@@ -277,5 +278,6 @@ export function createPaymentRequestService(
     m.settings as never,
     m.publisher as never,
     noOperations(),
+    noLinks(),
   );
 }

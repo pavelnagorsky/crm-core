@@ -117,6 +117,18 @@ export class SubscriptionPaymentService {
     return payment;
   }
 
+  /** Null too for a payment without a link. */
+  async findPendingByLink(
+    linkId: string | null,
+    tx: Tx = this.db,
+  ): Promise<SubscriptionPayment | null> {
+    return linkId === null
+      ? null
+      : tx.subscriptionPayment.findFirst({
+          where: { linkId, status: SubscriptionPaymentStatus.PENDING },
+        });
+  }
+
   /** The open request of a purpose: the plan and the AI may have one each. */
   findPendingByBrand(
     brandId: string,

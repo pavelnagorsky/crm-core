@@ -12,4 +12,6 @@ export interface PaymentRequestInput {
   actor: BillingActor;
   /** Who takes the money online; null: a manager sends the payment details. */
   provider: OnlinePaymentProvider | null;
+  /** The link it is paid by. */
+  linkId?: string;
 }

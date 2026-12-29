@@ -20,7 +20,7 @@ import { SubscriptionPlanService } from '../subscriptions/services/subscription-
 import { SubscriptionTermsService } from '../subscriptions/services/subscription-terms.service.js';
 import { SubscriptionService } from '../subscriptions/services/subscription.service.js';
 import { memoryBillingDb } from './memory-billing-db.js';
-import { noOperations, nothingOnline } from './online.stubs.js';
+import { noLinks, noOperations, nothingOnline } from './online.stubs.js';
 import { billingSettings } from './owner-billing.fixtures.js';
 import { PRO, START, withoutPrices } from './subscription.fixtures.js';
 
@@ -59,6 +59,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     settings,
     publisher as never,
     noOperations(),
+    noLinks(),
   );
   const application = new PaymentApplicationService(
     periods,

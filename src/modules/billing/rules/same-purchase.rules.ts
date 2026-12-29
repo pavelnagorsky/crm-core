@@ -13,6 +13,7 @@ const COLUMNS = [
   'providerCode',
   'providerAccount',
   'createdById',
+  'linkId',
 ] satisfies (keyof SubscriptionPayment & keyof Purchase)[];
 
 /** The same person asks to pay the same money for the same thing in the same way. */

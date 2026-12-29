@@ -52,6 +52,8 @@ export class MoneyAcceptanceService {
       return NotAppliedReason.BRAND_DELETED;
     if (payment.status === SubscriptionPaymentStatus.PAID)
       return NotAppliedReason.SECOND_PAYMENT;
+    if (payment.linkId && (await this.isLinkPaid(payment.linkId, tx)))
+      return NotAppliedReason.SECOND_PAYMENT;
     // What changes the terms closes the open payment, so an open one is always up to date.
     if (payment.status !== SubscriptionPaymentStatus.PENDING) {
       const outdated = await this.outdated(payment, subscription, tx);
@@ -109,6 +111,12 @@ export class MoneyAcceptanceService {
     return isOwnPriceKept(payment, subscription)
       ? null
       : NotAppliedReason.TERMS_CHANGED;
+  }
+
+  private async isLinkPaid(linkId: string, tx: Tx): Promise<boolean> {
+    return !!(await tx.subscriptionPayment.count({
+      where: { ...RECEIVED_PAYMENT_WHERE, linkId },
+    }));
   }
 
   private async isBrandDeleted(brandId: string, tx: Tx): Promise<boolean> {

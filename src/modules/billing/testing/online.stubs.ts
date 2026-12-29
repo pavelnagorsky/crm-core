@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { PaymentLinkService } from '../payments/services/payment-link.service.js';
 import { ProviderOperationService } from '../payments/online/services/provider-operation.service.js';
 import { OnlinePaymentCheckService } from '../payments/online/services/online-payment-check.service.js';
 
@@ -9,6 +10,13 @@ export function nothingOnline(): OnlinePaymentCheckService {
     beforeChange: vi.fn().mockResolvedValue(undefined),
     beforeClosing: vi.fn().mockResolvedValue(undefined),
   } as unknown as OnlinePaymentCheckService;
+}
+
+/** No links have been made. */
+export function noLinks(): PaymentLinkService {
+  return {
+    revokeAll: vi.fn().mockResolvedValue(undefined),
+  } as unknown as PaymentLinkService;
 }
 
 /** The payments have no pages at a provider. */

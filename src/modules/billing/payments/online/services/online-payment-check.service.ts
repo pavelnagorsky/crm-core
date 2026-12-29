@@ -57,7 +57,7 @@ export class OnlinePaymentCheckService {
     if (result === SettlementResult.PAID)
       throw new AppException(ErrorCode.PAYMENT_JUST_PAID, HttpStatus.CONFLICT);
     // An administrator goes on: money that comes later is not lost, it waits for them in the list.
-    if (result === SettlementResult.SILENT && role === BillingActorRole.OWNER)
+    if (result === SettlementResult.SILENT && role !== BillingActorRole.ADMIN)
       throw new AppException(
         ErrorCode.PAYMENT_STATUS_UNKNOWN,
         HttpStatus.CONFLICT,

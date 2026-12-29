@@ -11,6 +11,10 @@ const AUDIT_ACTORS: Record<BillingActorRole, Omit<AuditActor, 'id'>> = {
     name: 'Платёжный сервис',
     role: AuditActorRole.INTEGRATION,
   },
+  [BillingActorRole.PAYER]: {
+    name: 'Плательщик по ссылке',
+    role: AuditActorRole.SYSTEM,
+  },
 };
 
 export const BillingActors = {
@@ -24,6 +28,7 @@ export const BillingActors = {
   }),
   system: (): BillingActor => ({ id: null, role: BillingActorRole.SYSTEM }),
   provider: (): BillingActor => ({ id: null, role: BillingActorRole.PROVIDER }),
+  payer: (): BillingActor => ({ id: null, role: BillingActorRole.PAYER }),
   /** The actor of a billing domain event. */
   audit: (actor: BillingActor): AuditActor => ({
     ...AUDIT_ACTORS[actor.role],
