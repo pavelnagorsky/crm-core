@@ -12,5 +12,8 @@ export interface StaffNoticeCardBooking extends StaffNoticeBooking {
   cancelledBy: CancelledBy | null;
   cancellationReason: string | null;
   groupSessionId: string | null;
+  clientPhone: string | null;
+  internalNotes: string | null;
+  total: BookingStaffNoticeCardRow['total'];
   steps: BookingStaffNoticeCardRow['steps'];
 }

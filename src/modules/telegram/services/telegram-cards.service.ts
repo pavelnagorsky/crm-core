@@ -1,8 +1,14 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, TelegramCard, TelegramCardStatus } from '@prisma/client';
+import {
+  Prisma,
+  TelegramCard,
+  TelegramCardStatus,
+  TelegramLink,
+} from '@prisma/client';
 import { subDays } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
 import { CARD_RETENTION_DAYS } from '../constants/telegram.constants.js';
+import { OPENED_CARD_KINDS } from '../constants/opened-card-kinds.js';
 import { TelegramCardKind } from '../enums/telegram-card-kind.enum.js';
 import { TelegramCardBuilder } from '../interfaces/telegram-card-builder.interface.js';
 import { TelegramCardDraft } from '../interfaces/telegram-card-draft.interface.js';
@@ -66,6 +72,26 @@ export class TelegramCardsService {
     });
     await this.queue.send(cards.map(jobOf), tx);
     return cards.length;
+  }
+
+  /**
+   * Shows what the person opened in the message they pressed. Every opening is a new card and the previous one of the
+   * message is closed: its late press must not touch another booking. A message with a card sent to the person keeps it,
+   * then the screen comes as a new message, as without `messageId`.
+   */
+  open(draft: TelegramCardDraft, messageId: number | null): Promise<void> {
+    return this.db.$transaction((tx) => this.openIn(draft, messageId, tx));
+  }
+
+  /** The bot shows a screen of its own in the message of the opened card. */
+  async closeOwn(cardId: string, userId: string): Promise<void> {
+    const card = await this.findOwn(cardId, userId);
+    if (!card || !OPENED_CARD_KINDS.includes(card.kind))
+      throw new NotFoundException('Card not found');
+    await this.db.telegramCard.updateMany({
+      where: { id: card.id },
+      data: { status: TelegramCardStatus.CLOSED },
+    });
   }
 
   /**
@@ -138,12 +164,75 @@ export class TelegramCardsService {
     await this.queue.send([{ data: { cardId: card.id, force: true } }]);
   }
 
+  /** Links with an opened card in the chat, those that do not work any more too. */
+  linksWithOpened(): Promise<TelegramLink[]> {
+    return this.db.telegramLink.findMany({
+      where: { cards: { some: openedLive() } },
+    });
+  }
+
+  /** Draws the opened cards of the link again. */
+  async refreshOpened(linkId: string, accessHash: string): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      const cards = await tx.telegramCard.findMany({
+        where: { linkId, ...openedLive() },
+        select: { id: true, sendAt: true },
+      });
+      await this.queue.send(cards.map(jobOf), tx);
+      await tx.telegramLink.updateMany({
+        where: { id: linkId },
+        data: { accessHash },
+      });
+    });
+  }
+
   /** Older messages are not updated any more. */
   async deleteOld(now = new Date()): Promise<number> {
     const { count } = await this.db.telegramCard.deleteMany({
       where: { createdAt: { lt: retainedSince(now) } },
     });
     return count;
+  }
+
+  private async openIn(
+    draft: TelegramCardDraft,
+    messageId: number | null,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    // The link is held until commit: two presses in one message go one after another.
+    const { count } = await tx.telegramLink.updateMany({
+      where: { id: draft.linkId },
+      data: {
+        screenOpenedAt: draft.sendAt,
+        awaitedText: null,
+        askedText: null,
+      },
+    });
+    // Disconnected meanwhile.
+    if (!count) return;
+    const place = messageId !== null && {
+      linkId: draft.linkId,
+      messageId,
+      status: { not: TelegramCardStatus.CLOSED },
+    };
+    const isTaken =
+      place &&
+      (await tx.telegramCard.count({
+        where: { ...place, kind: { notIn: OPENED_CARD_KINDS } },
+      })) > 0;
+    if (!place || isTaken) {
+      await this.create([draft], tx);
+      return;
+    }
+    await tx.telegramCard.updateMany({
+      where: place,
+      data: { status: TelegramCardStatus.CLOSED },
+    });
+    const card = await tx.telegramCard.create({
+      data: { ...draft, messageId },
+      select: { id: true, sendAt: true },
+    });
+    await this.queue.send([jobOf(card)], tx);
   }
 
   private async refresh(
@@ -163,6 +252,12 @@ export class TelegramCardsService {
     await this.queue.send(cards.map(jobOf), tx);
   }
 }
+
+const openedLive = () => ({
+  kind: { in: OPENED_CARD_KINDS },
+  status: { not: TelegramCardStatus.CLOSED },
+  createdAt: { gte: retainedSince() },
+});
 
 const retainedSince = (now = new Date()) => subDays(now, CARD_RETENTION_DAYS);
 

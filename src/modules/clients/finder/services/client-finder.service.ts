@@ -1,15 +1,18 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { activeBrandSql } from '../../../../shared/database/fragments/active-business.sql.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
-import { shortTail } from '../../../../shared/phone/phone-text.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ClientBookingStatsService } from '../../../bookings/aggregates/services/client-booking-stats.service.js';
 import { ClientFinderRequest } from '../interfaces/client-finder-request.interface.js';
 import { ClientPhoneReach } from '../interfaces/client-phone-reach.interface.js';
+import { ShownPhone } from '../interfaces/shown-phone.interface.js';
 import { FoundClient } from '../interfaces/found-client.interface.js';
+import { shownPhone } from '../rules/shown-phone.js';
 import { clientFinderMatchSql } from '../rules/client-finder-sql.rules.js';
+
+type FoundRow = Omit<FoundClient, 'phone'> & { phone: string; whole: boolean };
 
 /** Finds a client by a name or a phone for a person who may not see every number of the business. */
 @Injectable()
@@ -41,9 +44,9 @@ export class ClientFinderService {
       TimeUtils.zonedDateStart(TimeUtils.addDaysStr(today, 1), timezone),
     );
     const [rows, counted] = await Promise.all([
-      this.db.$queryRaw<FoundClient[]>`
+      this.db.$queryRaw<FoundRow[]>`
         SELECT c."id", c."firstName", c."lastName", c."phone",
-               ${known} AS "phoneVisible",
+               ${known} AS "whole",
                COALESCE(a."visitsCount", 0) AS "visitsCount",
                a."lastVisitAt"
         FROM "Client" c
@@ -58,12 +61,21 @@ export class ClientFinderService {
       `,
     ]);
     return {
-      items: rows.map((row) => ({
-        ...row,
-        phone: row.phoneVisible ? row.phone : shortTail(row.phone),
+      items: rows.map(({ phone, whole, ...client }) => ({
+        ...client,
+        phone: shownPhone(phone, whole),
       })),
       totalItems: counted[0].count,
     };
+  }
+
+  /** The number of one client as the person may see it. */
+  async phone(clientId: string, reach: ClientPhoneReach): Promise<ShownPhone> {
+    const [row] = await this.db.$queryRaw<{ phone: string; whole: boolean }[]>`
+      SELECT c."phone", ${this.knownSql(reach)} AS "whole"
+      FROM "Client" c WHERE c."id" = ${clientId}`;
+    if (!row) throw new NotFoundException('Client not found');
+    return shownPhone(row.phone, row.whole);
   }
 
   private knownSql(reach: ClientPhoneReach): Prisma.Sql {

@@ -165,7 +165,8 @@ export class FindClientsTool implements AssistantTool<Input> {
     );
     if (!connected.length) return locationNotConnected();
     if (filtered) return this.byFilters(input, connected, ctx);
-    // The bot shows a master only the numbers of their own clients, so its AI gives no way to guess the others.
+    // The bot shows a master only the numbers of their own clients, so its AI gives no way to guess the others. An
+    // administrator of Klendo reads every client in the cabinet: there is nothing to guess.
     const narrow =
       ctx.connectionId === null &&
       !hasPermission(ctx.user, Read(Claim.CLIENT), brandId);
@@ -235,13 +236,14 @@ export class FindClientsTool implements AssistantTool<Input> {
   ): Promise<ToolResult> {
     const brandId = ctx.brandId!;
     const query = input.query!;
-    if (!(await this.phones.mayTry(ctx.user.sub, query)))
+    const reach = await this.phones.reach(ctx.user, brandId);
+    if (!(await this.phones.mayTry(ctx.user.sub, query, reach)))
       return toolError(WHOLE_PHONES_OVER, RATE_LIMITED);
     const { timezone } = connected[0];
     const { items, totalItems } = await this.finder.find({
       brandId,
       query,
-      reach: await this.phones.reach(ctx.user, brandId),
+      reach,
       locationIds: connected.map(({ id }) => id),
       timezone,
       now: ctx.now,

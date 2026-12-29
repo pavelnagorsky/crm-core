@@ -40,8 +40,8 @@ Settings of «Мои уведомления» (`staff-notifications` settings) g
 
 `PUT /users/me/telegram/state` `{ locationId?, screen?: { awaitedText, askedText }, menuVersion? }` -> 204: what the bot
 asks to remember about its chat, it has no memory of its own. Absent fields stay as they are; `screen` also marks the
-moment a screen was opened. 403 for a location that is not one of the current business and the person. Another business
-forgets the location and the screen.
+moment a screen was opened. A location of another business of the person chooses that business too, and the session
+asked again is already about it. Another business forgets the location and the screen. 403: the person does not work there.
 
 ## The bot (its key)
 
@@ -125,11 +125,13 @@ interface Session {
 
 ## Cards (token of the person)
 
-| Address                                      | Answer                                                                                                                                                                                                                                                                                                               |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /telegram/cards/:id`                    | `CardDetails`; someone else's or older than 14 days - 404                                                                                                                                                                                                                                                            |
-| `POST /telegram/cards/:id/refresh`           | 202: the card is drawn again without comparing the hash                                                                                                                                                                                                                                                              |
-| `POST /telegram/cards` `{ locationId, day }` | 201 `{ count }`: a new card for every request of the day that waits for an answer and that the person may answer, the first 50 by time; no right to answer requests - 403; no live link - 404 `TELEGRAM_NOT_CONNECTED`; a closed business - 409 `TELEGRAM_BRAND_CLOSED` with `{ brandId }`, not for an administrator |
+| Address                                                            | Answer                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /telegram/cards/:id`                                          | `CardDetails`; someone else's or older than 14 days - 404                                                                                                                                                                                                                                                            |
+| `POST /telegram/cards/:id/refresh`                                 | 202: the card is drawn again without comparing the hash                                                                                                                                                                                                                                                              |
+| `POST /telegram/cards/open` `{ bookingId, messageId?, clientId? }` | 204: the booking comes as the screen `booking`; 404 for one the person does not see; the refusals of `POST /telegram/cards`                                                                                                                                                                                          |
+| `POST /telegram/cards/:id/close`                                   | 204: the bot shows a screen of its own in the message of an opened card; 404 for a card that was sent to the person                                                                                                                                                                                                  |
+| `POST /telegram/cards` `{ locationId, day }`                       | 201 `{ count }`: a new card for every request of the day that waits for an answer and that the person may answer, the first 50 by time; no right to answer requests - 403; no live link - 404 `TELEGRAM_NOT_CONNECTED`; a closed business - 409 `TELEGRAM_BRAND_CLOSED` with `{ brandId }`, not for an administrator |
 
 ```ts
 interface CardDetails {
@@ -156,10 +158,60 @@ interface CardDetails {
     /** Everyone this person may move the booking to: exactly those `PUT bookings/:id` would accept. `staff` is not there
      *  when they stopped doing the service. */
     moveTo: { id: string; name: string }[];
-    actions: ('confirm' | 'move' | 'cancel')[];
+    actions: ('confirm' | 'move' | 'cancel' | 'noShow' | 'restore')[]; // the last two only for an opened booking
+    /** The visit is completed: a no-show takes back the earnings of the master. */
+    completed: boolean;
   } | null;
 }
 ```
+
+### Opened bookings and clients
+
+The person opens them by a button, crm-core sends them through the outbox as `booking` and `client`. Every opening is a new
+card with its own id, and the previous card of the same message is closed: a late press of an old button finds no card
+and touches nothing. `messageId` is the message the button is in. Without it, or when the message holds a card that was
+sent to the person (a notice, a question), the screen comes as a new message.
+
+To go back to a screen of its own the bot reads the details of the card, reads the screen, closes the card
+(`POST /telegram/cards/:id/close`), and only then edits the message: otherwise a change of the booking would draw the card
+over it.
+
+Opened cards follow the booking. Numbers and notes leave the chat with the access: every 10 minutes the access of people
+with opened cards is compared with the one they were drawn by (`TelegramAccessSweep`), whatever the reason of the
+change. After a password reset the last edit takes the client out of the message and closes the card.
+
+## Clients and what waits (token of the person)
+
+| Address                                                                            | Answer                                                                                                          |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /telegram/clients?brandId&query`                                              | `Found`; 403 without access to clients; 429 `TOO_MANY_REQUESTS` after 300 searches in a day                     |
+| `POST /telegram/clients/:id/open` `{ brandId, messageId? }`                        | 204: the client comes as the screen `client`; 404 for a client the person does not see                          |
+| `GET /telegram/attention?brandId`                                                  | `{ locationId, requests, questions }[]`: only locations where something waits for this person, up to 50 of each |
+| `POST /telegram/attention/cards` `{ locationId, kind: 'REQUESTS' \| 'QUESTIONS' }` | 201 `{ count }`: exactly those as cards                                                                         |
+
+A closed business is 409 `TELEGRAM_BRAND_CLOSED` everywhere, not for an administrator.
+
+```ts
+interface Found {
+  /** Up to five: those who come today first, then the latest ones. */
+  clients: {
+    id: string;
+    name: string;
+    phone: ShownPhone;
+    lastVisit: string | null; // day
+  }[];
+  totalClients: number;
+  /** Up to three people whose day the person may see. */
+  staff: { id: string; name: string; locationId: string }[];
+}
+
+interface ShownPhone {
+  text: string; // «+375 29 123-45-67», or «···-45-67»
+  whole: boolean;
+}
+```
+
+A number the person may not see is found only by its last four digits or whole; whole numbers are counted.
 
 ## The AI (token of the person)
 
@@ -220,6 +272,8 @@ is still running, or was cut off in the middle, is `unclear` for up to two minut
 ```ts
 interface DayBoard {
   day: string;
+  /** Own scope and no shift on this day: the next one within 14 days. */
+  nextShift: { day: string; from: string; to: string } | null;
   /** Who the person may see: everyone with `ALL`, only themselves with `OWN`. Masters first, then rooms and tables. */
   staff: {
     id: string;
@@ -236,10 +290,12 @@ interface DayBoard {
 interface DayBooking {
   visit: string; // the same for every master of one visit: a visit is counted once
   time: string;
+  endTime: string;
   title: string; // client, or the name of a group class
   note: string; // service, or «6 из 10 мест»
   waiting: boolean; // a request without an answer; in `tomorrow` only when the person may answer it
   past: boolean;
+  group: boolean; // a group class: `visit` is not a booking to open
 }
 ```
 
@@ -278,6 +334,40 @@ interface CardScreen {
     supportUrl: string | null; // «Написать нам», only on the notices about the AI
     links: { label: string; url: string }[]; // instead of «Открыть в Klendo» when there are any, otherwise []
     freed: { location: string; day: string } | null;
+    opens: string | null; // id of the booking for «Открыть запись»
+  };
+}
+
+/** A booking the person opened, as they may see it. */
+interface BookingScreen {
+  kind: 'booking';
+  data: {
+    id: string; // of the card
+    brand: string;
+    version: string; // of the booking
+    text: CardText;
+    phone: ShownPhone | null;
+    note: string | null; // of the team about the visit
+    clientNote: string | null; // of the team about the client
+    hint: string | null; // why a button people look for is not there
+    actions: ('confirm' | 'move' | 'cancel' | 'noShow' | 'restore')[];
+    client: string | null; // id of the client card it was opened from
+    url: string | null;
+  };
+}
+
+/** A client the person opened. */
+interface ClientScreen {
+  kind: 'client';
+  data: {
+    id: string; // of the card
+    client: string | null; // id of the client, null when nothing of them is left here
+    name: string;
+    phone: ShownPhone | null;
+    lines: string[];
+    note: string | null;
+    booking: string | null; // the nearest visit when the person may open it
+    url: string | null;
   };
 }
 
@@ -381,6 +471,7 @@ bookings and answers of the AI are made: it shows them, and what is left of the 
 telegramCards.registerBuilder(kind, builder); // in onModuleInit of the owner
 telegramCards.liveLinks(userIds): Promise<Map<userId, TelegramRecipient>>;
 telegramCards.create(drafts, tx): Promise<number>; // rows and jobs in one transaction, a repeated dedupeKey is skipped
+telegramCards.open(draft, messageId): Promise<void>; // what the person opened, in the message of the button
 telegramCards.refreshBooking(bookingId, tx): Promise<void>; // jobs for open cards of the booking, not sent yet too
 telegramCards.showDraft(userId, draftId, text): Promise<void>; // the growing message, past the queue
 telegramCards.findOwn(cardId, userId): Promise<TelegramCard | null>; // null: someone else's, deleted or the link is dead
@@ -388,7 +479,8 @@ telegramCards.findOwn(cardId, userId): Promise<TelegramCard | null>; // null: so
 
 A card is sent and edited by one job at a time (queue `telegram-card`, the key is the card). The job builds the view again
 and does nothing when its hash is the one shown. Without `messageId` it closes the card instead of sending it when the link
-is dead, `expiresAt` has passed, the business is closed or `build` gave null; a sent card stays as it is. A builder with
+is dead, `expiresAt` has passed, the business is closed or `build` gave null; a sent card stays as it is, unless its
+builder has `withdrawn`: what is left in the chat of a dead link. A builder with
 `sendsWhenClosed` lets a card of a closed business through: the notice about the subscription, a card the person asked for, the end
 of a request to the AI. The notices about the AI are not sent then.
 

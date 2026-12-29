@@ -47,6 +47,14 @@ export class BookingAccessService {
     );
   }
 
+  /** As `assertRead`, for a view that only hides what the caller may not see. */
+  async canRead(
+    token: TokenPayloadDto,
+    booking: BookingParticipation,
+  ): Promise<boolean> {
+    return isAllowed(this.assertRead(token, booking));
+  }
+
   /** Own staff profile when the caller creates only bookings they take part in; undefined for booking:write. */
   createStaffId(
     token: TokenPayloadDto,
@@ -114,13 +122,12 @@ export class BookingAccessService {
     token: TokenPayloadDto,
     booking: BookingParticipation,
   ): Promise<boolean> {
-    try {
-      await this.assertManage(token, booking);
-      return true;
-    } catch (error) {
-      if (error instanceof ForbiddenException) return false;
-      throw error;
-    }
+    return isAllowed(this.assertManage(token, booking));
+  }
+
+  /** Taking a visit out of COMPLETED cancels the accrual of the master and returns the abonement visit. */
+  canReturnCompleted(token: TokenPayloadDto, locationId: string): boolean {
+    return hasPermission(token, Write(Claim.ORDER_RETURN), locationId);
   }
 
   async assertEdit(
@@ -265,5 +272,15 @@ export class BookingAccessService {
     if (staffId && !booking.items.some((item) => item.staffId === staffId)) {
       throw new ForbiddenException('Access denied');
     }
+  }
+}
+
+async function isAllowed(check: Promise<void>): Promise<boolean> {
+  try {
+    await check;
+    return true;
+  } catch (error) {
+    if (error instanceof ForbiddenException) return false;
+    throw error;
   }
 }

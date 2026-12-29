@@ -62,10 +62,12 @@ export class TelegramCardSender {
       if (card.expiresAt && card.expiresAt < now)
         return this.closeUnsent(card, 'late');
     }
-    if (!(await this.links.isLive(link)))
-      return this.closeUnsent(card, 'link is not live');
-
     const builder = this.builders.of(card.kind);
+    if (!(await this.links.isLive(link)))
+      return card.messageId !== null && builder.withdrawn
+        ? this.withdraw(card, link, builder.withdrawn(card))
+        : this.closeUnsent(card, 'link is not live');
+
     if (
       !builder.sendsWhenClosed?.(card) &&
       (await this.billing.isBrandBlocked(card.brandId, now))
@@ -78,6 +80,8 @@ export class TelegramCardSender {
     const hash = screenHash(screen);
     if (card.messageId !== null && !force && card.sentHash === hash)
       return null;
+    // The person may have opened something else in this message while the screen was built.
+    if (card.messageId !== null && !(await this.isOpen(card.id))) return null;
     const answer = await this.outbox.send({
       chatId: Number(link.chatId),
       messageId: card.messageId,
@@ -85,6 +89,28 @@ export class TelegramCardSender {
       screen,
     });
     return this.applyAnswer(card, link, hash, answer);
+  }
+
+  /** The last edit of the message: the person has no way back to it. */
+  private async withdraw(
+    card: TelegramCard,
+    link: TelegramLink,
+    screen: TelegramScreen,
+  ): Promise<number | null> {
+    const answer = await this.outbox.send({
+      chatId: Number(link.chatId),
+      messageId: card.messageId,
+      silent: true,
+      screen,
+    });
+    const postponed = await this.applyAnswer(
+      card,
+      link,
+      screenHash(screen),
+      answer,
+    );
+    if (postponed === null) await this.close(card.id);
+    return postponed;
   }
 
   private async applyAnswer(
@@ -155,6 +181,13 @@ export class TelegramCardSender {
       );
     }
     return null;
+  }
+
+  private async isOpen(cardId: string): Promise<boolean> {
+    const count = await this.db.telegramCard.count({
+      where: { id: cardId, status: { not: TelegramCardStatus.CLOSED } },
+    });
+    return count > 0;
   }
 
   private async close(cardId: string): Promise<void> {

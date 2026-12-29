@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { TelegramCard } from '@prisma/client';
+import { BookingStatus, TelegramCard } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { timeText } from '../../../shared/time/date-text.js';
 import { durationText } from '../../../shared/time/duration-text.js';
@@ -8,6 +8,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
+import { OpenedBookingAction } from '../interfaces/staff-booking-card-action.type.js';
 import { StaffNoticeCardBooking } from '../interfaces/staff-notice-card-booking.interface.js';
 import { StaffNoticeCardPayload } from '../interfaces/staff-notice-card-payload.interface.js';
 import { StaffNoticeViewer } from '../interfaces/staff-notice-viewer.interface.js';
@@ -19,6 +20,7 @@ import {
   staffNotificationPath,
   staffNotificationUrl,
 } from '../rules/staff-notification-path.rules.js';
+import { OpenedBookingAccess } from './opened-booking-access.service.js';
 import { StaffNoticeCardAccess } from './staff-notice-card-access.service.js';
 import { StaffNoticeReader } from './staff-notice-reader.service.js';
 import { StaffNotificationPlaceService } from './staff-notification-place.service.js';
@@ -33,6 +35,7 @@ export class TelegramCardDetailsService {
   constructor(
     private readonly cards: TelegramCardsService,
     private readonly access: StaffNoticeCardAccess,
+    private readonly opened: OpenedBookingAccess,
     private readonly bookings: BookingsFacade,
     private readonly reader: StaffNoticeReader,
     private readonly places: StaffNotificationPlaceService,
@@ -49,11 +52,17 @@ export class TelegramCardDetailsService {
   ): Promise<TelegramCardDetails> {
     const card = await this.cards.findOwn(cardId, userId);
     if (!card) throw new NotFoundException('Card not found');
-    const notice = card.kind === (TelegramCardKind.NOTICE as string);
-    const [location, viewer] = await Promise.all([
+    const [location, booking, viewer] = await Promise.all([
       card.locationId ? this.places.find(card) : null,
-      notice ? this.access.viewer(card, userId) : null,
+      card.bookingId ? this.reader.cardBooking(card.bookingId) : null,
+      card.kind === (TelegramCardKind.NOTICE as string)
+        ? this.access.viewer(card, userId)
+        : null,
     ]);
+    const actions =
+      booking && !booking.deleted
+        ? await this.actions(card, booking, viewer, userId, now)
+        : null;
     return {
       id: card.id,
       brandId: card.brandId,
@@ -65,22 +74,34 @@ export class TelegramCardDetailsService {
       },
       url: viewer && this.url(card),
       booking:
-        viewer && location && card.bookingId
-          ? await this.booking(card.bookingId, viewer, location.timezone, now)
+        booking && actions && location
+          ? await this.booking(booking, actions, location.timezone)
           : null,
     };
   }
 
-  private async booking(
-    bookingId: string,
-    viewer: StaffNoticeViewer,
-    timezone: string,
+  /** What the card of the kind lets the person do; null: they do not see the booking any more. */
+  private async actions(
+    card: TelegramCard,
+    booking: StaffNoticeCardBooking,
+    viewer: StaffNoticeViewer | null,
+    userId: string,
     now: Date,
-  ): Promise<TelegramCardDetailsBooking | null> {
-    const booking = await this.reader.cardBooking(bookingId);
-    if (!booking || booking.deleted) return null;
-    if (!this.access.seesBooking(viewer, booking)) return null;
-    const actions = await this.access.actions(viewer, booking, now);
+  ): Promise<OpenedBookingAction[] | null> {
+    if (card.kind === (TelegramCardKind.BOOKING as string)) {
+      const reader = await this.opened.reader(userId, booking);
+      return reader && this.opened.actions(reader, booking, now);
+    }
+    return viewer && this.access.seesBooking(viewer, booking)
+      ? this.access.actions(viewer, booking, now)
+      : null;
+  }
+
+  private async booking(
+    booking: StaffNoticeCardBooking,
+    actions: OpenedBookingAction[],
+    timezone: string,
+  ): Promise<TelegramCardDetailsBooking> {
     const performer = onlyPerformer(booking.items);
     const staff = performer && {
       id: performer.staffId,
@@ -98,6 +119,7 @@ export class TelegramCardDetailsService {
       staff,
       moveTo:
         staff && actions.includes('move') ? await this.moveTo(booking) : [],
+      completed: booking.status === BookingStatus.COMPLETED,
       actions,
     };
   }

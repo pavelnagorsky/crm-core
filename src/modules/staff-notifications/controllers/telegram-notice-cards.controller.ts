@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -11,6 +13,7 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -21,9 +24,11 @@ import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { Auth } from '../../auth/decorators/auth.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
+import { OpenBookingCardDto } from '../dto/open-booking-card.dto.js';
 import { SendRequestCardsDto } from '../dto/send-request-cards.dto.js';
 import { SentRequestCardsDto } from '../dto/sent-request-cards.dto.js';
 import { TelegramCardDetailsDto } from '../dto/telegram-card-details.dto.js';
+import { OpenedBookingCards } from '../services/opened-booking-cards.service.js';
 import { TelegramCardDetailsService } from '../services/telegram-card-details.service.js';
 import { TelegramRequestCardsService } from '../services/telegram-request-cards.service.js';
 
@@ -35,6 +40,7 @@ export class TelegramNoticeCardsController {
   constructor(
     private readonly details: TelegramCardDetailsService,
     private readonly requests: TelegramRequestCardsService,
+    private readonly opened: OpenedBookingCards,
   ) {}
 
   @ApiOperation({ summary: 'Get an own card with its booking as it is now' })
@@ -49,6 +55,24 @@ export class TelegramNoticeCardsController {
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<TelegramCardDetailsDto>> {
     return BaseResponseDto.success(await this.details.find(id, token.sub));
+  }
+
+  @ApiOperation({
+    summary: 'Open a booking in the chat',
+    description: 'The card comes through the outbox of the bot.',
+  })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({
+    description: 'No such booking for the person, or TELEGRAM_NOT_CONNECTED',
+  })
+  @ApiConflictResponse({ description: 'TELEGRAM_BRAND_CLOSED' })
+  @Post('open')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async openBooking(
+    @Body() dto: OpenBookingCardDto,
+    @TokenPayload() token: TokenPayloadDto,
+  ): Promise<void> {
+    await this.opened.open(dto, token);
   }
 
   @ApiOperation({

@@ -726,6 +726,9 @@ describe('BookingsFacade.search', () => {
         { clientLastName: { contains: 'стрижка', mode: 'insensitive' } },
         { clientPhone: { contains: 'стрижка' } },
         { clientEmail: { contains: 'стрижка', mode: 'insensitive' } },
+        { notes: { contains: 'стрижка', mode: 'insensitive' } },
+        { internalNotes: { contains: 'стрижка', mode: 'insensitive' } },
+        { cancellationReason: { contains: 'стрижка', mode: 'insensitive' } },
         {
           items: {
             some: {
@@ -738,9 +741,6 @@ describe('BookingsFacade.search', () => {
             some: { staffName: { contains: 'стрижка', mode: 'insensitive' } },
           },
         },
-        { notes: { contains: 'стрижка', mode: 'insensitive' } },
-        { internalNotes: { contains: 'стрижка', mode: 'insensitive' } },
-        { cancellationReason: { contains: 'стрижка', mode: 'insensitive' } },
       ],
     });
   });

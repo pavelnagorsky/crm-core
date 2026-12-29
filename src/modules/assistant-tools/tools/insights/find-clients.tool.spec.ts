@@ -56,8 +56,8 @@ function setup() {
     find: vi.fn(async () => ({
       items: [
         {
-          ...anna('c1', '···-22-33', 'Ковалёва'),
-          phoneVisible: false,
+          ...anna('c1', '', 'Ковалёва'),
+          phone: { text: '···-22-33', whole: false },
           visitsCount: 4,
           lastVisitAt: new Date('2026-12-10T09:00:00Z'),
         },

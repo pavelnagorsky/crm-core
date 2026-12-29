@@ -99,12 +99,12 @@ export class UserTelegramController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Remember the location, the opened screen and the menu of the bot',
-    description: 'Absent fields stay as they are.',
+    description:
+      'Absent fields stay as they are. A location of another business chooses that business too.',
   })
   @ApiNoContentResponse()
   @ApiForbiddenResponse({
-    description:
-      'The location is not one of the current business and the person',
+    description: 'The person does not work in the location',
   })
   @ApiNotFoundResponse({ description: 'TELEGRAM_NOT_CONNECTED' })
   async saveState(

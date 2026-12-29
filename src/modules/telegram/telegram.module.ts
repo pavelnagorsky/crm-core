@@ -13,11 +13,13 @@ import { TelegramCardRefreshController } from './controllers/telegram-card-refre
 import { TelegramSupportController } from './controllers/telegram-support.controller.js';
 import { UserTelegramController } from './controllers/user-telegram.controller.js';
 import { TelegramCleanupCron } from './jobs/telegram-cleanup.cron.js';
+import { TelegramAccessSweep } from './services/telegram-access-sweep.service.js';
 import { TelegramCabinetLinks } from './services/telegram-cabinet-links.service.js';
 import { TelegramCardBuilders } from './services/telegram-card-builders.service.js';
 import { TelegramCardQueueService } from './services/telegram-card-queue.service.js';
 import { TelegramCardSender } from './services/telegram-card-sender.service.js';
 import { TelegramCardsService } from './services/telegram-cards.service.js';
+import { TelegramChatAccess } from './services/telegram-chat-access.service.js';
 import { TelegramConnectService } from './services/telegram-connect.service.js';
 import { TelegramLinksService } from './services/telegram-links.service.js';
 import { TelegramOutboxClient } from './services/telegram-outbox.client.js';
@@ -60,11 +62,14 @@ import { TelegramSupportService } from './services/telegram-support.service.js';
     TelegramCardSender,
     TelegramCardQueueService,
     TelegramCardsService,
+    TelegramAccessSweep,
+    TelegramChatAccess,
     TelegramCleanupCron,
     TelegramCardUsageService,
   ],
   exports: [
     TelegramCardsService,
+    TelegramChatAccess,
     TelegramCabinetLinks,
     // The bots of salons are created in this bot (docs/client-bot-api.md).
     TelegramSettings,

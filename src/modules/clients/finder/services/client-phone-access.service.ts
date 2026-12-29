@@ -29,9 +29,17 @@ export class ClientPhoneAccessService {
     );
   }
 
-  /** False: the person has tried too many whole numbers today. Names and the last four digits are not counted. */
-  async mayTry(userId: string, query: string): Promise<boolean> {
-    if (!isWholePhone(query)) return true;
+  /**
+   * False: the person has tried too many whole numbers today. Names, the last four digits and people who run all
+   * bookings of a location are not counted: they enter numbers of callers all day long.
+   */
+  async mayTry(
+    userId: string,
+    query: string,
+    reach: ClientPhoneReach,
+  ): Promise<boolean> {
+    if (!isWholePhone(query) || reach.all || reach.locationIds.length)
+      return true;
     return this.store.tryAcquire(
       `client-whole-phone:${userId}`,
       WHOLE_PHONES_PER_DAY,

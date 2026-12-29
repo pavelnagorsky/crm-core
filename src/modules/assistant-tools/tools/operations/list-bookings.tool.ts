@@ -131,7 +131,11 @@ export class ListBookingsTool implements AssistantTool<Input> {
     if (
       hidesPhones &&
       input.search &&
-      !(await this.phones.mayTry(ctx.user.sub, input.search))
+      !(await this.phones.mayTry(
+        ctx.user.sub,
+        input.search,
+        await this.phones.reach(ctx.user, location.brandId),
+      ))
     )
       return toolError(WHOLE_PHONES_OVER, RATE_LIMITED);
     const { items, totalItems } = await this.bookings.search(

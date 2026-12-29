@@ -25,7 +25,10 @@ function setup(ownStaffId?: string, totalItems = 34) {
   const tool = new ListBookingsTool(
     bookings as never,
     access as never,
-    { mayTry: async (_: string, query: string) => query !== 'over' } as never,
+    {
+      reach: async () => ({ all: false, locationIds: [], staffIds: [] }),
+      mayTry: async (_: string, query: string) => query !== 'over',
+    } as never,
     testLinks(),
     testLocale(),
   );

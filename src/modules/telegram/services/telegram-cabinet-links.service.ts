@@ -32,6 +32,10 @@ export class TelegramCabinetLinks {
     return this.url(`/app/brands/${brandId}/billing`);
   }
 
+  client(brandId: string, clientId: string): string {
+    return this.url(`/app/brands/${brandId}/clients/${clientId}`);
+  }
+
   clientBot(brandId: string): string {
     return this.url(`/app/brands/${brandId}/client-bot`);
   }

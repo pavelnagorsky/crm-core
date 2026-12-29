@@ -1,12 +1,8 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { StaffNotificationKind } from '@prisma/client';
 import { addHours } from 'date-fns';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
-import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { hasGlobalPermission } from '../../access/utils/has-global-permission.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
-import { BillingFacade } from '../../billing/billing.facade.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { BookingSearchOrderBy } from '../../bookings/enums/booking-search-order-by.enum.js';
 import { BookingStatus } from '../../bookings/enums/booking-status.enum.js';
@@ -15,7 +11,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { TelegramCardDraft } from '../../telegram/interfaces/telegram-card-draft.interface.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
-import { brandClosed } from '../../telegram/utils/brand-closed.js';
+import { TelegramChatAccess } from '../../telegram/services/telegram-chat-access.service.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeCardPayload } from '../interfaces/staff-notice-card-payload.interface.js';
 import {
@@ -30,7 +26,7 @@ const MAX_CARDS = 50;
 /** The person waits for them now. */
 const LIFETIME_HOURS = 1;
 
-/** «Заявки» of a day in the bot: a fresh card for every request the person may answer. */
+/** «Ответить на заявки» in the bot: a fresh card for every request the person may answer. */
 @Injectable()
 export class TelegramRequestCardsService {
   constructor(
@@ -38,37 +34,43 @@ export class TelegramRequestCardsService {
     private readonly rows: StaffNotificationService,
     private readonly bookings: BookingsFacade,
     private readonly access: BookingAccessService,
-    private readonly billing: BillingFacade,
+    private readonly chat: TelegramChatAccess,
     private readonly locations: LocationService,
     private readonly reader: StaffNoticeReader,
   ) {}
 
-  /** How many cards are on their way; 403 without the right to answer requests. */
+  /** How many cards are on their way; `day` null - of all days ahead; 403 without the right to answer requests. */
   async send(
     locationId: string,
-    day: string,
+    day: string | null,
     token: TokenPayloadDto,
     now = new Date(),
   ): Promise<number> {
-    const staffId = await this.access.createStaffId(token, locationId);
+    const ids = await this.waiting(locationId, day, token, now);
     const { brandId } = await this.locations.findById(locationId);
-    if (
-      !hasGlobalPermission(token.permissions) &&
-      (await this.billing.isBrandBlocked(brandId, now))
-    )
-      throw brandClosed(brandId);
-    const link = (await this.cards.liveLinks([token.sub])).get(token.sub);
-    if (!link)
-      throw new AppException(
-        ErrorCode.TELEGRAM_NOT_CONNECTED,
-        HttpStatus.NOT_FOUND,
-      );
+    const linkId = await this.chat.linkId(token, brandId, now);
+    const requests = await this.reader.bookingList(ids);
+    const drafts = requests.map((booking) =>
+      requestDraft(booking, linkId, brandId, now),
+    );
+    return this.rows.transaction((tx) => this.cards.create(drafts, tx));
+  }
+
+  /** Bookings that wait for an answer the person may give, the earliest first: exactly those `send` sends. */
+  async waiting(
+    locationId: string,
+    day: string | null,
+    token: TokenPayloadDto,
+    now: Date,
+  ): Promise<string[]> {
+    const staffId = await this.access.createStaffId(token, locationId);
     const { items } = await this.bookings.search(
       locationId,
       {
         status: BookingStatus.PENDING,
-        startDateFrom: day,
-        startDateTo: day,
+        ...(day
+          ? { startDateFrom: day, startDateTo: day }
+          : { startFrom: now.toISOString() }),
         page: 1,
         pageSize: MAX_CARDS,
         orderBy: BookingSearchOrderBy.START_AT,
@@ -76,15 +78,9 @@ export class TelegramRequestCardsService {
       },
       staffId,
     );
-    const requests = await this.reader.bookingList(
-      items
-        .filter((booking) => booking.startAt > now)
-        .map((booking) => booking.id),
-    );
-    const drafts = requests.map((booking) =>
-      requestDraft(booking, link.linkId, brandId, now),
-    );
-    return this.rows.transaction((tx) => this.cards.create(drafts, tx));
+    return items
+      .filter((booking) => booking.startAt > now)
+      .map((booking) => booking.id);
   }
 }
 

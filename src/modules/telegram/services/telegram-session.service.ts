@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AiFeature, BusinessRole, TelegramLink } from '@prisma/client';
+import {
+  AiFeature,
+  BusinessRole,
+  TelegramAwaitedText,
+  TelegramLink,
+} from '@prisma/client';
 import { subMinutes } from 'date-fns';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
@@ -85,6 +90,10 @@ export class TelegramSessionService {
     const isScreenFresh =
       !!link.screenOpenedAt &&
       link.screenOpenedAt >= subMinutes(now, SCREEN_STATE_MINUTES);
+    // The screen of a business the person has just lost; a search of a business goes on.
+    const isScreenHere = link.currentBrandId === currentBrandId;
+    const awaitsHere =
+      isScreenHere || link.awaitedText === TelegramAwaitedText.BRAND;
     const name =
       tidy(`${user.firstName ?? ''} ${user.lastName ?? ''}`) || tidy(link.name);
     // Also of a closed business: «Мои уведомления» is where the bot is disconnected.
@@ -103,8 +112,8 @@ export class TelegramSessionService {
       currentLocationId:
         locations.find(({ id }) => id === link.currentLocationId)?.id ?? null,
       recentBrands,
-      awaitedText: isScreenFresh ? link.awaitedText : null,
-      askedText: isScreenFresh ? link.askedText : null,
+      awaitedText: isScreenFresh && awaitsHere ? link.awaitedText : null,
+      askedText: isScreenFresh && isScreenHere ? link.askedText : null,
       menuVersion: link.menuVersion,
       assistant,
       links: {

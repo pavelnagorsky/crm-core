@@ -159,6 +159,19 @@ describe('DayBoardService', () => {
     }
   });
 
+  it('a day off tells the next own shift, others see no such line', async () => {
+    const { board } = setup();
+    const next = { day: DAY, from: '09:00', to: '18:00' };
+    const off = await board.read('loc', '2026-12-04', 'olga', NOW);
+    expect(off.nextShift).toEqual(next);
+    const all = await board.read('loc', '2026-12-04', undefined, NOW);
+    expect(all.nextShift).toBeNull();
+    const works = await board.read('loc', DAY, 'olga', NOW);
+    expect(works.nextShift).toBeNull();
+    const last = await board.read('loc', '2026-12-06', 'olga', NOW);
+    expect(last.nextShift).toBeNull();
+  });
+
   it('another day is not rounded', async () => {
     const { board } = setup();
     const yesterday = new Date(NOW.getTime() - 24 * 3_600_000 + 2 * 60_000);

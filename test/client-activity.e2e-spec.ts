@@ -525,14 +525,16 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
             page: 1,
             pageSize: 5,
           })
-        ).items.map(({ id, phone }) => [id, phone]);
+        ).items.map(({ id, phone }) => [id, phone.text]);
 
       // The client of today first; the start of a word only, no notes and emails.
       expect(await find('анна')).toEqual([
         [other.id, '···-43-21'],
         [cancelled.id, '···-43-21'],
       ]);
-      expect(await find('рудая ален')).toEqual([[mine.id, '+375291234567']]);
+      expect(await find('рудая ален')).toEqual([
+        [mine.id, '+375 29 123-45-67'],
+      ]);
       // The last four digits and a whole number find anyone, a part only the person's own clients.
       expect((await find('43-21')).map(([id]) => id).sort()).toEqual(
         [other.id, cancelled.id].sort(),
@@ -542,7 +544,7 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
       ]);
       expect(await find('654')).toEqual([]);
       expect(await find('76543')).toEqual([]);
-      expect(await find('23456')).toEqual([[mine.id, '+375291234567']]);
+      expect(await find('23456')).toEqual([[mine.id, '+375 29 123-45-67']]);
       expect(await find('%')).toEqual([]);
       expect(await find('()')).toEqual([]);
       const administrator = {
@@ -551,16 +553,16 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
         staffIds: [],
       };
       expect(await find('111 43 21', administrator)).toEqual([
-        [cancelled.id, '+375291114321'],
+        [cancelled.id, '+375 29 111-43-21'],
       ]);
       expect(
         await find('291', { ...administrator, staffIds: [anna.id] }),
       ).toEqual([
-        [cancelled.id, '+375291114321'],
-        [mine.id, '+375291234567'],
+        [cancelled.id, '+375 29 111-43-21'],
+        [mine.id, '+375 29 123-45-67'],
       ]);
       expect(await find('Алена - Петрова')).toEqual([
-        [mine.id, '+375291234567'],
+        [mine.id, '+375 29 123-45-67'],
       ]);
       const nobody = { all: false, locationIds: [], staffIds: [] };
       expect(await find('4567', nobody)).toEqual([[mine.id, '···-45-67']]);

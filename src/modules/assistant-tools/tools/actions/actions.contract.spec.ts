@@ -111,6 +111,7 @@ function bookingSetup(current = visit()) {
       support,
       new CreateBookingRefusals(access, new FreeStarts({} as never)),
       {} as never,
+      { reach: async () => ({}), mayTry: async () => true } as never,
     ),
     move: new MoveBookingTool(
       facade as never,

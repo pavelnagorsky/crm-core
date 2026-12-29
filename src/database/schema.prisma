@@ -5205,6 +5205,8 @@ model TelegramLink {
   askedText         String?              @db.VarChar(500)
   /// The menu under the field of text the chat has: a new one is sent once.
   menuVersion       Int                  @default(0)
+  /// sha256 of the access the opened cards were last drawn by: a change draws them again (TelegramAccessSweep).
+  accessHash        String?              @db.VarChar(64)
 
   user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   currentBrand    Brand?                 @relation(fields: [currentBrandId], references: [id], onDelete: SetNull)

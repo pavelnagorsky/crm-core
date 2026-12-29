@@ -49,12 +49,19 @@ function setup() {
     refreshBooking: vi.fn(async (bookingId: string) => {
       world.refreshed.add(bookingId);
     }),
+    refreshSource: vi.fn(async (_kind: string, clientId: string) => {
+      world.refreshed.add(clientId);
+    }),
   };
   return {
     world,
     rows,
     cards,
-    subscriber: new BookingCardsSubscriber(rows as never, cards as never),
+    subscriber: new BookingCardsSubscriber(
+      rows as never,
+      cards as never,
+      { clientIdOf: async () => 'client' } as never,
+    ),
   };
 }
 

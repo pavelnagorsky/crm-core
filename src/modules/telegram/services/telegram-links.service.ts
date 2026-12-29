@@ -22,6 +22,20 @@ const NEW_BRAND = {
   askedText: null,
 } as const;
 
+function chosenBrand(
+  { currentBrandId, recentBrandIds }: TelegramLink,
+  brandId: string,
+) {
+  return {
+    currentBrandId: brandId,
+    recentBrandIds: [
+      // A business chosen by itself is not in the list yet.
+      ...new Set([brandId, currentBrandId ?? brandId, ...recentBrandIds]),
+    ].slice(0, RECENT_BRANDS),
+    ...(currentBrandId !== brandId && NEW_BRAND),
+  };
+}
+
 /** Who is who: reads give only live links (`isLinkLive`), a dead one is the same as none. */
 @Injectable()
 export class TelegramLinksService {
@@ -109,35 +123,35 @@ export class TelegramLinksService {
   /** The business of the schedule, free time and answers. Another one starts anew: without a location and a screen. */
   async chooseBrand(user: TokenPayloadDto, brandId: string): Promise<void> {
     if (!(await this.mayOpen(user, brandId))) throw new ForbiddenException();
-    const { id, currentBrandId, recentBrandIds } = await this.requireLink(user);
+    const link = await this.requireLink(user);
     await this.db.telegramLink.updateMany({
-      where: { id },
-      data: {
-        currentBrandId: brandId,
-        recentBrandIds: [
-          brandId,
-          ...recentBrandIds.filter((recent) => recent !== brandId),
-        ].slice(0, RECENT_BRANDS),
-        ...(currentBrandId !== brandId && NEW_BRAND),
-      },
+      where: { id: link.id },
+      data: chosenBrand(link, brandId),
     });
   }
 
-  /** What the bot remembers between messages. */
+  /** What the bot remembers between messages. A location of another business chooses that business too. */
   async saveState(
     user: TokenPayloadDto,
     { locationId, screen, menuVersion }: TelegramBotState,
     now = new Date(),
   ): Promise<void> {
     const link = await this.requireLink(user);
-    if (locationId && !(await this.mayChoose(user, link, locationId)))
-      throw new ForbiddenException();
+    const brandId =
+      locationId && (await this.brandOfLocation(user, locationId));
     await this.db.telegramLink.updateMany({
       where: { id: link.id },
       data: {
-        ...(locationId && { currentLocationId: locationId }),
+        ...(brandId &&
+          brandId !== link.currentBrandId &&
+          chosenBrand(link, brandId)),
+        ...(locationId && {
+          currentLocationId: locationId,
+          // A name typed for the previous location is not looked for in this one.
+          ...(locationId !== link.currentLocationId && { awaitedText: null }),
+        }),
         ...(screen && { screenOpenedAt: now, ...screen }),
-        ...(menuVersion !== undefined && { menuVersion }),
+        ...(typeof menuVersion === 'number' && { menuVersion }),
       },
     });
   }
@@ -165,21 +179,19 @@ export class TelegramLinksService {
     return link;
   }
 
-  /** A location of the current business the person works in; any one of it for an administrator of Klendo. */
-  private async mayChoose(
+  /** Of a location the person works in; of any one for an administrator of Klendo. */
+  private async brandOfLocation(
     user: TokenPayloadDto,
-    { currentBrandId }: TelegramLink,
     locationId: string,
-  ): Promise<boolean> {
-    if (
-      !hasGlobalPermission(user.permissions) &&
-      !user.locationMemberships.some((row) => row.locationId === locationId)
-    )
-      return false;
-    const [location] = await this.locations.findActiveByIds([locationId]);
-    return (
-      !!location && (!currentBrandId || location.brandId === currentBrandId)
-    );
+  ): Promise<string> {
+    const [location] =
+      hasGlobalPermission(user.permissions) ||
+      user.locationMemberships.some((row) => row.locationId === locationId)
+        ? await this.locations.findActiveByIds([locationId])
+        : [];
+    if (!location || !(await this.mayOpen(user, location.brandId)))
+      throw new ForbiddenException();
+    return location.brandId;
   }
 
   /** An administrator of Klendo works in any business that is not deleted. */

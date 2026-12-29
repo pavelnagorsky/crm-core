@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { locationTerms } from '../../../location/terms/rules/location-terms.rules.js';
 import { DatabaseService } from '../../../../database/database.service.js';
@@ -66,6 +67,14 @@ export class BookingStaffNoticeReadService {
     return rows.map(noticeRow);
   }
 
+  async clientIdOf(id: string): Promise<string | null> {
+    const row = await this.db.booking.findUnique({
+      where: { id },
+      select: { clientId: true },
+    });
+    return row?.clientId ?? null;
+  }
+
   /** One booking with the state a live card shows. */
   async findCard(id: string): Promise<BookingStaffNoticeCardRow | null> {
     const row = await this.db.booking.findUnique({
@@ -79,6 +88,16 @@ export class BookingStaffNoticeReadService {
         cancelledBy: true,
         cancellationReason: true,
         groupSessionId: true,
+        clientPhone: true,
+        internalNotes: true,
+        items: {
+          ...NOTICE_SELECT.items,
+          select: {
+            ...NOTICE_SELECT.items.select,
+            chargedPrice: true,
+            customPrice: true,
+          },
+        },
         statusSteps: {
           select: {
             status: true,
@@ -102,6 +121,12 @@ export class BookingStaffNoticeReadService {
       cancelledBy: row.cancelledBy,
       cancellationReason: row.cancellationReason,
       groupSessionId: row.groupSessionId,
+      clientPhone: row.clientPhone,
+      internalNotes: row.internalNotes,
+      total: row.items.reduce(
+        (sum, item) => sum.plus(item.customPrice ?? item.chargedPrice),
+        MoneyUtils.decimal(0),
+      ),
       steps: statusSteps.map((step) => ({
         ...step,
         actorRole: step.actorRole as AuditActorRole,

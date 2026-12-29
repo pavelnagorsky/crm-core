@@ -4,6 +4,10 @@ export interface DayBoardBooking {
   visit: string;
   /** «14:00», location time. */
   time: string;
+  /** «15:30», location time. */
+  endTime: string;
+  /** A group class: `visit` is the class, not a booking. */
+  group: boolean;
   /** «Анна К.», or the name of a group class. */
   title: string;
   /** The service, or «6 из 10 мест». */

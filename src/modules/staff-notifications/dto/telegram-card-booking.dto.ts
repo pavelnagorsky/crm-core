@@ -1,9 +1,15 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { StaffBookingCardAction } from '../interfaces/staff-booking-card-action.type.js';
+import type { OpenedBookingAction } from '../interfaces/staff-booking-card-action.type.js';
 import { TelegramCardPerformerDto } from './telegram-card-performer.dto.js';
 import { TelegramCardStaffDto } from './telegram-card-staff.dto.js';
 
-const ACTIONS: StaffBookingCardAction[] = ['confirm', 'move', 'cancel'];
+const ACTIONS: OpenedBookingAction[] = [
+  'confirm',
+  'move',
+  'cancel',
+  'noShow',
+  'restore',
+];
 
 export class TelegramCardBookingDto {
   @ApiProperty({ type: String, format: 'uuid' })
@@ -43,10 +49,17 @@ export class TelegramCardBookingDto {
   moveTo: TelegramCardStaffDto[];
 
   @ApiProperty({
+    type: Boolean,
+    description:
+      'The visit is over and counted: a no-show cancels the accrual of the master',
+  })
+  completed: boolean;
+
+  @ApiProperty({
     enum: ACTIONS,
     enumName: 'TelegramCardBookingAction',
     isArray: true,
     description: 'What the person may do now',
   })
-  actions: StaffBookingCardAction[];
+  actions: OpenedBookingAction[];
 }

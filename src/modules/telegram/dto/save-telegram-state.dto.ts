@@ -14,7 +14,7 @@ import { TelegramScreenStateDto } from './telegram-screen-state.dto.js';
 export class SaveTelegramStateDto {
   @ApiPropertyOptional({
     format: 'uuid',
-    description: 'The chosen location of the current business',
+    description: 'The chosen location',
   })
   @IsOptional()
   @IsUUID()

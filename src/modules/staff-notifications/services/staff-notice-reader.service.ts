@@ -48,8 +48,15 @@ export class StaffNoticeReader {
       cancelledBy: row.cancelledBy,
       cancellationReason: row.cancellationReason,
       groupSessionId: row.groupSessionId,
+      clientPhone: row.clientPhone,
+      internalNotes: row.internalNotes,
+      total: row.total,
       steps: row.steps,
     };
+  }
+
+  clientIdOf(bookingId: string): Promise<string | null> {
+    return this.bookings.clientIdOf(bookingId);
   }
 
   /** What the client wrote in a review; null when nothing or the review is gone. */

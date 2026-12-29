@@ -227,6 +227,10 @@ describe('TelegramSessionService', () => {
         awaitedText,
         askedText,
       });
+      // The screen of a business the person has lost.
+      await expect(
+        service.build({ ...link, currentBrandId: 'lost' }, NOW),
+      ).resolves.toMatchObject({ awaitedText: null, askedText: null });
       link.currentLocationId = 'lost';
       await expect(service.build(link, NOW)).resolves.toMatchObject({
         currentLocationId: null,

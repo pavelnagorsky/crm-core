@@ -5,12 +5,15 @@ import { BookingCommands } from '../../../bookings/booking-commands.js';
 import { ManualCreateBookingDto } from '../../../bookings/dto/manual-create-booking.dto.js';
 import { BookingWithItems } from '../../../bookings/interfaces/booking-with-items.interface.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
+import { ClientPhoneAccessService } from '../../../clients/finder/services/client-phone-access.service.js';
 import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { WHOLE_PHONES_OVER } from '../../constants/narrow-search-texts.js';
+import { RATE_LIMITED } from '../../constants/tool-error-messages.js';
 import { AiAction } from '../../enums/ai-action.enum.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
@@ -19,7 +22,11 @@ import { ToolPreviewResult } from '../../interfaces/tool-preview.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { actionPermissions } from '../../utils/tool-access.js';
-import { locationRequired, toolRefusal } from '../../utils/tool-result.js';
+import {
+  locationRequired,
+  toolError,
+  toolRefusal,
+} from '../../utils/tool-result.js';
 import { BookingActionSupport, localStart } from './booking-action-support.js';
 import { createBookingPreview } from './create-booking-preview.js';
 import { createBookingKey } from './create-booking-key.js';
@@ -54,6 +61,7 @@ export class CreateBookingTool implements AssistantTool<Input> {
     private readonly support: BookingActionSupport,
     private readonly refusals: CreateBookingRefusals,
     private readonly groupSessions: GroupSessionsFacade,
+    private readonly phones: ClientPhoneAccessService,
   ) {}
 
   async preview(input: Input, ctx: ToolRunContext): Promise<ToolPreviewResult> {
@@ -62,6 +70,8 @@ export class CreateBookingTool implements AssistantTool<Input> {
     try {
       const checked = await this.check(input, location, ctx.now);
       if ('refusal' in checked) return checked;
+      if (!(await this.mayTryPhone(input, location, ctx)))
+        return { refusal: toolError(WHOLE_PHONES_OVER, RATE_LIMITED) };
       const draft = await this.commands.draftManual(
         ...(await this.creation(input, location, ctx)),
       );
@@ -90,6 +100,17 @@ export class CreateBookingTool implements AssistantTool<Input> {
       if (refusal) return { refusal };
       throw error;
     }
+  }
+
+  /** The card names the client of the typed number: in the bot it is the same guess as the client search. */
+  private async mayTryPhone(
+    { phone }: Input,
+    { brandId }: Location,
+    { user, connectionId }: ToolRunContext,
+  ): Promise<boolean> {
+    if (!phone || connectionId !== null) return true;
+    const reach = await this.phones.reach(user, brandId);
+    return this.phones.mayTry(user.sub, phone, reach);
   }
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {

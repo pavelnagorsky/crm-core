@@ -20,6 +20,7 @@ export function linkRow(overrides: Partial<TelegramLink> = {}): TelegramLink {
     awaitedText: null,
     askedText: null,
     menuVersion: 0,
+    accessHash: null,
     ...overrides,
   };
 }

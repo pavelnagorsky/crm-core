@@ -10,9 +10,6 @@ const DAY = '2026-12-04';
 function setup() {
   const tx = {};
   const cards = {
-    liveLinks: vi.fn(
-      async () => new Map([['olga', { linkId: 'link', userId: 'olga' }]]),
-    ),
     create: vi.fn(async (drafts: TelegramCardDraft[]) => drafts.length),
   };
   const bookings = {
@@ -28,8 +25,8 @@ function setup() {
   const access = {
     createStaffId: vi.fn(async (): Promise<string | undefined> => 's-olga'),
   };
-  const billing = {
-    isBrandBlocked: vi.fn(async () => false),
+  const chat = {
+    linkId: vi.fn(async () => 'link'),
   };
   const reader = {
     bookingList: vi.fn(async (ids: string[]) =>
@@ -41,11 +38,11 @@ function setup() {
     { transaction: (work: (value: object) => unknown) => work(tx) } as never,
     bookings as never,
     access as never,
-    billing as never,
+    chat as never,
     { findById: async () => ({ brandId: 'brand' }) } as never,
     reader as never,
   );
-  return { service, cards, bookings, access, billing, reader, tx };
+  return { service, cards, bookings, access, reader, tx };
 }
 
 describe('TelegramRequestCardsService', () => {
@@ -88,32 +85,16 @@ describe('TelegramRequestCardsService', () => {
     expect(cards.create).not.toHaveBeenCalled();
   });
 
-  it('409 for a closed business', async () => {
-    const { service, billing } = setup();
-    billing.isBrandBlocked.mockResolvedValue(true);
-    await expect(service.send('loc', DAY, token, NOW)).rejects.toMatchObject({
-      status: 409,
-      errorCode: 'TELEGRAM_BRAND_CLOSED',
-      payload: expect.objectContaining({ brandId: expect.any(String) }),
-    });
-  });
-
-  it('nothing is closed for an administrator of Klendo', async () => {
-    const { service, billing } = setup();
-    billing.isBrandBlocked.mockResolvedValue(true);
-    const admin: TokenPayloadDto = {
-      ...token,
-      permissions: { '*': ['*'] },
-    };
-    await expect(service.send('loc', DAY, admin, NOW)).resolves.toBeDefined();
-  });
-
-  it('404 without a connected Telegram', async () => {
-    const { service, cards } = setup();
-    cards.liveLinks.mockResolvedValue(new Map());
-    await expect(service.send('loc', DAY, token, NOW)).rejects.toMatchObject({
-      status: 404,
-      errorCode: 'TELEGRAM_NOT_CONNECTED',
-    });
+  it('of all days ahead: as many cards as were counted', async () => {
+    const { service, bookings } = setup();
+    await expect(service.waiting('loc', null, token, NOW)).resolves.toEqual([
+      'b1',
+      'b2',
+    ]);
+    expect(bookings.search).toHaveBeenCalledWith(
+      'loc',
+      expect.objectContaining({ startFrom: NOW.toISOString() }),
+      's-olga',
+    );
   });
 });

@@ -71,6 +71,7 @@ import { AssistantChatModule } from './modules/assistant-chat/assistant-chat.mod
 import { McpModule } from './modules/mcp/mcp.module.js';
 import { ClientBotModule } from './modules/client-bot/client-bot.module.js';
 import { ClientBotBookingModule } from './modules/client-bot-booking/client-bot-booking.module.js';
+import { TeamBotModule } from './modules/team-bot/team-bot.module.js';
 import { ClientBotConversationsModule } from './modules/client-bot-conversations/client-bot-conversations.module.js';
 import { ClientBotDialogsModule } from './modules/client-bot-dialogs/client-bot-dialogs.module.js';
 import { TelegramModule } from './modules/telegram/telegram.module.js';
@@ -163,6 +164,7 @@ import { PlatformOverviewModule } from './modules/platform-overview/platform-ove
     ClientBotModule,
     ClientBotBookingModule,
     ClientBotConversationsModule,
+    TeamBotModule,
     ClientBotDialogsModule,
     AiNoticesModule,
     AiSpendingReportModule,

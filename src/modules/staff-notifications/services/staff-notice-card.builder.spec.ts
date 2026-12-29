@@ -213,6 +213,7 @@ describe('StaffNoticeCardBuilder', () => {
         supportUrl: null,
         freed: null,
         links: [],
+        opens: 'b1',
       },
     });
   });

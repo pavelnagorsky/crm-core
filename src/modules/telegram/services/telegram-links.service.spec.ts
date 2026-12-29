@@ -150,6 +150,31 @@ describe('TelegramLinksService', () => {
     });
   });
 
+  it('the business left behind is a recent one though it was never chosen by a press', async () => {
+    const { service, telegramLink } = setup([
+      linkRow({ currentBrandId: 'brand-0' }),
+    ]);
+    await service.chooseBrand(user('brand-1'), 'brand-1');
+    expect(telegramLink.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          recentBrandIds: ['brand-1', 'brand-0'],
+        }),
+      }),
+    );
+  });
+
+  it('another location waits for no name', async () => {
+    const { service, telegramLink } = setup([
+      linkRow({ currentBrandId: 'brand-1', awaitedText: 'CLIENT' }),
+    ]);
+    await service.saveState(user('brand-1'), { locationId: 'location-1' });
+    expect(telegramLink.updateMany).toHaveBeenCalledWith({
+      where: { id: 'link-1' },
+      data: { currentLocationId: 'location-1', awaitedText: null },
+    });
+  });
+
   it('remembers an opened screen without touching the rest', async () => {
     const { service, telegramLink } = setup([linkRow()]);
     const now = new Date('2026-12-29T09:00:00Z');
@@ -165,19 +190,38 @@ describe('TelegramLinksService', () => {
   });
 
   it.each([
-    ['of the current business', 'brand-1', 'location-1', true],
-    ['of another business', 'brand-2', 'location-1', false],
-    ['the person has not', 'brand-1', 'location-2', false],
-  ])(
-    'chooses a location %s',
-    async (_, currentBrandId, locationId, allowed) => {
-      const { service, telegramLink } = setup([linkRow({ currentBrandId })]);
-      const saving = service.saveState(user('brand-1'), { locationId });
-      if (allowed) await saving;
-      else await expect(saving).rejects.toBeInstanceOf(ForbiddenException);
-      expect(telegramLink.updateMany).toHaveBeenCalledTimes(allowed ? 1 : 0);
-    },
-  );
+    ['the person does not work in', 'location-1', 'location-other'],
+    ['that is deleted', 'location-deleted', 'location-deleted'],
+  ])('refuses a location %s', async (_, own, locationId) => {
+    const { service, telegramLink } = setup([linkRow()]);
+    const person = user('brand-1');
+    person.locationMemberships[0].locationId = own;
+    await expect(
+      service.saveState(person, { locationId }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(telegramLink.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a location of another business chooses that business, with nothing left of the previous one', async () => {
+    const { service, telegramLink } = setup([
+      linkRow({
+        currentBrandId: 'brand-2',
+        currentLocationId: 'location-9',
+        askedText: 'Анна',
+      }),
+    ]);
+    await service.saveState(user('brand-1'), { locationId: 'location-1' });
+    expect(telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'link-1' },
+      data: {
+        currentBrandId: 'brand-1',
+        recentBrandIds: ['brand-1', 'brand-2'],
+        currentLocationId: 'location-1',
+        awaitedText: null,
+        askedText: null,
+      },
+    });
+  });
 
   it('lets an administrator of Klendo choose any business that is not deleted', async () => {
     const { service, telegramLink } = setup([linkRow()]);
