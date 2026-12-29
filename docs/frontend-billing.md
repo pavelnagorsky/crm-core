@@ -525,12 +525,13 @@ responseValue: {
 
 | Метод | Путь | Тело | Ответ |
 |---|---|---|---|
-| POST | `/public/payment-links/view` | `{ token }` | `{ state, businessName, terms, seller, isChecking, failureReason }` |
+| POST | `/public/payment-links/view` | `{ token }` | `{ state, businessName, terms, startsAt, endsAt, timezone, expiresAt, paymentNumber, seller, isChecking, failureReason }` |
 | POST | `/public/payment-links/pay` | `{ token, email? }` | `{ nextAction }`: `REDIRECT`, `FORM_POST` или `NONE` |
 | POST | `/public/payment-links/check` | `{ token }` | как `view`; для вернувшегося плательщика |
 | POST | `/public/payment-links/document` | `{ token }` | `{ url, expiresAt }`, только после оплаты |
 
 - `state`: `READY` - можно платить; `PAID` - оплачено, есть «Скачать подтверждение»; `HELD` - деньги получили, проверяем; `UNAVAILABLE` - ссылка не работает, причину не говорим.
+- `startsAt`, `endsAt` (не включая) - срок, который даст оплата, а после оплаты - который она дала; `null` у своей услуги и пока банк проводит платёж. `expiresAt` - до какого момента работает ссылка. `paymentNumber` - только после оплаты.
 - `isChecking: true` - банк проводит платёж: кнопки нет, спрашиваем `check` раз в несколько секунд.
 - `failureReason` - почему не прошла прошлая попытка.
 - `pay` может ответить `409`: `PAYMENT_LINK_NOT_ACTIVE` - запросить `view` ещё раз; `PAYMENT_JUST_PAID` - показать оплаченной; `PAYMENT_STATUS_UNKNOWN`, `PAYMENT_OPENING`, `PAYMENT_IN_PROGRESS` - «Попробуйте позже»; `ONLINE_PAYMENT_NOT_AVAILABLE` - онлайн-оплата выключена. `502 PAYMENT_PAGE_FAILED` - платёжка не открыла страницу, можно нажать ещё раз.

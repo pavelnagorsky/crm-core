@@ -1609,7 +1609,9 @@ describe('online payments', () => {
         terms: { purpose: 'PLAN', amount: prices.master },
         isChecking: false,
         failureReason: null,
+        paymentNumber: null,
       });
+      expect(+new Date(seen.endsAt)).toBeGreaterThan(+new Date(seen.startsAt));
       expect(JSON.stringify(seen)).not.toContain(brandId);
       expect(await byLink(link.id)).toEqual([]);
       await page('document', link).expect(404);
@@ -1622,7 +1624,13 @@ describe('online payments', () => {
         createdById: null,
       });
       provider.pay(opened.page, 'good');
-      expect(await view(link, 'check')).toMatchObject({ state: 'PAID' });
+      const paid = await view(link, 'check');
+      expect(paid).toMatchObject({
+        state: 'PAID',
+        startsAt: seen.startsAt,
+        endsAt: seen.endsAt,
+      });
+      expect(paid.paymentNumber).toMatch(/^KL-\d{6}$/);
       await expectPaid(opened);
       const { responseValue: file } = (await page('document', link).expect(200))
         .body;
@@ -1724,6 +1732,7 @@ describe('online payments', () => {
         state: 'UNAVAILABLE',
         businessName: null,
         terms: null,
+        expiresAt: null,
       });
       expect(await view({ url: `https://x/pay#${'0'.repeat(64)}` })).toEqual(
         nothing,

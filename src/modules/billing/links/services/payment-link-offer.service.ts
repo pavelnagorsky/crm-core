@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
+import { PaymentProjectionCalculator } from '../../compute/payment-projection.calculator.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { BillingUsage } from '../../interfaces/billing-usage.interface.js';
@@ -20,6 +21,7 @@ import { PurchaseOfferService } from '../../usage/services/purchase-offer.servic
 import { PaymentLinkTermsMapper } from '../compute/payment-link-terms.mapper.js';
 import { PaymentLinkChoice } from '../interfaces/payment-link-choice.interface.js';
 import { PaymentLinkOffer } from '../interfaces/payment-link-offer.type.js';
+import { PaymentLinkTerm } from '../interfaces/payment-link-term.interface.js';
 import { linkNotActive } from '../rules/link-not-active.js';
 
 type Tx = Prisma.TransactionClient;
@@ -125,6 +127,34 @@ export class PaymentLinkOfferService {
       if (!(error instanceof AppException)) throw error;
     }
     throw linkNotActive();
+  }
+
+  /** The days a payment made today buys; null: a service of ours has no term. */
+  async termOf(
+    offer: PaymentLinkOffer,
+    subscription: SubscriptionWithPlan,
+    now: Date,
+  ): Promise<PaymentLinkTerm | null> {
+    switch (offer.purpose) {
+      case SubscriptionPaymentPurpose.PLAN: {
+        const [plans, settings] = await Promise.all([
+          this.plans.findAll(),
+          this.settings.read(),
+        ]);
+        const { plan, billingPeriod } = offer;
+        return PaymentProjectionCalculator.project(
+          subscription,
+          { plan, billingPeriod, paidAt: now },
+          plans,
+          settings,
+          now,
+        ).period;
+      }
+      case SubscriptionPaymentPurpose.AI_CLIENT_BOOKING:
+        return offer.quote;
+      case SubscriptionPaymentPurpose.OTHER:
+        return null;
+    }
   }
 
   /** Whoever pays is not known to us: the payment belongs to the link. */

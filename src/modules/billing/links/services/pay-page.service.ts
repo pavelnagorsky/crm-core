@@ -14,6 +14,7 @@ import { PaymentDocumentService } from '../../documents/services/payment-documen
 import { PaymentLinkState } from '../../enums/payment-link-state.enum.js';
 import { PaymentLinkWithPayments } from '../../interfaces/payment-link-with-payments.interface.js';
 import { PaymentNextAction } from '../../interfaces/payment-next-action.type.js';
+import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { BillingLinkService } from '../../mail/services/billing-link.service.js';
 import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
 import { PaymentPageService } from '../../payments/online/services/payment-page.service.js';
@@ -25,6 +26,8 @@ import { paymentLinkState } from '../../rules/payment-link-state.rules.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
 import { PayPageState } from '../enums/pay-page-state.enum.js';
+import { PaymentLinkOffer } from '../interfaces/payment-link-offer.type.js';
+import { PaymentLinkTerm } from '../interfaces/payment-link-term.interface.js';
 import { PaymentLinkView } from '../interfaces/payment-link-view.interface.js';
 import { linkNotActive } from '../rules/link-not-active.js';
 import { PaymentLinkAddressService } from './payment-link-address.service.js';
@@ -37,6 +40,8 @@ const NOTHING: PaymentLinkView = {
   state: PayPageState.UNAVAILABLE,
   link: null,
   businessName: null,
+  period: null,
+  timezone: null,
   isChecking: false,
 };
 
@@ -65,20 +70,33 @@ export class PayPageService {
     if (!link) return NOTHING;
     const [brand] = await this.brands.findMany([link.brandId]);
     if (!brand || brand.deletedAt) return NOTHING;
-    const show = (view: PayPageState, isChecking = false) => ({
+    const subscription = await this.subscriptions.findByBrandOrThrow(
+      link.brandId,
+    );
+    const show = (
+      view: PayPageState,
+      more: Partial<PaymentLinkView> = {},
+    ): PaymentLinkView => ({
       link,
       businessName: brand.name,
       state: view,
-      isChecking,
+      period: null,
+      timezone: subscription.timezone,
+      isChecking: false,
+      ...more,
     });
     const state = paymentLinkState(link, now);
-    if (state === PaymentLinkState.PAID) return show(PayPageState.PAID);
+    if (state === PaymentLinkState.PAID)
+      return show(PayPageState.PAID, { period: paidTermOf(link) });
     if (state === PaymentLinkState.HELD) return show(PayPageState.HELD);
     // The bank may be taking the money for a link that has expired since.
-    if (await this.isMoving(link)) return show(PayPageState.READY, true);
-    return state === PaymentLinkState.ACTIVE && (await this.isOnSale(link, now))
-      ? show(PayPageState.READY)
-      : NOTHING;
+    if (await this.isMoving(link))
+      return show(PayPageState.READY, { isChecking: true });
+    if (state !== PaymentLinkState.ACTIVE) return NOTHING;
+    const offer = await this.offerToday(link, subscription, now);
+    if (!offer) return NOTHING;
+    const period = await this.offers.termOf(offer, subscription, now);
+    return show(PayPageState.READY, { period });
   }
 
   async pay(
@@ -129,9 +147,7 @@ export class PayPageService {
   /** The confirmation of what was paid by this link, and nothing else. Later the owner has it in the cabinet. */
   async document(token: string, now = new Date()): Promise<SignedFileUrl> {
     const link = await this.links.findByToken(this.addresses.hash(token));
-    const paid = link?.payments.find(
-      ({ status }) => status === SubscriptionPaymentStatus.PAID,
-    );
+    const paid = link && paidPaymentOf(link);
     if (!paid?.paidAt || +now - +paid.paidAt > DOCUMENT_LIFETIME_MS)
       throw new AppException(
         ErrorCode.PAYMENT_DOCUMENT_NOT_FOUND,
@@ -161,23 +177,31 @@ export class PayPageService {
     return !!page?.authorizedAt;
   }
 
-  /** The plan, the price and the business are as the link remembers them. */
-  private async isOnSale(
+  /** null: the plan, the price or the business are not as the link remembers them. */
+  private async offerToday(
     link: PaymentLinkWithPayments,
+    subscription: SubscriptionWithPlan,
     now: Date,
-  ): Promise<boolean> {
-    const [subscription, usage] = await Promise.all([
-      this.subscriptions.findByBrandOrThrow(link.brandId),
-      this.usage.usage(link.brandId),
-    ]);
+  ): Promise<PaymentLinkOffer | null> {
+    const usage = await this.usage.usage(link.brandId);
     try {
-      await this.offers.ofLink(link, subscription, usage, this.db, now);
-      return true;
+      return await this.offers.ofLink(link, subscription, usage, this.db, now);
     } catch (error) {
-      if (error instanceof AppException) return false;
+      if (error instanceof AppException) return null;
       throw error;
     }
   }
+}
+
+function paidPaymentOf({ payments }: PaymentLinkWithPayments) {
+  return payments.find(
+    ({ status }) => status === SubscriptionPaymentStatus.PAID,
+  );
+}
+
+function paidTermOf(link: PaymentLinkWithPayments): PaymentLinkTerm | null {
+  const { periodStart, periodEnd } = paidPaymentOf(link) ?? {};
+  return periodStart && periodEnd ? { periodStart, periodEnd } : null;
 }
 
 function assertActive(link: PaymentLinkWithPayments, now: Date): void {
