@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DatabaseService } from '../../database/database.service.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../shared/time/time.utils.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
@@ -43,8 +43,6 @@ import { BonusTermsService } from './services/bonus-terms.service.js';
 import { CertificateLedgerService } from './services/certificate-ledger.service.js';
 import { LoyaltyJournalService } from './services/loyalty-journal.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * Journal writes every account type has (docs/loyalty-stage1-api.md, docs/loyalty-stage3-api.md):
  * money in and out by payments, a sale void, expiry, extension, client change, void with refund.
@@ -63,6 +61,7 @@ export class LoyaltyLedgerFacade {
     certificates: CertificateLedgerService,
     abonements: AbonementLedgerService,
     private readonly bonusTerms: BonusTermsService,
+    private readonly db: DatabaseService,
   ) {
     this.parts = {
       [LoyaltyAccountType.CERTIFICATE]: certificates,
@@ -82,22 +81,24 @@ export class LoyaltyLedgerFacade {
 
   /** Locks accounts with SELECT ... FOR UPDATE in id order; missing ids are absent. */
   lockAccounts(
-    tx: Tx,
     accountIds: readonly string[],
   ): Promise<Map<string, LoyaltyAccountWithLocations>> {
-    return this.journal.lockAccounts(tx, accountIds);
+    return this.journal.lockAccounts(accountIds);
   }
 
   // ─── Payments ──────────────────────────────────────────────────────────────
 
   /** The bonus account of a client that a bonus payment takes, not locked; null when there is none yet. */
-  async bonusAccountId(tx: Tx, brandId: string, clientId: string): Promise<string | null> {
-    return (await this.bonusTerms.account(brandId, clientId, tx))?.id ?? null;
+  async bonusAccountId(
+    brandId: string,
+    clientId: string,
+  ): Promise<string | null> {
+    return (await this.bonusTerms.account(brandId, clientId))?.id ?? null;
   }
 
   /** Paying with bonuses in the brand (docs/loyalty-stage2-api.md, section 6); null - never set up. */
-  bonusPaymentTerms(tx: Tx, brandId: string): Promise<BonusPaymentTerms | null> {
-    return this.bonusTerms.terms(brandId, tx);
+  bonusPaymentTerms(brandId: string): Promise<BonusPaymentTerms | null> {
+    return this.bonusTerms.terms(brandId);
   }
 
   /**
@@ -118,7 +119,12 @@ export class LoyaltyLedgerFacade {
           status: HttpStatus.NOT_FOUND,
           responseValue: account ? { accountId: account.id } : {},
         };
-    if (problem) throw new AppException(problem.error, problem.status, problem.responseValue);
+    if (problem)
+      throw new AppException(
+        problem.error,
+        problem.status,
+        problem.responseValue,
+      );
   }
 
   /**
@@ -126,9 +132,12 @@ export class LoyaltyLedgerFacade {
    * then the line. An account without a client gets linked to the order client. Publishes the
    * type event (`policy.redeemed`) unless the payment only replaces one that took the same amount.
    */
-  async redeem(tx: Tx, type: LoyaltyAccountType, input: RedeemInput): Promise<RedeemResult> {
+  async redeem(
+    type: LoyaltyAccountType,
+    input: RedeemInput,
+  ): Promise<RedeemResult> {
     const policy = ACCOUNT_TYPE_POLICIES[type];
-    const account = await this.journal.lock(tx, policy, input.accountId);
+    const account = await this.journal.lock(policy, input.accountId);
     this.assertCanRedeem(type, account, {
       brandId: input.brandId,
       locationId: input.locationId,
@@ -148,9 +157,14 @@ export class LoyaltyLedgerFacade {
     const link = account.clientId === null && input.clientId !== null;
     if (link) {
       state = planClientLink(redeemed);
-      lines.push(...state.entries.map((entry) => ({ ...entry, clientId: input.clientId })));
+      lines.push(
+        ...state.entries.map((entry) => ({
+          ...entry,
+          clientId: input.clientId,
+        })),
+      );
     }
-    await this.journal.writeEntries(tx, account, lines, {
+    await this.journal.writeEntries(account, lines, {
       occurredAt: input.occurredAt,
       actor: input.actor,
       locationId: input.locationId,
@@ -159,7 +173,6 @@ export class LoyaltyLedgerFacade {
       paymentId: input.paymentId,
     });
     const updated = await this.journal.saveState(
-      tx,
       account.id,
       state,
       link
@@ -170,7 +183,7 @@ export class LoyaltyLedgerFacade {
         : {},
     );
     if (policy.redeemed && !input.replacedAmount?.equals(input.amount))
-      await this.publisher.publish(tx, policy.redeemed, {
+      await this.publisher.publish(policy.redeemed, {
         locationId: input.locationId,
         actor: input.actor,
         subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
@@ -189,23 +202,32 @@ export class LoyaltyLedgerFacade {
    * link the payment, or a payment it replaced, made (see `keepClientLink`).
    */
   async reverseRedeem(
-    tx: Tx,
     type: LoyaltyAccountType,
     input: ReverseRedeemInput,
   ): Promise<LoyaltyAccountWithLocations> {
-    const account = await this.journal.lock(tx, ACCOUNT_TYPE_POLICIES[type], input.accountId);
+    const account = await this.journal.lock(
+      ACCOUNT_TYPE_POLICIES[type],
+      input.accountId,
+    );
     const credited = planCredit(
       account,
       LoyaltyEntryKind.REDEEM_REVERSAL,
       input.amount,
-      isPastValidityAt(account, certificateEntryDate(account, input.occurredAt)),
+      isPastValidityAt(
+        account,
+        certificateEntryDate(account, input.occurredAt),
+      ),
     );
     const lines: EntryLine[] = [...credited.entries];
     const unlink =
       !input.keepClientLink &&
-      (await this.linkMadeOnlyBy(tx, account, [input.paymentId, ...input.replacedPaymentIds]));
-    if (unlink) lines.push({ ...clientLinkEntry(credited.balance), clientId: null });
-    await this.journal.writeEntries(tx, account, lines, {
+      (await this.linkMadeOnlyBy(account, [
+        input.paymentId,
+        ...input.replacedPaymentIds,
+      ]));
+    if (unlink)
+      lines.push({ ...clientLinkEntry(credited.balance), clientId: null });
+    await this.journal.writeEntries(account, lines, {
       occurredAt: input.occurredAt,
       actor: input.actor,
       locationId: input.locationId,
@@ -215,7 +237,6 @@ export class LoyaltyLedgerFacade {
       reason: input.reason,
     });
     return this.journal.saveState(
-      tx,
       account.id,
       credited,
       unlink ? { clientId: null, clientLinkedAt: null } : {},
@@ -227,18 +248,23 @@ export class LoyaltyLedgerFacade {
    * it falls after the last valid day.
    */
   async refund(
-    tx: Tx,
     type: LoyaltyAccountType,
     input: RefundToAccountInput,
   ): Promise<LoyaltyAccountWithLocations> {
-    const account = await this.journal.lock(tx, ACCOUNT_TYPE_POLICIES[type], input.accountId);
+    const account = await this.journal.lock(
+      ACCOUNT_TYPE_POLICIES[type],
+      input.accountId,
+    );
     const plan = planCredit(
       account,
       LoyaltyEntryKind.REFUND,
       input.amount,
-      isPastValidityAt(account, certificateEntryDate(account, input.occurredAt)),
+      isPastValidityAt(
+        account,
+        certificateEntryDate(account, input.occurredAt),
+      ),
     );
-    await this.journal.writeEntries(tx, account, plan.entries, {
+    await this.journal.writeEntries(account, plan.entries, {
       occurredAt: input.occurredAt,
       actor: input.actor,
       locationId: input.locationId,
@@ -247,7 +273,7 @@ export class LoyaltyLedgerFacade {
       paymentId: input.paymentId,
       reason: input.reason,
     });
-    return this.journal.saveState(tx, account.id, plan, {});
+    return this.journal.saveState(account.id, plan, {});
   }
 
   // ─── Every type ────────────────────────────────────────────────────────────
@@ -258,25 +284,27 @@ export class LoyaltyLedgerFacade {
    * `{ accountIds }` (certificates first) and nothing changes. Returns the voided accounts.
    */
   async voidForSale(
-    tx: Tx,
     input: VoidSaleAccountsInput,
   ): Promise<LoyaltyAccountWithLocations[]> {
     const ids = (
-      await tx.loyaltyAccount.findMany({
+      await this.db.loyaltyAccount.findMany({
         where: { orderId: input.orderId },
         select: { id: true },
       })
     ).map((row) => row.id);
     if (!ids.length) return [];
-    const accounts = await this.journal.lockAccounts(tx, ids);
-    const entries = await tx.loyaltyEntry.findMany({
+    const accounts = await this.journal.lockAccounts(ids);
+    const entries = await this.db.loyaltyEntry.findMany({
       where: { accountId: { in: ids } },
       select: { accountId: true, kind: true },
     });
     const touched = new Set<string>();
     for (const entry of entries) {
       const account = accounts.get(entry.accountId);
-      if (account && !ACCOUNT_TYPE_POLICIES[account.type].untouchedKinds.includes(entry.kind))
+      if (
+        account &&
+        !ACCOUNT_TYPE_POLICIES[account.type].untouchedKinds.includes(entry.kind)
+      )
         touched.add(account.id);
     }
     for (const account of accounts.values())
@@ -287,7 +315,9 @@ export class LoyaltyLedgerFacade {
       )
         touched.add(account.id);
     for (const policy of Object.values(ACCOUNT_TYPE_POLICIES)) {
-      const used = [...touched].filter((id) => accounts.get(id)?.type === policy.type);
+      const used = [...touched].filter(
+        (id) => accounts.get(id)?.type === policy.type,
+      );
       if (used.length && policy.alreadyUsed)
         throw new AppException(policy.alreadyUsed, HttpStatus.CONFLICT, {
           accountIds: used.sort(),
@@ -296,7 +326,6 @@ export class LoyaltyLedgerFacade {
     const voided: LoyaltyAccountWithLocations[] = [];
     for (const account of accounts.values()) {
       const result = await this.part(account.type).void(
-        tx,
         account,
         {
           occurredAt: input.occurredAt,
@@ -311,7 +340,7 @@ export class LoyaltyLedgerFacade {
       voided.push(result);
       const published = ACCOUNT_TYPE_POLICIES[account.type].voidedForSale;
       if (published)
-        await this.publisher.publish(tx, published, {
+        await this.publisher.publish(published, {
           locationId: account.soldLocationId,
           actor: input.actor,
           subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
@@ -328,14 +357,15 @@ export class LoyaltyLedgerFacade {
    * line of the journal. An already VOIDED account stays as is.
    */
   async voidAccount(
-    tx: Tx,
     type: LoyaltyAccountType,
     input: VoidLoyaltyAccountInput,
   ): Promise<LoyaltyAccountChange> {
-    const account = await this.journal.lock(tx, ACCOUNT_TYPE_POLICIES[type], input.accountId);
-    const latest = await this.journal.latestOccurredAt(tx, account.id);
+    const account = await this.journal.lock(
+      ACCOUNT_TYPE_POLICIES[type],
+      input.accountId,
+    );
+    const latest = await this.journal.latestOccurredAt(account.id);
     const voided = await this.part(type).void(
-      tx,
       account,
       {
         occurredAt: notBeforeLatestEntry(input.occurredAt, latest),
@@ -345,7 +375,9 @@ export class LoyaltyLedgerFacade {
       },
       input.refundAmount,
     );
-    return voided ? { account: voided, changed: true } : { account, changed: false };
+    return voided
+      ? { account: voided, changed: true }
+      : { account, changed: false };
   }
 
   /**
@@ -355,16 +387,17 @@ export class LoyaltyLedgerFacade {
    * `meta.occurredAt` or the latest line of the journal, whichever is later.
    */
   async expire(
-    tx: Tx,
     type: LoyaltyAccountType,
     accountId: string,
     meta: LoyaltyEntryMeta,
     reserved: ReadonlyMap<string, number> = new Map(),
   ): Promise<LoyaltyAccountChange> {
-    const account = await this.journal.lock(tx, ACCOUNT_TYPE_POLICIES[type], accountId);
-    const latest = await this.journal.latestOccurredAt(tx, accountId);
+    const account = await this.journal.lock(
+      ACCOUNT_TYPE_POLICIES[type],
+      accountId,
+    );
+    const latest = await this.journal.latestOccurredAt(accountId);
     return this.part(type).expire(
-      tx,
       account,
       { ...meta, occurredAt: certificateExpiryDate(meta.occurredAt, latest) },
       reserved,
@@ -378,17 +411,25 @@ export class LoyaltyLedgerFacade {
    * ABONEMENT_NOT_STARTED.
    */
   async extend(
-    tx: Tx,
     type: LoyaltyAccountType,
     input: ExtendAccountInput,
   ): Promise<LoyaltyAccountWithLocations> {
-    const account = await this.journal.lock(tx, ACCOUNT_TYPE_POLICIES[type], input.accountId);
+    const account = await this.journal.lock(
+      ACCOUNT_TYPE_POLICIES[type],
+      input.accountId,
+    );
     if (!account.validUntil)
-      throw new AppException(ErrorCode.ABONEMENT_NOT_STARTED, HttpStatus.CONFLICT);
+      throw new AppException(
+        ErrorCode.ABONEMENT_NOT_STARTED,
+        HttpStatus.CONFLICT,
+      );
     const validUntil = TimeUtils.dateOnly(input.validUntil);
     if (validUntil <= account.validUntil)
-      throw new AppException(ErrorCode.CERTIFICATE_EXTEND_NOT_LATER, HttpStatus.BAD_REQUEST);
-    return this.part(type).extend(tx, account, validUntil, {
+      throw new AppException(
+        ErrorCode.CERTIFICATE_EXTEND_NOT_LATER,
+        HttpStatus.BAD_REQUEST,
+      );
+    return this.part(type).extend(account, validUntil, {
       occurredAt: input.occurredAt,
       actor: input.actor,
       reason: input.reason,
@@ -401,12 +442,14 @@ export class LoyaltyLedgerFacade {
    * ACTIVE (409 ABONEMENT_CLOSED), never unlinked (400). The same client changes nothing.
    */
   async changeClient(
-    tx: Tx,
     type: LoyaltyAccountType,
     input: ChangeAccountClientInput,
   ): Promise<LoyaltyAccountChange> {
-    const account = await this.journal.lock(tx, ACCOUNT_TYPE_POLICIES[type], input.accountId);
-    return this.part(type).changeClient(tx, account, input.clientId, {
+    const account = await this.journal.lock(
+      ACCOUNT_TYPE_POLICIES[type],
+      input.accountId,
+    );
+    return this.part(type).changeClient(account, input.clientId, {
       occurredAt: input.occurredAt,
       actor: input.actor,
       reason: input.reason,
@@ -414,8 +457,8 @@ export class LoyaltyLedgerFacade {
   }
 
   /** The client was told the account ends on `validUntil`; the caller holds the account lock. */
-  markExpiringNotice(tx: Tx, accountId: string, validUntil: Date): Promise<void> {
-    return this.journal.markExpiringNotice(tx, accountId, validUntil);
+  markExpiringNotice(accountId: string, validUntil: Date): Promise<void> {
+    return this.journal.markExpiringNotice(accountId, validUntil);
   }
 
   /**
@@ -426,12 +469,11 @@ export class LoyaltyLedgerFacade {
    * REDEEM_REVERSAL). A manual link after it names no payment and keeps the link.
    */
   private async linkMadeOnlyBy(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     paymentIds: readonly string[],
   ): Promise<boolean> {
     if (!account.clientId) return false;
-    const lastLink = await tx.loyaltyEntry.findFirst({
+    const lastLink = await this.db.loyaltyEntry.findFirst({
       where: { accountId: account.id, kind: LoyaltyEntryKind.CLIENT_LINKED },
       orderBy: { createdAt: 'desc' },
       select: { paymentId: true, clientId: true },
@@ -443,7 +485,7 @@ export class LoyaltyLedgerFacade {
     )
       return false;
     const [redeems, reversals] = await Promise.all([
-      tx.loyaltyEntry.findMany({
+      this.db.loyaltyEntry.findMany({
         where: {
           accountId: account.id,
           kind: LoyaltyEntryKind.REDEEM,
@@ -452,8 +494,11 @@ export class LoyaltyLedgerFacade {
         },
         select: { paymentId: true },
       }),
-      tx.loyaltyEntry.findMany({
-        where: { accountId: account.id, kind: LoyaltyEntryKind.REDEEM_REVERSAL },
+      this.db.loyaltyEntry.findMany({
+        where: {
+          accountId: account.id,
+          kind: LoyaltyEntryKind.REDEEM_REVERSAL,
+        },
         select: { paymentId: true },
       }),
     ]);

@@ -1,4 +1,5 @@
 import { BookingStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import {
   CRON_BATCH_SIZE,
@@ -24,7 +25,7 @@ function setup() {
   const reviews = { findReviewedBookingIds: vi.fn() };
   const events = { reviewRequestDue: vi.fn() };
   const service = new BookingCronService(
-    database as never,
+    testDb(database),
     {} as never,
     locations as never,
     reviews as never,
@@ -84,10 +85,7 @@ describe('BookingCronService.sendReviewRequests', () => {
       },
       data: { reviewRequestSentAt: expect.any(Date) },
     });
-    expect(events.reviewRequestDue).toHaveBeenCalledExactlyOnceWith(
-      db,
-      completed,
-    );
+    expect(events.reviewRequestDue).toHaveBeenCalledExactlyOnceWith(completed);
   });
 
   it('a failed publish rolls the claim back, so the next run retries', async () => {
@@ -137,7 +135,7 @@ describe('BookingCronService.purgeClickIds', () => {
   it('erases click ids older than 90 days and keeps their type', async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 2 });
     const service = new BookingCronService(
-      { bookingTrafficTouch: { updateMany } } as never,
+      testDb({ bookingTrafficTouch: { updateMany } }),
       {} as never,
       {} as never,
       {} as never,
@@ -216,12 +214,12 @@ describe('BookingCronService batches (B15)', () => {
       completed('b3'),
     ]);
     events.reviewRequestDue.mockImplementation(
-      async (_tx: unknown, { id }: { id: string }) => {
+      async ({ id }: { id: string }) => {
         if (id === 'b2') throw new Error('db down');
       },
     );
     await service.sendReviewRequests();
-    expect(events.reviewRequestDue.mock.calls.map(([, { id }]) => id)).toEqual([
+    expect(events.reviewRequestDue.mock.calls.map(([{ id }]) => id)).toEqual([
       'b1',
       'b2',
       'b3',

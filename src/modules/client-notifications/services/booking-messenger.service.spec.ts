@@ -4,6 +4,7 @@ import {
   Prisma,
   SmsMessageKind,
 } from '@prisma/client';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientNoticeChannel } from '../enums/client-notice-channel.enum.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
 import { KnownBooking } from '../interfaces/known-booking.interface.js';
@@ -60,12 +61,13 @@ function setup({
 describe('BookingMessengerService', () => {
   it('a client of the bot hears there, and there only', async () => {
     const { service, bot, sms, messages } = setup();
-    const told = await service.queueEvent(
-      tx,
-      noticeBooking(),
-      SmsMessageKind.STAFF_RESCHEDULED,
-      { eventId: 'e1', known: known() },
-      DAY,
+    const told = await inTransaction(tx, () =>
+      service.queueEvent(
+        noticeBooking(),
+        SmsMessageKind.STAFF_RESCHEDULED,
+        { eventId: 'e1', known: known() },
+        DAY,
+      ),
     );
     expect(told).toEqual({
       channel: ClientNoticeChannel.TELEGRAM,
@@ -73,7 +75,7 @@ describe('BookingMessengerService', () => {
     });
     expect(sms.queueEvent).not.toHaveBeenCalled();
     // An older SMS waiting for the morning would tell the old time.
-    expect(messages.deleteWaitingEvents).toHaveBeenCalledWith('b1', tx);
+    expect(messages.deleteWaitingEvents).toHaveBeenCalledWith('b1');
     expect(bot.queue).toHaveBeenCalledWith(
       {
         chatId: 'chat1',
@@ -87,19 +89,19 @@ describe('BookingMessengerService', () => {
         silent: false,
         expiresAt: new Date('2026-12-05T12:00:00Z'),
       },
-      tx,
       DAY,
     );
   });
 
   it('at night the message makes no sound', async () => {
     const { service, bot } = setup();
-    await service.queueEvent(
-      tx,
-      noticeBooking(),
-      SmsMessageKind.STAFF_CREATED,
-      { eventId: 'e1' },
-      NIGHT,
+    await inTransaction(tx, () =>
+      service.queueEvent(
+        noticeBooking(),
+        SmsMessageKind.STAFF_CREATED,
+        { eventId: 'e1' },
+        NIGHT,
+      ),
     );
     expect(bot.queue.mock.calls[0][0]).toMatchObject({ silent: true });
   });
@@ -114,16 +116,16 @@ describe('BookingMessengerService', () => {
     const { service, bot, sms } = setup(options);
     const booking = noticeBooking();
     expect(
-      await service.queueEvent(
-        tx,
-        booking,
-        SmsMessageKind.STAFF_CREATED,
-        { eventId: 'e1' },
-        DAY,
+      await inTransaction(tx, () =>
+        service.queueEvent(
+          booking,
+          SmsMessageKind.STAFF_CREATED,
+          { eventId: 'e1' },
+          DAY,
+        ),
       ),
     ).toEqual({ channel: ClientNoticeChannel.SMS, messageId: null });
     expect(sms.queueEvent).toHaveBeenCalledWith(
-      tx,
       booking,
       SmsMessageKind.STAFF_CREATED,
     );
@@ -133,12 +135,13 @@ describe('BookingMessengerService', () => {
   it('tells that no channel took it', async () => {
     const { service } = setup({ chat: false, sms: false });
     expect(
-      await service.queueEvent(
-        tx,
-        noticeBooking(),
-        SmsMessageKind.STAFF_CREATED,
-        { eventId: 'e1' },
-        DAY,
+      await inTransaction(tx, () =>
+        service.queueEvent(
+          noticeBooking(),
+          SmsMessageKind.STAFF_CREATED,
+          { eventId: 'e1' },
+          DAY,
+        ),
       ),
     ).toEqual({ channel: null, messageId: null });
   });
@@ -179,9 +182,9 @@ describe('BookingMessengerService', () => {
   it('a restored visit: the bot only, whatever the switches say', async () => {
     const restored = (options: Parameters<typeof setup>[0], over = {}) => {
       const ctx = setup(options);
-      return ctx.service
-        .queueRestored(tx, noticeBooking(over), { eventId: 'e1' }, DAY)
-        .then((told) => ({ ...ctx, told }));
+      return inTransaction(tx, () =>
+        ctx.service.queueRestored(noticeBooking(over), { eventId: 'e1' }, DAY),
+      ).then((told) => ({ ...ctx, told }));
     };
     const { told, bot } = await restored({
       row: { telegramStaffCreated: false },
@@ -210,12 +213,8 @@ describe('BookingMessengerService', () => {
     for (const { service } of cases) {
       const booking = noticeBooking();
       const kind = SmsMessageKind.STAFF_CREATED;
-      const told = await service.queueEvent(
-        tx,
-        booking,
-        kind,
-        { eventId: 'e1' },
-        DAY,
+      const told = await inTransaction(tx, () =>
+        service.queueEvent(booking, kind, { eventId: 'e1' }, DAY),
       );
       expect(await service.channel(booking, kind, null, DAY)).toBe(
         told.channel,

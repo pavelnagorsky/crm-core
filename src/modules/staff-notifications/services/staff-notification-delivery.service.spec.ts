@@ -1,3 +1,5 @@
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
 import {
   BookingStatus,
@@ -76,7 +78,7 @@ function setup(found: StaffNotification) {
   const tx = {};
   const rows = {
     find: vi.fn().mockResolvedValue(found),
-    transaction: vi.fn(async (work: (value: typeof tx) => unknown) => work(tx)),
+    transaction: vi.fn(async (work: () => unknown) => inTransaction(tx, work)),
     markDelivered: vi.fn().mockResolvedValue(true),
     consume: vi.fn().mockResolvedValue(true),
     discard: vi.fn(),
@@ -148,7 +150,7 @@ function setup(found: StaffNotification) {
 
 describe('StaffNotificationDeliveryService', () => {
   it('a folded move is delivered as a change with the first start and the booking email', async () => {
-    const { service, rows, notifications, tx } = setup(
+    const { service, rows, notifications } = setup(
       row({
         coalesce: true,
         baseline: {
@@ -171,7 +173,6 @@ describe('StaffNotificationDeliveryService', () => {
       }),
       true,
       NOW,
-      tx,
     );
     const [email] = notifications.enqueue.mock.calls[0] as [
       StaffBookingNotification,
@@ -269,12 +270,17 @@ describe('StaffNotificationDeliveryService', () => {
       cards.liveLinks.mockResolvedValue(
         new Map([['olga', { linkId: 'link', userId: 'olga' }]]),
       );
+      let createdIn: unknown;
+      cards.create.mockImplementation(async () => {
+        createdIn = activeTransaction()?.client;
+        return 1;
+      });
       await service.process('n1', NOW);
-      expect(rows.consume).toHaveBeenCalledWith(expect.anything(), tx);
+      expect(rows.consume).toHaveBeenCalledWith(expect.anything());
       expect(rows.markDelivered).not.toHaveBeenCalled();
       expect(notifications.enqueue).not.toHaveBeenCalled();
-      const [[draft], inTx] = cards.create.mock.calls[0];
-      expect(inTx).toBe(tx);
+      const [[draft]] = cards.create.mock.calls[0];
+      expect(createdIn).toBe(tx);
       expect(draft).toMatchObject({
         linkId: 'link',
         dedupeKey: 'link:n1',
@@ -334,7 +340,7 @@ describe('StaffNotificationDeliveryService', () => {
   });
 
   it('a brand row is delivered by access in the brand and the brand settings, bell only', async () => {
-    const { service, rows, access, settings, notifications, tx } = setup(
+    const { service, rows, access, settings, notifications } = setup(
       row({
         locationId: null,
         bookingId: null,
@@ -364,7 +370,6 @@ describe('StaffNotificationDeliveryService', () => {
       expect.objectContaining({ notice: 'TRIAL_ENDING' }),
       false,
       NOW,
-      tx,
     );
     expect(notifications.enqueue).not.toHaveBeenCalled();
   });
@@ -454,21 +459,18 @@ describe('StaffNotificationDeliveryService', () => {
     const linked = new Map([['olga', { linkId: 'link', userId: 'olga' }]]);
 
     it('the bell, one email and the card of the question itself', async () => {
-      const { service, cards, notifications, rows, tx } = setup(waiting());
+      const { service, cards, notifications, rows } = setup(waiting());
       cards.liveLinks.mockResolvedValue(linked);
       await service.process('n1', NOW);
       expect(rows.markDelivered).toHaveBeenCalled();
-      expect(cards.create).toHaveBeenCalledWith(
-        [
-          expect.objectContaining({
-            kind: 'client-question',
-            sourceId: 'conversation',
-            dedupeKey: 'link:n1',
-            payload: {},
-          }),
-        ],
-        tx,
-      );
+      expect(cards.create).toHaveBeenCalledWith([
+        expect.objectContaining({
+          kind: 'client-question',
+          sourceId: 'conversation',
+          dedupeKey: 'link:n1',
+          payload: {},
+        }),
+      ]);
       const [email] = notifications.enqueue.mock.calls[0];
       expect(email.toEmail().data).toMatchObject({
         clientName: 'Анна',

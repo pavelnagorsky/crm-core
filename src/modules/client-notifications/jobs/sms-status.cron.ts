@@ -72,11 +72,11 @@ export class SmsStatusCron {
         )
           continue;
         // Not delivered: `SmsMessageFailed` commits with the final status.
-        const marked = await this.messages.transaction(async (tx) => {
-          if (!(await this.messages.markFinal(message.id, status, now, tx)))
+        const marked = await this.messages.transaction(async () => {
+          if (!(await this.messages.markFinal(message.id, status, now)))
             return false;
           if (status === SmsMessageStatus.NOT_DELIVERED)
-            await this.failures.publish(tx, message);
+            await this.failures.publish(message);
           return true;
         });
         if (marked) finished++;

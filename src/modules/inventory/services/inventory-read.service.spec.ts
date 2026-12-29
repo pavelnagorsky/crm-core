@@ -3,6 +3,7 @@ import {
   InventoryDocumentType,
   InventoryMovementType,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { InventoryReadService } from './inventory-read.service.js';
 
 function setup() {
@@ -24,7 +25,7 @@ function setup() {
   const locations = { findNames: vi.fn().mockResolvedValue(new Map()) };
   const captions = { findCaptions: vi.fn().mockResolvedValue(new Map()) };
   const service = new InventoryReadService(
-    db as never,
+    testDb(db),
     products as never,
     {} as never,
     locations as never,

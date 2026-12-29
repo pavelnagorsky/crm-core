@@ -25,26 +25,18 @@ export class ClientBotWords {
       { chatId, kind: { in: [TEXT, PHOTO] } },
       ANSWERED_BY_PERSON,
       askedAt,
-      this.db,
       take,
     );
   }
 
   /** The texts the bot may answer: neither a person nor the AI has. The oldest first. */
-  forBot(
-    chatId: string,
-    askedAt: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<ClientBotMessage[]> {
-    return this.unanswered({ chatId, kind: TEXT }, ANSWERED, askedAt, tx);
+  forBot(chatId: string, askedAt: Date): Promise<ClientBotMessage[]> {
+    return this.unanswered({ chatId, kind: TEXT }, ANSWERED, askedAt);
   }
 
   /** Null: a photo without words, or nothing at all. */
-  async lastText(
-    chatId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<string | null> {
-    const last = await tx.clientBotMessage.findFirst({
+  async lastText(chatId: string): Promise<string | null> {
+    const last = await this.db.clientBotMessage.findFirst({
       where: {
         chatId,
         author: ClientBotAuthor.CLIENT,
@@ -60,16 +52,15 @@ export class ClientBotWords {
     words: { chatId: string; kind: Prisma.ClientBotMessageWhereInput['kind'] },
     answered: Prisma.ClientBotMessageWhereInput,
     askedAt: Date,
-    db: Prisma.TransactionClient,
     take?: number,
   ): Promise<ClientBotMessage[]> {
-    const answer = await db.clientBotMessage.findFirst({
+    const answer = await this.db.clientBotMessage.findFirst({
       where: { chatId: words.chatId, ...answered },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
     const since = subHours(askedAt, BEFORE_HOURS);
-    const rows = await db.clientBotMessage.findMany({
+    const rows = await this.db.clientBotMessage.findMany({
       where: {
         ...words,
         author: ClientBotAuthor.CLIENT,

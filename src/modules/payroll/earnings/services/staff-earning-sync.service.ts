@@ -6,6 +6,7 @@ import {
   StaffEarningSource,
   StaffEarningType,
 } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
@@ -46,24 +47,22 @@ export class StaffEarningSyncService {
     private readonly calculator: CommissionTargetCalculator,
     private readonly placement: EarningPlacementPolicy,
     private readonly writer: StaffEarningWriterService,
+    private readonly db: DatabaseService,
   ) {}
 
   /** Writes the differences; returns them. */
   async syncSource(
-    tx: Prisma.TransactionClient,
     source: CommissionSyncSource,
     trigger: CommissionSyncTrigger,
   ): Promise<CommissionSyncDifference[]> {
-    return this.run(tx, source, trigger, false);
+    return this.run(source, trigger, false);
   }
 
   /** The differences `syncSource` would write, without writing (the convergence check). */
   async differences(
-    tx: Prisma.TransactionClient,
     source: CommissionSyncSource,
   ): Promise<CommissionSyncDifference[]> {
     return this.run(
-      tx,
       source,
       {
         eventId: 'dry-run',
@@ -76,12 +75,11 @@ export class StaffEarningSyncService {
   }
 
   private async run(
-    tx: Prisma.TransactionClient,
     source: CommissionSyncSource,
     trigger: CommissionSyncTrigger,
     dryRun: boolean,
   ): Promise<CommissionSyncDifference[]> {
-    const existing = await this.existingRows(tx, source);
+    const existing = await this.existingRows(source);
     const rowsByLine = new Map<string, StaffEarning[]>();
     for (const row of existing) {
       const key = row.lineKey!;
@@ -93,7 +91,7 @@ export class StaffEarningSyncService {
     for (const [lineKey, rows] of rowsByLine)
       if (!known.has(lineKey)) lines.push(this.orphanLine(lineKey, rows));
 
-    const plans = await this.plansOf(tx, lines, rowsByLine);
+    const plans = await this.plansOf(lines, rowsByLine);
     const rates = this.ratesOf(lines, rowsByLine);
     const differences: CommissionSyncDifference[] = [];
     for (const line of lines) {
@@ -119,26 +117,15 @@ export class StaffEarningSyncService {
           delta,
         });
         if (dryRun) continue;
-        await this.write(
-          tx,
-          source,
-          trigger,
-          line,
-          rows.length > 0,
-          cell,
-          delta,
-        );
+        await this.write(source, trigger, line, rows.length > 0, cell, delta);
       }
     }
     return differences;
   }
 
   /** The rows of the source's lines, and any other rows its scope wrote before. */
-  private existingRows(
-    tx: Prisma.TransactionClient,
-    source: CommissionSyncSource,
-  ): Promise<StaffEarning[]> {
-    return tx.staffEarning.findMany({
+  private existingRows(source: CommissionSyncSource): Promise<StaffEarning[]> {
+    return this.db.staffEarning.findMany({
       where: {
         locationId: source.locationId,
         lineKey: { not: null },
@@ -157,7 +144,6 @@ export class StaffEarningSyncService {
    * the plan of the line's day.
    */
   private async plansOf(
-    tx: Prisma.TransactionClient,
     lines: CommissionSourceLine[],
     rowsByLine: Map<string, StaffEarning[]>,
   ): Promise<Map<string, CompensationPlanWithRates | null>> {
@@ -173,10 +159,7 @@ export class StaffEarningSyncService {
           first.compensationPlanId!,
         );
     }
-    const fixed = await this.compensation.findByIds(
-      [...fixedPlanIds.values()],
-      tx,
-    );
+    const fixed = await this.compensation.findByIds([...fixedPlanIds.values()]);
     const plans = new Map<string, CompensationPlanWithRates | null>();
     for (const line of lines) {
       if (!line.active || !line.staffId) continue;
@@ -188,7 +171,6 @@ export class StaffEarningSyncService {
           (await this.compensation.resolveForDate(
             line.staffId,
             line.originalOn,
-            tx,
           )),
       );
     }
@@ -262,7 +244,6 @@ export class StaffEarningSyncService {
   }
 
   private async write(
-    tx: Prisma.TransactionClient,
     source: CommissionSyncSource,
     trigger: CommissionSyncTrigger,
     line: CommissionSourceLine,
@@ -272,57 +253,52 @@ export class StaffEarningSyncService {
   ): Promise<void> {
     const originalOn = TimeUtils.dateOnly(cell.originalOn);
     const { earnedOn, correctsEarnedOn } = await this.placement.place(
-      tx,
       source.locationId,
       source.timezone,
       originalOn,
       trigger.occurredAt,
     );
-    await this.writer.insert(
-      {
-        locationId: source.locationId,
-        staffId: cell.staffId,
-        type: line.type,
-        source: SOURCE_OF[line.type]!,
-        earnedOn,
-        correctsEarnedOn,
-        amount: delta,
-        currency: source.currency,
-        baseAmount: cell.targetOf?.base ?? cell.sample?.baseAmount ?? null,
-        bonusPaidAmount: cell.targetOf
-          ? cell.targetOf.bonusPaidAmount
-          : (cell.sample?.bonusPaidAmount ?? null),
-        ratePercent:
-          cell.targetOf?.ratePercent ?? cell.sample?.ratePercent ?? null,
-        rateAmount:
-          cell.targetOf?.rateAmount ?? cell.sample?.rateAmount ?? null,
-        quantity: cell.targetOf?.quantity ?? cell.sample?.quantity ?? null,
-        description: line.description,
-        actorId: trigger.actor.id ?? null,
-        actorName: trigger.actor.name,
-        idempotencyKey: this.writer.idempotencyKey({
-          kind: 'sync',
-          lineKey: line.lineKey,
-          staffId: cell.staffId,
-          originalOn: cell.originalOn,
-          eventId: trigger.eventId,
-        }),
-        compensationPlanId:
-          cell.targetOf?.planId ?? cell.sample?.compensationPlanId ?? null,
-        bookingId: line.refs.bookingId ?? null,
-        bookingItemId: line.refs.bookingItemId ?? null,
-        orderId: line.refs.orderId ?? null,
-        orderItemId: line.refs.orderItemId ?? null,
-        groupSessionId: line.refs.groupSessionId ?? null,
+    await this.writer.insert({
+      locationId: source.locationId,
+      staffId: cell.staffId,
+      type: line.type,
+      source: SOURCE_OF[line.type]!,
+      earnedOn,
+      correctsEarnedOn,
+      amount: delta,
+      currency: source.currency,
+      baseAmount: cell.targetOf?.base ?? cell.sample?.baseAmount ?? null,
+      bonusPaidAmount: cell.targetOf
+        ? cell.targetOf.bonusPaidAmount
+        : (cell.sample?.bonusPaidAmount ?? null),
+      ratePercent:
+        cell.targetOf?.ratePercent ?? cell.sample?.ratePercent ?? null,
+      rateAmount: cell.targetOf?.rateAmount ?? cell.sample?.rateAmount ?? null,
+      quantity: cell.targetOf?.quantity ?? cell.sample?.quantity ?? null,
+      description: line.description,
+      actorId: trigger.actor.id ?? null,
+      actorName: trigger.actor.name,
+      idempotencyKey: this.writer.idempotencyKey({
+        kind: 'sync',
         lineKey: line.lineKey,
-        changeReason: correction
-          ? (trigger.changeReason ?? line.correctionReason)
-          : null,
-        changeNote: correction ? trigger.note : null,
-        sourceEventId: trigger.eventId,
-      },
-      tx,
-    );
+        staffId: cell.staffId,
+        originalOn: cell.originalOn,
+        eventId: trigger.eventId,
+      }),
+      compensationPlanId:
+        cell.targetOf?.planId ?? cell.sample?.compensationPlanId ?? null,
+      bookingId: line.refs.bookingId ?? null,
+      bookingItemId: line.refs.bookingItemId ?? null,
+      orderId: line.refs.orderId ?? null,
+      orderItemId: line.refs.orderItemId ?? null,
+      groupSessionId: line.refs.groupSessionId ?? null,
+      lineKey: line.lineKey,
+      changeReason: correction
+        ? (trigger.changeReason ?? line.correctionReason)
+        : null,
+      changeNote: correction ? trigger.note : null,
+      sourceEventId: trigger.eventId,
+    });
   }
 
   /** A line known only by its rows: it earns nothing now. */

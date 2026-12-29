@@ -5,8 +5,9 @@ import {
   GroupSeriesMember,
   GroupSession,
   GroupWaitlistEntry,
-  Prisma,
 } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { DomainEventAudit } from '../../../domain-events/interfaces/domain-event-audit.interface.js';
@@ -29,21 +30,20 @@ import { SeriesOperation } from '../../interfaces/series-operation.interface.js'
 import { toGroupSeriesState } from '../../utils/group-series-state.js';
 import { toGroupSessionState } from '../../utils/group-session-state.js';
 
-type Tx = Prisma.TransactionClient;
-
 /** Publishes the events of sessions and series, each in the transaction of its change. */
 @Injectable()
 export class GroupSessionEventsService {
-  constructor(private readonly publisher: DomainEventPublisher) {}
+  constructor(
+    private readonly publisher: DomainEventPublisher,
+    private readonly db: DatabaseService,
+  ) {}
 
   created(
-    tx: Tx,
     session: GroupSession,
     actor: AuditActor,
     audit: DomainEventAudit | null,
   ): Promise<void> {
     return this.publish(
-      tx,
       session,
       actor,
       GroupSessionCreated,
@@ -53,7 +53,6 @@ export class GroupSessionEventsService {
   }
 
   changed(
-    tx: Tx,
     before: GroupSession,
     session: GroupSession,
     kinds: GroupSessionChangeKind[],
@@ -61,7 +60,6 @@ export class GroupSessionEventsService {
     audit: DomainEventAudit | null,
   ): Promise<void> {
     return this.publish(
-      tx,
       session,
       actor,
       GroupSessionChanged,
@@ -76,13 +74,11 @@ export class GroupSessionEventsService {
   }
 
   cancelled(
-    tx: Tx,
     session: GroupSession,
     actor: AuditActor,
     audit: DomainEventAudit | null,
   ): Promise<void> {
     return this.publish(
-      tx,
       session,
       actor,
       GroupSessionCancelled,
@@ -96,11 +92,10 @@ export class GroupSessionEventsService {
   }
 
   async waitlistChanged(
-    tx: Tx,
     entry: GroupWaitlistEntry,
     actor: AuditActor,
   ): Promise<void> {
-    await this.publisher.publish(tx, GroupSessionWaitlistChanged, {
+    await this.publisher.publish(GroupSessionWaitlistChanged, {
       locationId: entry.locationId,
       actor,
       subject: { type: AuditEntity.GROUP_SESSION, id: entry.sessionId },
@@ -113,14 +108,13 @@ export class GroupSessionEventsService {
   }
 
   async seriesChanged(
-    tx: Tx,
     series: GroupSeries,
     operation: SeriesOperation,
     changed: GroupSeriesChangeKind[],
     actor: AuditActor,
     audit: DomainEventAudit,
   ): Promise<void> {
-    await this.publisher.publish(tx, GroupSeriesChanged, {
+    await this.publisher.publish(GroupSeriesChanged, {
       locationId: series.locationId,
       actor,
       subject: { type: 'GROUP_SERIES', id: series.id },
@@ -135,14 +129,13 @@ export class GroupSessionEventsService {
   }
 
   async seriesEnded(
-    tx: Tx,
     series: GroupSeries,
     operation: SeriesOperation,
     reason: string | null,
     actor: AuditActor,
     audit: DomainEventAudit,
   ): Promise<void> {
-    await this.publisher.publish(tx, GroupSeriesEnded, {
+    await this.publisher.publish(GroupSeriesEnded, {
       locationId: series.locationId,
       actor,
       subject: { type: 'GROUP_SERIES', id: series.id },
@@ -157,12 +150,11 @@ export class GroupSessionEventsService {
   }
 
   async seriesExtended(
-    tx: Tx,
     locationId: string,
     seriesId: string,
     sessionIds: string[],
   ): Promise<void> {
-    await this.publisher.publish(tx, GroupSeriesExtended, {
+    await this.publisher.publish(GroupSeriesExtended, {
       locationId,
       actor: SYSTEM_ACTOR,
       subject: { type: 'GROUP_SERIES', id: seriesId },
@@ -171,14 +163,13 @@ export class GroupSessionEventsService {
   }
 
   async memberEnrolled(
-    tx: Tx,
     locationId: string,
     member: GroupSeriesMember,
     fromStartAt: Date,
     notifyClient: boolean,
     actor: AuditActor,
   ): Promise<void> {
-    await this.publisher.publish(tx, GroupSeriesEnrolled, {
+    await this.publisher.publish(GroupSeriesEnrolled, {
       locationId,
       actor,
       subject: { type: 'GROUP_SERIES', id: member.seriesId },
@@ -194,13 +185,12 @@ export class GroupSessionEventsService {
   }
 
   async memberLeft(
-    tx: Tx,
     locationId: string,
     member: GroupSeriesMember,
     fromStartAt: Date,
     actor: AuditActor,
   ): Promise<void> {
-    await this.publisher.publish(tx, GroupSeriesLeft, {
+    await this.publisher.publish(GroupSeriesLeft, {
       locationId,
       actor,
       subject: { type: 'GROUP_SERIES', id: member.seriesId },
@@ -215,19 +205,19 @@ export class GroupSessionEventsService {
 
   /** The one place that raises the version of a session. */
   private async publish<TData>(
-    tx: Tx,
     session: GroupSession,
     actor: AuditActor,
     type: DomainEventType<TData>,
     data: TData,
     audit: DomainEventAudit | null,
   ): Promise<void> {
-    const { version } = await tx.groupSession.update({
+    requireTransaction();
+    const { version } = await this.db.groupSession.update({
       where: { id: session.id },
       data: { version: { increment: 1 } },
       select: { version: true },
     });
-    await this.publisher.publish(tx, type, {
+    await this.publisher.publish(type, {
       locationId: session.locationId,
       actor,
       subject: { type: AuditEntity.GROUP_SESSION, id: session.id, version },

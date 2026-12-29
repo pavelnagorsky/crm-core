@@ -372,15 +372,13 @@ export class BookingRepricingService {
    * Limits before abonements, as a booking create takes them (CLAUDE.md, «Lock order»).
    */
   async holdLimits(
-    tx: Prisma.TransactionClient,
     booking: Pick<Booking, 'id' | 'locationId'>,
     repricing: BookingRepricing | null,
   ): Promise<void> {
     if (!repricing) return;
-    await repricing.pricing.holdLimits(tx, repricing.ruleIds);
+    await repricing.pricing.holdLimits(repricing.ruleIds);
     if (repricing.abonementHold)
       await this.abonements.holdForEdit(
-        tx,
         {
           id: booking.id,
           brandId: repricing.abonementHold.brandId,

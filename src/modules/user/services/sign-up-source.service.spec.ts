@@ -1,4 +1,5 @@
 import { TrafficSource } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { BookingTrafficService } from '../../booking-traffic/services/booking-traffic.service.js';
 import { SignUpSourceService } from './sign-up-source.service.js';
 
@@ -6,11 +7,10 @@ const NOW = new Date('2026-12-27T12:00:00Z');
 
 function setup() {
   const user = { updateMany: vi.fn().mockResolvedValue({ count: 1 }) };
-  const traffic = new BookingTrafficService(
-    {} as never,
-    { get: () => ({ domain: 'https://klendo.by' }) } as never,
-  );
-  return { user, service: new SignUpSourceService({ user } as never, traffic) };
+  const traffic = new BookingTrafficService(testDb(), {
+    get: () => ({ domain: 'https://klendo.by' }),
+  } as never);
+  return { user, service: new SignUpSourceService(testDb({ user }), traffic) };
 }
 
 describe('SignUpSourceService', () => {

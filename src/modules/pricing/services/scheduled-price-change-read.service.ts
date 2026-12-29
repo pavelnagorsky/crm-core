@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PriceChangeStatus, Prisma } from '@prisma/client';
+import { PriceChangeStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { PriceChangeTarget } from '../engine/enums/price-change-target.enum.js';
@@ -17,11 +17,12 @@ export class ScheduledPriceChangeReadService {
    */
   async listForSnapshot(
     locationId: string,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<PricingPriceChangeEntry[]> {
-    const changes = await db.priceChange.findMany({
+    const changes = await this.db.priceChange.findMany({
       where: { locationId, status: PriceChangeStatus.SCHEDULED },
-      include: { items: { include: { priceLevel: { select: { isDefault: true } } } } },
+      include: {
+        items: { include: { priceLevel: { select: { isDefault: true } } } },
+      },
       orderBy: [{ effectiveDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
     return changes.map((change) => ({

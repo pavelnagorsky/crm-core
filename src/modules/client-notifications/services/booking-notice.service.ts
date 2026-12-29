@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BookingClientNotice, Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
@@ -7,8 +8,6 @@ import { advanceMark } from '../../domain-events/advance-mark.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { BookingNoticeDue } from '../events/client-notifications.events.js';
 import { KnownBooking } from '../interfaces/known-booking.interface.js';
-
-type Db = Prisma.TransactionClient;
 
 /** What the client knows of a booking, as of a version of the booking. */
 export interface KnownMark extends KnownBooking {
@@ -28,11 +27,8 @@ export class BookingNoticeService {
     private readonly events: DomainEventPublisher,
   ) {}
 
-  find(
-    bookingId: string,
-    db: Db = this.db,
-  ): Promise<BookingClientNotice | null> {
-    return db.bookingClientNotice.findUnique({ where: { bookingId } });
+  find(bookingId: string): Promise<BookingClientNotice | null> {
+    return this.db.bookingClientNotice.findUnique({ where: { bookingId } });
   }
 
   async findMany(
@@ -54,12 +50,12 @@ export class BookingNoticeService {
    * the night: the client has opened the bot since.
    */
   async planDue(
-    tx: Db,
     booking: { id: string; locationId: string },
     dueAt: Date,
     { insteadOf }: { insteadOf?: Date } = {},
   ): Promise<void> {
-    const row = await this.find(booking.id, tx);
+    requireTransaction();
+    const row = await this.find(booking.id);
     const planned = row?.dueAt?.getTime();
     if (
       planned !== undefined &&
@@ -67,12 +63,12 @@ export class BookingNoticeService {
       planned !== insteadOf?.getTime()
     )
       return;
-    await tx.bookingClientNotice.upsert({
+    await this.db.bookingClientNotice.upsert({
       where: { bookingId: booking.id },
       create: { bookingId: booking.id, dueAt },
       update: { dueAt },
     });
-    await this.events.publish(tx, BookingNoticeDue, {
+    await this.events.publish(BookingNoticeDue, {
       locationId: booking.locationId,
       actor: SYSTEM_ACTOR,
       subject: { type: AuditEntity.BOOKING, id: booking.id },
@@ -86,7 +82,8 @@ export class BookingNoticeService {
    * only forward by version: the marks of different events can arrive in any order. True when
    * the mark moved.
    */
-  advanceKnown(tx: Db, bookingId: string, known: KnownMark): Promise<boolean> {
+  advanceKnown(bookingId: string, known: KnownMark): Promise<boolean> {
+    requireTransaction();
     const data = {
       knownStatus: known.status,
       knownStartAt: known.startAt,
@@ -96,12 +93,12 @@ export class BookingNoticeService {
     };
     return advanceMark({
       create: () =>
-        tx.bookingClientNotice.createMany({
+        this.db.bookingClientNotice.createMany({
           data: [{ bookingId, ...data }],
           skipDuplicates: true,
         }),
       overwriteIfOlder: () =>
-        tx.bookingClientNotice.updateMany({
+        this.db.bookingClientNotice.updateMany({
           where: {
             bookingId,
             OR: [
@@ -115,14 +112,16 @@ export class BookingNoticeService {
   }
 
   /** Nothing is planned any more. */
-  async clearDue(tx: Db, bookingId: string): Promise<void> {
-    await tx.bookingClientNotice.updateMany({
+  async clearDue(bookingId: string): Promise<void> {
+    requireTransaction();
+    await this.db.bookingClientNotice.updateMany({
       where: { bookingId },
       data: { dueAt: null },
     });
   }
 
-  async remove(tx: Db, bookingId: string): Promise<void> {
-    await tx.bookingClientNotice.deleteMany({ where: { bookingId } });
+  async remove(bookingId: string): Promise<void> {
+    requireTransaction();
+    await this.db.bookingClientNotice.deleteMany({ where: { bookingId } });
   }
 }

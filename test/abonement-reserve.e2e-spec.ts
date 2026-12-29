@@ -11,6 +11,7 @@ import {
   PrismaClient,
   ValidityUnit,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { AbonementReadService } from '../src/modules/loyalty-abonements/services/abonement-read.service.js';
 import { AbonementCoverageService } from '../src/modules/loyalty/services/abonement-coverage.service.js';
 import { AbonementPublicReadsService } from '../src/modules/loyalty/services/abonement-public-reads.service.js';
@@ -280,11 +281,11 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
     const noShowDecision = (bookingItemId: string, writesOff: boolean) =>
       tx.abonementNoShow.create({ data: { bookingItemId, writesOff } });
 
-    const query = new AbonementReserveQuery(tx as never);
-    const coverage = new AbonementCoverageService(tx as never, query);
-    const publicReads = new AbonementPublicReadsService(tx as never, query);
+    const query = new AbonementReserveQuery(testDb(tx));
+    const coverage = new AbonementCoverageService(testDb(tx), query);
+    const publicReads = new AbonementPublicReadsService(testDb(tx), query);
     const cabinet = new AbonementReadService(
-      tx as never,
+      testDb(tx),
       {
         abonementReserve: (ids: readonly string[], options?: object) =>
           query.reserve(ids, options),

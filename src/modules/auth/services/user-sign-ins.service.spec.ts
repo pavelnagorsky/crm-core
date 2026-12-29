@@ -1,4 +1,5 @@
 import { SignInMethod } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { UserSignInsService } from './user-sign-ins.service.js';
 
 function setup() {
@@ -12,13 +13,13 @@ function setup() {
     db,
     userSignIn,
     users,
-    service: new UserSignInsService(db as never, users as never),
+    service: new UserSignInsService(testDb(db), users as never),
   };
 }
 
 describe('UserSignInsService', () => {
   it('writes the sign-in and the visit, a long browser name is cut', async () => {
-    const { service, userSignIn, users, db } = setup();
+    const { service, userSignIn, users } = setup();
 
     await service.record('user-1', SignInMethod.PASSWORD, 'x'.repeat(600));
 
@@ -29,7 +30,7 @@ describe('UserSignInsService', () => {
         userAgent: 'x'.repeat(512),
       },
     });
-    expect(users.markSeen).toHaveBeenCalledWith('user-1', expect.any(Date), db);
+    expect(users.markSeen).toHaveBeenCalledWith('user-1', expect.any(Date));
   });
 
   it('keeps 90 days', async () => {

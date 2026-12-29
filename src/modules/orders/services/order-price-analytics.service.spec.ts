@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PriceChangeReason } from '../../pricing/enums/price-change-reason.enum.js';
 import { OrderPriceAnalyticsService } from './order-price-analytics.service.js';
 
@@ -14,7 +15,7 @@ const query = {
 
 describe('OrderPriceAnalyticsService', () => {
   const db = { orderItem: { findMany: vi.fn(), count: vi.fn() } };
-  const service = new OrderPriceAnalyticsService(db as never);
+  const service = new OrderPriceAnalyticsService(testDb(db));
 
   beforeEach(() => {
     vi.resetAllMocks();

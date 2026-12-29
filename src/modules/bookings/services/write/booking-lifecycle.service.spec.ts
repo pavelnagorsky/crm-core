@@ -1,5 +1,9 @@
 import { Logger } from '@nestjs/common';
 import { CancelledBy } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
@@ -63,17 +67,18 @@ function setup() {
   const events = new BookingEventsService(
     publisher as never,
     locations as never,
+    testDb(db),
   );
   const reschedule = { assertRestorable: vi.fn() };
   const service = new BookingLifecycleService(
-    db as never,
+    testDb(db),
     locations as never,
     orders as never,
     write as never,
     events,
     reschedule as never,
     payments as never,
-    new BookingStatusStepWriter(),
+    new BookingStatusStepWriter(testDb(db)),
     {} as never,
   );
   return {
@@ -108,7 +113,7 @@ describe('Booking lifecycle transaction boundaries', () => {
         automatic: false,
       },
     });
-    expect(publisher.publish.mock.calls[0][2]).toMatchObject({
+    expect(publisher.publish.mock.calls[0][1]).toMatchObject({
       data: { initiator: CancellationInitiator.CLIENT },
       audit: { payload: { initiator: CancellationInitiator.CLIENT } },
     });
@@ -157,7 +162,9 @@ describe('Booking lifecycle transaction boundaries', () => {
 
   it('a visit completed by the system leaves an automatic step without an author', async () => {
     const { service, tx } = setup();
-    await service.completeInTransaction(booking(), SYSTEM_ACTOR, tx as never);
+    await inTransaction(tx, () =>
+      service.completeInTransaction(booking(), SYSTEM_ACTOR),
+    );
     expect(tx.bookingStatusStep.create.mock.calls[0][0].data).toMatchObject({
       status: BookingStatus.COMPLETED,
       actorName: null,
@@ -240,7 +247,6 @@ describe('Booking lifecycle transaction boundaries', () => {
     await service.cancel(old, actor, CancelledBy.STAFF, {});
     expect(tx.booking.update.mock.calls[0][0].data.items).toBeUndefined();
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      tx,
       BookingCancelled,
       expect.objectContaining({
         actor,
@@ -254,10 +260,9 @@ describe('Booking lifecycle transaction boundaries', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
     try {
-      const { service, old, tx, publisher } = setup();
+      const { service, old, publisher } = setup();
       await service.cancelByClient(old, {});
       expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-        tx,
         BookingCancelled,
         expect.objectContaining({
           actor: expect.objectContaining({ role: AuditActorRole.CLIENT }),
@@ -273,12 +278,11 @@ describe('Booking lifecycle transaction boundaries', () => {
     // 13:00 in Minsk.
     vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
     try {
-      const { service, old, tx, publisher } = setup();
+      const { service, old, publisher } = setup();
       old.startAt = new Date('2026-09-25T10:00:00Z');
       await service.cancel(old, actor, CancelledBy.STAFF, {});
       // Subscribers read the booking as it was before the cancellation.
       expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-        tx,
         BookingCancelled,
         expect.objectContaining({
           actor,
@@ -305,10 +309,9 @@ describe('Booking lifecycle transaction boundaries', () => {
     const { service, tx, reschedule, publisher } = setup();
     const old = booking({ status: BookingStatus.CANCELLED });
     await service.updateStatus(old, actor, { status: BookingStatus.CONFIRMED });
-    expect(reschedule.assertRestorable).toHaveBeenCalledWith(old, tx);
+    expect(reschedule.assertRestorable).toHaveBeenCalledWith(old);
     // Only the restore: never also a status change.
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      tx,
       BookingRestored,
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -334,7 +337,6 @@ describe('Booking lifecycle transaction boundaries', () => {
       status: BookingStatus.CONFIRMED,
     });
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      tx,
       BookingConfirmed,
       expect.objectContaining({
         actor,
@@ -344,10 +346,9 @@ describe('Booking lifecycle transaction boundaries', () => {
   });
 
   it('publishes other status changes as BookingStatusChanged', async () => {
-    const { service, old, tx, publisher } = setup();
+    const { service, old, publisher } = setup();
     await service.updateStatus(old, actor, { status: BookingStatus.NO_SHOW });
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      tx,
       BookingStatusChanged,
       expect.objectContaining({
         data: {
@@ -428,7 +429,6 @@ describe('Booking deletion and the client acquisition', () => {
     await service.delete(old, actor);
     // The clients.acquisition subscriber hands the client to the earliest booking left.
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      tx,
       BookingDeleted,
       expect.objectContaining({
         data: expect.objectContaining({ bookingId: old.id }),
@@ -465,7 +465,7 @@ describe('Auto-completion of elapsed visits (cron)', () => {
     db.booking.findMany.mockResolvedValue([first, second, third]);
     tx.booking.updateMany.mockResolvedValue({ count: 1 });
     orders.syncForBooking.mockImplementation(
-      async (_tx: unknown, completed: { id: string }) => {
+      async (completed: { id: string }) => {
         if (completed.id === 'b2') throw new Error('ORDER_CHANGED');
         return [];
       },

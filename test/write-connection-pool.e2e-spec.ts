@@ -17,7 +17,7 @@ import { TimeUtils } from '../src/shared/time/time.utils.js';
 
 /**
  * A write never waits for a second connection of the pool (docs/companies-groups-tech.md, 10): with
- * more writes than connections, one read past `tx` leaves every open transaction waiting for a
+ * more writes than connections, one read outside the open transaction leaves every open transaction waiting for a
  * connection the others hold, until all of them time out. Runs more writes at once than the pool
  * has connections; on a pool of one, a write that leaves its transaction waits for itself. The
  * spec makes its own brand and removes it; the app runs as API only.

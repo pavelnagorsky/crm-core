@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -31,15 +30,18 @@ export class PayrollCorrectionPreviewService {
     old: BookingWithItems,
     draft: BookingWithItems,
   ): Promise<PayrollCorrectionPreview[]> {
-    const corrections = await this.db.$transaction((tx) =>
-      this.correctionsIn(tx, draft, new Date()),
+    const corrections = await this.db.$transaction(() =>
+      this.correctionsIn(draft, new Date()),
     );
     if (corrections.length === 0) return [];
     const names = await this.staff.namesByIds([
       ...new Set(corrections.map((correction) => correction.staffId)),
     ]);
     const snapshots = new Map(
-      [...old.items, ...draft.items].map((item) => [item.staffId, item.staffName]),
+      [...old.items, ...draft.items].map((item) => [
+        item.staffId,
+        item.staffName,
+      ]),
     );
     return corrections
       .map((correction) => ({
@@ -62,11 +64,10 @@ export class PayrollCorrectionPreviewService {
    * for `draft` at `at`, placed, those of a closed day summed by master, placement and day.
    */
   async correctionsIn(
-    tx: Prisma.TransactionClient,
     draft: BookingWithItems,
     at: Date,
   ): Promise<PayrollCorrectionPreview[]> {
-    const differences = await this.sources.differencesOfDraft(tx, draft);
+    const differences = await this.sources.differencesOfDraft(draft);
     if (differences.length === 0) return [];
     const locale = (
       await this.locations.getLocalesByIds([draft.locationId])
@@ -75,7 +76,6 @@ export class PayrollCorrectionPreviewService {
     const sums = new Map<string, PayrollCorrectionPreview>();
     for (const difference of differences) {
       const { earnedOn, correctsEarnedOn } = await this.payroll.place(
-        tx,
         draft.locationId,
         locale.timezone,
         TimeUtils.dateOnly(difference.originalOn),

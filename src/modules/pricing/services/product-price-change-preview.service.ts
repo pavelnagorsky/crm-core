@@ -1,6 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -30,7 +28,6 @@ import { ScheduledPriceChangeReadService } from './scheduled-price-change-read.s
 @Injectable()
 export class ProductPriceChangePreviewService {
   constructor(
-    private readonly db: DatabaseService,
     private readonly products: ProductsService,
     private readonly inventory: InventoryFacade,
     private readonly locations: LocationService,
@@ -62,17 +59,16 @@ export class ProductPriceChangePreviewService {
     spec: ProductPriceChangeSpec,
     canReadCost: boolean,
     now: Date,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<ProductPriceChangePreview> {
-    const { timezone } = await this.locations.getLocale(locationId, db);
+    const { timezone } = await this.locations.getLocale(locationId);
     const today = TimeUtils.zonedDateStr(now, timezone);
     assertPriceChangeDate(spec.effectiveDate, today);
     const date = spec.effectiveDate ?? today;
     const [priced, entries] = await Promise.all([
-      this.products.listPriced(locationId, db),
-      this.scheduled.listForSnapshot(locationId, db),
+      this.products.listPriced(locationId),
+      this.scheduled.listForSnapshot(locationId),
     ]);
-    await this.assertScope(locationId, spec, priced, db);
+    await this.assertScope(locationId, spec, priced);
     const scope = selectProductScope(priced, spec);
     if (scope.length > PRICE_CHANGE_MAX_ITEMS)
       throw new AppException(
@@ -83,7 +79,6 @@ export class ProductPriceChangePreviewService {
     const costs = await this.inventory.lastPurchaseUnitCosts(
       locationId,
       scope.map((product) => product.productLocationId),
-      db,
     );
     const rows = buildProductPriceChangeRows(
       scope,
@@ -96,7 +91,7 @@ export class ProductPriceChangePreviewService {
     const conflicts =
       spec.effectiveDate === null
         ? []
-        : await this.writer.findConflicts(db, locationId, spec.effectiveDate, {
+        : await this.writer.findConflicts(locationId, spec.effectiveDate, {
             productIds: new Map(
               rows.map((row) => [row.productLocationId, row.productId]),
             ),
@@ -117,16 +112,17 @@ export class ProductPriceChangePreviewService {
     locationId: string,
     spec: ProductPriceChangeSpec,
     priced: readonly PricedLocationProduct[],
-    db: Prisma.TransactionClient,
   ): Promise<void> {
     if (spec.allProducts) return;
     const sold = new Set(priced.map((product) => product.productId));
     if (!spec.productIds.every((id) => sold.has(id)))
       throw priceChangeInvalid('productIds');
     if (spec.categoryIds.length === 0) return;
-    const { brandId } = await this.locations.findById(locationId, db);
+    const { brandId } = await this.locations.findById(locationId);
     const categories = new Set(
-      (await this.products.listCategories(brandId)).map((category) => category.id),
+      (await this.products.listCategories(brandId)).map(
+        (category) => category.id,
+      ),
     );
     if (!spec.categoryIds.every((id) => categories.has(id)))
       throw priceChangeInvalid('categoryIds');

@@ -10,6 +10,7 @@ import {
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { BillingPlanWithPrices } from '../interfaces/billing-plan-with-prices.interface.js';
 import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.interface.js';
 import { ComplimentaryPaymentProvider } from '../payments/complimentary/complimentary-payment.provider.js';
@@ -196,10 +197,10 @@ export function paymentMocks() {
     withLock: vi.fn(
       async (
         brandId: string,
-        change: (s: SubscriptionWithPlan, t: unknown) => Promise<unknown>,
+        change: (s: SubscriptionWithPlan) => Promise<unknown>,
       ) => {
-        const result = await db.$transaction(async (t: unknown) =>
-          change(await subscriptions.lockOrThrow(brandId, t), t),
+        const result = await testDb(db).$transaction(async () =>
+          change(await subscriptions.lockOrThrow(brandId)),
         );
         await subscriptions.invalidate(brandId);
         return result;
@@ -224,7 +225,7 @@ export function paymentMocks() {
 
   const publisher = { publish: vi.fn().mockResolvedValue(undefined) };
 
-  const payments = new SubscriptionPaymentService(db as never);
+  const payments = new SubscriptionPaymentService(testDb(db));
   const base = {
     db,
     tx,
@@ -247,7 +248,7 @@ export function paymentMocks() {
     ),
     /** Types of the domain events published through DomainEventPublisher. */
     publishedTypes: () =>
-      publisher.publish.mock.calls.map((c) => (c[1] as { type: string }).type),
+      publisher.publish.mock.calls.map((c) => (c[0] as { type: string }).type),
     /** Types of the events written through SubscriptionEventService.record. */
     eventTypes: () => events.record.mock.calls.map((c) => c[1]),
   };
@@ -270,7 +271,7 @@ export function createPaymentRequestService(
   m: RequestMocks,
 ): PaymentRequestService {
   return new PaymentRequestService(
-    m.db as never,
+    testDb(m.db),
     m.payments,
     m.subscriptions as never,
     m.events as never,

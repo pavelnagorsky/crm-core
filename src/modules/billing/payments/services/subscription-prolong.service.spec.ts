@@ -74,7 +74,7 @@ describe('SubscriptionProlongService', () => {
         : SubscriptionEventType.PERIOD_EXTENDED,
     ]);
     // Whoever watches for a client who came back hears of both.
-    expect(m.publisher.publish.mock.calls[0][1].type).toBe(
+    expect(m.publisher.publish.mock.calls[0][0].type).toBe(
       isTrial ? 'billing.trial-extended' : 'billing.payment-received',
     );
   });

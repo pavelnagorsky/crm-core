@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { PayrollPeriodStatus, StaffEarningType, StaffKind } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -62,7 +63,7 @@ describe('StaffEarningsService keyed writes', () => {
         StaffEarningsService,
         EarningCalculator,
         StaffEarningWriterService,
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: EarningPlacementPolicy, useValue: placement },
         {
           provide: StaffService,

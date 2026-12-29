@@ -32,7 +32,6 @@ export class ClientBookingStatsService {
   async activitySnapshot(
     clientId: string,
     now: Date,
-    tx: Prisma.TransactionClient = this.db,
   ): Promise<ClientActivitySnapshot> {
     const completed: Prisma.BookingWhereInput = {
       clientId,
@@ -40,46 +39,47 @@ export class ClientBookingStatsService {
       deletedAt: null,
       location: ACTIVE_LOCATION_WHERE,
     };
-    const [totals, last, lastPersonLine, favouriteStaffId, nextBooking] = await Promise.all([
-      tx.booking.aggregate({
-        where: completed,
-        _count: { _all: true },
-        _min: { startAt: true },
-        _max: { startAt: true },
-      }),
-      tx.booking.findFirst({
-        where: completed,
-        orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
-        select: {
-          startAt: true,
-          locationId: true,
-        },
-      }),
-      // Own query over lines: a visit only on a resource must not blank the last master.
-      tx.bookingItem.findFirst({
-        where: { staffKind: StaffKind.PERSON, booking: completed },
-        orderBy: [
-          { booking: { startAt: 'desc' } },
-          { booking: { id: 'desc' } },
-          { sortOrder: 'asc' },
-        ],
-        select: { staffId: true, staffName: true },
-      }),
-      this.favouriteStaff(clientId, tx),
-      tx.booking.findFirst({
-        where: {
-          clientId,
-          deletedAt: null,
-          location: ACTIVE_LOCATION_WHERE,
-          status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
-          startAt: { gt: now },
-        },
-        orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
-        select: { id: true, locationId: true, startAt: true },
-      }),
-    ]);
+    const [totals, last, lastPersonLine, favouriteStaffId, nextBooking] =
+      await Promise.all([
+        this.db.booking.aggregate({
+          where: completed,
+          _count: { _all: true },
+          _min: { startAt: true },
+          _max: { startAt: true },
+        }),
+        this.db.booking.findFirst({
+          where: completed,
+          orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
+          select: {
+            startAt: true,
+            locationId: true,
+          },
+        }),
+        // Own query over lines: a visit only on a resource must not blank the last master.
+        this.db.bookingItem.findFirst({
+          where: { staffKind: StaffKind.PERSON, booking: completed },
+          orderBy: [
+            { booking: { startAt: 'desc' } },
+            { booking: { id: 'desc' } },
+            { sortOrder: 'asc' },
+          ],
+          select: { staffId: true, staffName: true },
+        }),
+        this.favouriteStaff(clientId),
+        this.db.booking.findFirst({
+          where: {
+            clientId,
+            deletedAt: null,
+            location: ACTIVE_LOCATION_WHERE,
+            status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
+            startAt: { gt: now },
+          },
+          orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+          select: { id: true, locationId: true, startAt: true },
+        }),
+      ]);
     const timezone = last
-      ? (await this.locations.getLocale(last.locationId, tx)).timezone
+      ? (await this.locations.getLocale(last.locationId)).timezone
       : null;
     const day = (at: Date | null) =>
       at && timezone ? TimeUtils.zonedDateStr(at, timezone) : null;
@@ -171,11 +171,8 @@ export class ClientBookingStatsService {
     `;
   }
 
-  private async favouriteStaff(
-    clientId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<string | null> {
-    const rows = await tx.$queryRaw<Array<{ staffId: string }>>(Prisma.sql`
+  private async favouriteStaff(clientId: string): Promise<string | null> {
+    const rows = await this.db.$queryRaw<Array<{ staffId: string }>>(Prisma.sql`
       SELECT bi."staffId" AS "staffId"
       FROM "Booking" b
       JOIN "BookingItem" bi ON bi."bookingId" = b."id"
@@ -275,11 +272,8 @@ export class ClientBookingStatsService {
   }
 
   /** Completed visits of the client, oldest first, with the services part of their money. */
-  async completedVisits(
-    clientId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<ClientVisitRow[]> {
-    const rows = await tx.$queryRaw<
+  async completedVisits(clientId: string): Promise<ClientVisitRow[]> {
+    const rows = await this.db.$queryRaw<
       Array<{
         bookingId: string;
         locationId: string;

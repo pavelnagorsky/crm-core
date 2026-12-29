@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AbonementChoiceMode, Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { AbonementReleasePreviewItem } from '../../interfaces/abonement-release-preview-item.interface.js';
@@ -11,7 +12,6 @@ import { ReleasedAbonementBooking } from '../../interfaces/released-abonement-bo
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
 
-type Tx = Prisma.TransactionClient;
 type Item = BookingWithItems['items'][number];
 
 /** The columns of an item taken off its abonement: «Без абонемента». */
@@ -41,25 +41,25 @@ export class BookingAbonementReleaseService {
    * released already are not found again, so a repeat changes nothing.
    */
   async release(
-    tx: Tx,
     request: AbonementReleaseRequest,
   ): Promise<ReleasedAbonementBooking[]> {
-    const rows = await tx.$queryRaw<AbonementReleaseRow[]>(
+    requireTransaction();
+    const rows = await this.db.$queryRaw<AbonementReleaseRow[]>(
       this.candidates(request.accountId, request, true),
     );
     const released: ReleasedAbonementBooking[] = [];
     for (const [bookingId, itemIds] of this.byBooking(rows)) {
-      const old = await tx.booking.findUniqueOrThrow({
+      const old = await this.db.booking.findUniqueOrThrow({
         where: { id: bookingId },
         include: bookingWithItemsInclude,
       });
       const repricing = await this.repricing.planRelease(old, itemIds);
       const items = old.items.filter((item) => itemIds.has(item.id));
-      await tx.bookingItem.updateMany({
+      await this.db.bookingItem.updateMany({
         where: { id: { in: [...itemIds] } },
         data: RELEASED,
       });
-      const updated = await tx.booking.update({
+      const updated = await this.db.booking.update({
         where: { id: bookingId },
         data: {
           items: {
@@ -70,7 +70,7 @@ export class BookingAbonementReleaseService {
         },
         include: bookingWithItemsInclude,
       });
-      await this.events.abonementReleased(tx, old, updated, request.reason);
+      await this.events.abonementReleased(old, updated, request.reason);
       released.push({
         bookingId,
         startAt: this.startAt(items),
@@ -81,19 +81,17 @@ export class BookingAbonementReleaseService {
   }
 
   /**
-   * The bookings `release` would take off the abonement now, earliest first; in `tx` when an
-   * operation on the abonement lists them in its own transaction.
+   * The bookings `release` would take off the abonement now, earliest first.
    */
   async preview(
     accountId: string,
     range: AbonementReleaseRange,
-    tx: Tx = this.db,
   ): Promise<AbonementReleasePreviewItem[]> {
-    const rows = await tx.$queryRaw<AbonementReleaseRow[]>(
+    const rows = await this.db.$queryRaw<AbonementReleaseRow[]>(
       this.candidates(accountId, range, false),
     );
     if (rows.length === 0) return [];
-    const items = await tx.bookingItem.findMany({
+    const items = await this.db.bookingItem.findMany({
       where: { id: { in: rows.map((row) => row.itemId) } },
       select: {
         bookingId: true,
@@ -123,7 +121,8 @@ export class BookingAbonementReleaseService {
    */
   private candidates(
     accountId: string,
-    range: AbonementReleaseRange & Pick<AbonementReleaseRequest, 'exceptClientId'>,
+    range: AbonementReleaseRange &
+      Pick<AbonementReleaseRequest, 'exceptClientId'>,
     lock: boolean,
   ): Prisma.Sql {
     const otherClient = range.exceptClientId

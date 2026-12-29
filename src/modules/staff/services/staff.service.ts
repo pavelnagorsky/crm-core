@@ -13,6 +13,7 @@ import {
   StaffShift,
   StaffStatus,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -42,7 +43,6 @@ import {
 } from '../events/staff.events.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import { AuditFieldChange } from '../../audit/interfaces/audit-field-change.interface.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import {
@@ -97,14 +97,14 @@ export class StaffService {
     locationId: string,
     userId: string,
     serviceIds: readonly string[],
-    tx: Prisma.TransactionClient,
   ): Promise<Staff> {
-    const user = await this.users.findById(userId, tx);
+    requireTransaction();
+    const user = await this.users.findById(userId);
     const name =
       [user.firstName, user.lastName].filter(Boolean).join(' ') ||
       user.email ||
       'Owner';
-    return tx.staff.create({
+    return this.db.staff.create({
       data: {
         locationId,
         kind: StaffKind.PERSON,
@@ -119,12 +119,8 @@ export class StaffService {
     });
   }
 
-  async resolveInvitationProfile(
-    locationId: string,
-    staffId: string,
-    tx: Prisma.TransactionClient,
-  ) {
-    const staff = await tx.staff.findFirst({
+  async resolveInvitationProfile(locationId: string, staffId: string) {
+    const staff = await this.db.staff.findFirst({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         id: staffId,
@@ -145,25 +141,18 @@ export class StaffService {
     return staff;
   }
 
-  async releaseAccessProfile(
-    locationId: string,
-    userId: string,
-    tx: Prisma.TransactionClient,
-  ) {
-    await tx.staff.updateMany({
+  async releaseAccessProfile(locationId: string, userId: string) {
+    requireTransaction();
+    await this.db.staff.updateMany({
       where: { locationId, userId },
       data: { userId: null },
     });
   }
 
-  async bindAccessProfile(
-    locationId: string,
-    staffId: string,
-    userId: string,
-    tx: Prisma.TransactionClient,
-  ) {
-    const staff = await this.resolveInvitationProfile(locationId, staffId, tx);
-    const occupied = await tx.staff.findFirst({
+  async bindAccessProfile(locationId: string, staffId: string, userId: string) {
+    requireTransaction();
+    const staff = await this.resolveInvitationProfile(locationId, staffId);
+    const occupied = await this.db.staff.findFirst({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,
@@ -176,7 +165,7 @@ export class StaffService {
         ErrorCode.ACCESS_GRANT_INVALID,
         HttpStatus.CONFLICT,
       );
-    const result = await tx.staff.updateMany({
+    const result = await this.db.staff.updateMany({
       where: {
         id: staffId,
         locationId,
@@ -190,7 +179,7 @@ export class StaffService {
         ErrorCode.ACCESS_GRANT_INVALID,
         HttpStatus.CONFLICT,
       );
-    return this.resolveInvitationProfile(locationId, staffId, tx);
+    return this.resolveInvitationProfile(locationId, staffId);
   }
 
   accessProfilesForUser(userId: string) {
@@ -398,10 +387,9 @@ export class StaffService {
   resolveForProductSale(
     locationId: string,
     staffIds: string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<Staff[]> {
     if (staffIds.length === 0) return Promise.resolve([]);
-    return (tx ?? this.db).staff.findMany({
+    return this.db.staff.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         id: { in: staffIds },
@@ -413,13 +401,9 @@ export class StaffService {
     });
   }
 
-  /** Pass `tx` inside a transaction: a write holding locks never waits for a second connection. */
-  async namesByIds(
-    ids: string[],
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<Map<string, string>> {
+  async namesByIds(ids: string[]): Promise<Map<string, string>> {
     if (ids.length === 0) return new Map();
-    const rows = await tx.staff.findMany({
+    const rows = await this.db.staff.findMany({
       where: { location: ACTIVE_LOCATION_WHERE, id: { in: ids } },
       select: { id: true, name: true },
     });
@@ -510,9 +494,8 @@ export class StaffService {
    */
   async listPricingProfiles(
     locationId: string,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<StaffPricingProfile[]> {
-    const rows = await db.staff.findMany({
+    const rows = await this.db.staff.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,
@@ -569,20 +552,18 @@ export class StaffService {
       );
     }
     const { saved: staff, servicesChanged } = await this.db.$transaction(
-      async (tx) => {
+      async () => {
         const priceLevelId = await resolvePriceLevelId(
           locationId,
           dto.priceLevelId,
-          tx,
         );
         // The status after this update: activating a card and giving it services takes a seat.
         if (dto.serviceIds !== undefined)
           await this.syncServices(
-            tx,
             { ...old, status: dto.status ?? old.status },
             dto.serviceIds,
           );
-        const saved = await tx.staff.update({
+        const saved = await this.db.staff.update({
           where: { id: staffId },
           data: {
             name: dto.name,
@@ -613,7 +594,7 @@ export class StaffService {
             changes.push({ field: 'services', from: before, to: after });
         }
         if (changes.length > 0)
-          await this.publisher.publish(tx, StaffUpdated, {
+          await this.publisher.publish(StaffUpdated, {
             locationId,
             actor,
             subject: { type: AuditEntity.STAFF, id: staffId },
@@ -648,58 +629,54 @@ export class StaffService {
     staffId: string,
     setup: StaffServiceSetup,
     actor: AuditActor,
-    withinTransaction?: (
-      tx: Prisma.TransactionClient,
-    ) => Promise<AuditFieldChange[]>,
+    withinTransaction?: () => Promise<AuditFieldChange[]>,
   ): Promise<void> {
     const old = await this.findWithServiceCountInLocation(locationId, staffId);
     const wanted = [...new Set(setup.serviceIds)];
-    const { priceChanged, servicesChanged } = await withTransactionRetry(
-      'staff.service-setup',
-      () =>
-        this.db.$transaction(async (tx) => {
-          const priceLevelId = await resolvePriceLevelId(
+    const { priceChanged, servicesChanged } = await this.db.$transaction(
+      async () => {
+        const priceLevelId = await resolvePriceLevelId(
+          locationId,
+          setup.priceLevelId,
+        );
+        await this.syncServices(old, wanted);
+        const saved =
+          priceLevelId === undefined
+            ? old
+            : await this.db.staff.update({
+                where: { id: staffId },
+                data: { priceLevelId },
+                include: { avatarFile: true },
+              });
+        const changes = diffFields(old, saved, STAFF_AUDIT_FIELDS);
+        const before = JSON.stringify(
+          old.staffServices.map((item) => item.serviceId).sort(),
+        );
+        const after = JSON.stringify([...wanted].sort());
+        if (before !== after)
+          changes.push({ field: 'services', from: before, to: after });
+        const prices = (await withinTransaction?.()) ?? [];
+        if (changes.length > 0 || prices.length > 0)
+          await this.publisher.publish(StaffUpdated, {
             locationId,
-            setup.priceLevelId,
-            tx,
-          );
-          await this.syncServices(tx, old, wanted);
-          const saved =
-            priceLevelId === undefined
-              ? old
-              : await tx.staff.update({
-                  where: { id: staffId },
-                  data: { priceLevelId },
-                  include: { avatarFile: true },
-                });
-          const changes = diffFields(old, saved, STAFF_AUDIT_FIELDS);
-          const before = JSON.stringify(
-            old.staffServices.map((item) => item.serviceId).sort(),
-          );
-          const after = JSON.stringify([...wanted].sort());
-          if (before !== after)
-            changes.push({ field: 'services', from: before, to: after });
-          const prices = (await withinTransaction?.(tx)) ?? [];
-          if (changes.length > 0 || prices.length > 0)
-            await this.publisher.publish(tx, StaffUpdated, {
-              locationId,
-              actor,
-              subject: { type: AuditEntity.STAFF, id: staffId },
-              data: { staffId },
-              audit: {
-                entityType: AuditEntity.STAFF,
-                entityId: staffId,
-                eventType: AuditEvent.STAFF_UPDATED,
-                actionType: AuditActionType.MODIFY,
-                payload: prices.length > 0 ? { changes, prices } : { changes },
-              },
-            });
-          return {
-            servicesChanged: before !== after,
-            priceChanged:
-              prices.length > 0 || old.priceLevelId !== saved.priceLevelId,
-          };
-        }),
+            actor,
+            subject: { type: AuditEntity.STAFF, id: staffId },
+            data: { staffId },
+            audit: {
+              entityType: AuditEntity.STAFF,
+              entityId: staffId,
+              eventType: AuditEvent.STAFF_UPDATED,
+              actionType: AuditActionType.MODIFY,
+              payload: prices.length > 0 ? { changes, prices } : { changes },
+            },
+          });
+        return {
+          servicesChanged: before !== after,
+          priceChanged:
+            prices.length > 0 || old.priceLevelId !== saved.priceLevelId,
+        };
+      },
+      { retryLabel: 'staff.service-setup' },
     );
     await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
     if (servicesChanged || priceChanged)
@@ -768,23 +745,23 @@ export class StaffService {
    * card takes a plan seat; a service of the other kind is 409 (composite key).
    */
   private async syncServices(
-    tx: Prisma.TransactionClient,
     staff: Pick<Staff, 'id' | 'kind' | 'status' | 'locationId'>,
     serviceIds: string[],
   ): Promise<void> {
+    requireTransaction();
     const wanted = [...new Set(serviceIds)];
     const staffId = staff.id;
-    const had = await tx.staffService.count({ where: { staffId } });
+    const had = await this.db.staffService.count({ where: { staffId } });
     if (had === 0 && wanted.length && staff.status === StaffStatus.ACTIVE) {
       const location = await this.locationService.findById(staff.locationId);
-      await this.seats.assertAvailable(location.brandId, tx);
+      await this.seats.assertAvailable(location.brandId);
     }
-    await tx.staffService.deleteMany({
+    await this.db.staffService.deleteMany({
       where: { staffId, serviceId: { notIn: wanted } },
     });
     if (wanted.length)
       await mapPerformerKindMismatch(() =>
-        tx.staffService.createMany({
+        this.db.staffService.createMany({
           data: wanted.map((serviceId) => ({
             staffId,
             serviceId,
@@ -839,9 +816,8 @@ export class StaffService {
   /** Every service assignment of the active staff of the location, by staff name, with the personal price. */
   async listActiveAssignments(
     locationId: string,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<StaffAssignmentRow[]> {
-    const rows = await db.staffService.findMany({
+    const rows = await this.db.staffService.findMany({
       where: {
         staff: {
           location: ACTIVE_LOCATION_WHERE,
@@ -904,9 +880,9 @@ export class StaffService {
     locationId: string,
     staffId: string,
     prices: ReadonlyMap<string, string | null>,
-    tx: Prisma.TransactionClient,
   ): Promise<Map<string, Prisma.Decimal | null>> {
-    const staff = await tx.staff.findFirst({
+    requireTransaction();
+    const staff = await this.db.staff.findFirst({
       where: { location: ACTIVE_LOCATION_WHERE, id: staffId, locationId },
       select: { id: true, kind: true },
     });
@@ -919,7 +895,7 @@ export class StaffService {
         ErrorCode.STAFF_RESOURCE_FIELDS,
         HttpStatus.BAD_REQUEST,
       );
-    const rows = await tx.staffService.findMany({
+    const rows = await this.db.staffService.findMany({
       where: { staffId, serviceId: { in: [...prices.keys()] } },
       select: { serviceId: true, price: true },
     });
@@ -929,7 +905,7 @@ export class StaffService {
         HttpStatus.BAD_REQUEST,
       );
     for (const [serviceId, price] of prices)
-      await tx.staffService.update({
+      await this.db.staffService.update({
         where: { staffId_serviceId: { staffId, serviceId } },
         data: { price },
       });
@@ -944,9 +920,9 @@ export class StaffService {
     locationId: string,
     serviceId: string,
     prices: ReadonlyMap<string, string | null>,
-    tx: Prisma.TransactionClient,
   ): Promise<Map<string, Prisma.Decimal | null>> {
-    const rows = await tx.staffService.findMany({
+    requireTransaction();
+    const rows = await this.db.staffService.findMany({
       where: {
         serviceId,
         staffId: { in: [...prices.keys()] },
@@ -970,7 +946,7 @@ export class StaffService {
         HttpStatus.BAD_REQUEST,
       );
     for (const [staffId, price] of prices)
-      await tx.staffService.update({
+      await this.db.staffService.update({
         where: { staffId_serviceId: { staffId, serviceId } },
         data: { price },
       });
@@ -995,21 +971,16 @@ export class StaffService {
   }
 
   /** Moves the staff of a level to the default level (null), as a level becomes the default one. */
-  async resetPriceLevel(
-    levelId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await tx.staff.updateMany({
+  async resetPriceLevel(levelId: string): Promise<void> {
+    requireTransaction();
+    await this.db.staff.updateMany({
       where: { priceLevelId: levelId },
       data: { priceLevelId: null },
     });
   }
 
-  async findById(
-    staffId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<StaffWithAvatar> {
-    const staff = await tx.staff.findUnique({
+  async findById(staffId: string): Promise<StaffWithAvatar> {
+    const staff = await this.db.staff.findUnique({
       where: { location: ACTIVE_LOCATION_WHERE, id: staffId },
       include: { avatarFile: true },
     });
@@ -1147,10 +1118,9 @@ export class StaffService {
     locationId: string,
     serviceId: string,
     staffId?: string,
-    tx?: Prisma.TransactionClient,
     onlineOnly = false,
   ): Promise<{ id: string }[]> {
-    return (tx ?? this.db).staff.findMany({
+    return this.db.staff.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,
@@ -1235,36 +1205,35 @@ export class StaffService {
 
     const now = new Date();
     const location = await this.locationService.findById(locationId);
-    const revokedUserId = await this.db.$transaction(async (tx) => {
-      await this.access.lockBrand(location.brandId, tx);
-      const current = await tx.staff.findUniqueOrThrow({
+    const revokedUserId = await this.db.$transaction(async () => {
+      await this.access.lockBrand(location.brandId);
+      const current = await this.db.staff.findUniqueOrThrow({
         where: { id: staffId },
       });
       if (dto.status === StaffStatus.INACTIVE)
-        await this.protectPlatformAccount(current.userId, actor.id, tx);
+        await this.protectPlatformAccount(current.userId, actor.id);
       if (
         dto.status === StaffStatus.ACTIVE &&
-        (await tx.staffService.count({ where: { staffId } })) > 0
+        (await this.db.staffService.count({ where: { staffId } })) > 0
       )
-        await this.seats.assertAvailable(location.brandId, tx);
+        await this.seats.assertAvailable(location.brandId);
       if (dto.status === StaffStatus.INACTIVE) {
         await this.access.revokeStaffAccess(
           location.brandId,
           locationId,
           staffId,
           current.userId,
-          tx,
           actor.id ?? 'system',
         );
         if (current.userId)
-          await this.releaseAccessProfile(locationId, current.userId, tx);
+          await this.releaseAccessProfile(locationId, current.userId);
       }
-      await tx.staff.update({
+      await this.db.staff.update({
         where: { id: staffId },
         data: { status: dto.status },
       });
       if (dto.status === StaffStatus.INACTIVE) {
-        await tx.staffShift.deleteMany({
+        await this.db.staffShift.deleteMany({
           where: {
             staffId,
             date: {
@@ -1275,7 +1244,7 @@ export class StaffService {
           },
         });
       }
-      await this.publisher.publish(tx, StaffStatusChanged, {
+      await this.publisher.publish(StaffStatusChanged, {
         locationId,
         actor,
         subject: { type: AuditEntity.STAFF, id: staffId },
@@ -1307,22 +1276,21 @@ export class StaffService {
     const staff = await this.findInLocation(locationId, staffId);
     const location = await this.locationService.findById(locationId);
     try {
-      const removedUserId = await this.db.$transaction(async (tx) => {
-        await this.access.lockBrand(location.brandId, tx);
-        const current = await tx.staff.findUniqueOrThrow({
+      const removedUserId = await this.db.$transaction(async () => {
+        await this.access.lockBrand(location.brandId);
+        const current = await this.db.staff.findUniqueOrThrow({
           where: { id: staffId },
         });
-        await this.protectPlatformAccount(current.userId, actor?.id, tx);
+        await this.protectPlatformAccount(current.userId, actor?.id);
         await this.access.revokeStaffAccess(
           location.brandId,
           locationId,
           staffId,
           current.userId,
-          tx,
           actor?.id ?? 'system',
         );
-        await tx.staff.delete({ where: { id: staffId } });
-        await this.publisher.publish(tx, StaffDeleted, {
+        await this.db.staff.delete({ where: { id: staffId } });
+        await this.publisher.publish(StaffDeleted, {
           brandId: location.brandId,
           locationId,
           actor,
@@ -1358,12 +1326,11 @@ export class StaffService {
   private async protectPlatformAccount(
     userId: string | null,
     actorId: string | null | undefined,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
     if (
       userId &&
       userId !== actorId &&
-      (await this.users.findById(userId, tx)).role === 'ADMIN'
+      (await this.users.findById(userId)).role === 'ADMIN'
     )
       throw new ForbiddenException(
         'Platform administrator access cannot be changed',
@@ -1414,8 +1381,8 @@ export class StaffService {
     actor: AuditActor,
   ): Promise<StaffShift[]> {
     const staff = await this.findInLocation(locationId, staffId);
-    const after = await this.db.$transaction((tx) =>
-      this.writeShifts(tx, staff, dto, actor),
+    const after = await this.db.$transaction(() =>
+      this.writeShifts(staff, dto, actor),
     );
     await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
     return after;
@@ -1441,36 +1408,35 @@ export class StaffService {
         ErrorCode.STAFF_SHIFTS_RESOURCE,
         HttpStatus.BAD_REQUEST,
       );
-    await this.db.$transaction(async (tx) => {
-      for (const member of staff)
-        await this.writeShifts(tx, member, dto, actor);
+    await this.db.$transaction(async () => {
+      for (const member of staff) await this.writeShifts(member, dto, actor);
     });
     await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
   }
 
   private async writeShifts(
-    tx: Prisma.TransactionClient,
     staff: Staff,
     dto: ReplaceShiftsRequestDto,
     actor: AuditActor,
   ): Promise<StaffShift[]> {
+    requireTransaction();
     const staffId = staff.id;
     const from = new Date(dto.from);
     const to = new Date(dto.to);
-    const before = await tx.staffShift.findMany({
+    const before = await this.db.staffShift.findMany({
       where: { staffId, date: { gte: from, lte: to } },
       orderBy: { date: 'asc' },
     });
-    await tx.staffShift.deleteMany({
+    await this.db.staffShift.deleteMany({
       where: { staffId, date: { gte: from, lte: to } },
     });
 
     if (dto.shifts.length === 0) {
-      await this.publishShifts(tx, staff, dto, actor, before, []);
+      await this.publishShifts(staff, dto, actor, before, []);
       return [];
     }
 
-    await tx.staffShift.createMany({
+    await this.db.staffShift.createMany({
       data: dto.shifts.map((s) => ({
         staffId,
         date: new Date(s.date),
@@ -1479,7 +1445,7 @@ export class StaffService {
       })),
     });
 
-    const after = await tx.staffShift.findMany({
+    const after = await this.db.staffShift.findMany({
       where: {
         staff: { location: ACTIVE_LOCATION_WHERE },
         staffId,
@@ -1487,12 +1453,11 @@ export class StaffService {
       },
       orderBy: { date: 'asc' },
     });
-    await this.publishShifts(tx, staff, dto, actor, before, after);
+    await this.publishShifts(staff, dto, actor, before, after);
     return after;
   }
 
   private async publishShifts(
-    tx: Prisma.TransactionClient,
     staff: Staff,
     dto: ReplaceShiftsRequestDto,
     actor: AuditActor,
@@ -1504,7 +1469,7 @@ export class StaffService {
       startTime: TimeUtils.minutesToHHmm(shift.startMinute),
       endTime: TimeUtils.minutesToHHmm(shift.endMinute),
     });
-    await this.publisher.publish(tx, StaffShiftsUpdated, {
+    await this.publisher.publish(StaffShiftsUpdated, {
       locationId: staff.locationId,
       actor,
       subject: { type: AuditEntity.STAFF, id: staff.id },

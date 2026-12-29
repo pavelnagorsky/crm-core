@@ -45,9 +45,9 @@ export class HistoryImportsService {
   ): Promise<HistoryImport> {
     const from = new Date(dto.from);
     if (from >= now) throw new AppException(ErrorCode.HISTORY_DATE_INVALID);
-    return this.db.$transaction(async (tx) => {
-      await AdvisoryLock.xact(tx, HISTORY_IMPORT_LOCK, brandId);
-      const brand = await tx.brand.findUnique({
+    return this.db.$transaction(async () => {
+      await AdvisoryLock.xact(HISTORY_IMPORT_LOCK, brandId);
+      const brand = await this.db.brand.findUnique({
         where: { id: brandId, ...ACTIVE_BRAND_WHERE },
         select: { historyImport: true },
       });
@@ -60,12 +60,12 @@ export class HistoryImportsService {
         closedAt: null,
       };
       if (!old) {
-        if (await this.bookings.hasAny(brandId, tx))
+        if (await this.bookings.hasAny(brandId))
           throw new AppException(
             ErrorCode.HISTORY_IMPORT_NOT_EMPTY,
             HttpStatus.CONFLICT,
           );
-        return tx.historyImport.create({
+        return this.db.historyImport.create({
           data: { brandId, startedFrom: from, filledTo: from, ...run },
         });
       }
@@ -76,7 +76,7 @@ export class HistoryImportsService {
           HttpStatus.CONFLICT,
           { openUntil: old.openUntil },
         );
-      return tx.historyImport.update({
+      return this.db.historyImport.update({
         where: { brandId },
         data: {
           ...run,

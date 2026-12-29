@@ -23,11 +23,10 @@ export class PaymentReadService {
    */
   async totalsByOrders(
     orderIds: readonly string[],
-    client: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, OrderPaymentTotals>> {
     const ids = [...new Set(orderIds)];
     if (ids.length === 0) return new Map();
-    const operations = await client.paymentOperation.findMany({
+    const operations = await this.db.paymentOperation.findMany({
       where: {
         orderId: { in: ids },
         payments: { some: { voidedAt: null } },
@@ -46,7 +45,6 @@ export class PaymentReadService {
           payment.accountId ? [payment.accountId] : [],
         ),
       ),
-      client,
     );
     const byOrder = new Map<string, PaymentOperationWithPayments[]>();
     for (const operation of operations) {
@@ -81,16 +79,14 @@ export class PaymentReadService {
   async refundSplit(
     orderId: string,
     amount: Prisma.Decimal,
-    client: Prisma.TransactionClient = this.db,
   ): Promise<RefundSplitPreview> {
-    const records = await client.payment.findMany({
+    const records = await this.db.payment.findMany({
       where: { orderId, voidedAt: null },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     const split = refundSplit(records, amount);
     const certificateCodes = await this.loyalty.certificateCodes(
       split.parts.flatMap((part) => (part.accountId ? [part.accountId] : [])),
-      client,
     );
     return { ...split, certificateCodes };
   }

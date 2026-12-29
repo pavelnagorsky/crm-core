@@ -378,11 +378,7 @@ export class VisitBooking {
     );
     if (place) {
       // Buttons outlive the AI: its trial or term may have ended since the message.
-      const guest = await this.phones.guestOf(
-        step.chat.id,
-        undefined,
-        step.now,
-      );
+      const guest = await this.phones.guestOf(step.chat.id, step.now);
       const by = { isGuest: !guest, isTest: step.isTest };
       const chat = { id: step.chat.id, brandId };
       if (await this.registry.booksInChat(chat, by, step.now)) return place;
@@ -413,12 +409,12 @@ export class VisitBooking {
         : BookingMessageKind.BOOKED,
       booking,
     );
-    const messageId = await this.db.$transaction(async (tx) => {
-      await this.drafts.setBooked(draftId, bookingId, tx);
-      await this.phones.touch(chat.id, tx, now);
+    const messageId = await this.db.$transaction(async () => {
+      await this.drafts.setBooked(draftId, bookingId);
+      await this.phones.touch(chat.id, now);
       return instead
-        ? this.messages.queueReplace(instead, message, tx)
-        : this.messages.queue(message, tx);
+        ? this.messages.queueReplace(instead, message)
+        : this.messages.queue(message);
     });
     if (messageId) await this.messages.deliver(messageId);
     await this.registry.noteBooked(chat.id);
@@ -527,12 +523,8 @@ export class VisitBooking {
     return {
       phone,
       clientId: guest.isLinked ? guest.client!.id : null,
-      admitVisit: (tx: Parameters<BotVisitLimits['admit']>[0]) =>
-        this.limits.admit(
-          tx,
-          { ...guest.visits, phone },
-          visit.sessionId !== null,
-        ),
+      admitVisit: () =>
+        this.limits.admit({ ...guest.visits, phone }, visit.sessionId !== null),
     };
   }
 }

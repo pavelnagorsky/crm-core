@@ -2,10 +2,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   BillingPlan,
   BillingPlanPricingMode,
-  Prisma,
   Subscription,
   SubscriptionEventType,
 } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AccessDatesCalculator } from '../../compute/access-dates.calculator.js';
@@ -21,8 +22,6 @@ import { BillingPlanService } from '../../plans/services/billing-plan.service.js
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * Plan and custom terms of a subscription (plan section 4.4). The caller has locked
  * the row and canceled the open request when the plan changes.
@@ -33,6 +32,7 @@ export class SubscriptionPlanService {
     private readonly events: SubscriptionEventService,
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
+    private readonly db: DatabaseService,
   ) {}
 
   /** Owner plan change: the paid remainder becomes days of the new plan. */
@@ -40,7 +40,6 @@ export class SubscriptionPlanService {
     subscription: SubscriptionWithPlan,
     newPlan: BillingPlan,
     actor: BillingActor,
-    tx: Tx,
     now = new Date(),
   ): Promise<Subscription> {
     if (
@@ -56,10 +55,9 @@ export class SubscriptionPlanService {
       subscription,
       newPlan,
       { ...subscription, ...terms },
-      tx,
       now,
     );
-    return this.write(subscription, { ...terms, paidUntil }, actor, tx, {
+    return this.write(subscription, { ...terms, paidUntil }, actor, {
       planIdBefore: subscription.planId,
       planId: newPlan.id,
       planCode: newPlan.code,
@@ -74,7 +72,6 @@ export class SubscriptionPlanService {
     subscription: SubscriptionWithPlan,
     input: AssignPlanInput,
     actor: BillingActor,
-    tx: Tx,
     now = new Date(),
   ): Promise<Subscription> {
     const planChanges = subscription.planId !== input.plan.id;
@@ -104,7 +101,7 @@ export class SubscriptionPlanService {
       !terms.customCurrency &&
       (terms.customMonthlyPrice || terms.customYearlyPrice)
     )
-      terms.customCurrency = await this.pricingCurrency(subscription, tx, now);
+      terms.customCurrency = await this.pricingCurrency(subscription, now);
     const paidUntil =
       input.convertRemaining &&
       planChanges &&
@@ -114,7 +111,6 @@ export class SubscriptionPlanService {
             subscription,
             input.plan,
             { ...subscription, ...terms },
-            tx,
             now,
           )
         : null;
@@ -127,7 +123,6 @@ export class SubscriptionPlanService {
       subscription,
       { ...terms, ...closeRequest, paidUntil },
       actor,
-      tx,
       {
         planIdBefore: subscription.planId,
         planCode: input.plan.code,
@@ -143,11 +138,10 @@ export class SubscriptionPlanService {
   /** Own prices without a currency are in the currency the brand pays in. */
   private async pricingCurrency(
     { countryCode }: Subscription,
-    tx: Tx,
     now: Date,
   ): Promise<string> {
     const [settings, plans] = await Promise.all([
-      this.settings.read(tx),
+      this.settings.read(),
       this.plans.findAllCached(),
     ]);
     return PricingCountryResolver.currency(
@@ -166,10 +160,9 @@ export class SubscriptionPlanService {
     subscription: SubscriptionWithPlan,
     newPlan: BillingPlan,
     newTerms: Subscription,
-    tx: Tx,
     now: Date,
   ): Promise<Date> {
-    const settings = await this.settings.read(tx);
+    const settings = await this.settings.read();
     const paidUntil = PlanConversionCalculator.convertedPaidUntil(
       subscription,
       newPlan,
@@ -195,10 +188,10 @@ export class SubscriptionPlanService {
     subscription: Subscription,
     data: PlanChangeData,
     actor: BillingActor,
-    tx: Tx,
     payload: Record<string, unknown>,
     type: SubscriptionEventType = SubscriptionEventType.PLAN_CHANGED,
   ): Promise<Subscription> {
+    requireTransaction();
     const { paidUntil, ...terms } = data;
     const dates = paidUntil
       ? {
@@ -206,21 +199,15 @@ export class SubscriptionPlanService {
           ...GRACE_EXTENSION_RESET,
         }
       : {};
-    const updated = await tx.subscription.update({
+    const updated = await this.db.subscription.update({
       where: { id: subscription.id },
       data: { ...terms, ...dates },
     });
-    await this.events.record(
-      subscription,
-      type,
-      actor,
-      {
-        ...payload,
-        paidUntilBefore: subscription.paidUntil,
-        paidUntilAfter: updated.paidUntil,
-      },
-      tx,
-    );
+    await this.events.record(subscription, type, actor, {
+      ...payload,
+      paidUntilBefore: subscription.paidUntil,
+      paidUntilAfter: updated.paidUntil,
+    });
     return updated;
   }
 }

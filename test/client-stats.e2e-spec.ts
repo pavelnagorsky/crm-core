@@ -17,6 +17,7 @@ import {
   PrismaClient,
   ReviewStatus,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { ClientBookingStatsService } from '../src/modules/bookings/aggregates/services/client-booking-stats.service.js';
 import { BookingsAggregatesService } from '../src/modules/bookings/aggregates/services/bookings-aggregates.service.js';
 import { ClientRevenueAggregatesService } from '../src/modules/bookings/aggregates/services/client-revenue-aggregates.service.js';
@@ -388,12 +389,12 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         ),
     };
     const bookingStats = new ClientBookingStatsService(
-      tx as never,
+      testDb(tx),
       locationStats as never,
     );
     const stats = new ClientStatsService(
       new ClientsService(
-        tx as never,
+        testDb(tx),
         { emit: () => true } as never,
         {} as never,
       ),
@@ -406,11 +407,11 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       } as never,
       bookingStats,
       new ClientOrderStatsService(
-        tx as never,
+        testDb(tx),
         bookingStats,
         locationStats as never,
       ),
-      new ClientReviewStatsService(tx as never),
+      new ClientReviewStatsService(testDb(tx)),
       new StaffAccessService({
         resolveOwnProfile: async () => {
           throw new ForbiddenException('An active staff profile is required');
@@ -1146,10 +1147,10 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         ],
       });
       const aggregates = new OrdersAggregatesService(
-        tx as never,
-        new BookingsAggregatesService(tx as never),
-        new ClientRevenueAggregatesService(tx as never),
-        new PaymentsAggregatesService(tx as never),
+        testDb(tx),
+        new BookingsAggregatesService(testDb(tx)),
+        new ClientRevenueAggregatesService(testDb(tx)),
+        new PaymentsAggregatesService(testDb(tx)),
       );
       const range = {
         locationIds: [w.here.id],

@@ -23,7 +23,6 @@ describe('ConversationStore', () => {
     expect(timers.send).toHaveBeenCalledExactlyOnceWith(
       { conversationId: 'conversation-1', version: 0 },
       after(15),
-      expect.anything(),
     );
   });
 
@@ -58,7 +57,6 @@ describe('ConversationStore', () => {
     expect(timers.send).toHaveBeenCalledWith(
       { conversationId: 'conversation', version: 1 },
       after(120),
-      expect.anything(),
     );
     expect(cards.refreshSource).toHaveBeenCalledOnce();
   });

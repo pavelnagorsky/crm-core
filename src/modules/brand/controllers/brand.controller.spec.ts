@@ -1,4 +1,5 @@
 import { BusinessRole, UserRole } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { tokenPayload } from '../../auth/testing/factories/token-payload.factory.js';
 import { BrandService } from '../services/brand.service.js';
 import { BrandController } from './brand.controller.js';
@@ -40,7 +41,7 @@ describe('Brand creation', () => {
 describe('Brand search access boundaries', () => {
   const findMany = vi.fn();
   const service = new BrandService(
-    { brand: { findMany } } as never,
+    testDb({ brand: { findMany } }),
     {} as never,
     {} as never,
     {} as never,

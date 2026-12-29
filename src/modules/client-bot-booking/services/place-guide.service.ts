@@ -53,7 +53,7 @@ export class PlaceGuide {
       });
     const place = chosenPlace(open, target.locationId ?? chat.locationId);
     if (!place) return this.answer(step, placesAnswer(open, 'book'));
-    const guest = await this.phones.guestOf(chat.id, undefined, now);
+    const guest = await this.phones.guestOf(chat.id, now);
     const [hasDialogs, { services }, performer] = await Promise.all([
       this.registry.acceptsDialogs(brandId, {
         isGuest: !guest,
@@ -84,7 +84,7 @@ export class PlaceGuide {
     if (!place) return this.answer(step, placesAnswer(all, 'contacts'));
     const [salon, guest, today] = await Promise.all([
       this.brands.findName(brandId),
-      this.phones.guestOf(chat.id, undefined, now),
+      this.phones.guestOf(chat.id, now),
       this.today(place, now),
     ]);
     await this.answer(step, {

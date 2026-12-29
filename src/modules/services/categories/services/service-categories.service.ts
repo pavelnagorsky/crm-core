@@ -4,7 +4,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, ServiceCategory } from '@prisma/client';
+import { ServiceCategory } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -32,9 +33,9 @@ export class ServiceCategoriesService {
   createStarterCategories(
     locationId: string,
     names: readonly string[],
-    tx: Prisma.TransactionClient,
   ): Promise<ServiceCategory[]> {
-    return tx.serviceCategory.createManyAndReturn({
+    requireTransaction();
+    return this.db.serviceCategory.createManyAndReturn({
       data: names.map((name, sortOrder) => ({ locationId, name, sortOrder })),
     });
   }
@@ -44,26 +45,26 @@ export class ServiceCategoriesService {
    * after the last one). Returns every named category and the ones just created.
    */
   async resolveByNames(
-    tx: Prisma.TransactionClient,
     locationId: string,
     names: readonly string[],
   ): Promise<{
     categoryByName: Map<string, ServiceCategory>;
     created: ServiceCategory[];
   }> {
+    requireTransaction();
     if (names.length === 0) return { categoryByName: new Map(), created: [] };
-    const existing = await tx.serviceCategory.findMany({
+    const existing = await this.db.serviceCategory.findMany({
       where: { locationId, name: { in: [...names] } },
     });
     const categoryByName = new Map(existing.map((row) => [row.name, row]));
     const missing = names.filter((name) => !categoryByName.has(name));
-    const last = await tx.serviceCategory.aggregate({
+    const last = await this.db.serviceCategory.aggregate({
       where: { locationId },
       _max: { sortOrder: true },
     });
     const first = (last._max.sortOrder ?? -1) + 1;
     const created = missing.length
-      ? await tx.serviceCategory.createManyAndReturn({
+      ? await this.db.serviceCategory.createManyAndReturn({
           data: missing.map((name, index) => ({
             locationId,
             name,
@@ -88,8 +89,8 @@ export class ServiceCategoriesService {
     actor: AuditActor,
   ): Promise<ServiceCategory> {
     try {
-      const category = await this.db.$transaction(async (tx) => {
-        const created = await tx.serviceCategory.create({
+      const category = await this.db.$transaction(async () => {
+        const created = await this.db.serviceCategory.create({
           data: {
             locationId,
             name: dto.name,
@@ -97,7 +98,7 @@ export class ServiceCategoriesService {
             sortOrder: dto.sortOrder ?? 0,
           },
         });
-        await this.publisher.publish(tx, ServiceCategoryCreated, {
+        await this.publisher.publish(ServiceCategoryCreated, {
           locationId,
           actor,
           subject: { type: AuditEntity.SERVICE, id: created.id },
@@ -144,8 +145,8 @@ export class ServiceCategoriesService {
     if (!existing) throw new NotFoundException('Service category not found');
 
     try {
-      const { category, changes } = await this.db.$transaction(async (tx) => {
-        const updated = await tx.serviceCategory.update({
+      const { category, changes } = await this.db.$transaction(async () => {
+        const updated = await this.db.serviceCategory.update({
           where: { id: categoryId },
           data: {
             name: dto.name,
@@ -159,7 +160,7 @@ export class ServiceCategoriesService {
           SERVICE_CATEGORY_AUDIT_FIELDS,
         );
         if (diff.length > 0)
-          await this.publisher.publish(tx, ServiceCategoryUpdated, {
+          await this.publisher.publish(ServiceCategoryUpdated, {
             locationId,
             actor,
             subject: { type: AuditEntity.SERVICE, id: categoryId },
@@ -197,8 +198,8 @@ export class ServiceCategoriesService {
     });
   }
 
-  listForBooking(locationId: string, db: Prisma.TransactionClient = this.db) {
-    return db.serviceCategory.findMany({
+  listForBooking(locationId: string) {
+    return this.db.serviceCategory.findMany({
       where: { locationId, location: ACTIVE_LOCATION_WHERE },
       select: { id: true, name: true, description: true, sortOrder: true },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -231,9 +232,9 @@ export class ServiceCategoriesService {
       where: { location: ACTIVE_LOCATION_WHERE, id: categoryId, locationId },
     });
     if (!category) throw new NotFoundException('Service category not found');
-    await this.db.$transaction(async (tx) => {
-      await tx.serviceCategory.delete({ where: { id: categoryId } });
-      await this.publisher.publish(tx, ServiceCategoryDeleted, {
+    await this.db.$transaction(async () => {
+      await this.db.serviceCategory.delete({ where: { id: categoryId } });
+      await this.publisher.publish(ServiceCategoryDeleted, {
         locationId,
         actor,
         subject: { type: AuditEntity.SERVICE, id: categoryId },

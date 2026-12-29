@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, PriceChangeStatus } from '@prisma/client';
+import { PriceChangeStatus } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
+import {
+  afterCommit,
+  requireTransaction,
+} from '../../../shared/database/transactions/transaction-context.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -30,17 +35,12 @@ export const PRICE_CHANGE_SYSTEM_ACTOR: AuditActor = {
  */
 @Injectable()
 export class PriceChangeApplier {
-  /** Changes applied by `applyDue` in a transaction, until `takeDueApplied` hands them out. */
-  private readonly dueByTx = new WeakMap<
-    Prisma.TransactionClient,
-    PriceChangeApplyResult[]
-  >();
-
   constructor(
     private readonly store: PriceChangeStore,
     private readonly locations: LocationService,
     private readonly cache: AppCacheService,
     private readonly publisher: DomainEventPublisher,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -49,21 +49,21 @@ export class PriceChangeApplier {
    * becomes the price actually stored. The audit entry joins the transaction.
    */
   async apply(
-    tx: Prisma.TransactionClient,
     changeId: string,
     now: Date,
     actor: AuditActor,
   ): Promise<PriceChangeApplyResult | null> {
-    const claimed = await tx.priceChange.updateMany({
+    requireTransaction();
+    const claimed = await this.db.priceChange.updateMany({
       where: { id: changeId, status: PriceChangeStatus.SCHEDULED },
       data: { status: PriceChangeStatus.APPLIED, appliedAt: now },
     });
     if (claimed.count === 0) return null;
-    const change = await tx.priceChange.findUniqueOrThrow({
+    const change = await this.db.priceChange.findUniqueOrThrow({
       where: { id: changeId },
       include: { items: true },
     });
-    const states = await this.store.loadStates(tx, change.items);
+    const states = await this.store.loadStates(change.items);
     const writes: PriceChangeWrite[] = [];
     const marks: PriceChangeItemMark[] = [];
     for (const item of change.items) {
@@ -85,18 +85,17 @@ export class PriceChangeApplier {
         });
     }
     await this.store.writePrices(
-      tx,
       new Map(change.items.map((item) => [item.id, item])),
       writes,
     );
-    await this.store.markApplied(tx, marks);
+    await this.store.markApplied(marks);
     const applySkippedCount = marks.length - writes.length;
-    await tx.priceChange.update({
+    await this.db.priceChange.update({
       where: { id: changeId },
       data: { applySkippedCount },
     });
     const audit = PRICE_CHANGE_AUDIT[change.catalog];
-    await this.publisher.publish(tx, PriceChangeApplied, {
+    await this.publisher.publish(PriceChangeApplied, {
       locationId: change.locationId,
       actor,
       subject: { type: audit.entity, id: changeId },
@@ -125,16 +124,12 @@ export class PriceChangeApplier {
 
   /**
    * Applies the SCHEDULED changes of the location whose date has come (location today or
-   * earlier), of both catalogs, oldest first. The applied ones are kept for `takeDueApplied`.
+   * earlier), of both catalogs, oldest first, and drops their caches after the commit.
    */
-  async applyDue(
-    tx: Prisma.TransactionClient,
-    locationId: string,
-    now: Date,
-  ): Promise<void> {
-    const { timezone } = await this.locations.getLocale(locationId, tx);
+  async applyDue(locationId: string, now: Date): Promise<void> {
+    const { timezone } = await this.locations.getLocale(locationId);
     const today = TimeUtils.zonedDateStr(now, timezone);
-    const due = await tx.priceChange.findMany({
+    const due = await this.db.priceChange.findMany({
       where: {
         locationId,
         status: PriceChangeStatus.SCHEDULED,
@@ -144,17 +139,9 @@ export class PriceChangeApplier {
       select: { id: true },
     });
     for (const { id } of due) {
-      const applied = await this.apply(tx, id, now, PRICE_CHANGE_SYSTEM_ACTOR);
-      if (applied)
-        this.dueByTx.set(tx, [...(this.dueByTx.get(tx) ?? []), applied]);
+      const applied = await this.apply(id, now, PRICE_CHANGE_SYSTEM_ACTOR);
+      if (applied) await afterCommit(() => this.announce(applied));
     }
-  }
-
-  /** The changes `applyDue` applied in this transaction; call after commit and announce them. */
-  takeDueApplied(tx: Prisma.TransactionClient): PriceChangeApplyResult[] {
-    const applied = this.dueByTx.get(tx) ?? [];
-    this.dueByTx.delete(tx);
-    return applied;
   }
 
   /** After commit: drops the price caches of the change that came into force. */

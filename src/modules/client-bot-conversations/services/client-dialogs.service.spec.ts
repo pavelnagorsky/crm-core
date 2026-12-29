@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { DialogChats } from './dialog-chats.service.js';
 import { ClientDialogFilter } from '../enums/client-dialog-filter.enum.js';
@@ -72,8 +73,8 @@ function setup({ isVisible = true, waiting = 0, rest = 0 } = {}) {
     opened: vi.fn(async (): Promise<{ username: string } | null> => null),
   };
   const service = new ClientDialogs(
-    new DialogChats(db as never, clients as never),
-    new ClientBotHistory(db as never),
+    new DialogChats(testDb(db), clients as never),
+    new ClientBotHistory(testDb(db)),
     { findById: async () => ({ brandId: 'brand' }) } as never,
     schedules as never,
     clients as never,

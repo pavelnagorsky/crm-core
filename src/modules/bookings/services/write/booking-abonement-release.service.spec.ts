@@ -1,4 +1,8 @@
 import { AbonementChoiceMode, Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BookingAbonementReleaseService } from './booking-abonement-release.service.js';
 
@@ -35,7 +39,7 @@ function setup(bookings: BookingWithItems[]) {
   const repricing = { planRelease: vi.fn() };
   const events = { abonementReleased: vi.fn() };
   const service = new BookingAbonementReleaseService(
-    db as never,
+    testDb(db),
     repricing as never,
     events as never,
   );
@@ -58,12 +62,14 @@ describe('BookingAbonementReleaseService', () => {
     ];
     repricing.planRelease.mockResolvedValue({ itemUpdates, itemIds: ['cut'] });
 
-    const released = await service.release(tx as never, {
-      accountId: 'account-1',
-      from: '2026-12-05',
-      to: '2026-12-20',
-      reason: 'FREEZE',
-    });
+    const released = await inTransaction(tx, () =>
+      service.release({
+        accountId: 'account-1',
+        from: '2026-12-05',
+        to: '2026-12-20',
+        reason: 'FREEZE',
+      }),
+    );
 
     expect(repricing.planRelease).toHaveBeenCalledWith(old, new Set(['cut']));
     expect(tx.bookingItem.updateMany).toHaveBeenCalledWith({
@@ -81,7 +87,7 @@ describe('BookingAbonementReleaseService', () => {
         data: { items: { update: itemUpdates } },
       }),
     );
-    expect(events.abonementReleased).toHaveBeenCalledWith(tx, old, old, 'FREEZE');
+    expect(events.abonementReleased).toHaveBeenCalledWith(old, old, 'FREEZE');
     expect(released).toEqual([
       {
         bookingId: 'booking-1',
@@ -101,7 +107,9 @@ describe('BookingAbonementReleaseService', () => {
     const { service, tx, repricing } = setup([old]);
     tx.$queryRaw.mockResolvedValue([{ bookingId: 'booking-1', itemId: 'cut' }]);
     repricing.planRelease.mockResolvedValue(null);
-    await service.release(tx as never, { accountId: 'account-1', reason: 'REFUND' });
+    await inTransaction(tx, () =>
+      service.release({ accountId: 'account-1', reason: 'REFUND' }),
+    );
     expect(tx.booking.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: {
@@ -135,7 +143,9 @@ describe('BookingAbonementReleaseService', () => {
       { bookingId: 'late', itemId: 'a' },
     ]);
     repricing.planRelease.mockResolvedValue({ itemUpdates: [], itemIds: [] });
-    const released = await service.release(tx as never, { accountId: 'account-1', reason: 'TRANSFER' });
+    const released = await inTransaction(tx, () =>
+      service.release({ accountId: 'account-1', reason: 'TRANSFER' }),
+    );
     expect(released).toEqual([
       { bookingId: 'early', startAt: new Date('2026-12-11T10:00:00Z'), serviceTitle: 'service b, Укладка' },
       { bookingId: 'late', startAt: new Date('2026-12-20T10:00:00Z'), serviceTitle: 'service a' },
@@ -145,7 +155,11 @@ describe('BookingAbonementReleaseService', () => {
   it('nothing to release: no writes', async () => {
     const { service, tx, events } = setup([]);
     tx.$queryRaw.mockResolvedValue([]);
-    expect(await service.release(tx as never, { accountId: 'account-1', reason: 'SALE_VOIDED' })).toEqual([]);
+    expect(
+      await inTransaction(tx, () =>
+        service.release({ accountId: 'account-1', reason: 'SALE_VOIDED' }),
+      ),
+    ).toEqual([]);
     expect(tx.booking.update).not.toHaveBeenCalled();
     expect(events.abonementReleased).not.toHaveBeenCalled();
   });

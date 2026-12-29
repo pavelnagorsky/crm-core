@@ -8,6 +8,10 @@ import {
   StaffEarning,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { bookingWithItemsInclude } from '../src/modules/bookings/constants/booking-with-items.include.js';
 import { UpdateBookingDto } from '../src/modules/bookings/dto/update-booking.dto.js';
@@ -58,20 +62,21 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
     };
     const earnings = new StaffEarningSyncService(
       new StaffCompensationService(
-        tx as never,
+        testDb(tx),
         {} as never,
         {} as never,
         {} as never,
         {} as never,
       ),
       new CommissionTargetCalculator(new EarningCalculator()),
-      new EarningPlacementPolicy(),
-      new StaffEarningWriterService(tx as never),
+      new EarningPlacementPolicy(testDb(db)),
+      new StaffEarningWriterService(testDb(tx)),
+      testDb(db),
     );
     const payroll = new PayrollFacade(
       earnings,
       {} as never,
-      new EarningPlacementPolicy(),
+      new EarningPlacementPolicy(testDb(db)),
       {} as never,
       {} as never,
     );
@@ -87,10 +92,10 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
       },
     };
     const sources = new PayrollSourceSyncService(
-      inTest as never,
+      testDb(inTest),
       {
-        findIncludingDeleted: (client: Prisma.TransactionClient, id: string) =>
-          client.booking.findUnique({
+        findIncludingDeleted: (id: string) =>
+          tx.booking.findUnique({
             where: { id },
             include: bookingWithItemsInclude,
           }),
@@ -104,7 +109,7 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
       {} as never,
     );
     const previews = new PayrollCorrectionPreviewService(
-      inTest as never,
+      testDb(inTest),
       sources,
       payroll,
       locations as never,
@@ -246,7 +251,9 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
     const { sources, previews } = services(tx);
     const old = await load(tx, bookingId);
     const draft = await change(old);
-    const preview = await previews.correctionsIn(tx, draft, new Date());
+    const preview = await inTransaction(tx, () =>
+      previews.correctionsIn(draft, new Date()),
+    );
     await save(old);
     const trigger = event(bookingId);
     await sources.syncBooking(bookingId, trigger);
@@ -352,10 +359,14 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
       const old = await load(tx, bookingId);
 
       await expect(
-        previews.correctionsIn(tx, drafts.cancel(old), new Date()),
+        inTransaction(tx, () =>
+          previews.correctionsIn(drafts.cancel(old), new Date()),
+        ),
       ).resolves.toEqual([]);
       await expect(
-        previews.correctionsIn(tx, drafts.delete(old), new Date()),
+        inTransaction(tx, () =>
+          previews.correctionsIn(drafts.delete(old), new Date()),
+        ),
       ).resolves.toEqual([]);
     });
   });

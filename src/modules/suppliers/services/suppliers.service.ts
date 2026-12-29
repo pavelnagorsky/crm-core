@@ -46,8 +46,8 @@ export class SuppliersService {
   ): Promise<Supplier> {
     const name = this.requiredText(dto.name);
     try {
-      return await this.db.$transaction(async (tx) => {
-        const supplier = await tx.supplier.create({
+      return await this.db.$transaction(async () => {
+        const supplier = await this.db.supplier.create({
           data: {
             brandId,
             name,
@@ -61,7 +61,6 @@ export class SuppliersService {
           },
         });
         await this.record(
-          tx,
           SupplierCreated,
           AuditEvent.SUPPLIER_CREATED,
           null,
@@ -86,8 +85,8 @@ export class SuppliersService {
     const name =
       dto.name !== undefined ? this.requiredText(dto.name) : undefined;
     try {
-      return await this.db.$transaction(async (tx) => {
-        const supplier = await tx.supplier.update({
+      return await this.db.$transaction(async () => {
+        const supplier = await this.db.supplier.update({
           where: { id: supplierId },
           data: {
             name,
@@ -120,7 +119,6 @@ export class SuppliersService {
           },
         });
         await this.record(
-          tx,
           SupplierUpdated,
           AuditEvent.SUPPLIER_UPDATED,
           old,
@@ -141,13 +139,12 @@ export class SuppliersService {
     actor: AuditActor,
   ): Promise<void> {
     const old = await this.findByIdInBrand(brandId, supplierId);
-    await this.db.$transaction(async (tx) => {
-      const supplier = await tx.supplier.update({
+    await this.db.$transaction(async () => {
+      const supplier = await this.db.supplier.update({
         where: { id: supplierId },
         data: { isActive: false },
       });
       await this.record(
-        tx,
         SupplierDeactivated,
         AuditEvent.SUPPLIER_DEACTIVATED,
         old,
@@ -160,9 +157,8 @@ export class SuppliersService {
   async findByIdInBrand(
     brandId: string,
     supplierId: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<Supplier> {
-    const supplier = await (tx ?? this.db).supplier.findFirst({
+    const supplier = await this.db.supplier.findFirst({
       where: { brand: ACTIVE_BRAND_WHERE, id: supplierId, brandId },
     });
     if (!supplier) throw new NotFoundException('Supplier not found');
@@ -172,9 +168,8 @@ export class SuppliersService {
   async resolveActiveForDocument(
     brandId: string,
     supplierId: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<Supplier> {
-    const supplier = await this.findByIdInBrand(brandId, supplierId, tx);
+    const supplier = await this.findByIdInBrand(brandId, supplierId);
     if (!supplier.isActive) {
       throw new AppException(ErrorCode.SUPPLIER_INACTIVE, HttpStatus.CONFLICT);
     }
@@ -269,7 +264,6 @@ export class SuppliersService {
     return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
   }
   private async record(
-    tx: Prisma.TransactionClient,
     event: DomainEventType<{ supplierId: string }>,
     eventType: AuditEvent,
     before: Supplier | null,
@@ -293,7 +287,7 @@ export class SuppliersService {
         )
       : undefined;
     if (before && changes?.length === 0) return;
-    await this.publisher.publish(tx, event, {
+    await this.publisher.publish(event, {
       brandId: after.brandId,
       actor,
       subject: { type: AuditEntity.SUPPLIER, id: after.id },

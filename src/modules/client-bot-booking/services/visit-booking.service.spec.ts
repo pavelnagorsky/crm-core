@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { ClientBotDraft } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -54,7 +55,7 @@ describe('VisitBooking', () => {
   const guide = { invite: vi.fn() };
   const make = () =>
     new VisitBooking(
-      db as never,
+      testDb(db),
       places as never,
       guests as never,
       drafts as never,
@@ -226,7 +227,6 @@ describe('VisitBooking', () => {
     expect(messages.queueReplace).toHaveBeenCalledWith(
       'card',
       expect.objectContaining({ kind: 'BOOKING_REQUESTED' }),
-      TX,
     );
     expect(commands.createPublic).not.toHaveBeenCalled();
   });
@@ -297,11 +297,10 @@ describe('VisitBooking', () => {
         clientId: null,
       });
       // Both or neither: a booked person is always told.
-      expect(drafts.setBooked).toHaveBeenCalledWith('draft', 'booking', TX);
+      expect(drafts.setBooked).toHaveBeenCalledWith('draft', 'booking');
       expect(messages.queueReplace).toHaveBeenCalledWith(
         'card',
         expect.objectContaining({ kind: 'BOOKING_BOOKED' }),
-        TX,
       );
       expect(messages.queue).not.toHaveBeenCalled();
       expect(messages.deliver).toHaveBeenCalledWith('card');
@@ -388,7 +387,6 @@ describe('VisitBooking', () => {
       expect(messages.queueReplace).toHaveBeenCalledWith(
         'card',
         expect.objectContaining({ kind: 'BOOKING_BOOKED' }),
-        TX,
       );
     });
 

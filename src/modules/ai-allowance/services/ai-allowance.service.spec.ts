@@ -1,4 +1,8 @@
 import { AiFeature } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { AiAllowanceService } from './ai-allowance.service.js';
@@ -35,7 +39,7 @@ function setup({
   const notices = { requestsUsed: vi.fn() };
   const isOver = vi.fn().mockResolvedValue(over);
   const service = new AiAllowanceService(
-    db,
+    testDb(db),
     billing,
     { enabled } as AiSettings,
     notices as unknown as AiNoticesService,
@@ -82,28 +86,30 @@ describe('view', () => {
 describe('take', () => {
   it('takes a request of the period', async () => {
     const { service, db, notices } = setup();
-    expect(await service.take(person, scope, counted, db)).toBe('2026-12');
+    expect(
+      await inTransaction(db, () => service.take(person, scope, counted)),
+    ).toBe('2026-12');
     expect(db.aiAllowanceUse.updateManyAndReturn).toHaveBeenCalledWith({
       where: { ...scope, period: '2026-12', used: { lt: 1_000 } },
       data: { used: { increment: 1 } },
       select: { used: true },
     });
-    expect(notices.requestsUsed).toHaveBeenCalledWith(
-      scope,
-      { used: 641, limit: 1_000, period: '2026-12', renewsOn: '2027-01-01' },
-      db,
-    );
+    expect(notices.requestsUsed).toHaveBeenCalledWith(scope, {
+      used: 641,
+      limit: 1_000,
+      period: '2026-12',
+      renewsOn: '2027-01-01',
+    });
   });
 
   it.each([true, false])(
     'tells the day ceiling whether the business has paid: %s',
     async (hasPaid) => {
       const { service, db, isOver } = setup({ access: { ...paid, hasPaid } });
-      await service.take(person, scope, counted, db);
+      await inTransaction(db, () => service.take(person, scope, counted));
       expect(isOver).toHaveBeenCalledWith(
         scope.feature,
         { hasPaid },
-        db,
         expect.any(Date),
       );
     },
@@ -114,7 +120,9 @@ describe('take', () => {
     ['an administrator of Klendo', admin, counted],
   ])('does not count %s', async (_, who, how) => {
     const { service, db } = setup({ count: 0, over: who === admin });
-    expect(await service.take(who, scope, how, db)).toBeNull();
+    expect(
+      await inTransaction(db, () => service.take(who, scope, how)),
+    ).toBeNull();
     expect(db.aiAllowanceUse.updateManyAndReturn).not.toHaveBeenCalled();
   });
 
@@ -128,7 +136,9 @@ describe('take', () => {
     [{ over: true }, { free: true }, 'AI_PAUSED'],
   ])('refuses %j %j', async (options, how, code) => {
     const { service, db } = setup(options);
-    await expect(service.take(person, scope, how, db)).rejects.toMatchObject({
+    await expect(
+      inTransaction(db, () => service.take(person, scope, how)),
+    ).rejects.toMatchObject({
       errorCode: code,
     });
   });
@@ -136,7 +146,7 @@ describe('take', () => {
 
 it('gives a request back, never below zero', async () => {
   const { service, db } = setup();
-  await service.release(scope, '2026-12', db);
+  await inTransaction(db, () => service.release(scope, '2026-12'));
   expect(db.aiAllowanceUse.updateMany).toHaveBeenCalledWith({
     where: { ...scope, period: '2026-12', used: { gt: 0 } },
     data: { used: { decrement: 1 } },

@@ -1,4 +1,8 @@
 import { OrderOperationType } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { IdempotentOperation } from './idempotent-operation.service.js';
 
@@ -23,7 +27,12 @@ function setup(stored: Record<string, unknown> | null = null) {
     ref: { orderReturnId: 'return-1', paymentOperationId: 'pay-1' },
   });
   const replay = vi.fn().mockResolvedValue('replayed');
-  return { tx, operation, replay, idempotency: new IdempotentOperation() };
+  return {
+    tx,
+    operation,
+    replay,
+    idempotency: new IdempotentOperation(testDb()),
+  };
 }
 
 describe('IdempotentOperation', () => {
@@ -31,7 +40,7 @@ describe('IdempotentOperation', () => {
     const { tx, operation, replay, idempotency } = setup();
 
     await expect(
-      idempotency.run(tx as never, request, operation, replay),
+      inTransaction(tx, () => idempotency.run(request, operation, replay)),
     ).resolves.toBe('first');
 
     const [strings, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
@@ -76,10 +85,10 @@ describe('IdempotentOperation', () => {
     });
 
     await expect(
-      idempotency.run(tx as never, request, operation, replay),
+      inTransaction(tx, () => idempotency.run(request, operation, replay)),
     ).resolves.toBe('replayed');
 
-    expect(replay).toHaveBeenCalledWith(tx, 'order-1', {
+    expect(replay).toHaveBeenCalledWith('order-1', {
       orderReturnId: 'return-1',
       paymentOperationId: 'pay-1',
     });
@@ -94,8 +103,8 @@ describe('IdempotentOperation', () => {
       requestHash: request.requestHash,
       resultRef: [],
     });
-    await idempotency.run(tx as never, request, operation, replay);
-    expect(replay).toHaveBeenCalledWith(tx, 'order-1', {});
+    await inTransaction(tx, () => idempotency.run(request, operation, replay));
+    expect(replay).toHaveBeenCalledWith('order-1', {});
   });
 
   it.each([
@@ -113,7 +122,7 @@ describe('IdempotentOperation', () => {
         resultRef: {},
       });
       await expect(
-        idempotency.run(tx as never, request, operation, replay),
+        inTransaction(tx, () => idempotency.run(request, operation, replay)),
       ).rejects.toMatchObject({
         errorCode: 'ORDER_IDEMPOTENCY_CONFLICT',
         status: 409,
@@ -132,7 +141,7 @@ describe('IdempotentOperation', () => {
     operation.mockRejectedValue(conflict);
 
     await expect(
-      idempotency.run(tx as never, request, operation, replay),
+      inTransaction(tx, () => idempotency.run(request, operation, replay)),
     ).rejects.toBe(conflict);
     expect(tx.orderOperation.create).not.toHaveBeenCalled();
     expect(replay).not.toHaveBeenCalled();

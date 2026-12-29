@@ -80,7 +80,7 @@ describe('AppCacheService', () => {
       $transaction: (work: (tx: object) => Promise<unknown>) => work({}),
     });
 
-    it('reads the database past the cache: rows not committed yet are nobody else\'s', async () => {
+    it("reads the database past the cache: rows not committed yet are nobody else's", async () => {
       const committed = async () => ({ name: 'committed' });
       await cache.getOrLoad(definition, { id: 'a' }, committed);
       await db.$transaction(async () => {
@@ -96,10 +96,16 @@ describe('AppCacheService', () => {
 
     it('does not join a load of another request', async () => {
       const slow = deferred<{ name: string }>();
-      const other = cache.getOrLoad(definition, { id: 'a' }, () => slow.promise);
+      const other = cache.getOrLoad(
+        definition,
+        { id: 'a' },
+        () => slow.promise,
+      );
       await db.$transaction(async () => {
         await expect(
-          cache.getOrLoad(definition, { id: 'a' }, async () => ({ name: 'own' })),
+          cache.getOrLoad(definition, { id: 'a' }, async () => ({
+            name: 'own',
+          })),
         ).resolves.toEqual({ name: 'own' });
       });
       slow.resolve({ name: 'other' });

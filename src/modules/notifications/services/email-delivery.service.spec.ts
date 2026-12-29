@@ -194,7 +194,6 @@ describe('EmailDeliveryService.sendDirect', () => {
     );
     expect(log.create).toHaveBeenCalledWith(
       expect.objectContaining({ status: EmailStatus.SENDING }),
-      undefined,
       false,
     );
     expect(result).toMatchObject({ messageId: 'm9', sent: true });

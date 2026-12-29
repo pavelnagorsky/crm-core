@@ -1,4 +1,5 @@
 import { LoyaltyAccountStatus } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { AbonementNoticesService } from './abonement-notices.service.js';
 
 function row(overrides: Record<string, unknown> = {}) {
@@ -59,18 +60,16 @@ function setup(account: ReturnType<typeof row> | null = row()) {
   };
   const handled = new Set<string>();
   const inbox = {
-    claim: vi.fn(
-      async (_tx: unknown, message: { id: string }, consumer: string) => {
-        const key = `${message.id}:${consumer}`;
-        if (handled.has(key)) return false;
-        handled.add(key);
-        return true;
-      },
-    ),
+    claim: vi.fn(async (message: { id: string }, consumer: string) => {
+      const key = `${message.id}:${consumer}`;
+      if (handled.has(key)) return false;
+      handled.add(key);
+      return true;
+    }),
   };
   const config = { get: vi.fn().mockReturnValue({ domain: 'https://klendo.by' }) };
   const service = new AbonementNoticesService(
-    db as never,
+    testDb(db),
     abonements as never,
     clientNotifications as never,
     notifications as never,
@@ -88,23 +87,20 @@ const message = (id = 'e1') =>
 
 describe('AbonementNoticesService', () => {
   it('tells the client by SMS and email from the sale location', async () => {
-    const { service, tx, clientNotifications, notifications } = setup();
+    const { service, clientNotifications, notifications } = setup();
     await service.onExpiring(message());
-    expect(clientNotifications.queueAbonementSms).toHaveBeenCalledWith(
-      {
-        accountId: 'a1',
-        locationId: 'l1',
-        phone: '+375291112233',
-        clientName: 'Анна Смирнова',
-        values: {
-          name: 'Массаж спины x10',
-          visits: '3 визита',
-          validUntil: '18.12.2026',
-          link: 'klendo.by/b/salon',
-        },
+    expect(clientNotifications.queueAbonementSms).toHaveBeenCalledWith({
+      accountId: 'a1',
+      locationId: 'l1',
+      phone: '+375291112233',
+      clientName: 'Анна Смирнова',
+      values: {
+        name: 'Массаж спины x10',
+        visits: '3 визита',
+        validUntil: '18.12.2026',
+        link: 'klendo.by/b/salon',
       },
-      tx,
-    );
+    });
     const notification = notifications.enqueue.mock.calls[0][0];
     expect(notification.emailTemplate).toBe('abonement-expiring');
     expect(notification.toEmail()).toEqual({

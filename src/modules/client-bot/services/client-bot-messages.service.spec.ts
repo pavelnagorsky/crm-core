@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientBotMessageKind } from '../enums/client-bot-message-kind.enum.js';
 import {
   clientScreen,
@@ -21,7 +22,7 @@ describe('ClientBotMessages', () => {
   const jobs = { send: vi.fn() };
   const sender = { process: vi.fn() };
   const messages = new ClientBotMessages(
-    db as never,
+    testDb(db),
     jobs as never,
     sender as never,
   );

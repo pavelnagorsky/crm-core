@@ -223,10 +223,9 @@ export class ClientVisitReadService {
     clientId: string,
     locationIds: readonly string[],
     now: Date,
-    tx: Prisma.TransactionClient = this.db,
   ): Promise<boolean> {
     if (!locationIds.length) return false;
-    const row = await tx.booking.findFirst({
+    const row = await this.db.booking.findFirst({
       where: { ...this.futureWhere(locationIds, now), clientId },
       select: { id: true },
     });

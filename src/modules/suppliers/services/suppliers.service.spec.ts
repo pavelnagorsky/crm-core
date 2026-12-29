@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 const actor = {
   id: 'owner',
@@ -31,7 +32,7 @@ function setup() {
   return {
     db,
     events,
-    service: new SuppliersService(db as never, events.publisher),
+    service: new SuppliersService(testDb(db), events.publisher),
   };
 }
 

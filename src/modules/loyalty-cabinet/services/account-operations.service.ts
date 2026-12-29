@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { LoyaltyAccountStatus, Prisma } from '@prisma/client';
+import { LoyaltyAccountStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
@@ -14,8 +14,6 @@ import { ExtendAccountCommand } from '../interfaces/extend-account-command.inter
 import { VoidAccountCommand } from '../interfaces/void-account-command.interface.js';
 import { assertExtendTarget } from '../rules/account-extend.rules.js';
 import { LoyaltyAccountEventsService } from './loyalty-account-events.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /**
  * Cabinet operations every account type has, one implementation for all (docs/refactoring-plan.md,
@@ -36,12 +34,11 @@ export class AccountOperationsService {
 
   /** The account locked FOR UPDATE; 404 `notFound` of the policy for an unknown one, another type or another brand's. */
   async lockOwned(
-    tx: Tx,
     policy: AccountOperationsPolicy,
     brandId: string,
     accountId: string,
   ): Promise<LoyaltyAccountWithLocations> {
-    const account = (await this.ledger.lockAccounts(tx, [accountId])).get(
+    const account = (await this.ledger.lockAccounts([accountId])).get(
       accountId,
     );
     if (
@@ -62,18 +59,18 @@ export class AccountOperationsService {
   async changeClient<T>(
     policy: AccountOperationsPolicy,
     command: ChangeAccountClientCommand,
-    then?: (tx: Tx) => Promise<T>,
+    then?: () => Promise<T>,
   ): Promise<T | null> {
     const { brandId, accountId, client, reason, actor } = command;
-    return this.db.$transaction(async (tx) => {
-      const before = await this.lockOwned(tx, policy, brandId, accountId);
+    return this.db.$transaction(async () => {
+      const before = await this.lockOwned(policy, brandId, accountId);
       const previous = before.clientId
-        ? await tx.client.findUnique({
+        ? await this.db.client.findUnique({
             where: { id: before.clientId },
             select: { firstName: true, lastName: true },
           })
         : null;
-      const change = await this.ledger.changeClient(tx, policy.ledger.type, {
+      const change = await this.ledger.changeClient(policy.ledger.type, {
         accountId,
         clientId: client?.id ?? null,
         reason,
@@ -81,9 +78,8 @@ export class AccountOperationsService {
         actor,
       });
       if (!change.changed) return null;
-      const result = then ? await then(tx) : null;
+      const result = then ? await then() : null;
       await this.events.publish(
-        tx,
         before,
         actor,
         policy.clientChanged(before, previous, client, reason),
@@ -103,9 +99,9 @@ export class AccountOperationsService {
     const { brandId, account, validUntil, reason, actor } = command;
     const now = new Date();
     assertExtendTarget(validUntil, certificateToday(now, account.timezone));
-    await this.db.$transaction(async (tx) => {
-      const before = await this.lockOwned(tx, policy, brandId, account.id);
-      const after = await this.ledger.extend(tx, policy.ledger.type, {
+    await this.db.$transaction(async () => {
+      const before = await this.lockOwned(policy, brandId, account.id);
+      const after = await this.ledger.extend(policy.ledger.type, {
         accountId: account.id,
         validUntil,
         reason,
@@ -113,7 +109,6 @@ export class AccountOperationsService {
         actor,
       });
       await this.events.publish(
-        tx,
         before,
         actor,
         policy.extended(before, after, validUntil, reason),
@@ -135,16 +130,15 @@ export class AccountOperationsService {
   async voidWithRefund<T>(
     policy: AccountOperationsPolicy,
     command: VoidAccountCommand,
-    then?: (tx: Tx) => Promise<T>,
+    then?: () => Promise<T>,
   ): Promise<T | null> {
     const { account, amount, actor, reason } = command;
     const refunded = amount?.gt(0) ? amount : null;
     const journal = command.tracked && refunded !== null;
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async () => {
       let currency = account.currency;
       if (journal) {
         const replay = await this.payments.lockKeyForReplay(
-          tx,
           account.soldLocationId,
           command.idempotencyKey,
           command.requestHash,
@@ -152,21 +146,15 @@ export class AccountOperationsService {
         if (replay) return null;
         currency = (
           await this.orders.lockSaleOrder(
-            tx,
             account.soldLocationId,
             account.orderId,
           )
         ).currency;
       }
-      const before = await this.lockOwned(
-        tx,
-        policy,
-        command.brandId,
-        account.id,
-      );
+      const before = await this.lockOwned(policy, command.brandId, account.id);
       if (amount && before.status !== LoyaltyAccountStatus.VOIDED)
         policy.assertRefund(before, amount);
-      const voided = await this.ledger.voidAccount(tx, policy.ledger.type, {
+      const voided = await this.ledger.voidAccount(policy.ledger.type, {
         accountId: account.id,
         reason,
         occurredAt: command.refundAt,
@@ -175,9 +163,9 @@ export class AccountOperationsService {
         actor,
       });
       if (!voided.changed) return null;
-      const result = then ? await then(tx) : null;
+      const result = then ? await then() : null;
       if (journal && refunded)
-        await this.payments.refundMarked(tx, {
+        await this.payments.refundMarked({
           locationId: account.soldLocationId,
           orderId: account.orderId,
           bookingId: null,
@@ -191,7 +179,6 @@ export class AccountOperationsService {
           actor,
         });
       await this.events.publish(
-        tx,
         before,
         actor,
         policy.voided(before, reason, amount, currency),

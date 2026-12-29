@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { DomainEventSubject } from './interfaces/domain-event-subject.interface.js';
 import { AdvisoryLock } from '../../shared/database/transactions/advisory-lock.js';
 
@@ -9,8 +8,7 @@ import { AdvisoryLock } from '../../shared/database/transactions/advisory-lock.j
  * until commit; other subjects are not held up.
  */
 export async function withSubjectLock(
-  tx: Prisma.TransactionClient,
   subject: DomainEventSubject,
 ): Promise<void> {
-  await AdvisoryLock.xact(tx, 'domain-subject', subject.type, subject.id);
+  await AdvisoryLock.xact('domain-subject', subject.type, subject.id);
 }

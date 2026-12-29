@@ -4,6 +4,10 @@ import {
   PriceChangeSource,
   PriceChangeTarget,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { rejectedAppException } from '../testing/rejected-app-exception.js';
 import { PriceChangeWriter } from './price-change-writer.service.js';
 
@@ -52,6 +56,7 @@ function setup(conflicts: object[], scheduled = 0) {
     locations as never,
     {} as never,
     publisher as never,
+    testDb(),
   );
   const input = {
     locationId: 'loc',
@@ -82,7 +87,9 @@ describe('PriceChangeWriter with products', () => {
         items: [{ serviceId: null, bundleId: null, productLocationId: 'pl-a' }],
       },
     ]);
-    const error = await rejectedAppException(writer.write(tx as never, input));
+    const error = await rejectedAppException(
+      inTransaction(tx, () => writer.write(input)),
+    );
     expect(error.errorCode).toBe('PRICE_CHANGE_DATE_CONFLICT');
     expect(error.getStatus()).toBe(409);
     expect(error.payload).toEqual({
@@ -104,7 +111,9 @@ describe('PriceChangeWriter with products', () => {
 
   it('counts the scheduled changes of the same catalog for the limit', async () => {
     const { writer, tx, input } = setup([], 50);
-    const error = await rejectedAppException(writer.write(tx as never, input));
+    const error = await rejectedAppException(
+      inTransaction(tx, () => writer.write(input)),
+    );
     expect(error.errorCode).toBe('PRICE_CHANGE_LIMIT');
     expect(tx.priceChange.count).toHaveBeenCalledWith({
       where: {
@@ -117,15 +126,13 @@ describe('PriceChangeWriter with products', () => {
 
   it('stores a scheduled product change with its catalog and products count', async () => {
     const { writer, tx, input, publisher } = setup([], 3);
-    const result = await writer.write(tx as never, input);
+    const result = await inTransaction(tx, () => writer.write(input));
     expect(result).toEqual({
       changeId: 'new',
       catalog: PriceChangeCatalog.PRODUCTS,
       applied: false,
-      dueApplied: [],
     });
     expect(publisher.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'price-change.scheduled' }),
       expect.objectContaining({
         actor: input.actor,

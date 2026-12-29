@@ -58,8 +58,8 @@ export class FilesService {
     const file = await this.findInBrand(brandId, fileId);
     try {
       await this.db.$transaction(
-        async (tx) => {
-          await tx.file.delete({ where: { id: file.id } });
+        async () => {
+          await this.db.file.delete({ where: { id: file.id } });
           await this.storage.delete(FileBucket.PUBLIC, file.storageKey);
         },
         { timeout: 15000 },

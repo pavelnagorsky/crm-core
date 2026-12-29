@@ -1,4 +1,5 @@
 import { Prisma, StaffKind } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { ClientBookingStatsService } from './client-booking-stats.service.js';
 
 describe('ClientBookingStatsService people-only reads', () => {
@@ -8,7 +9,7 @@ describe('ClientBookingStatsService people-only reads', () => {
     $queryRaw: vi.fn(),
   };
   const locations = { getLocale: vi.fn() };
-  const service = new ClientBookingStatsService(db as never, locations as never);
+  const service = new ClientBookingStatsService(testDb(db), locations as never);
 
   beforeEach(() => {
     vi.clearAllMocks();

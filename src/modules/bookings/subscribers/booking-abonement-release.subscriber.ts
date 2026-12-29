@@ -56,23 +56,22 @@ export class BookingAbonementReleaseSubscriber {
   /** `voidReason` names the release of a voided abonement: a refund or a voided sale. */
   private async sync(accountId: string, voidReason: VoidReason): Promise<void> {
     const released = await this.db.$transaction(
-      async (tx) => {
-        await withSubjectLock(tx, {
+      async () => {
+        await withSubjectLock({
           type: AuditEntity.LOYALTY_ACCOUNT,
           id: accountId,
         });
         // The lock a booking write takes before it reads the abonement reserve.
-        await this.loyalty.lockAbonementAccounts(tx, [accountId]);
-        const state = await this.loyalty.abonementCoverageState(tx, accountId);
+        await this.loyalty.lockAbonementAccounts([accountId]);
+        const state = await this.loyalty.abonementCoverageState(accountId);
         if (!state) return 0;
         if (state.status === LoyaltyAccountStatus.VOIDED)
-          return (
-            await this.release.release(tx, { accountId, reason: voidReason })
-          ).length;
+          return (await this.release.release({ accountId, reason: voidReason }))
+            .length;
         let count = 0;
         if (state.clientId)
           count += (
-            await this.release.release(tx, {
+            await this.release.release({
               accountId,
               exceptClientId: state.clientId,
               reason: 'TRANSFER',
@@ -80,7 +79,7 @@ export class BookingAbonementReleaseSubscriber {
           ).length;
         for (const freeze of state.freezes)
           count += (
-            await this.release.release(tx, {
+            await this.release.release({
               accountId,
               from: freeze.startDate,
               to: freeze.endDate,

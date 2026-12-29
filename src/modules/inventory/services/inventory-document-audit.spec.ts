@@ -1,4 +1,6 @@
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { InventoryDocumentWithItems } from '../interfaces/inventory-document-with-items.interface.js';
 import { InventoryDocumentTargetStatus } from '../enums/inventory-document-target-status.enum.js';
@@ -62,9 +64,10 @@ describe('Inventory document audit', () => {
   const db = { $transaction: vi.fn() };
   const drafts = { prepare: vi.fn() };
   const events = { publish: vi.fn() };
+  let publishedIn: unknown[] = [];
   /** The audit entries published, with the brand and location of their event. */
   const audits = () =>
-    events.publish.mock.calls.map(([, , input]) => ({
+    events.publish.mock.calls.map(([, input]) => ({
       brandId: input.brandId,
       locationId: input.locationId,
       ...input.audit,
@@ -74,7 +77,7 @@ describe('Inventory document audit', () => {
   const products = { resolveForInventory: vi.fn() };
   const locks = { lock: vi.fn() };
   const service = new InventoryDocumentService(
-    db as never,
+    testDb(db),
     products as never,
     drafts as never,
     locations as never,
@@ -92,7 +95,11 @@ describe('Inventory document audit', () => {
     locations.acquireActiveOperationLock.mockResolvedValue(true);
     tx.inventoryDocument.findFirst.mockResolvedValue(document);
     db.$transaction.mockImplementation(async (operation) => operation(tx));
-    events.publish.mockResolvedValue('event');
+    publishedIn = [];
+    events.publish.mockImplementation(async () => {
+      publishedIn.push(activeTransaction()?.client);
+      return 'event';
+    });
   });
 
   it('retains item quantities and costs when the item count is unchanged', async () => {
@@ -123,7 +130,6 @@ describe('Inventory document audit', () => {
       },
       actor,
     );
-    expect(events.publish.mock.calls[0][0]).toBe(tx);
     const audit = audits()[0];
     const items = audit.payload.changes.find(
       (change: { field: string }) => change.field === 'items',
@@ -157,9 +163,7 @@ describe('Inventory document audit', () => {
       actor,
     );
     expect(events.publish).toHaveBeenCalledTimes(2);
-    expect(events.publish.mock.calls.every(([client]) => client === tx)).toBe(
-      true,
-    );
+    expect(publishedIn).toEqual([tx, tx]);
     expect(audits()).toContainEqual(
       expect.objectContaining({
         brandId: 'brand',

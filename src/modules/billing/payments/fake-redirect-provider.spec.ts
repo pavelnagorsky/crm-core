@@ -12,6 +12,10 @@ import {
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { Logger } from '@nestjs/common';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../constants/billing-actors.js';
 import { PaymentNextActionType } from '../enums/payment-next-action-type.enum.js';
@@ -191,18 +195,19 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
     const plans = { findAllCached: async () => [START] };
     const publisher = { publish: vi.fn() };
     const db = store.db as never;
-    subscriptions = new SubscriptionService(db, {
+    subscriptions = new SubscriptionService(testDb(db), {
       invalidate: vi.fn(),
     } as never);
-    const payments = new SubscriptionPaymentService(db);
-    const events = new SubscriptionEventService(db);
+    const payments = new SubscriptionPaymentService(testDb(db));
+    const events = new SubscriptionEventService(testDb(db));
     const periods = new SubscriptionPeriodService(
       events,
       settings as never,
       plans as never,
+      testDb(db),
     );
     requests = new PaymentRequestService(
-      db,
+      testDb(db),
       payments,
       subscriptions,
       events,
@@ -212,7 +217,7 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
       publisher as never,
     );
     confirmation = new PaymentConfirmationService(
-      db,
+      testDb(db),
       payments,
       subscriptions,
       events,
@@ -224,22 +229,25 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
 
   const request = () =>
     store.db.$transaction(async (tx) => {
-      const locked = await subscriptions.lockOrThrow('brand-1', tx as never);
-      return requests.create(
-        locked,
-        {
-          plan: START_PLAN,
-          billingPeriod: BillingPeriod.MONTH,
-          price: {
-            countryCode: 'BY',
-            currency: 'BYN',
-            amount: new Prisma.Decimal('29'),
+      const locked = await inTransaction(tx, () =>
+        subscriptions.lockOrThrow('brand-1'),
+      );
+      return inTransaction(tx, () =>
+        requests.create(
+          locked,
+          {
+            plan: START_PLAN,
+            billingPeriod: BillingPeriod.MONTH,
+            price: {
+              countryCode: 'BY',
+              currency: 'BYN',
+              amount: new Prisma.Decimal('29'),
+            },
+            comment: null,
+            actor: BillingActors.owner('owner-1'),
           },
-          comment: null,
-          actor: BillingActors.owner('owner-1'),
-        },
-        tx as never,
-        clock.now,
+          clock.now,
+        ),
       );
     }) as Promise<SubscriptionPayment>;
 

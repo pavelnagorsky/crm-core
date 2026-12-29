@@ -1,5 +1,9 @@
 import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { defineDomainEvent } from './define-domain-event.js';
 import { DomainEventPublisher } from './services/domain-event-publisher.service.js';
@@ -33,7 +37,7 @@ function publisherWithTx() {
     location: { findUnique: vi.fn().mockResolvedValue({ brandId: 'brand-1' }) },
   };
   const audit = { record: vi.fn().mockResolvedValue({}) };
-  const publisher = new DomainEventPublisher(audit as never);
+  const publisher = new DomainEventPublisher(audit as never, testDb());
   return {
     tx,
     audit,
@@ -45,12 +49,14 @@ function publisherWithTx() {
 describe('DomainEventPublisher', () => {
   it('writes the event with the brand of its location', async () => {
     const { tx, audit, publisher, run } = publisherWithTx();
-    const id = await publisher.publish(run, Happened, {
-      locationId: 'loc-1',
-      actor,
-      subject: { type: 'THING', id: 'thing-1' },
-      data: { value: 1 },
-    });
+    const id = await inTransaction(run, () =>
+      publisher.publish(Happened, {
+        locationId: 'loc-1',
+        actor,
+        subject: { type: 'THING', id: 'thing-1' },
+        data: { value: 1 },
+      }),
+    );
     expect(id).toBe('event-1');
     expect(tx.domainEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -79,14 +85,16 @@ describe('DomainEventPublisher', () => {
       actionType: 'CREATE',
       payload: {},
     } as never;
-    await publisher.publish(run, Happened, {
-      brandId: 'brand-2',
-      actor,
-      data: { value: 2 },
-      audit: entry,
-      occurredAt,
-    });
-    expect(audit.record).toHaveBeenCalledWith(run, {
+    await inTransaction(run, () =>
+      publisher.publish(Happened, {
+        brandId: 'brand-2',
+        actor,
+        data: { value: 2 },
+        audit: entry,
+        occurredAt,
+      }),
+    );
+    expect(audit.record).toHaveBeenCalledWith({
       ...(entry as object),
       brandId: 'brand-2',
       locationId: null,
@@ -98,12 +106,14 @@ describe('DomainEventPublisher', () => {
   it('keeps the time a delayed event may be delivered', async () => {
     const { tx, publisher, run } = publisherWithTx();
     const deliverAt = new Date('2026-12-05T09:00:00Z');
-    await publisher.publish(run, Happened, {
-      brandId: 'brand-1',
-      actor,
-      data: { value: 1 },
-      deliverAt,
-    });
+    await inTransaction(run, () =>
+      publisher.publish(Happened, {
+        brandId: 'brand-1',
+        actor,
+        data: { value: 1 },
+        deliverAt,
+      }),
+    );
     expect(tx.domainEvent.create.mock.calls[0][0].data.deliverAt).toBe(
       deliverAt,
     );
@@ -114,8 +124,10 @@ describe('DomainEventPublisher', () => {
     const { tx, publisher, run } = publisherWithTx();
     const input = { brandId: 'brand-1', actor, data: { value: 1 } };
     const june = new Date('2026-06-10T09:00:00Z');
-    await runAt(june, () => publisher.publish(run, Happened, input));
-    await publisher.publish(run, Happened, input);
+    await runAt(june, () =>
+      inTransaction(run, () => publisher.publish(Happened, input)),
+    );
+    await inTransaction(run, () => publisher.publish(Happened, input));
     const [past, live] = tx.domainEvent.create.mock.calls.map(
       ([args]) => args.data,
     );
@@ -128,8 +140,8 @@ describe('DomainEventPublisher', () => {
   it('looks the brand of a location up once', async () => {
     const { tx, publisher, run } = publisherWithTx();
     const input = { locationId: 'loc-1', actor, data: { value: 1 } };
-    await publisher.publish(run, Happened, input);
-    await publisher.publish(run, Happened, input);
+    await inTransaction(run, () => publisher.publish(Happened, input));
+    await inTransaction(run, () => publisher.publish(Happened, input));
     expect(tx.location.findUnique).toHaveBeenCalledTimes(1);
     expect(tx.domainEvent.create.mock.calls[1][0].data.brandId).toBe('brand-1');
   });
@@ -137,11 +149,13 @@ describe('DomainEventPublisher', () => {
   it('refuses an audit entry without a brand', async () => {
     const { publisher, run } = publisherWithTx();
     await expect(
-      publisher.publish(run, Happened, {
-        actor,
-        data: { value: 3 },
-        audit: {} as never,
-      }),
+      inTransaction(run, () =>
+        publisher.publish(Happened, {
+          actor,
+          data: { value: 3 },
+          audit: {} as never,
+        }),
+      ),
     ).rejects.toThrow('no brand or location');
   });
 });
@@ -179,7 +193,7 @@ function relayWith(rows: ReturnType<typeof row>[], ready = true) {
   const boss = { publish: vi.fn().mockResolvedValue(undefined) };
   const config = { get: () => ({ role: 'api' }) };
   const relay = new DomainEventRelay(
-    db as never,
+    testDb(db),
     { ready, boss } as never,
     config as never,
   );
@@ -493,12 +507,18 @@ describe('DomainEventInbox', () => {
         ),
       },
     } as unknown as Prisma.TransactionClient;
-    const inbox = new DomainEventInbox();
+    const inbox = new DomainEventInbox(testDb());
     const message = { id: 'e-1' };
 
-    expect(await inbox.claim(tx, message, 'a.events')).toBe(true);
-    expect(await inbox.claim(tx, message, 'a.events')).toBe(false);
-    expect(await inbox.claim(tx, message, 'b.events')).toBe(true);
+    expect(
+      await inTransaction(tx, () => inbox.claim(message, 'a.events')),
+    ).toBe(true);
+    expect(
+      await inTransaction(tx, () => inbox.claim(message, 'a.events')),
+    ).toBe(false);
+    expect(
+      await inTransaction(tx, () => inbox.claim(message, 'b.events')),
+    ).toBe(true);
     expect(tx.domainEventInbox.createMany).toHaveBeenCalledWith({
       data: [{ eventId: 'e-1', consumer: 'a.events' }],
       skipDuplicates: true,
@@ -512,7 +532,7 @@ describe('DomainEventsCron', () => {
       domainEvent: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
       domainEventInbox: { deleteMany: vi.fn().mockResolvedValue({ count: 3 }) },
     };
-    const cron = new DomainEventsCron(db as never, {} as never);
+    const cron = new DomainEventsCron(testDb(db), {} as never);
     const now = new Date('2026-12-04T04:00:00Z');
     expect(await cron.purgeOld(now)).toBe(2);
     const before = new Date('2026-11-04T04:00:00Z');
@@ -685,7 +705,9 @@ describe('DomainEventMetrics dead letters', () => {
 describe('withSubjectLock', () => {
   it('takes a transaction lock on the subject', async () => {
     const tx = { $executeRaw: vi.fn().mockResolvedValue(1) };
-    await withSubjectLock(tx as never, { type: 'BOOKING', id: 'b-1' });
+    await inTransaction(tx, () =>
+      withSubjectLock({ type: 'BOOKING', id: 'b-1' }),
+    );
     const [sql, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
     expect(sql.join('?')).toContain(
       'pg_advisory_xact_lock(hashtextextended(?, 0))',
@@ -746,10 +768,12 @@ describe('RecordingPublisher', () => {
   it('finds a published event by type and part of its data', async () => {
     const events = new RecordingPublisher();
     const tx = {} as Prisma.TransactionClient;
-    await events.publisher.publish(tx, Happened, {
-      actor,
-      data: { value: 7 },
-    });
+    await inTransaction(tx, () =>
+      events.publisher.publish(Happened, {
+        actor,
+        data: { value: 7 },
+      }),
+    );
     expect(events.expectPublished(Happened, { value: 7 }).tx).toBe(tx);
     expect(() => events.expectPublished(Happened, { value: 8 })).toThrow();
     expect(() => events.expectNotPublished(Happened)).toThrow();

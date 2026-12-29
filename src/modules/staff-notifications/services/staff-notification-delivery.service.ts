@@ -118,14 +118,14 @@ export class StaffNotificationDeliveryService {
       link && (!isWanted || wantsTelegram(preferences, spec.topic))
         ? await this.card(row, data, link, inApp, now)
         : null;
-    const delivered = await this.rows.transaction(async (tx) => {
+    const delivered = await this.rows.transaction(async () => {
       // Bell off: nothing for the feed, only the other channels.
       const taken = inApp
-        ? await this.rows.markDelivered(row, spec.kind, data, !!email, now, tx)
-        : await this.rows.consume(row, tx);
+        ? await this.rows.markDelivered(row, spec.kind, data, !!email, now)
+        : await this.rows.consume(row);
       if (!taken) return false;
-      if (email) await this.notifications.enqueue(email, tx);
-      if (card) await this.cards.create([card], tx);
+      if (email) await this.notifications.enqueue(email);
+      if (card) await this.cards.create([card]);
       return true;
     });
     if (delivered)

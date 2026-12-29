@@ -9,6 +9,7 @@ import {
   StaffNotificationTopic,
   TelegramCardStatus,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { StaffNotificationLinkType } from '../src/modules/staff-notifications/enums/staff-notification-link-type.enum.js';
 import { daySummaryDraft } from '../src/modules/staff-notifications/rules/staff-daily-cards.rules.js';
 import { StaffNotificationDeliveryService } from '../src/modules/staff-notifications/services/staff-notification-delivery.service.js';
@@ -53,7 +54,7 @@ describe.skipIf(!url)('Telegram cards of notifications on PostgreSQL', () => {
   };
   const send = vi.fn();
   const cards = new TelegramCardsService(
-    db as never,
+    testDb(db),
     new TelegramSettings(config),
     {} as never,
     {
@@ -63,11 +64,11 @@ describe.skipIf(!url)('Telegram cards of notifications on PostgreSQL', () => {
     { send } as never,
     {} as never,
   );
-  const rows = new StaffNotificationService(db as never);
+  const rows = new StaffNotificationService(testDb(db));
   const delivery = new StaffNotificationDeliveryService(
     rows,
     new StaffNotificationSettingsService(
-      db as never,
+      testDb(db),
       access as never,
       {} as never,
       {} as never,
@@ -234,7 +235,7 @@ describe.skipIf(!url)('Telegram cards of notifications on PostgreSQL', () => {
     });
     const counts = await Promise.all(
       Array.from({ length: 3 }, () =>
-        rows.transaction((tx) => cards.create([draft], tx)),
+        rows.transaction(() => cards.create([draft])),
       ),
     );
     expect(counts.sort()).toEqual([0, 0, 1]);
@@ -255,8 +256,8 @@ describe.skipIf(!url)('Telegram cards of notifications on PostgreSQL', () => {
         notice(world, { deliveredAt: NOW }),
         notice(other, { bookingId, deliveredAt: NOW }),
       ]);
-    await rows.transaction((tx) =>
-      rows.markBookingRead(world.userId, bookingId, NOW, tx),
+    await rows.transaction(() =>
+      rows.markBookingRead(world.userId, bookingId, NOW),
     );
     const readAt = async (id: string) => (await rows.find(id))!.readAt;
     await expect(readAt(before)).resolves.toEqual(NOW);
@@ -320,9 +321,9 @@ describe.skipIf(!url)('Telegram cards of notifications on PostgreSQL', () => {
       await cards.open(opened(world, first), 7);
       await cards.open(opened(world, second), 7);
       send.mockClear();
-      await db.$transaction((tx) => cards.refreshBooking(first, tx));
-      expect(send).toHaveBeenLastCalledWith([], expect.anything());
-      await db.$transaction((tx) => cards.refreshBooking(second, tx));
+      await db.$transaction(() => cards.refreshBooking(first));
+      expect(send).toHaveBeenLastCalledWith([]);
+      await db.$transaction(() => cards.refreshBooking(second));
       expect(send.mock.lastCall![0]).toHaveLength(1);
     });
   });

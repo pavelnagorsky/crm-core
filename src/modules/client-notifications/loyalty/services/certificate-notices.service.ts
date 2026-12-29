@@ -96,22 +96,19 @@ export class CertificateNoticesService {
     // Before the transaction: a connection found broken here is marked, and the refusal does not undo it.
     if (phone && !(await this.smsReady(locationId)))
       throw new AppException(ErrorCode.SMS_NOT_CONNECTED, HttpStatus.CONFLICT);
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async () => {
       const sms = phone
-        ? await this.clientNotifications.queueCertificateSms(
-            {
-              kind: SmsMessageKind.CERTIFICATE_LINK,
-              accountId: row.id,
-              locationId,
-              phone,
-              clientName:
-                client && client.phone === phone
-                  ? `${client.firstName} ${client.lastName}`.trim()
-                  : null,
-              values,
-            },
-            tx,
-          )
+        ? await this.clientNotifications.queueCertificateSms({
+            kind: SmsMessageKind.CERTIFICATE_LINK,
+            accountId: row.id,
+            locationId,
+            phone,
+            clientName:
+              client && client.phone === phone
+                ? `${client.firstName} ${client.lastName}`.trim()
+                : null,
+            values,
+          })
         : null;
       const message = email
         ? await this.notifications.enqueue(
@@ -120,7 +117,6 @@ export class CertificateNoticesService {
               email,
               data,
             ),
-            tx,
           )
         : null;
       return { sms, emailId: message?.id ?? null };
@@ -138,10 +134,10 @@ export class CertificateNoticesService {
     const { accountId, amount, paymentOperationId } = message.data;
     if (!message.locationId) return;
     const locationId = message.locationId;
-    const sent = await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, message, CERTIFICATE_NOTICES_QUEUE)))
+    const sent = await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(message, CERTIFICATE_NOTICES_QUEUE)))
         return null;
-      return this.redeemed({ accountId, amount, locationId }, tx);
+      return this.redeemed({ accountId, amount, locationId });
     });
     if (!sent) {
       this.logger.log(
@@ -157,16 +153,14 @@ export class CertificateNoticesService {
   /** The redeemed notice by every channel that is on; which channels went. */
   async redeemed(
     notice: CertificateRedeemedNotice,
-    tx?: Prisma.TransactionClient,
   ): Promise<{ sms: boolean; email: boolean }> {
-    const row = await this.loyalty.certificateForNotice(notice.accountId, tx);
+    const row = await this.loyalty.certificateForNotice(notice.accountId);
     if (!row?.client) return NONE;
     return this.notifyClient(
       SmsMessageKind.CERTIFICATE_REDEEMED,
       row,
       notice.locationId,
       new Prisma.Decimal(notice.amount),
-      tx,
     );
   }
 
@@ -178,10 +172,10 @@ export class CertificateNoticesService {
   @OnDomainEvent(CertificateExpiring)
   async onExpiring(message: DomainEventMessage<Expiring>): Promise<void> {
     const { accountId } = message.data;
-    const sent = await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, message, CERTIFICATE_NOTICES_QUEUE)))
+    const sent = await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(message, CERTIFICATE_NOTICES_QUEUE)))
         return null;
-      return this.expiring(message.data, tx);
+      return this.expiring(message.data);
     });
     if (!sent) {
       this.logger.log(
@@ -199,11 +193,8 @@ export class CertificateNoticesService {
    * Nothing goes when the certificate is no longer ACTIVE, has no client or money left, or its
    * last day moved since the event: the job tells about the new day in its time.
    */
-  async expiring(
-    event: Expiring,
-    tx: Prisma.TransactionClient,
-  ): Promise<{ sms: boolean; email: boolean }> {
-    const row = await this.loyalty.certificateForNotice(event.accountId, tx);
+  async expiring(event: Expiring): Promise<{ sms: boolean; email: boolean }> {
+    const row = await this.loyalty.certificateForNotice(event.accountId);
     if (
       !row?.client ||
       row.status !== LoyaltyAccountStatus.ACTIVE ||
@@ -216,7 +207,6 @@ export class CertificateNoticesService {
       row,
       row.soldLocationId,
       row.balance,
-      tx,
     );
   }
 
@@ -226,7 +216,6 @@ export class CertificateNoticesService {
     row: Sold<CertificateNoticeRow>,
     locationId: string,
     amount: Prisma.Decimal,
-    tx: Prisma.TransactionClient | undefined,
   ): Promise<{ sms: boolean; email: boolean }> {
     const client = row.client;
     if (!client) return NONE;
@@ -238,22 +227,19 @@ export class CertificateNoticesService {
       locationId,
     };
     const sms: SmsMessage | null = target.phone
-      ? await this.clientNotifications.queueCertificateSms(
-          {
-            kind,
-            accountId: row.id,
-            locationId,
-            phone: target.phone,
-            clientName: target.clientName,
-            values: this.smsValues(row, amount, row.balance),
-          },
-          tx,
-        )
+      ? await this.clientNotifications.queueCertificateSms({
+          kind,
+          accountId: row.id,
+          locationId,
+          phone: target.phone,
+          clientName: target.clientName,
+          values: this.smsValues(row, amount, row.balance),
+        })
       : null;
     let email = false;
     if (
       target.email &&
-      (await this.clientNotifications.certificateEmailEnabled(locationId, kind, tx))
+      (await this.clientNotifications.certificateEmailEnabled(locationId, kind))
     ) {
       const template =
         kind === SmsMessageKind.CERTIFICATE_REDEEMED
@@ -271,7 +257,6 @@ export class CertificateNoticesService {
             target.clientFirstName,
           ),
         ),
-        tx,
       );
       email = true;
     }

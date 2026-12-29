@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { AiConnectionKind } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -66,7 +66,7 @@ function setup() {
     ),
   };
   const service = new AiConnectionService(
-    db as unknown as DatabaseService,
+    testDb(db),
     cache as unknown as AppCacheService,
     users as unknown as UserService,
     locations as unknown as LocationService,

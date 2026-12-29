@@ -8,11 +8,8 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 export class UserService {
   constructor(private readonly db: DatabaseService) {}
 
-  async findById(
-    id: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<User> {
-    const user = await tx.user.findUnique({ where: { id } });
+  async findById(id: string): Promise<User> {
+    const user = await this.db.user.findUnique({ where: { id } });
     if (!user)
       throw new AppException(ErrorCode.USER_NOT_FOUND, HttpStatus.NOT_FOUND);
     return user;
@@ -51,34 +48,23 @@ export class UserService {
     return this.db.user.create({ data });
   }
 
-  update(
-    id: string,
-    data: Prisma.UserUpdateInput,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<User> {
-    return tx.user.update({ where: { id }, data });
+  update(id: string, data: Prisma.UserUpdateInput): Promise<User> {
+    return this.db.user.update({ where: { id }, data });
   }
 
   /** The person opened the cabinet: signed in or the session was refreshed. */
-  async markSeen(
-    id: string,
-    now = new Date(),
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<void> {
-    await tx.user.updateMany({ where: { id }, data: { lastSeenAt: now } });
+  async markSeen(id: string, now = new Date()): Promise<void> {
+    await this.db.user.updateMany({ where: { id }, data: { lastSeenAt: now } });
   }
 
-  async confirmEmail(
-    id: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<User> {
-    const { count } = await tx.user.updateMany({
+  async confirmEmail(id: string): Promise<User> {
+    const { count } = await this.db.user.updateMany({
       where: { id, emailVerifiedAt: null },
       data: { emailVerifiedAt: new Date() },
     });
     if (count !== 1) {
       // The link is single-use: a confirmed account gets a distinct code but no session.
-      const user = await tx.user.findUnique({
+      const user = await this.db.user.findUnique({
         where: { id },
         select: { emailVerifiedAt: true },
       });
@@ -89,7 +75,7 @@ export class UserService {
         );
       throw new UnauthorizedException();
     }
-    return this.findById(id, tx);
+    return this.findById(id);
   }
 
   /**
@@ -125,11 +111,8 @@ export class UserService {
    * Rejects every access token issued before now. Whole seconds, like the token `iat`, so a token issued right
    * after the revocation in the same second stays valid. Invalidate the user's access cache after the commit.
    */
-  async revokeSessions(
-    id: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<void> {
-    await tx.user.update({
+  async revokeSessions(id: string): Promise<void> {
+    await this.db.user.update({
       where: { id },
       data: {
         sessionsRevokedAt: new Date(Math.floor(Date.now() / 1000) * 1000),

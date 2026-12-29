@@ -6,6 +6,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PublicBookingCreateController } from '../../booking-channels/controllers/public-booking-create.controller.js';
 import { BookingChannelAttributionService } from '../../booking-channels/services/booking-channel-attribution.service.js';
 import { BookingTrafficService } from '../../booking-traffic/services/booking-traffic.service.js';
@@ -141,7 +142,7 @@ describe('Client booking API (HTTP)', () => {
         },
         {
           provide: BookingTrafficService,
-          useValue: new BookingTrafficService({} as never, config),
+          useValue: new BookingTrafficService(testDb(), config),
         },
         {
           provide: JwtBookingClientStrategy,

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { CalendarEvent, Prisma } from '@prisma/client';
+import { CalendarEvent } from '@prisma/client';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { AvailableSlotsDayDto } from './dto/available-slots-day.dto.js';
 import { AvailableSlotsRequestDto } from './dto/available-slots-request.dto.js';
@@ -166,7 +166,7 @@ export class CalendarFacade {
 
   /**
    * The candidates free for a line at `startAt` (the service in the shift, the buffer cut by
-   * its end). With `tx`: read in the booking transaction, under the staff-day locks.
+   * its end). Read in the booking transaction, under the staff-day locks.
    */
   filterAvailableStaff<T extends { id: string }>(
     locationId: string,
@@ -174,7 +174,6 @@ export class CalendarFacade {
     startAt: Date,
     timing: LineTiming,
     timezone: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<T[]> {
     return this.availability.filterAvailableStaff(
       locationId,
@@ -182,7 +181,6 @@ export class CalendarFacade {
       startAt,
       timing,
       timezone,
-      tx,
     );
   }
 
@@ -191,13 +189,12 @@ export class CalendarFacade {
     locationId: string,
     lines: readonly LinePlacement[],
     timezone: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<Date[]> {
-    return this.availability.lineEnds(locationId, lines, timezone, tx);
+    return this.availability.lineEnds(locationId, lines, timezone);
   }
 
   /**
-   * The re-check under the staff-day slot locks (bookings, inside its write transaction; without `tx` - for a draft): the
+   * The re-check under the staff-day slot locks (bookings, inside its write transaction; outside of one - for a draft): the
    * first item whose time is taken by a shift end, another visit or a block, or null. Items
    * with an `id` (a move or restore) do not block themselves.
    */
@@ -205,14 +202,8 @@ export class CalendarFacade {
     locationId: string,
     items: readonly T[],
     timezone: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<T | null> {
-    return this.availability.findUnavailableSlot(
-      locationId,
-      items,
-      timezone,
-      tx,
-    );
+    return this.availability.findUnavailableSlot(locationId, items, timezone);
   }
 
   /** Group sessions whose staff member is busy with a visit, another session or a block. */
@@ -222,7 +213,6 @@ export class CalendarFacade {
     timezone: string,
     options?: {
       excludeSessionIds?: readonly string[];
-      tx?: Prisma.TransactionClient;
     },
   ): Promise<StaffTimeConflict<T>[]> {
     return this.availability.staffTimeConflicts(

@@ -5,7 +5,7 @@ import {
   OAuthClientKind,
   UserRole,
 } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { createFakeOAuthDb } from '../testing/fake-oauth-db.js';
@@ -59,7 +59,7 @@ function setup(role: UserRole = UserRole.USER) {
   const accessTokens = new McpAccessTokens(jwt, urls, testConfig());
   const service = new OAuthTokenService(
     new OAuthCodeExchangeService(
-      db as unknown as DatabaseService,
+      testDb(db),
       accessTokens,
       access as unknown as AccessService,
       users as unknown as UserService,
@@ -67,7 +67,7 @@ function setup(role: UserRole = UserRole.USER) {
       mail as unknown as AiConnectionMailService,
     ),
     new OAuthRefreshRotationService(
-      db as unknown as DatabaseService,
+      testDb(db),
       accessTokens,
       urls,
       access as unknown as AccessService,
@@ -227,7 +227,6 @@ describe('OAuthTokenService: authorization code', () => {
       'admin@klendo.test',
       'ChatGPT',
       NOW,
-      expect.anything(),
     );
   });
 

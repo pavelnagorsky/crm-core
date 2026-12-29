@@ -10,6 +10,10 @@ import {
   SmsProviderKind,
   SmsReminderKind,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../src/modules/audit/enums/audit-entity.enum.js';
 import {
@@ -88,10 +92,10 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
           ? (run: (client: Prisma.TransactionClient) => unknown) => run(tx)
           : (target as unknown as Record<PropertyKey, unknown>)[key],
     }) as never;
-    const publisher = new DomainEventPublisher({} as never);
-    const reader = new SmsBookingReader(inTx);
-    const settings = new ClientNotificationSettingsService(inTx);
-    const messages = new SmsMessageService(inTx);
+    const publisher = new DomainEventPublisher({} as never, testDb(db));
+    const reader = new SmsBookingReader(testDb(inTx));
+    const settings = new ClientNotificationSettingsService(testDb(inTx));
+    const messages = new SmsMessageService(testDb(inTx));
     const locations = {
       profile: async () => ({
         timezone: 'Europe/Minsk',
@@ -104,7 +108,7 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
     // Nobody is in the bot of the salon: the way of an SMS.
     const bot = { reminderKeys: async () => [] } as never;
     const reminders = new BookingReminderService(
-      inTx,
+      testDb(inTx),
       publisher,
       reader,
       settings,
@@ -112,8 +116,8 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
       messages,
       bot,
     );
-    const inbox = new DomainEventInbox();
-    const scheduler = new BookingReminderScheduler(inTx, reminders);
+    const inbox = new DomainEventInbox(testDb(db));
+    const scheduler = new BookingReminderScheduler(testDb(inTx), reminders);
     // The job is not sent: the test reads the rows.
     const outbox = new SmsOutboxService(messages, {
       send: async () => undefined,
@@ -135,7 +139,7 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
       provider: SmsProviderKind.ROCKET_SMS,
     };
     const sender = new BookingReminderSender(
-      inTx,
+      testDb(inTx),
       inbox,
       reminders,
       reader,
@@ -176,15 +180,17 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
       },
     });
 
-    const publish = <T>(type: DomainEventType<T>, data: T) =>
-      publisher.publish(tx, type, {
-        brandId: brand.id,
-        locationId: location.id,
-        actor: owner,
-        subject: { type: AuditEntity.BOOKING, id: booking.id },
-        data,
-        occurredAt: T0,
-      });
+    const publish = <T,>(type: DomainEventType<T>, data: T) =>
+      inTransaction(tx, () =>
+        publisher.publish(type, {
+          brandId: brand.id,
+          locationId: location.id,
+          actor: owner,
+          subject: { type: AuditEntity.BOOKING, id: booking.id },
+          data,
+          occurredAt: T0,
+        }),
+      );
     const before = (startAt: Date) => ({
       status: BookingStatus.CONFIRMED,
       startAt: startAt.toISOString(),
@@ -330,8 +336,8 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
         tx.booking.findFirstOrThrow({ where: { locationId: location.id } });
       const { clientNotReachedAt, ...before } = await read();
       expect(clientNotReachedAt).toBeNull();
-      const reach = new BookingReachService(tx as never);
-      await reach.markNotReached(before.id, tx, T0);
+      const reach = new BookingReachService(testDb(tx));
+      await inTransaction(tx, () => reach.markNotReached(before.id, T0));
       expect(await read()).toEqual({ ...before, clientNotReachedAt: T0 });
       await reach.markReached(before.id);
       expect(await read()).toEqual({ ...before, clientNotReachedAt: null });

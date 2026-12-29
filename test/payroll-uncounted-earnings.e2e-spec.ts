@@ -9,6 +9,10 @@ import {
   PrismaClient,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { bookingWithItemsInclude } from '../src/modules/bookings/constants/booking-with-items.include.js';
 import { BookingCompleted } from '../src/modules/bookings/events/booking.events.js';
@@ -95,10 +99,10 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
           ? (work: (client: Prisma.TransactionClient) => unknown) => work(tx)
           : target[key as keyof typeof target],
     });
-    const placement = new EarningPlacementPolicy();
-    const writer = new StaffEarningWriterService(inTest as never);
+    const placement = new EarningPlacementPolicy(testDb(db));
+    const writer = new StaffEarningWriterService(testDb(inTest));
     const compensation = new StaffCompensationService(
-      inTest as never,
+      testDb(inTest),
       {} as never,
       {} as never,
       {} as never,
@@ -109,6 +113,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       new CommissionTargetCalculator(new EarningCalculator()),
       placement,
       writer,
+      testDb(db),
     );
     const payroll = new PayrollFacade(
       sync,
@@ -141,15 +146,15 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
         ),
     };
     const bookings = {
-      findIncludingDeleted: (client: Prisma.TransactionClient, id: string) =>
-        client.booking.findUnique({
+      findIncludingDeleted: (id: string) =>
+        tx.booking.findUnique({
           where: { id },
           include: bookingWithItemsInclude,
         }),
     };
     const publisher = { publish: async () => 'event' };
     const earnings = new StaffEarningsService(
-      inTest as never,
+      testDb(inTest),
       new EarningCalculator(),
       staff as never,
       locations as never,
@@ -157,14 +162,14 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       writer,
       placement,
     );
-    const locks = new PayrollPeriodLockService();
+    const locks = new PayrollPeriodLockService(testDb(db));
     const periods = new PayrollPeriodService(
-      inTest as never,
+      testDb(inTest),
       earnings,
       locations as never,
       publisher as never,
       new PayrollCalculationService(
-        inTest as never,
+        testDb(inTest),
         earnings,
         compensation,
         new PayrollCalculator(new EarningCalculator()),
@@ -176,7 +181,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       { assertSynced: async () => undefined } as never,
     );
     const sources = new PayrollSourceSyncService(
-      inTest as never,
+      testDb(inTest),
       bookings as never,
       // The visit has no order.
       { soldLines: async () => null } as never,
@@ -186,10 +191,10 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       {} as never,
       {} as never,
     );
-    const events = new DomainEventsFacade(inTest as never, {} as never);
+    const events = new DomainEventsFacade(testDb(inTest), {} as never);
     // The period page asks about `payroll.earnings`; here that is the queue of the run.
     const failures = new PayrollSyncFailuresService(
-      inTest as never,
+      testDb(inTest),
       {
         failed: (_queue: string, locationId: string) =>
           events.failed(queue, locationId),
@@ -201,7 +206,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       staff as never,
       {} as never,
     );
-    const deadLetters = new DomainEventDeadLetters(inTest as never, jobQueue);
+    const deadLetters = new DomainEventDeadLetters(testDb(inTest), jobQueue);
     deadLetters.watch(queue);
     return {
       periods,
@@ -383,26 +388,27 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       await period(tx, locationId, lastMonth(), PayrollPeriodStatus.APPROVED);
       const { events, failures, deadLetters, subscriber } = services(tx);
       // The visit was completed, the payroll sync failed on every attempt.
-      const eventId = await new DomainEventPublisher({} as never).publish(
-        tx,
-        BookingCompleted,
-        {
-          locationId,
-          actor,
-          data: {
-            bookingId: booking.id,
-            after: {
-              status: BookingStatus.COMPLETED,
-              startAt: booking.startAt.toISOString(),
-              endAt: booking.endAt.toISOString(),
-              staffIds: [],
-              serviceIds: [],
-              groupSessionId: null,
-              partySize: 1,
-              servicesTotal: '0.00',
+      const eventId = await inTransaction(tx, () =>
+        new DomainEventPublisher({} as never, testDb(db)).publish(
+          BookingCompleted,
+          {
+            locationId,
+            actor,
+            data: {
+              bookingId: booking.id,
+              after: {
+                status: BookingStatus.COMPLETED,
+                startAt: booking.startAt.toISOString(),
+                endAt: booking.endAt.toISOString(),
+                staffIds: [],
+                serviceIds: [],
+                groupSessionId: null,
+                partySize: 1,
+                servicesTotal: '0.00',
+              },
             },
           },
-        },
+        ),
       );
       const row = await tx.domainEvent.findUniqueOrThrow({
         where: { id: eventId },

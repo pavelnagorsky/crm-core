@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BusinessRole, Prisma, StaffStatus, UserRole } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { PERMISSIONS_VERSION } from '../constants/permissions-version.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
@@ -85,13 +86,9 @@ export class AccessService {
     };
   }
 
-  async resolvePermissions(
-    userId: string,
-    platformRole: UserRole,
-    tx: Prisma.TransactionClient = this.db,
-  ) {
+  async resolvePermissions(userId: string, platformRole: UserRole) {
     const [brands, local] = await Promise.all([
-      tx.brandMembership.findMany({
+      this.db.brandMembership.findMany({
         where: {
           userId,
           role: { not: BusinessRole.STAFF },
@@ -110,7 +107,7 @@ export class AccessService {
           },
         },
       }),
-      tx.locationMembership.findMany({
+      this.db.locationMembership.findMany({
         where: { userId, location: ACTIVE_LOCATION_WHERE },
         select: {
           locationId: true,
@@ -133,10 +130,10 @@ export class AccessService {
     ];
     const locationIds = locations.map((row) => row.id);
     const [brandOverrides, locationOverrides] = await Promise.all([
-      tx.brandPermissionOverride.findMany({
+      this.db.brandPermissionOverride.findMany({
         where: { brandId: { in: brandIds } },
       }),
-      tx.locationPermissionOverride.findMany({
+      this.db.locationPermissionOverride.findMany({
         where: { locationId: { in: locationIds } },
       }),
     ]);
@@ -178,16 +175,15 @@ export class AccessService {
     };
   }
 
-  async lockBrand(
-    brandId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await tx.accessState.upsert({
+  async lockBrand(brandId: string): Promise<void> {
+    requireTransaction();
+    await this.db.accessState.upsert({
       where: { brandId },
       create: { brandId },
       update: {},
     });
-    await tx.$queryRaw`SELECT "brandId" FROM "AccessState" WHERE "brandId" = ${brandId} FOR UPDATE`;
+    await this.db
+      .$queryRaw`SELECT "brandId" FROM "AccessState" WHERE "brandId" = ${brandId} FOR UPDATE`;
   }
 
   async recordChange(
@@ -196,14 +192,14 @@ export class AccessService {
     action: string,
     targetId: string | null,
     payload: unknown,
-    tx: Prisma.TransactionClient,
     locationId?: string,
   ) {
-    await tx.accessState.update({
+    requireTransaction();
+    await this.db.accessState.update({
       where: { brandId },
       data: { revision: { increment: 1 } },
     });
-    const change = await tx.accessAudit.create({
+    const change = await this.db.accessAudit.create({
       data: {
         brandId,
         actorId,
@@ -215,8 +211,8 @@ export class AccessService {
     });
     let actor: AuditActor = { name: 'Система', role: AuditActorRole.SYSTEM };
     if (actorId !== 'system') {
-      const user = await this.users.findById(actorId, tx);
-      const membership = await tx.brandMembership.findUnique({
+      const user = await this.users.findById(actorId);
+      const membership = await this.db.brandMembership.findUnique({
         where: { userId_brandId: { userId: actorId, brandId } },
       });
       actor = {
@@ -235,17 +231,14 @@ export class AccessService {
                 : AuditActorRole.UNKNOWN,
       };
     }
-    await this.audit.recordAccessChange(change, actor, tx);
+    await this.audit.recordAccessChange(change, actor);
     return change;
   }
 
-  async assignInitialOwner(
-    brandId: string,
-    userId: string,
-    tx: Prisma.TransactionClient,
-  ) {
-    await this.lockBrand(brandId, tx);
-    return tx.brandMembership.create({
+  async assignInitialOwner(brandId: string, userId: string) {
+    requireTransaction();
+    await this.lockBrand(brandId);
+    return this.db.brandMembership.create({
       data: { brandId, userId, role: BusinessRole.OWNER },
     });
   }
@@ -255,16 +248,16 @@ export class AccessService {
     locationId: string,
     staffId: string,
     userId: string | null,
-    tx: Prisma.TransactionClient,
     actorId = 'system',
   ) {
-    await this.lockBrand(brandId, tx);
+    requireTransaction();
+    await this.lockBrand(brandId);
     const revoked = userId
-      ? await tx.locationMembership.deleteMany({
+      ? await this.db.locationMembership.deleteMany({
           where: { locationId, userId, role: BusinessRole.STAFF },
         })
       : { count: 0 };
-    await tx.accessInvitation.updateMany({
+    await this.db.accessInvitation.updateMany({
       where: {
         brandId,
         acceptedAt: null,
@@ -279,7 +272,6 @@ export class AccessService {
       'STAFF_ACCESS_REVOKED',
       staffId,
       { userId },
-      tx,
       locationId,
     );
     return revoked.count > 0;

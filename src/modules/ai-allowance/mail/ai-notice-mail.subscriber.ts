@@ -102,9 +102,9 @@ export class AiNoticeMailSubscriber {
     message: DomainEventMessage<unknown>,
     emails: (AiStoppedNotification | AiPausedNotification)[],
   ): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, message, AI_NOTICE_MAIL_QUEUE))) return;
-      for (const email of emails) await this.notifications.enqueue(email, tx);
+    await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(message, AI_NOTICE_MAIL_QUEUE))) return;
+      for (const email of emails) await this.notifications.enqueue(email);
     });
   }
 }

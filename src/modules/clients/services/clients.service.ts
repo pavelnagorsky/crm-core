@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Client, Prisma, ReferralRewardState } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
@@ -89,8 +90,8 @@ export class ClientsService {
     await this.assertReferrer(brandId, null, dto.referredById);
     let client: Client;
     try {
-      client = await this.db.$transaction(async (tx) => {
-        const created = await tx.client.create({
+      client = await this.db.$transaction(async () => {
+        const created = await this.db.client.create({
           data: {
             brandId,
             createdAt: actionNow(),
@@ -107,7 +108,7 @@ export class ClientsService {
             productsDiscountPercent: dto.productsDiscountPercent ?? null,
           },
         });
-        await this.publishCreated(tx, brandId, created, actor);
+        await this.publishCreated(brandId, created, actor);
         return created;
       });
     } catch (e: any) {
@@ -133,14 +134,13 @@ export class ClientsService {
     await this.assertReferrer(brandId, clientId, dto.referredById);
     let client: Client;
     try {
-      client = await this.db.$transaction(async (tx) => {
+      client = await this.db.$transaction(async () => {
         const referral = await this.referralUpdate(
-          tx,
           old,
           dto,
           source.acquisitionSource,
         );
-        const updated = await tx.client.update({
+        const updated = await this.db.client.update({
           where: { id: clientId },
           data: {
             ...this.buildClientFields(dto),
@@ -156,14 +156,13 @@ export class ClientsService {
           },
         });
         if (referral.referralRewardState === ReferralRewardState.PENDING)
-          await this.publishReferralPending(tx, brandId, clientId, actor);
+          await this.publishReferralPending(brandId, clientId, actor);
         const changes = await this.withReferrerNames(
-          tx,
           diffFields(old, updated, CLIENT_AUDIT_FIELDS),
           old,
           updated,
         );
-        await this.publishUpdated(tx, brandId, clientId, changes, actor);
+        await this.publishUpdated(brandId, clientId, changes, actor);
         return updated;
       });
     } catch (e: any) {
@@ -185,32 +184,32 @@ export class ClientsService {
     line: string,
     actor: AuditActor,
   ): Promise<Client | null> {
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async () => {
       // Two notes at the same moment go one after another.
-      await tx.$queryRaw`SELECT 1 FROM "Client" WHERE "id" = ${clientId} FOR UPDATE`;
-      const old = await this.findInBrand(brandId, clientId, tx);
+      await this.db
+        .$queryRaw`SELECT 1 FROM "Client" WHERE "id" = ${clientId} FOR UPDATE`;
+      const old = await this.findInBrand(brandId, clientId);
       const notes = withNote(old.notes, line);
       if (notes === null) return null;
       if (notes === old.notes) return old;
-      const updated = await tx.client.update({
+      const updated = await this.db.client.update({
         where: { id: clientId },
         data: { notes },
       });
       const changes = diffFields(old, updated, CLIENT_AUDIT_FIELDS);
-      await this.publishUpdated(tx, brandId, clientId, changes, actor);
+      await this.publishUpdated(brandId, clientId, changes, actor);
       return updated;
     });
   }
 
   private async publishUpdated(
-    tx: Prisma.TransactionClient,
     brandId: string,
     clientId: string,
     changes: AuditFieldChange[],
     actor: AuditActor,
   ): Promise<void> {
     if (!changes.length) return;
-    await this.publisher.publish(tx, ClientUpdated, {
+    await this.publisher.publish(ClientUpdated, {
       brandId,
       actor,
       subject: { type: AuditEntity.CLIENT, id: clientId },
@@ -246,14 +245,14 @@ export class ClientsService {
       );
     }
 
-    await this.db.$transaction(async (tx) => {
-      const client = await tx.client.update({
+    await this.db.$transaction(async () => {
+      const client = await this.db.client.update({
         where: { id: clientId },
         data: { bannedAt, banReason },
       });
       const changes = diffFields(old, client, CLIENT_AUDIT_FIELDS);
       if (changes.length === 0) return;
-      await this.publisher.publish(tx, ClientBanChanged, {
+      await this.publisher.publish(ClientBanChanged, {
         brandId,
         actor,
         subject: { type: AuditEntity.CLIENT, id: clientId },
@@ -289,8 +288,8 @@ export class ClientsService {
     if (!current) throw new NotFoundException('Client not found');
     if ((current.mailingsOptOutAt !== null) === optedOut) return;
     const now = new Date();
-    await this.db.$transaction(async (tx) => {
-      const { count } = await tx.client.updateMany({
+    await this.db.$transaction(async () => {
+      const { count } = await this.db.client.updateMany({
         where: {
           id: clientId,
           mailingsOptOutAt: optedOut ? null : { not: null },
@@ -298,7 +297,7 @@ export class ClientsService {
         data: { mailingsOptOutAt: optedOut ? now : null },
       });
       if (count === 0) return;
-      await this.publisher.publish(tx, ClientMailingsOptOutChanged, {
+      await this.publisher.publish(ClientMailingsOptOutChanged, {
         brandId: current.brandId,
         actor,
         subject: { type: AuditEntity.CLIENT, id: clientId },
@@ -330,11 +329,8 @@ export class ClientsService {
   }
 
   /** «Кто порекомендовал» of a client and the reward state; null for an unknown client. */
-  async referralOf(
-    tx: Prisma.TransactionClient,
-    clientId: string,
-  ): Promise<ClientReferral | null> {
-    const client = await tx.client.findUnique({
+  async referralOf(clientId: string): Promise<ClientReferral | null> {
+    const client = await this.db.client.findUnique({
       where: { id: clientId },
       select: {
         id: true,
@@ -351,11 +347,11 @@ export class ClientsService {
    * monthly limit or the program, or pending again. A client without a referrer is left alone.
    */
   async setReferralRewardState(
-    tx: Prisma.TransactionClient,
     clientId: string,
     state: ReferralRewardState,
   ): Promise<void> {
-    await tx.client.updateMany({
+    requireTransaction();
+    await this.db.client.updateMany({
       where: { id: clientId, referredById: { not: null } },
       data: { referralRewardState: state },
     });
@@ -466,12 +462,8 @@ export class ClientsService {
     return client;
   }
 
-  async findInBrand(
-    brandId: string,
-    clientId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<Client> {
-    const client = await db.client.findFirst({
+  async findInBrand(brandId: string, clientId: string): Promise<Client> {
+    const client = await this.db.client.findFirst({
       where: { brand: ACTIVE_BRAND_WHERE, id: clientId, brandId },
     });
     if (!client) throw new NotFoundException('Client not found');
@@ -484,50 +476,29 @@ export class ClientsService {
     firstName: string,
     lastName: string,
     email?: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<Client> {
+    requireTransaction();
     const where = { brandId_phone: { brandId, phone } };
-    if (tx) {
-      // No unique violation here: it would abort the caller's transaction.
-      await tx.client.createMany({
-        data: [
-          {
-            brandId,
-            firstName,
-            lastName,
-            phone,
-            email: email ?? null,
-            createdAt: actionNow(),
-          },
-        ],
-        skipDuplicates: true,
-      });
-      return tx.client.findUniqueOrThrow({ where });
-    }
-    try {
-      return await this.db.client.upsert({
-        where,
-        update: {},
-        create: { brandId, firstName, lastName, phone, email: email ?? null },
-      });
-    } catch (e: unknown) {
-      // Two first bookings by a new phone at once: the one that lost the insert reads the winner.
-      if (
-        (e as { code?: string } | null)?.code !==
-        PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION
-      )
-        throw e;
-      return this.db.client.findUniqueOrThrow({ where });
-    }
+    // No unique violation when two bookings by a new phone meet: it would abort the open transaction.
+    await this.db.client.createMany({
+      data: [
+        {
+          brandId,
+          firstName,
+          lastName,
+          phone,
+          email: email ?? null,
+          createdAt: actionNow(),
+        },
+      ],
+      skipDuplicates: true,
+    });
+    return this.db.client.findUniqueOrThrow({ where });
   }
 
   /** An existing client of the brand picked for a booking; null when unknown or foreign. */
-  findForBooking(
-    brandId: string,
-    clientId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<Client | null> {
-    return (tx ?? this.db).client.findFirst({
+  findForBooking(brandId: string, clientId: string): Promise<Client | null> {
+    return this.db.client.findFirst({
       where: { brand: ACTIVE_BRAND_WHERE, id: clientId, brandId },
     });
   }
@@ -540,13 +511,13 @@ export class ClientsService {
   async fillMissingEmail(
     clientId: string,
     email: string,
-    tx: Prisma.TransactionClient,
   ): Promise<string | null> {
-    await tx.client.updateMany({
+    requireTransaction();
+    await this.db.client.updateMany({
       where: { id: clientId, email: null },
       data: { email },
     });
-    const client = await tx.client.findUniqueOrThrow({
+    const client = await this.db.client.findUniqueOrThrow({
       where: { id: clientId },
       select: { email: true },
     });
@@ -555,13 +526,12 @@ export class ClientsService {
 
   /** Audits an email saved by fillMissingEmail, in the same transaction. */
   async publishEmailFilled(
-    tx: Prisma.TransactionClient,
     brandId: string,
     client: Client,
     email: string,
     actor: AuditActor,
   ): Promise<void> {
-    await this.publisher.publish(tx, ClientEmailFilled, {
+    await this.publisher.publish(ClientEmailFilled, {
       brandId,
       actor,
       subject: { type: AuditEntity.CLIENT, id: client.id },
@@ -583,11 +553,8 @@ export class ClientsService {
   }
 
   /** The client the booking acquired; null when it acquired nobody. */
-  async acquiredBy(
-    bookingId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<string | null> {
-    const client = await tx.client.findUnique({
+  async acquiredBy(bookingId: string): Promise<string | null> {
+    const client = await this.db.client.findUnique({
       where: { acquisitionBookingId: bookingId },
       select: { id: true },
     });
@@ -601,11 +568,11 @@ export class ClientsService {
    * only what differs, so a repeated sync changes nothing.
    */
   async syncAcquisition(
-    tx: Prisma.TransactionClient,
     clientId: string,
     first: ClientAcquisition | null,
   ): Promise<void> {
-    const client = await tx.client.findUnique({ where: { id: clientId } });
+    requireTransaction();
+    const client = await this.db.client.findUnique({ where: { id: clientId } });
     if (!client || client.importedAt) return;
     const followsBooking =
       client.acquisitionSourceFromBooking || client.acquisitionSource === null;
@@ -642,13 +609,12 @@ export class ClientsService {
       followsBooking,
     );
     if (unchanged && !referral) return;
-    await tx.client.update({
+    await this.db.client.update({
       where: { id: clientId },
       data: { ...next, ...referral },
     });
     if (referral?.referralRewardState === ReferralRewardState.PENDING)
       await this.publishReferralPending(
-        tx,
         client.brandId,
         clientId,
         ACQUISITION_ACTOR,
@@ -656,12 +622,11 @@ export class ClientsService {
   }
 
   private publishReferralPending(
-    tx: Prisma.TransactionClient,
     brandId: string,
     clientId: string,
     actor: AuditActor,
   ): Promise<unknown> {
-    return this.publisher.publish(tx, ClientReferralPending, {
+    return this.publisher.publish(ClientReferralPending, {
       brandId,
       actor,
       subject: { type: AuditEntity.CLIENT, id: clientId },
@@ -751,8 +716,8 @@ export class ClientsService {
 
     for (let offset = 0; offset < rows.length; offset += IMPORT_INSERT_CHUNK) {
       // One transaction per chunk: its clients and their journal rows commit together.
-      const created = await this.db.$transaction(async (tx) => {
-        const clients = await tx.client.createManyAndReturn({
+      const created = await this.db.$transaction(async () => {
+        const clients = await this.db.client.createManyAndReturn({
           data: rows.slice(offset, offset + IMPORT_INSERT_CHUNK).map((row) => ({
             brandId,
             firstName: row.firstName,
@@ -777,7 +742,7 @@ export class ClientsService {
           select: { id: true, firstName: true, lastName: true, phone: true },
         });
         for (const client of clients)
-          await this.publishCreated(tx, brandId, client, actor, occurredAt);
+          await this.publishCreated(brandId, client, actor, occurredAt);
         return clients;
       });
       inserted += created.length;
@@ -787,13 +752,12 @@ export class ClientsService {
   }
 
   private async publishCreated(
-    tx: Prisma.TransactionClient,
     brandId: string,
     client: Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone'>,
     actor: AuditActor,
     occurredAt = actionNow(),
   ): Promise<void> {
-    await this.publisher.publish(tx, ClientCreated, {
+    await this.publisher.publish(ClientCreated, {
       brandId,
       actor,
       subject: { type: AuditEntity.CLIENT, id: client.id },
@@ -875,7 +839,6 @@ export class ClientsService {
 
   /** The referral columns of an update; a new referrer reads whether the client was here. */
   private async referralUpdate(
-    tx: Prisma.TransactionClient,
     old: Client,
     dto: UpdateClientDto,
     source: TrafficSource | null,
@@ -883,13 +846,12 @@ export class ClientsService {
     const visited =
       source === TrafficSource.REFERRAL &&
       isNewReferrer(old.referredById, dto.referredById) &&
-      (await this.visits.hasCompletedVisit(old.id, tx));
+      (await this.visits.hasCompletedVisit(old.id));
     return referralWrite(old, dto.referredById, source, visited, new Date());
   }
 
   /** The audit shows the referrer by name, not by id. */
   private async withReferrerNames(
-    tx: Prisma.TransactionClient,
     changes: AuditFieldChange[],
     old: Client,
     updated: Client,
@@ -901,7 +863,7 @@ export class ClientsService {
     );
     const names = new Map(
       (
-        await tx.client.findMany({
+        await this.db.client.findMany({
           where: { id: { in: ids } },
           select: { id: true, firstName: true, lastName: true },
         })
@@ -940,9 +902,8 @@ export class ClientsService {
   findByPhoneForBooking(
     brandId: string,
     phone: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<Client | null> {
-    return (tx ?? this.db).client.findFirst({
+    return this.db.client.findFirst({
       where: { brand: ACTIVE_BRAND_WHERE, brandId, phone: phone.trim() },
     });
   }

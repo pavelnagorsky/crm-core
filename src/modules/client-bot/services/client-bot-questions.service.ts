@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import {
-  ClientBotAuthor,
-  ClientBotMessageStatus,
-  Prisma,
-} from '@prisma/client';
+import { ClientBotAuthor, ClientBotMessageStatus } from '@prisma/client';
 import { subHours, subMinutes } from 'date-fns';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ClientBotEventType } from '../enums/client-bot-event-type.enum.js';
 
@@ -30,25 +27,21 @@ export class ClientBotQuestions {
     chatId: string,
     messageId: string | null,
     answerAt: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
-    await this.setAnswerAt(chatId, answerAt, tx);
+    requireTransaction();
+    await this.setAnswerAt(chatId, answerAt);
     if (messageId)
-      await tx.clientBotMessage.updateMany({
+      await this.db.clientBotMessage.updateMany({
         where: { id: messageId, chatId, status: RECEIVED },
         data: { status: UNANSWERED },
       });
   }
 
   /** The people of the salon leave the words written from `since` on to the bot. */
-  async giveBack(
-    chatId: string,
-    since: Date,
-    answerAt: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await this.setAnswerAt(chatId, answerAt, tx);
-    await tx.clientBotMessage.updateMany({
+  async giveBack(chatId: string, since: Date, answerAt: Date): Promise<void> {
+    requireTransaction();
+    await this.setAnswerAt(chatId, answerAt);
+    await this.db.clientBotMessage.updateMany({
       where: {
         chatId,
         author: ClientBotAuthor.CLIENT,
@@ -61,14 +54,11 @@ export class ClientBotQuestions {
   }
 
   /** Whether `answerAt` is still the time of the last words. The row stays locked. */
-  async isCurrent(
-    chatId: string,
-    answerAt: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    await this.lock(chatId, tx);
+  async isCurrent(chatId: string, answerAt: Date): Promise<boolean> {
+    await this.lock(chatId);
     return (
-      (await tx.clientBotChat.count({ where: { id: chatId, answerAt } })) > 0
+      (await this.db.clientBotChat.count({ where: { id: chatId, answerAt } })) >
+      0
     );
   }
 
@@ -76,41 +66,36 @@ export class ClientBotQuestions {
    * The right to speak: words written up to `until` still wait. Whoever has answered or dropped them meanwhile has taken
    * it. The row of the chat stays locked.
    */
-  async mayAnswer(
-    chatId: string,
-    until: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    await this.lock(chatId, tx);
+  async mayAnswer(chatId: string, until: Date): Promise<boolean> {
+    await this.lock(chatId);
     return (
-      (await tx.clientBotMessage.count({
+      (await this.db.clientBotMessage.count({
         where: { chatId, status: UNANSWERED, createdAt: { lte: until } },
       })) > 0
     );
   }
 
-  async lock(chatId: string, tx: Prisma.TransactionClient): Promise<void> {
-    await tx.$queryRaw`SELECT "id" FROM "ClientBotChat" WHERE "id" = ${chatId} FOR UPDATE`;
+  async lock(chatId: string): Promise<void> {
+    requireTransaction();
+    await this.db
+      .$queryRaw`SELECT "id" FROM "ClientBotChat" WHERE "id" = ${chatId} FOR UPDATE`;
   }
 
   /** An answer is being made, or the person is asked for something first: the texts go on waiting. */
-  async hold(chatId: string, tx: Prisma.TransactionClient): Promise<void> {
-    await this.setAnswerAt(chatId, null, tx);
+  async hold(chatId: string): Promise<void> {
+    await this.setAnswerAt(chatId, null);
   }
 
   /** Nothing is left to the bot: it is answered, or the person is not answered at all. */
-  async drop(chatId: string, tx: Prisma.TransactionClient): Promise<void> {
-    await this.setAnswerAt(chatId, null, tx);
-    await this.settle(chatId, null, tx);
+  async drop(chatId: string): Promise<void> {
+    await this.setAnswerAt(chatId, null);
+    await this.settle(chatId, null);
   }
 
   /** `until`: later words wait for the next answer; null: all of them are answered. */
-  async settle(
-    chatId: string,
-    until: Date | null,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await tx.clientBotMessage.updateMany({
+  async settle(chatId: string, until: Date | null): Promise<void> {
+    requireTransaction();
+    await this.db.clientBotMessage.updateMany({
       where: {
         chatId,
         status: UNANSWERED,
@@ -148,9 +133,9 @@ export class ClientBotQuestions {
   private async setAnswerAt(
     chatId: string,
     answerAt: Date | null,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
-    await tx.clientBotChat.update({
+    requireTransaction();
+    await this.db.clientBotChat.update({
       where: { id: chatId },
       data: { answerAt },
     });

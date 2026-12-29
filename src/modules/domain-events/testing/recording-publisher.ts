@@ -1,5 +1,5 @@
-import { Prisma } from '@prisma/client';
 import { expect } from 'vitest';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DomainEventInput } from '../interfaces/domain-event-input.interface.js';
 import { DomainEventType } from '../interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../services/domain-event-publisher.service.js';
@@ -26,14 +26,13 @@ export class RecordingPublisher {
   }
 
   publish<TData>(
-    tx: Prisma.TransactionClient,
     type: DomainEventType<TData>,
     input: DomainEventInput<TData>,
   ): Promise<string> {
     const id = `event-${this.published.length + 1}`;
     this.published.push({
       id,
-      tx,
+      tx: requireTransaction(),
       type: type.type,
       version: type.version,
       input: input as DomainEventInput<unknown>,

@@ -21,13 +21,9 @@ import {
 export class BookingOccupancyService {
   constructor(private readonly db: DatabaseService) {}
 
-  /** Pass `tx` for the re-check under the staff-day slot locks: it must see fresh rows. */
-  async listBooked(
-    query: BookedIntervalQuery,
-    tx?: Prisma.TransactionClient,
-  ): Promise<BookedInterval[]> {
+  async listBooked(query: BookedIntervalQuery): Promise<BookedInterval[]> {
     if (query.staffIds.length === 0) return [];
-    return (tx ?? this.db).bookingItem.findMany({
+    return this.db.bookingItem.findMany({
       where: {
         locationId: query.locationId,
         staffId: { in: [...query.staffIds] },
@@ -55,15 +51,14 @@ export class BookingOccupancyService {
   }
 
   /**
-   * Seats the bookings of group sessions take; a session without bookings is absent. Pass `tx`
-   * under the lock of the sessions (GroupSessionsFacade.lockForSeats).
+   * Seats the bookings of group sessions take; a session without bookings is absent. For a
+   * write under the lock of the sessions (GroupSessionsFacade.lockForSeats).
    */
   async sessionSeats(
     sessionIds: readonly string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<Map<string, SessionBookings>> {
     if (sessionIds.length === 0) return new Map();
-    const rows = await (tx ?? this.db).booking.findMany({
+    const rows = await this.db.booking.findMany({
       where: this.sessionBookingsWhere(sessionIds),
       select: {
         groupSessionId: true,
@@ -90,12 +85,9 @@ export class BookingOccupancyService {
   }
 
   /** Clients with an active booking in any of these sessions. */
-  async sessionClientIds(
-    sessionIds: readonly string[],
-    tx: Prisma.TransactionClient,
-  ): Promise<string[]> {
+  async sessionClientIds(sessionIds: readonly string[]): Promise<string[]> {
     if (sessionIds.length === 0) return [];
-    const rows = await tx.booking.findMany({
+    const rows = await this.db.booking.findMany({
       where: {
         ...this.sessionBookingsWhere(sessionIds),
         clientId: { not: null },
@@ -108,12 +100,11 @@ export class BookingOccupancyService {
 
   /** The client has an active booking in the session; under the lock of the session. */
   async hasSessionClient(
-    tx: Prisma.TransactionClient,
     sessionId: string,
     clientId: string,
     exceptBookingId?: string,
   ): Promise<boolean> {
-    const found = await tx.booking.findFirst({
+    const found = await this.db.booking.findFirst({
       where: {
         ...this.sessionBookingsWhere([sessionId]),
         clientId,

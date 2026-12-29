@@ -1,5 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 
@@ -10,8 +10,8 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 export async function resolvePriceLevelId(
   locationId: string,
   priceLevelId: string | null | undefined,
-  tx: Prisma.TransactionClient,
 ): Promise<string | null | undefined> {
+  const tx = requireTransaction();
   if (priceLevelId == null) return priceLevelId;
   const level = await tx.priceLevel.findFirst({
     where: { id: priceLevelId, locationId },

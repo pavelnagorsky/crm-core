@@ -92,7 +92,7 @@ export class BookingCronService {
             },
             data: { reviewRequestSentAt: now },
           },
-          (tx) => this.events.reviewRequestDue(tx, booking),
+          () => this.events.reviewRequestDue(booking),
         );
       if (candidates.length < CRON_BATCH_SIZE) return;
       after = candidates[candidates.length - 1];
@@ -132,21 +132,20 @@ export class BookingCronService {
   private async claim(
     booking: Pick<Booking, 'id' | 'locationId'>,
     update: Prisma.BookingUpdateManyArgs,
-    publish: (tx: Prisma.TransactionClient) => Promise<void>,
+    publish: () => Promise<void>,
   ): Promise<void> {
     try {
-      await this.db.$transaction(async (tx) => {
+      await this.db.$transaction(async () => {
         // A location closed since the select is skipped, not an error.
         if (
           !(await this.locationService.acquireActiveOperationLock(
             booking.locationId,
-            tx,
           ))
         )
           return;
-        const { count } = await tx.booking.updateMany(update);
+        const { count } = await this.db.booking.updateMany(update);
         if (count !== 1) return;
-        await publish(tx);
+        await publish();
       });
     } catch (error) {
       // Rolled back: the booking stays unmarked and the next run picks it up.

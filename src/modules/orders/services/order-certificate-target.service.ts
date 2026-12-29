@@ -1,5 +1,4 @@
 import { NotFoundException, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
 import { CertificatePaymentTargetRef } from '../interfaces/certificate-payment-target-ref.interface.js';
@@ -23,17 +22,15 @@ export class OrderCertificateTargetService {
     locationId: string,
     ref: CertificatePaymentTargetRef,
   ): Promise<CertificatePaymentTarget> {
-    return this.persistence.inTransaction(async (tx) => {
+    return this.persistence.inTransaction(async () => {
       const bookingId =
         ref.bookingId ??
         (await this.persistence.findBookingIdInTransaction(
-          tx,
           locationId,
           ref.orderId!,
         ));
-      if (bookingId) return this.forVisit(tx, locationId, bookingId);
+      if (bookingId) return this.forVisit(locationId, bookingId);
       const order = await this.persistence.findInTransaction(
-        tx,
         locationId,
         ref.orderId!,
       );
@@ -45,15 +42,13 @@ export class OrderCertificateTargetService {
   }
 
   private async forVisit(
-    tx: Prisma.TransactionClient,
     locationId: string,
     bookingId: string,
   ): Promise<CertificatePaymentTarget> {
     // FOR SHARE keeps the visit services stable while the order is read.
-    const visit = await this.visits.lockForOrder(tx, locationId, bookingId);
-    const facts = await this.visits.pricingFacts(tx, locationId, bookingId);
+    const visit = await this.visits.lockForOrder(locationId, bookingId);
+    const facts = await this.visits.pricingFacts(locationId, bookingId);
     const order = await this.persistence.findForBookingInTransaction(
-      tx,
       locationId,
       bookingId,
     );

@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { ClientBotCreation, Prisma } from '@prisma/client';
+import { ClientBotCreation } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { BrandService } from '../../brand/services/brand.service.js';
@@ -109,12 +110,9 @@ export class ClientBotCreations {
   }
 
   /** False: another update has used it. */
-  async use(
-    id: string,
-    tx: Prisma.TransactionClient,
-    now = new Date(),
-  ): Promise<boolean> {
-    const { count } = await tx.clientBotCreation.updateMany({
+  async use(id: string, now = new Date()): Promise<boolean> {
+    requireTransaction();
+    const { count } = await this.db.clientBotCreation.updateMany({
       where: { id, usedAt: null },
       data: { usedAt: now },
     });

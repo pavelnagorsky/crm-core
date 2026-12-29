@@ -64,11 +64,8 @@ export class TelegramLinksService {
   }
 
   /** Of a person who writes to the bot right now, so the access is checked already. */
-  ofWriter(
-    userId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<TelegramLink | null> {
-    return tx.telegramLink.findUnique({ where: { userId } });
+  ofWriter(userId: string): Promise<TelegramLink | null> {
+    return this.db.telegramLink.findUnique({ where: { userId } });
   }
 
   async findByTelegram(telegramUserId: bigint): Promise<TelegramLink | null> {

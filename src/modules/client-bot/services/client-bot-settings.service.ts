@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { ClientBotSettings, ClientBotStatus, Prisma } from '@prisma/client';
+import { ClientBotSettings, ClientBotStatus } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -83,23 +84,23 @@ export class ClientBotSettingsService {
     actor: AuditActor,
   ): Promise<void> {
     if (change.logoFileId) await this.assertLogo(brandId, change.logoFileId);
-    await this.db.$transaction(async (tx) => {
-      await AdvisoryLock.xact(tx, 'client-bot', brandId);
+    await this.db.$transaction(async () => {
+      await AdvisoryLock.xact('client-bot', brandId);
       const old =
-        (await tx.clientBotSettings.findUnique({ where: { brandId } })) ??
+        (await this.db.clientBotSettings.findUnique({ where: { brandId } })) ??
         DEFAULTS;
-      const saved = await tx.clientBotSettings.upsert({
+      const saved = await this.db.clientBotSettings.upsert({
         where: { brandId },
         create: { brandId, ...change },
         update: change,
       });
-      const locations = await this.saveLocations(brandId, locationIds, tx);
+      const locations = await this.saveLocations(brandId, locationIds);
       const changes = [
         ...diffFields(old, saved, CLIENT_BOT_AUDIT_FIELDS),
         ...locations,
       ];
       if (!changes.length) return;
-      await this.publisher.publish(tx, ClientBotSettingsUpdated, {
+      await this.publisher.publish(ClientBotSettingsUpdated, {
         brandId,
         actor,
         subject: { type: AuditEntity.CLIENT_BOT, id: brandId },
@@ -112,38 +113,29 @@ export class ClientBotSettingsService {
           payload: { changes },
         },
       });
-      if (old.logoFileId !== saved.logoFileId) await this.redraw(brandId, tx);
+      if (old.logoFileId !== saved.logoFileId) await this.redraw(brandId);
     });
   }
 
   /** The look has changed: every bot of the brand gets it. */
-  async redraw(
-    brandId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<void> {
-    const bots = await db.clientBot.findMany({
+  async redraw(brandId: string): Promise<void> {
+    const bots = await this.db.clientBot.findMany({
       where: { brandId, status: { not: ClientBotStatus.REPLACED } },
       select: { id: true },
     });
     for (const { id } of bots)
-      await this.setup.send(
-        { botId: id, task: 'setup' },
-        db === this.db ? undefined : db,
-      );
+      await this.setup.send({ botId: id, task: 'setup' });
   }
 
-  private async saveLocations(
-    brandId: string,
-    locationIds: string[],
-    tx: Prisma.TransactionClient,
-  ) {
-    const all = await this.locations.listByBrand(brandId, tx);
-    const closed = await this.closedLocations(brandId, tx);
+  private async saveLocations(brandId: string, locationIds: string[]) {
+    requireTransaction();
+    const all = await this.locations.listByBrand(brandId);
+    const closed = await this.closedLocations(brandId);
     const wanted = new Set(locationIds);
     const isOpen = (id: string) => !closed.has(id);
     const changed = all.filter(({ id }) => isOpen(id) !== wanted.has(id));
     for (const { id } of changed)
-      await tx.clientBotLocation.upsert({
+      await this.db.clientBotLocation.upsert({
         where: { locationId: id },
         create: { locationId: id, enabled: wanted.has(id) },
         update: { enabled: wanted.has(id) },
@@ -160,11 +152,8 @@ export class ClientBotSettingsService {
     ];
   }
 
-  private async closedLocations(
-    brandId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<Set<string>> {
-    const rows = await db.clientBotLocation.findMany({
+  private async closedLocations(brandId: string): Promise<Set<string>> {
+    const rows = await this.db.clientBotLocation.findMany({
       where: { enabled: false, location: { brandId } },
       select: { locationId: true },
     });

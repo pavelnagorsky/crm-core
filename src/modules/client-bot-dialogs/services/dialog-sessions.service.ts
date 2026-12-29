@@ -5,8 +5,8 @@ import {
   Prisma,
 } from '@prisma/client';
 import { addHours, startOfMonth, subDays, subMinutes } from 'date-fns';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ClientAiRefusal } from '../../ai-allowance/enums/client-ai-refusal.enum.js';
 import { ClientDialogPerson } from '../../ai-allowance/interfaces/client-dialog-person.interface.js';
@@ -28,8 +28,6 @@ import {
 import { MUTED_RETURNS_PER_MONTH } from '../constants/muted-return.constants.js';
 import { DialogRefusal } from '../enums/dialog-refusal.enum.js';
 import { DialogOpened } from '../interfaces/dialog-opened.type.js';
-
-type Tx = Prisma.TransactionClient;
 
 const REFUSALS: Record<ClientAiRefusal, DialogRefusal> = {
   [ClientAiRefusal.BRAND_CLOSED]: DialogRefusal.CLOSED,
@@ -69,18 +67,18 @@ export class DialogSessions {
     { isTest, ...person }: ClientDialogPerson & { isTest: boolean },
     now: Date,
   ): Promise<DialogOpened> {
-    return this.within('open', async (tx) => {
-      if (!(await this.questions.isCurrent(chat.id, answerAt, tx))) return null;
+    return this.within('open', async () => {
+      if (!(await this.questions.isCurrent(chat.id, answerAt))) return null;
 
-      const live = await this.live(chat.id, now, tx);
+      const live = await this.live(chat.id, now);
       const taken = live
-        ? await this.goOn(live, chat.brandId, now, tx)
+        ? await this.goOn(live, chat.brandId, now)
         : isTest
-          ? await this.openTest(chat, now, tx)
-          : await this.openCounted(chat, person, now, tx);
+          ? await this.openTest(chat, now)
+          : await this.openCounted(chat, person, now);
       if ('refusal' in taken) return taken;
-      await this.questions.hold(chat.id, tx);
-      const request = await tx.clientBotRequest.create({
+      await this.questions.hold(chat.id);
+      const request = await this.db.clientBotRequest.create({
         data: {
           chatId: chat.id,
           dialogId: taken.dialog.id,
@@ -93,8 +91,9 @@ export class DialogSessions {
   }
 
   /** An answer was given. */
-  async noteAnswer(id: string, isOffTopic: boolean, tx: Tx): Promise<void> {
-    await tx.clientBotDialog.update({
+  async noteAnswer(id: string, isOffTopic: boolean): Promise<void> {
+    requireTransaction();
+    await this.db.clientBotDialog.update({
       where: { id },
       data: {
         answers: { increment: 1 },
@@ -104,8 +103,8 @@ export class DialogSessions {
   }
 
   /** The first question failed: nobody pays for it, and the next one opens a new dialogue. */
-  async giveBackEmpty(id: string, tx: Tx, now = new Date()): Promise<void> {
-    await this.giveBack({ id, answers: 0 }, { returnedAt: now }, tx);
+  async giveBackEmpty(id: string, now = new Date()): Promise<void> {
+    await this.giveBack({ id, answers: 0 }, { returnedAt: now });
   }
 
   /** Dialogues whose question was stopped and answered by somebody else. */
@@ -129,12 +128,12 @@ export class DialogSessions {
     // Many stopped answers were made and paid for.
     for (const { id, chatId, _count } of left)
       if (_count.requests < RETURNED_RUNS)
-        await this.within('give back', async (tx) => {
-          await this.questions.lock(chatId, tx);
-          const isBusy = await tx.clientBotRequest.count({
+        await this.within('give back', async () => {
+          await this.questions.lock(chatId);
+          const isBusy = await this.db.clientBotRequest.count({
             where: { dialogId: id, ...ANSWERING },
           });
-          if (!isBusy) await this.giveBackEmpty(id, tx, now);
+          if (!isBusy) await this.giveBackEmpty(id, now);
         });
   }
 
@@ -145,9 +144,9 @@ export class DialogSessions {
     at: Date,
     now = new Date(),
   ): Promise<void> {
-    await this.within('give back muted', async (tx) => {
-      await AdvisoryLock.xact(tx, 'client-bot-muted', brandId);
-      const last = await tx.clientBotDialog.findFirst({
+    await this.within('give back muted', async () => {
+      await AdvisoryLock.xact('client-bot-muted', brandId);
+      const last = await this.db.clientBotDialog.findFirst({
         where: {
           chatId,
           returnedAt: null,
@@ -157,10 +156,10 @@ export class DialogSessions {
         orderBy: { startedAt: 'desc' },
       });
       if (!last || last.bookedAt) return;
-      const inThisChat = await tx.clientBotDialog.count({
+      const inThisChat = await this.db.clientBotDialog.count({
         where: { chatId, isMutedBack: true },
       });
-      const inThisMonth = await tx.clientBotDialog.count({
+      const inThisMonth = await this.db.clientBotDialog.count({
         where: {
           isMutedBack: true,
           returnedAt: { gte: startOfMonth(now) },
@@ -171,7 +170,6 @@ export class DialogSessions {
       await this.giveBack(
         { id: last.id },
         { returnedAt: now, isMutedBack: true },
-        tx,
       );
     });
   }
@@ -187,23 +185,19 @@ export class DialogSessions {
   private async giveBack(
     where: Prisma.ClientBotDialogWhereInput,
     data: { returnedAt: Date; isMutedBack?: true },
-    tx: Tx,
   ): Promise<void> {
-    const [given] = await tx.clientBotDialog.updateManyAndReturn({
+    requireTransaction();
+    const [given] = await this.db.clientBotDialog.updateManyAndReturn({
       where: { ...where, returnedAt: null },
       data,
       include: { chat: { select: { bot: { select: { brandId: true } } } } },
     });
     if (given?.period)
-      await this.allowance.returnDialog(
-        given.chat.bot.brandId,
-        {
-          period: given.period,
-          isGuest: given.isGuest,
-          startedAt: given.startedAt,
-        },
-        tx,
-      );
+      await this.allowance.returnDialog(given.chat.bot.brandId, {
+        period: given.period,
+        isGuest: given.isGuest,
+        startedAt: given.startedAt,
+      });
   }
 
   async noteBooked(chatId: string, now = new Date()): Promise<void> {
@@ -215,21 +209,15 @@ export class DialogSessions {
       });
   }
 
-  async live(
-    chatId: string,
-    now: Date,
-    db: Tx = this.db,
-  ): Promise<ClientBotDialog | null> {
-    return db.clientBotDialog.findFirst({
+  async live(chatId: string, now: Date): Promise<ClientBotDialog | null> {
+    return this.db.clientBotDialog.findFirst({
       where: { chatId, returnedAt: null, endsAt: { gt: now } },
       orderBy: { startedAt: 'desc' },
     });
   }
 
-  private within<T>(name: string, run: (tx: Tx) => Promise<T>): Promise<T> {
-    return withTransactionRetry(`client dialog ${name}`, () =>
-      this.db.$transaction(run),
-    );
+  private within<T>(name: string, run: () => Promise<T>): Promise<T> {
+    return this.db.$transaction(run, { retryLabel: `client dialog ${name}` });
   }
 
   /** Neither the term nor the limits stop a dialogue that was counted. */
@@ -237,9 +225,8 @@ export class DialogSessions {
     dialog: ClientBotDialog,
     brandId: string,
     now: Date,
-    tx: Tx,
   ): Promise<{ dialog: ClientBotDialog } | { refusal: DialogRefusal }> {
-    const runs = await tx.clientBotRequest.count({
+    const runs = await this.db.clientBotRequest.count({
       where: { dialogId: dialog.id },
     });
     if (
@@ -249,8 +236,8 @@ export class DialogSessions {
     )
       return { refusal: DialogRefusal.BUTTONS };
     const stop = dialog.isTest
-      ? await this.allowance.testStop(brandId, tx, now)
-      : await this.allowance.dialogStop(brandId, tx, now);
+      ? await this.allowance.testStop(brandId, now)
+      : await this.allowance.dialogStop(brandId, now);
     return stop ? { refusal: REFUSALS[stop] } : { dialog };
   }
 
@@ -258,31 +245,27 @@ export class DialogSessions {
     chat: { id: string; brandId: string },
     person: ClientDialogPerson,
     now: Date,
-    tx: Tx,
   ) {
+    requireTransaction();
     const { period, refusal } = await this.allowance.takeDialog(
       chat.brandId,
       person,
-      tx,
       now,
     );
     if (refusal) return { refusal: REFUSALS[refusal] };
     return {
-      dialog: await tx.clientBotDialog.create({
+      dialog: await this.db.clientBotDialog.create({
         data: { ...newDialog(chat.id, now), period, isGuest: person.isGuest },
       }),
     };
   }
 
   /** The salon tries its bot: its own limit, nothing is counted. */
-  private async openTest(
-    chat: { id: string; brandId: string },
-    now: Date,
-    tx: Tx,
-  ) {
-    const stop = await this.allowance.testStop(chat.brandId, tx, now);
+  private async openTest(chat: { id: string; brandId: string }, now: Date) {
+    requireTransaction();
+    const stop = await this.allowance.testStop(chat.brandId, now);
     if (stop) return { refusal: REFUSALS[stop] };
-    const recent = await tx.clientBotDialog.count({
+    const recent = await this.db.clientBotDialog.count({
       where: {
         isTest: true,
         returnedAt: null,
@@ -292,7 +275,7 @@ export class DialogSessions {
     });
     if (recent >= TEST_DIALOGS) return { refusal: DialogRefusal.BUTTONS };
     return {
-      dialog: await tx.clientBotDialog.create({
+      dialog: await this.db.clientBotDialog.create({
         data: { ...newDialog(chat.id, now), isTest: true },
       }),
     };

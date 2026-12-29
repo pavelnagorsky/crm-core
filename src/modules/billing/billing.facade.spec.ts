@@ -5,6 +5,7 @@ import {
   BillingPlanPricingMode,
   BillingPlanStatus,
 } from '@prisma/client';
+import { inTransaction } from '../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { BillingFacade } from './billing.facade.js';
@@ -119,12 +120,13 @@ describe('BillingFacade.assertUsageIncreaseAllowed', () => {
     const used = count(100);
 
     await expect(
-      facade.assertUsageIncreaseAllowed(
-        'brand-1',
-        UsageResource.STAFF,
-        used,
-        TX,
-        NOW,
+      inTransaction(TX, () =>
+        facade.assertUsageIncreaseAllowed(
+          'brand-1',
+          UsageResource.STAFF,
+          used,
+          NOW,
+        ),
       ),
     ).resolves.toBeUndefined();
     expect(subscriptions.lock).not.toHaveBeenCalled();
@@ -136,12 +138,13 @@ describe('BillingFacade.assertUsageIncreaseAllowed', () => {
     const used = count(100);
 
     await expect(
-      facade.assertUsageIncreaseAllowed(
-        'brand-1',
-        UsageResource.STAFF,
-        used,
-        TX,
-        NOW,
+      inTransaction(TX, () =>
+        facade.assertUsageIncreaseAllowed(
+          'brand-1',
+          UsageResource.STAFF,
+          used,
+          NOW,
+        ),
       ),
     ).resolves.toBeUndefined();
     expect(used).not.toHaveBeenCalled();
@@ -156,12 +159,13 @@ describe('BillingFacade.assertUsageIncreaseAllowed', () => {
     const used = count(100);
 
     await expect(
-      facade.assertUsageIncreaseAllowed(
-        'brand-1',
-        UsageResource.STAFF,
-        used,
-        TX,
-        NOW,
+      inTransaction(TX, () =>
+        facade.assertUsageIncreaseAllowed(
+          'brand-1',
+          UsageResource.STAFF,
+          used,
+          NOW,
+        ),
       ),
     ).resolves.toBeUndefined();
     expect(used).not.toHaveBeenCalled();
@@ -171,12 +175,13 @@ describe('BillingFacade.assertUsageIncreaseAllowed', () => {
     const { facade, count } = setup({});
 
     await expect(
-      facade.assertUsageIncreaseAllowed(
-        'brand-1',
-        UsageResource.STAFF,
-        count(1),
-        TX,
-        NOW,
+      inTransaction(TX, () =>
+        facade.assertUsageIncreaseAllowed(
+          'brand-1',
+          UsageResource.STAFF,
+          count(1),
+          NOW,
+        ),
       ),
     ).resolves.toBeUndefined();
   });
@@ -190,15 +195,14 @@ describe('BillingFacade.assertUsageIncreaseAllowed', () => {
     });
     const { facade, count } = setup({ selfServe: [plan(), team] });
 
-    const error = await facade
-      .assertUsageIncreaseAllowed(
+    const error = await inTransaction(TX, () =>
+      facade.assertUsageIncreaseAllowed(
         'brand-1',
         UsageResource.STAFF,
         count(2),
-        TX,
         NOW,
-      )
-      .catch((e: unknown) => e);
+      ),
+    ).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(AppException);
     expect((error as AppException).getStatus()).toBe(HttpStatus.CONFLICT);
@@ -217,15 +221,14 @@ describe('BillingFacade.assertUsageIncreaseAllowed', () => {
   it('suggests no plan when no self-serve plan fits', async () => {
     const { facade, count } = setup({ selfServe: [plan()] });
 
-    const error = await facade
-      .assertUsageIncreaseAllowed(
+    const error = await inTransaction(TX, () =>
+      facade.assertUsageIncreaseAllowed(
         'brand-1',
         UsageResource.STAFF,
         count(2),
-        TX,
         NOW,
-      )
-      .catch((e: unknown) => e);
+      ),
+    ).catch((e: unknown) => e);
 
     expect((error as AppException).payload).toMatchObject({
       suggestedPlanCode: null,
@@ -237,15 +240,14 @@ describe('BillingFacade.assertUsageIncreaseAllowed', () => {
       subscription: subscription({ customLocationLimit: 3 }),
     });
 
-    const error = await facade
-      .assertUsageIncreaseAllowed(
+    const error = await inTransaction(TX, () =>
+      facade.assertUsageIncreaseAllowed(
         'brand-1',
         UsageResource.LOCATION,
         count(3),
-        TX,
         NOW,
-      )
-      .catch((e: unknown) => e);
+      ),
+    ).catch((e: unknown) => e);
 
     expect((error as AppException).errorCode).toBe(
       ErrorCode.PLAN_LOCATION_LIMIT_REACHED.code,
@@ -259,15 +261,16 @@ describe('BillingFacade.assertUsageIncreaseAllowed', () => {
   it('locks the subscription row before counting', async () => {
     const { facade, subscriptions, count, order } = setup({});
 
-    await facade.assertUsageIncreaseAllowed(
-      'brand-1',
-      UsageResource.STAFF,
-      count(0),
-      TX,
-      NOW,
+    await inTransaction(TX, () =>
+      facade.assertUsageIncreaseAllowed(
+        'brand-1',
+        UsageResource.STAFF,
+        count(0),
+        NOW,
+      ),
     );
 
-    expect(subscriptions.lock).toHaveBeenCalledWith('brand-1', TX);
+    expect(subscriptions.lock).toHaveBeenCalledWith('brand-1');
     expect(order).toEqual(['lock', 'count']);
   });
 });

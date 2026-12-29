@@ -1,5 +1,6 @@
 import { SeriesGranularity } from '../../dashboard/enums/series-granularity.enum.js';
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { LoyaltyAnalyticsService } from './loyalty-analytics.service.js';
 
 const range = {
@@ -12,7 +13,7 @@ function setup(...answers: unknown[][]) {
   const queryRaw = vi.fn();
   for (const answer of answers) queryRaw.mockResolvedValueOnce(answer);
   const db = { $queryRaw: queryRaw };
-  return { service: new LoyaltyAnalyticsService(db as never), queryRaw };
+  return { service: new LoyaltyAnalyticsService(testDb(db)), queryRaw };
 }
 
 const sqlOf = (call: unknown[]) => {

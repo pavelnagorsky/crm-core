@@ -33,15 +33,15 @@ export class ServiceCatalogReadService {
     const where = this.where(locationId, dto);
     // Page keys, total and their details must all describe the same catalog snapshot.
     return this.db.$transaction(
-      async (tx) => {
-        const [count] = await tx.$queryRaw<
+      async () => {
+        const [count] = await this.db.$queryRaw<
           CountRow[]
         >`SELECT COUNT(*) AS "totalItems" FROM "ServiceCatalogView" WHERE ${where}`;
-        const keys = await tx.$queryRaw<ServiceCatalogKey[]>`
+        const keys = await this.db.$queryRaw<ServiceCatalogKey[]>`
         SELECT "id", "kind" FROM "ServiceCatalogView" WHERE ${where}
         ORDER BY ${this.orderBy(dto)}, CASE "kind" WHEN 'SERVICE' THEN 0 ELSE 1 END
         ${dto.isExport ? Prisma.empty : paginationSql(dto)}`;
-        const items = await this.resolvePage(locationId, keys, tx);
+        const items = await this.resolvePage(locationId, keys);
         return { items, totalItems: Number(count.totalItems) };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -51,19 +51,16 @@ export class ServiceCatalogReadService {
   private async resolvePage(
     locationId: string,
     keys: ServiceCatalogKey[],
-    tx: Prisma.TransactionClient,
   ): Promise<ServiceCatalogItem[]> {
     const services = await this.services.resolveCatalogEntries(
       locationId,
       keys
         .filter((k) => k.kind === ServiceCatalogKind.SERVICE)
         .map((k) => k.id),
-      tx,
     );
     const bundles = await this.bundles.resolveCatalogEntries(
       locationId,
       keys.filter((k) => k.kind === ServiceCatalogKind.BUNDLE).map((k) => k.id),
-      tx,
     );
     const byService = new Map(
       services.map((row) => [row.id, this.items.fromService(row)]),

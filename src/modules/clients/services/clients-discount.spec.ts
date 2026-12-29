@@ -1,4 +1,5 @@
 import { Client, Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { UpdateClientDto } from '../dto/update-client.dto.js';
 import { ClientsService } from './clients.service.js';
@@ -62,10 +63,10 @@ describe('ClientsService personal discount (docs/pricing-stage7-api.md)', () => 
   const publish = vi.fn();
   const tx = { client: { update, create } };
   const service = new ClientsService(
-    {
+    testDb({
       client: { findFirst },
       $transaction: (work: (client: typeof tx) => unknown) => work(tx),
-    } as never,
+    }),
     { publish } as never,
     {} as never,
   );
@@ -114,7 +115,7 @@ describe('ClientsService personal discount (docs/pricing-stage7-api.md)', () => 
     const data = update.mock.calls[0][0].data;
     expect(data.servicesDiscountPercent).toBeNull();
     expect(data).not.toHaveProperty('productsDiscountPercent');
-    expect(publish.mock.calls[0][2].audit.payload.changes).toEqual([
+    expect(publish.mock.calls[0][1].audit.payload.changes).toEqual([
       { field: 'servicesDiscountPercent', from: '10', to: '—' },
     ]);
   });
@@ -124,7 +125,7 @@ describe('ClientsService personal discount (docs/pricing-stage7-api.md)', () => 
     const data = update.mock.calls[0][0].data;
     expect(data.servicesDiscountPercent).toBe('15.50');
     expect(data.productsDiscountPercent).toBeNull();
-    expect(publish.mock.calls[0][2].audit.payload.changes).toEqual([
+    expect(publish.mock.calls[0][1].audit.payload.changes).toEqual([
       { field: 'servicesDiscountPercent', from: '10', to: '15.5' },
       { field: 'productsDiscountPercent', from: '5', to: '—' },
     ]);

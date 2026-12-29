@@ -54,7 +54,7 @@ function setup() {
 
 describe('TelegramRequestCardsService', () => {
   it('a new card for each open request the person may answer', async () => {
-    const { service, cards, bookings, reader, tx } = setup();
+    const { service, cards, bookings, reader } = setup();
     await expect(service.send('loc', DAY, token, NOW)).resolves.toBe(2);
     // One read for all of them.
     expect(reader.bookingList.mock.calls).toEqual([[['b1', 'b2']]]);
@@ -63,24 +63,21 @@ describe('TelegramRequestCardsService', () => {
       expect.objectContaining({ startDateFrom: DAY, startDateTo: DAY }),
       's-olga',
     );
-    expect(cards.create).toHaveBeenCalledWith(
-      [
-        expect.objectContaining({
-          linkId: 'link',
-          brandId: 'brand',
-          bookingId: 'b1',
-          // Pressed again: a new message below, not a repeat to skip.
-          dedupeKey: null,
-          silent: false,
-          payload: expect.objectContaining({
-            notificationId: null,
-            onRequest: true,
-          }),
+    expect(cards.create).toHaveBeenCalledWith([
+      expect.objectContaining({
+        linkId: 'link',
+        brandId: 'brand',
+        bookingId: 'b1',
+        // Pressed again: a new message below, not a repeat to skip.
+        dedupeKey: null,
+        silent: false,
+        payload: expect.objectContaining({
+          notificationId: null,
+          onRequest: true,
         }),
-        expect.objectContaining({ bookingId: 'b2' }),
-      ],
-      tx,
-    );
+      }),
+      expect.objectContaining({ bookingId: 'b2' }),
+    ]);
   });
 
   it('403 without the right to answer', async () => {

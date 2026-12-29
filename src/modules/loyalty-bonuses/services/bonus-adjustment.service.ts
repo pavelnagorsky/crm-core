@@ -4,10 +4,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { LoyaltyEntryKind, Prisma } from '@prisma/client';
+import { LoyaltyEntryKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -28,8 +27,6 @@ import {
   BONUS_PROGRAM_LOCK,
   BonusProgramService,
 } from './bonus-program.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /** Advisory lock scope of one manual adjustment request: a repeat waits for the first one. */
 const BONUS_ADJUSTMENT_LOCK = 'bonus-adjustment';
@@ -73,73 +70,65 @@ export class BonusAdjustmentService {
       (await this.clientNotifications.smsReady(input.locationId));
     // Accounts are created in client id order, so two bulk requests never wait on each other.
     const ordered = [...new Set(input.clientIds)].sort();
-    const { items, replayed } = await withTransactionRetry(
-      'bonus-adjustment',
-      () =>
-        this.db.$transaction(
-          async (tx) => {
-            await AdvisoryLock.xact(
-              tx,
-              BONUS_ADJUSTMENT_LOCK,
-              `${brandId}:${input.idempotencyKey}`,
-            );
-            await AdvisoryLock.xactShared(tx, BONUS_PROGRAM_LOCK, brandId);
-            const program = await this.programs.find(brandId, tx);
-            if (!program?.enabled)
-              throw new AppException(
-                ErrorCode.BONUS_PROGRAM_DISABLED,
-                HttpStatus.CONFLICT,
-              );
-            const locked = await this.ledger.lockBonusAccounts(
-              tx,
-              brandId,
-              input.clientIds,
-            );
-            const replay = await this.ledger.keyedBonusEntries(
-              tx,
-              brandId,
-              input.idempotencyKey,
-            );
-            if (replay.length) {
-              const byClient = new Map(
-                replay.map((entry) => [entry.clientId, entry]),
-              );
-              const items = input.clientIds.map((clientId) => {
-                const entry = byClient.get(clientId);
-                return {
-                  clientId,
-                  amount: Math.abs(entry?.amount ?? 0),
-                  balance:
-                    entry?.balanceAfter ?? locked.get(clientId)?.balance ?? 0,
-                };
-              });
-              return { items, replayed: true };
-            }
-            const byClient = new Map<
-              string,
-              BonusAdjustmentResult['items'][number]
-            >();
-            for (const clientId of ordered)
-              byClient.set(
-                clientId,
-                await this.adjustOne(
-                  tx,
-                  brandId,
-                  clientId,
-                  input,
-                  actor,
-                  locale.currency,
-                  now,
-                  contacts,
-                ),
-              );
+    const { items, replayed } = await this.db.$transaction(
+      async () => {
+        await AdvisoryLock.xact(
+          BONUS_ADJUSTMENT_LOCK,
+          `${brandId}:${input.idempotencyKey}`,
+        );
+        await AdvisoryLock.xactShared(BONUS_PROGRAM_LOCK, brandId);
+        const program = await this.programs.find(brandId);
+        if (!program?.enabled)
+          throw new AppException(
+            ErrorCode.BONUS_PROGRAM_DISABLED,
+            HttpStatus.CONFLICT,
+          );
+        const locked = await this.ledger.lockBonusAccounts(
+          brandId,
+          input.clientIds,
+        );
+        const replay = await this.ledger.keyedBonusEntries(
+          brandId,
+          input.idempotencyKey,
+        );
+        if (replay.length) {
+          const byClient = new Map(
+            replay.map((entry) => [entry.clientId, entry]),
+          );
+          const items = input.clientIds.map((clientId) => {
+            const entry = byClient.get(clientId);
             return {
-              items: input.clientIds.map((clientId) => byClient.get(clientId)!),
-              replayed: false,
+              clientId,
+              amount: Math.abs(entry?.amount ?? 0),
+              balance:
+                entry?.balanceAfter ?? locked.get(clientId)?.balance ?? 0,
             };
-          },
-          { timeout: 60_000 },
-        ),
+          });
+          return { items, replayed: true };
+        }
+        const byClient = new Map<
+          string,
+          BonusAdjustmentResult['items'][number]
+        >();
+        for (const clientId of ordered)
+          byClient.set(
+            clientId,
+            await this.adjustOne(
+              brandId,
+              clientId,
+              input,
+              actor,
+              locale.currency,
+              now,
+              contacts,
+            ),
+          );
+        return {
+          items: input.clientIds.map((clientId) => byClient.get(clientId)!),
+          replayed: false,
+        };
+      },
+      { retryLabel: 'bonus-adjustment', timeout: 60_000 },
     );
     // A repeat of the key sent nothing: the first request queued its messages.
     if (replayed) return { items, smsQueued: 0, smsSkipped: 0 };
@@ -155,7 +144,6 @@ export class BonusAdjustmentService {
   }
 
   private async adjustOne(
-    tx: Tx,
     brandId: string,
     clientId: string,
     input: BonusAdjustmentInput,
@@ -165,7 +153,7 @@ export class BonusAdjustmentService {
     contacts: Map<string, { firstName: string; lastName: string }>,
   ): Promise<BonusAdjustmentResult['items'][number]> {
     const grant = input.kind === BonusAdjustmentKind.GRANT;
-    const result = await this.ledger.writeBonusLines(tx, {
+    const result = await this.ledger.writeBonusLines({
       brandId,
       clientId,
       currency,
@@ -185,7 +173,7 @@ export class BonusAdjustmentService {
     });
     const amount = result.lines[0]?.amount ?? 0;
     if (result.accountId && amount !== 0)
-      await this.publisher.publish(tx, BonusesAdjusted, {
+      await this.publisher.publish(BonusesAdjusted, {
         brandId,
         locationId: input.locationId,
         actor,

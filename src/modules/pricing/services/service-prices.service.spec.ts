@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { ServicePricesService } from './service-prices.service.js';
 
@@ -29,7 +30,7 @@ describe('ServicePricesService', () => {
     findServicePriceEntries: vi.fn(),
   };
   const service = new ServicePricesService(
-    db as never,
+    testDb(db),
     levels as never,
     levelsWrite as never,
     staff as never,
@@ -93,13 +94,11 @@ describe('ServicePricesService', () => {
         'location',
         'cut',
         expect.any(Array),
-        tx,
       );
       expect(cache.invalidate).toHaveBeenCalledWith(
         expect.stringContaining('location'),
       );
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'service.prices-updated' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -161,11 +160,9 @@ describe('ServicePricesService', () => {
           ['a', null],
           ['b', '75.00'],
         ]),
-        tx,
       );
       expect(cache.invalidate).toHaveBeenCalled();
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'service.prices-updated' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -254,11 +251,9 @@ describe('ServicePricesService', () => {
           ['cut', '90.00'],
           ['dye', null],
         ]),
-        tx,
       );
       expect(cache.invalidate).toHaveBeenCalled();
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'staff.prices-updated' }),
         expect.objectContaining({
           audit: expect.objectContaining({
@@ -320,7 +315,7 @@ describe('ServicePricesService', () => {
         { id: 'color', title: 'Color' },
       ]);
       setStaffSetup.mockImplementation(async (_l, _s, _setup, _actor, step) => {
-        await expect(step(tx)).resolves.toEqual([
+        await expect(step()).resolves.toEqual([
           { field: 'Color', from: '4.00', to: '5.00' },
         ]);
       });
@@ -339,13 +334,12 @@ describe('ServicePricesService', () => {
         'location',
         'anna',
         new Map([['color', '5.00']]),
-        tx,
       );
     });
 
     it('does not touch prices when none was sent', async () => {
       setStaffSetup.mockImplementation(async (_l, _s, _setup, _actor, step) => {
-        await expect(step(tx)).resolves.toEqual([]);
+        await expect(step()).resolves.toEqual([]);
       });
       await service.setStaffServiceSetup(
         'location',
@@ -374,7 +368,6 @@ describe('ServicePricesService', () => {
         'location',
         'anna',
         new Map([['cut', null]]),
-        tx,
       );
     });
   });

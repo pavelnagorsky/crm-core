@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { LoyaltyEntryKind, Prisma } from '@prisma/client';
+import { LoyaltyEntryKind } from '@prisma/client';
 import { BonusAccountState } from './interfaces/bonus-account-state.interface.js';
 import { BonusAccountTimeline } from './interfaces/bonus-account-timeline.interface.js';
 import { BonusKeyedEntry } from './interfaces/bonus-keyed-entry.interface.js';
@@ -9,8 +9,6 @@ import { BonusLinesResult } from './interfaces/bonus-lines-result.interface.js';
 import { PurchaseBonusTotal } from './interfaces/purchase-bonus-total.interface.js';
 import { WriteBonusLinesInput } from './interfaces/write-bonus-lines-input.interface.js';
 import { BonusLedgerService } from './services/bonus-ledger.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /**
  * Bonus accounts and lines for loyalty-bonuses and the bonus notices (docs/loyalty-stage2-api.md,
@@ -23,21 +21,20 @@ export class BonusLedgerFacade {
 
   /** The bonus accounts of these clients that exist, locked FOR UPDATE in id order, by client id. */
   lockBonusAccounts(
-    tx: Tx,
     brandId: string,
     clientIds: readonly string[],
   ): Promise<Map<string, BonusAccountState>> {
-    return this.ledger.lockForClients(tx, brandId, clientIds);
+    return this.ledger.lockForClients(brandId, clientIds);
   }
 
   /** Signed lines of one client; a take-off is cut to the balance. */
-  writeBonusLines(tx: Tx, input: WriteBonusLinesInput): Promise<BonusLinesResult> {
-    return this.ledger.writeLines(tx, input);
+  writeBonusLines(input: WriteBonusLinesInput): Promise<BonusLinesResult> {
+    return this.ledger.writeLines(input);
   }
 
   /** Net bonus lines of a purchase per account, kind and referred client. */
-  purchaseBonusTotals(tx: Tx, purchaseId: string): Promise<PurchaseBonusTotal[]> {
-    return this.ledger.purchaseTotals(tx, purchaseId);
+  purchaseBonusTotals(purchaseId: string): Promise<PurchaseBonusTotal[]> {
+    return this.ledger.purchaseTotals(purchaseId);
   }
 
   /**
@@ -45,46 +42,53 @@ export class BonusLedgerFacade {
    * for and what the client kept beyond it (forgiven).
    */
   bonusRewardNet(
-    tx: Tx,
     accountId: string,
     kind: LoyaltyEntryKind,
     referredClientId: string | null = null,
   ): Promise<{ intended: number; forgiven: number }> {
-    return this.ledger.rewardNet(tx, accountId, kind, referredClientId);
+    return this.ledger.rewardNet(accountId, kind, referredClientId);
   }
 
   /** Referral rewards of the account granted in [from, to) that still stand. */
-  referralRewardsIn(tx: Tx, accountId: string, from: Date, to: Date): Promise<number> {
-    return this.ledger.referralRewardsIn(tx, accountId, from, to);
+  referralRewardsIn(accountId: string, from: Date, to: Date): Promise<number> {
+    return this.ledger.referralRewardsIn(accountId, from, to);
   }
 
   /** The bonuses each of these referred clients brought their referrer, net. */
-  referralRewardAmounts(referredClientIds: readonly string[]): Promise<Map<string, number>> {
+  referralRewardAmounts(
+    referredClientIds: readonly string[],
+  ): Promise<Map<string, number>> {
     return this.ledger.referralRewardAmounts(referredClientIds);
   }
 
   /** The day of the last active purchase of the client, `YYYY-MM-DD` or null. */
-  setLastBonusActivity(tx: Tx, accountId: string, day: string | null): Promise<void> {
-    return this.ledger.setLastActivity(tx, accountId, day);
+  setLastBonusActivity(accountId: string, day: string | null): Promise<void> {
+    return this.ledger.setLastActivity(accountId, day);
   }
 
   /** The bonus account of the client with its day columns; null without one. */
-  bonusTimelineOf(brandId: string, clientId: string, tx?: Tx): Promise<BonusAccountTimeline | null> {
-    return this.ledger.timelineOf(brandId, clientId, tx);
+  bonusTimelineOf(
+    brandId: string,
+    clientId: string,
+  ): Promise<BonusAccountTimeline | null> {
+    return this.ledger.timelineOf(brandId, clientId);
   }
 
   /** A bonus account with its client, for a notice to the client. */
-  bonusNoticeAccount(accountId: string, tx?: Tx): Promise<BonusNoticeAccount | null> {
-    return this.ledger.noticeAccount(accountId, tx);
+  bonusNoticeAccount(accountId: string): Promise<BonusNoticeAccount | null> {
+    return this.ledger.noticeAccount(accountId);
   }
 
   /** The client was told about this burn day or review day: the next run does not tell again. */
-  markBonusNotices(tx: Tx, accountId: string, marks: BonusNoticeMarks): Promise<void> {
-    return this.ledger.markNotices(tx, accountId, marks);
+  markBonusNotices(accountId: string, marks: BonusNoticeMarks): Promise<void> {
+    return this.ledger.markNotices(accountId, marks);
   }
 
   /** GRANT and DEDUCT lines of a request key: a repeated request finds its first result. */
-  keyedBonusEntries(tx: Tx, brandId: string, idempotencyKey: string): Promise<BonusKeyedEntry[]> {
-    return this.ledger.keyedEntries(tx, brandId, idempotencyKey);
+  keyedBonusEntries(
+    brandId: string,
+    idempotencyKey: string,
+  ): Promise<BonusKeyedEntry[]> {
+    return this.ledger.keyedEntries(brandId, idempotencyKey);
   }
 }

@@ -69,7 +69,7 @@ function remindersOf(
 ): BookingReminderService {
   return new BookingReminderService(
     db as never,
-    new DomainEventPublisher({} as never),
+    new DomainEventPublisher({} as never, db as never),
     new SmsBookingReader(db as never),
     new ClientNotificationSettingsService(db as never),
     {

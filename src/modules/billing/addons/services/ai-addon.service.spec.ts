@@ -4,6 +4,10 @@ import {
   Prisma,
   SubscriptionEventType,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { AiAddonMonth } from '../../interfaces/ai-addon-month.interface.js';
@@ -39,10 +43,11 @@ function setup({
   });
   const events = { record: vi.fn() };
   const service = new AiAddonService(
-    tx as never,
+    testDb(tx),
     {
       lock: async () => subscription,
-      withLock: async (_: string, run: Function) => run(subscription, tx),
+      withLock: async (_: string, run: Function) =>
+        inTransaction(tx, () => run(subscription)),
     } as never,
     events as never,
     { read: async () => ({ ...billingSettings(), graceDays: 3 }) } as never,
@@ -117,8 +122,10 @@ describe('AiAddonService', () => {
         aiMonth('2027-02-12', '2027-03-12'),
       ],
     });
-    const terms = await service.lockTerms('brand-1', FEATURE, tx as never, NOW);
-    await service.endTrial(terms!, FEATURE, tx as never, NOW);
+    const terms = await inTransaction(tx, () =>
+      service.lockTerms('brand-1', FEATURE, NOW),
+    );
+    await inTransaction(tx, () => service.endTrial(terms!, FEATURE, NOW));
     expect(tx.aiAddon.upsert.mock.calls[0][0].update).toEqual({
       trialEndsAt: NOW,
     });

@@ -1,8 +1,10 @@
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { LoyaltyAccountStatus, SmsMessageKind } from '@prisma/client';
 import { EmailTemplate } from '../../notifications/enums/email-template.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { HttpStatus } from '@nestjs/common';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { certificateRow, d } from '../testing/certificate.factory.js';
 import { thrownAsync } from '../testing/thrown.js';
 import { CertificateNoticesService } from '../../client-notifications/loyalty/services/certificate-notices.service.js';
@@ -12,6 +14,12 @@ const NOW = new Date('2026-11-20T09:00:00Z');
 
 function setup(row = certificateRow()) {
   const tx = {};
+  const queuedIn: unknown[] = [];
+  const queued = <T,>(result: T) =>
+    vi.fn().mockImplementation(async () => {
+      queuedIn.push(activeTransaction()?.client);
+      return result;
+    });
   const db = { $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)) };
   const loyalty = {
     publicUrl: vi.fn((token: string) => `https://klendo.by/c/${token}`),
@@ -19,16 +27,16 @@ function setup(row = certificateRow()) {
   };
   const clientNotifications = {
     smsReady: vi.fn().mockResolvedValue(true),
-    queueCertificateSms: vi.fn().mockResolvedValue({ id: 'sms1', kind: 'CERTIFICATE_LINK' }),
+    queueCertificateSms: queued({ id: 'sms1', kind: 'CERTIFICATE_LINK' }),
   };
-  const notifications = { enqueue: vi.fn().mockResolvedValue({ id: 'mail1' }) };
+  const notifications = { enqueue: queued({ id: 'mail1' }) };
   const locations = {
     findById: vi.fn().mockResolvedValue({ id: 'l2', brandId: 'brand' }),
     findNames: vi.fn().mockResolvedValue(new Map()),
   };
   const reads = { findRow: vi.fn().mockResolvedValue(row) };
   const notices = new CertificateNoticesService(
-    db as never,
+    testDb(db),
     loyalty as never,
     clientNotifications as never,
     notifications as never,
@@ -41,7 +49,16 @@ function setup(row = certificateRow()) {
     notices,
     loyalty as never,
   );
-  return { service, tx, loyalty, clientNotifications, notifications, locations, reads };
+  return {
+    service,
+    tx,
+    queuedIn,
+    loyalty,
+    clientNotifications,
+    notifications,
+    locations,
+    reads,
+  };
 }
 
 beforeEach(() => {
@@ -81,15 +98,16 @@ describe('send', () => {
   });
 
   it('SMS and email both: the link goes by each channel from the location, in one transaction', async () => {
-    const { service, clientNotifications, notifications, tx } = setup();
+    const { service, clientNotifications, notifications, tx, queuedIn } =
+      setup();
     const result = await service.send('l2', 'a1', {
       phone: '+375291119999',
       email: 'friend@example.test',
     });
     expect(result.sms).toMatchObject({ id: 'sms1' });
     expect(result.emailId).toBe('mail1');
-    const [input, smsTx] = clientNotifications.queueCertificateSms.mock.calls[0];
-    expect(smsTx).toBe(tx);
+    const [input] = clientNotifications.queueCertificateSms.mock.calls[0];
+    expect(queuedIn).toEqual([tx, tx]);
     expect(input).toMatchObject({
       kind: SmsMessageKind.CERTIFICATE_LINK,
       accountId: 'a1',
@@ -105,8 +123,7 @@ describe('send', () => {
       code: 'K7M-4QX2',
       link: 'https://klendo.by/c/Ab3dE7kQ9z',
     });
-    const [notification, mailTx] = notifications.enqueue.mock.calls[0];
-    expect(mailTx).toBe(tx);
+    const [notification] = notifications.enqueue.mock.calls[0];
     expect(notification.emailTemplate).toBe(EmailTemplate.CERTIFICATE_LINK);
     const email = notification.toEmail();
     expect(email.to).toBe('friend@example.test');

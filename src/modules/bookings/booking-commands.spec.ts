@@ -8,6 +8,8 @@ import {
   PriceRuleKind,
   Prisma,
 } from '@prisma/client';
+import { activeTransaction } from '../../shared/database/transactions/transaction-context.js';
+import { testDb } from '../../shared/database/transactions/testing/test-database.js';
 import { PromotionChannel } from '../pricing/engine/enums/promotion-channel.enum.js';
 import { PromoCodeStatus } from '../pricing/engine/enums/promo-code-status.enum.js';
 import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
@@ -587,7 +589,7 @@ describe('BookingCommands pricing', () => {
       });
       // A preview is only shown: it reads the cached snapshot, which fills itself from fresh sources.
       expect(catalog.loadCatalogSnapshot.mock.calls).toEqual([
-        ['business-1', ReadConsistency.FRESH, undefined],
+        ['business-1', ReadConsistency.FRESH],
       ]);
     },
   );
@@ -924,7 +926,6 @@ describe('BookingCommands online booking write', () => {
       'business-1',
       [expect.objectContaining({ staffId: 'staff-1' })],
       'Europe/Minsk',
-      tx,
     );
     expect(tx.calendarEvent.create).not.toHaveBeenCalled();
     expect(tx.booking.create).toHaveBeenCalledWith(
@@ -1088,7 +1089,7 @@ describe('BookingCommands manual item prices', () => {
     ]);
     // The booking stores its prices, so they are read past the cache.
     expect(catalog.loadCatalogSnapshot.mock.calls).toEqual([
-      ['business-1', ReadConsistency.FRESH, undefined],
+      ['business-1', ReadConsistency.FRESH],
     ]);
   });
 });
@@ -1445,6 +1446,12 @@ describe('BookingCommands custom time', () => {
 
   it('resolves a client automatically for manual booking without a client-management flag', async () => {
     const { service, tx, clients } = customTimeSetup();
+    const resolve = clients.resolveForBooking.getMockImplementation();
+    let createdIn: unknown;
+    clients.resolveForBooking.mockImplementation((...args) => {
+      createdIn = activeTransaction()?.client;
+      return resolve?.(...args);
+    });
 
     await service.createManual('business-1', dto, {
       id: 'user-1',
@@ -1458,8 +1465,9 @@ describe('BookingCommands custom time', () => {
       dto.firstName,
       dto.lastName,
       undefined,
-      tx, // B18: the client is created in the booking transaction
     );
+    // B18: the client is created in the booking transaction.
+    expect(createdIn).toBe(tx);
     expect(tx.booking.create).toHaveBeenCalled();
   });
 
@@ -1561,13 +1569,12 @@ describe('BookingCommands custom time', () => {
       booking,
       products,
       actor,
-      tx,
       false,
     );
   });
 
   it('passes sale.price.override to the draft products of a manual booking', async () => {
-    const { service, tx, orders } = customTimeSetup();
+    const { service, orders } = customTimeSetup();
     const actor = { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER };
     const products = [{ productId: 'product-1', quantity: '1.000' }];
     await service.createManual('business-1', { ...dto, products }, actor, {
@@ -1578,7 +1585,6 @@ describe('BookingCommands custom time', () => {
       expect.anything(),
       products,
       actor,
-      tx,
       true,
     );
   });
@@ -1757,7 +1763,6 @@ describe('BookingCommands custom time', () => {
       expect(booking.isCustomTime).toBe(true);
       expect(booking.status).toBe(BookingStatus.COMPLETED);
       expect(orders.syncForBooking).toHaveBeenCalledWith(
-        tx,
         booking,
         expect.objectContaining({ name: 'Olga' }),
       );
@@ -1892,7 +1897,6 @@ describe('BookingCommands manual status', () => {
       owner,
     );
     expect(publisher.publish).toHaveBeenCalledWith(
-      expect.anything(),
       BookingCreated,
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -2002,12 +2006,10 @@ describe('BookingCommands manual client', () => {
     expect(clients.fillMissingEmail).toHaveBeenCalledWith(
       'client-7',
       'maria@example.test',
-      tx,
     );
     const data = tx.booking.create.mock.calls[0][0].data;
     expect(data.clientEmail).toBe('maria@example.test');
     expect(clients.publishEmailFilled).toHaveBeenCalledWith(
-      tx,
       'brand-1',
       stored,
       'maria@example.test',
@@ -2553,7 +2555,6 @@ describe('BookingCommands online price', () => {
       BookingStatus.PENDING,
     );
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      tx,
       BookingCreated,
       expect.objectContaining({
         data: expect.objectContaining({ status: BookingStatus.PENDING }),
@@ -2562,7 +2563,7 @@ describe('BookingCommands online price', () => {
   });
 
   it('publishes a confirmed online booking once, in its transaction, by the client', async () => {
-    const { service, tx, db, publisher } = customTimeSetup();
+    const { service, db, publisher } = customTimeSetup();
     db.location.findUnique.mockResolvedValue({
       ...((await db.location.findUnique()) as object),
       isBookingConfirmationRequired: false,
@@ -2574,7 +2575,6 @@ describe('BookingCommands online price', () => {
       directTraffic,
     );
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      tx,
       BookingCreated,
       expect.objectContaining({
         actor: expect.objectContaining({ role: AuditActorRole.CLIENT }),
@@ -2584,14 +2584,13 @@ describe('BookingCommands online price', () => {
   });
 
   it('publishes a manual booking by the staff member', async () => {
-    const { service, tx, publisher } = customTimeSetup();
+    const { service, publisher } = customTimeSetup();
     await service.createManual(
       'business-1',
       { ...dto, startAt: '2099-09-20T10:00:00' },
       { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER },
     );
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      tx,
       BookingCreated,
       expect.objectContaining({
         actor: expect.objectContaining({ id: 'user-1' }),
@@ -2851,12 +2850,9 @@ function createBookingService(
     staff,
     calendar,
     pricing,
-    new BookingStaffLoadService(
-      db as never,
-      {
-        listHeld: vi.fn(async () => []),
-      } as never,
-    ),
+    new BookingStaffLoadService(testDb(db), {
+      listHeld: vi.fn(async () => []),
+    } as never),
   );
   const selection = new BookingSelectionService(
     location as never,
@@ -2880,7 +2876,7 @@ function createBookingService(
     calendar,
     pricing,
     orders,
-    events: new BookingEventsService(publisher, location),
+    events: new BookingEventsService(publisher, location, testDb(db)),
     phoneGuard: phoneGuardStub(),
     loyalty,
     abonements: bookingAbonementStub(),

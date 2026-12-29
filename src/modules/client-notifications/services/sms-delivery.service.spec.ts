@@ -211,7 +211,6 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'AUTH_FAILED',
-      tx,
     );
     const none = setup({ connection: null });
     await none.service.process('m1', JOB);
@@ -219,7 +218,6 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'AUTH_FAILED',
-      tx,
     );
     const noSender = setup({
       connection: { status: SmsConnectionStatus.ACTIVE, sender: null },
@@ -229,10 +227,9 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'NO_SENDER',
-      tx,
     );
     // No channel is left for the client, whatever the reason.
-    expect(auth.reach.markNotReached).toHaveBeenCalledWith('b1', tx);
+    expect(auth.reach.markNotReached).toHaveBeenCalledWith('b1');
     // A broken connection fails every queued message: staff are not told per message.
     expect(auth.failures.publish).not.toHaveBeenCalled();
     expect(noSender.failures.publish).not.toHaveBeenCalled();
@@ -352,7 +349,6 @@ describe('SmsDeliveryService', () => {
         'm1',
         SmsMessageStatus.FAILED,
         error,
-        tx,
       );
       expect(failures.publish).not.toHaveBeenCalled();
     },
@@ -370,7 +366,6 @@ describe('SmsDeliveryService', () => {
     await service.process('m1', JOB);
     expect(connections.serviceFailed).not.toHaveBeenCalled();
     expect(failures.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ id: 'm1' }),
     );
   });
@@ -409,7 +404,6 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'UNAVAILABLE',
-      tx,
     );
     expect(last.connections.serviceFailed).not.toHaveBeenCalled();
   });
@@ -428,7 +422,6 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'UNAVAILABLE',
-      tx,
     );
   });
 

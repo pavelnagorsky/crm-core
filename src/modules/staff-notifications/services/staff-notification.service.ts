@@ -4,6 +4,7 @@ import {
   StaffNotification,
   StaffNotificationKind,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
@@ -17,20 +18,18 @@ import { StaffNotificationOrigin } from '../interfaces/staff-notification-origin
 import { StaffNotificationPlace } from '../interfaces/staff-notification-place.interface.js';
 import { StaffNotificationUnreadCounts } from '../interfaces/staff-notification-unread-counts.interface.js';
 
-type Db = Prisma.TransactionClient;
-
 /** Owns StaffNotification: the bell feed and its delivery state. */
 @Injectable()
 export class StaffNotificationService {
   constructor(private readonly db: DatabaseService) {}
 
-  transaction<T>(work: (tx: Db) => Promise<T>): Promise<T> {
+  transaction<T>(work: () => Promise<T>): Promise<T> {
     return this.db.$transaction(work);
   }
 
   /** Changes of one booking fold one after another, not side by side. */
-  lockBooking(bookingId: string, tx: Db): Promise<void> {
-    return withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
+  lockBooking(bookingId: string): Promise<void> {
+    return withSubjectLock({ type: AuditEntity.BOOKING, id: bookingId });
   }
 
   /**
@@ -42,9 +41,9 @@ export class StaffNotificationService {
     origin: StaffNotificationOrigin,
     rows: StaffNotificationAddressed[],
     deliverAt: Date,
-    tx: Db,
   ): Promise<StaffNotification[]> {
-    return tx.staffNotification.createManyAndReturn({
+    requireTransaction();
+    return this.db.staffNotification.createManyAndReturn({
       data: rows.map((row) => ({
         userId: row.userId,
         brandId: origin.brandId,
@@ -66,9 +65,8 @@ export class StaffNotificationService {
   findWaitingChanges(
     bookingId: string,
     userIds: string[],
-    tx: Db,
   ): Promise<StaffNotification[]> {
-    return tx.staffNotification.findMany({
+    return this.db.staffNotification.findMany({
       where: {
         bookingId,
         userId: { in: userIds },
@@ -90,9 +88,9 @@ export class StaffNotificationService {
       link: StaffNotificationLink;
     },
     deliverAt: Date,
-    tx: Db,
   ): Promise<StaffNotification> {
-    return tx.staffNotification.create({
+    requireTransaction();
+    return this.db.staffNotification.create({
       data: {
         userId: change.userId,
         brandId: change.brandId,
@@ -117,10 +115,10 @@ export class StaffNotificationService {
     ids: string[],
     baseline: StaffNoticeBaseline,
     version: number,
-    tx: Db,
   ): Promise<void> {
+    requireTransaction();
     if (!ids.length) return;
-    await tx.staffNotification.updateMany({
+    await this.db.staffNotification.updateMany({
       where: {
         id: { in: ids },
         deliveredAt: null,
@@ -130,9 +128,10 @@ export class StaffNotificationService {
     });
   }
 
-  async postpone(ids: string[], deliverAt: Date, tx: Db): Promise<void> {
+  async postpone(ids: string[], deliverAt: Date): Promise<void> {
+    requireTransaction();
     if (!ids.length) return;
-    await tx.staffNotification.updateMany({
+    await this.db.staffNotification.updateMany({
       where: { id: { in: ids }, deliveredAt: null },
       data: { deliverAt },
     });
@@ -152,9 +151,9 @@ export class StaffNotificationService {
     data: StaffNotificationData,
     emailed: boolean,
     now: Date,
-    tx: Db,
   ): Promise<boolean> {
-    const { count } = await tx.staffNotification.updateMany({
+    requireTransaction();
+    const { count } = await this.db.staffNotification.updateMany({
       where: { id: row.id, deliveredAt: null, deliverAt: row.deliverAt },
       data: {
         kind,
@@ -170,8 +169,9 @@ export class StaffNotificationService {
    * Takes an undelivered row out without showing it in the feed: the person wants the email only.
    * False: someone else has it.
    */
-  async consume(row: StaffNotification, tx: Db): Promise<boolean> {
-    const { count } = await tx.staffNotification.deleteMany({
+  async consume(row: StaffNotification): Promise<boolean> {
+    requireTransaction();
+    const { count } = await this.db.staffNotification.deleteMany({
       where: { id: row.id, deliveredAt: null, deliverAt: row.deliverAt },
     });
     return count === 1;
@@ -281,9 +281,9 @@ export class StaffNotificationService {
     userId: string,
     bookingId: string,
     at: Date,
-    tx: Db,
   ): Promise<void> {
-    await tx.staffNotification.updateMany({
+    requireTransaction();
+    await this.db.staffNotification.updateMany({
       where: {
         userId,
         bookingId,

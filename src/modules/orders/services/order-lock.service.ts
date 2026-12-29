@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
@@ -21,25 +20,19 @@ export class OrderLockService {
 
   /** An order by id with the facts of its visit (null for a sale). 404 for an unknown order. */
   async lockOrderWithVisit(
-    tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
   ): Promise<LockedOrder> {
     // The booking of an order never changes, so it can be read before the locks.
     const bookingId = await this.persistence.findBookingIdInTransaction(
-      tx,
       locationId,
       orderId,
     );
     const visit = bookingId
-      ? await this.visits.lockForOrder(tx, locationId, bookingId)
+      ? await this.visits.lockForOrder(locationId, bookingId)
       : null;
-    await this.persistence.lockOrder(tx, orderId);
-    const order = await this.persistence.findInTransaction(
-      tx,
-      locationId,
-      orderId,
-    );
+    await this.persistence.lockOrder(orderId);
+    const order = await this.persistence.findInTransaction(locationId, orderId);
     return { order, visit };
   }
 
@@ -49,15 +42,13 @@ export class OrderLockService {
    * The order of a booking never changes, so it is found before its lock.
    */
   async lockVisitOrder(
-    tx: Prisma.TransactionClient,
     locationId: string,
     bookingId: string,
   ): Promise<LockedOrder & { visit: VisitPaymentFacts }> {
-    const visit = await this.visits.lockForOrder(tx, locationId, bookingId);
+    const visit = await this.visits.lockForOrder(locationId, bookingId);
     if (!visit || visit.deleted)
       throw new NotFoundException('Booking not found');
     const found = await this.persistence.findForBookingInTransaction(
-      tx,
       locationId,
       bookingId,
     );
@@ -66,7 +57,7 @@ export class OrderLockService {
         ErrorCode.PAYMENT_OPERATION_NOT_FOUND,
         HttpStatus.NOT_FOUND,
       );
-    await this.persistence.lockOrder(tx, found.id);
+    await this.persistence.lockOrder(found.id);
     return { order: found, visit };
   }
 }

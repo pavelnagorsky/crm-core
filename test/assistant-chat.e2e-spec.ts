@@ -6,6 +6,7 @@ import {
   AssistantRequestStatus,
   PrismaClient,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { AiAllowanceService } from '../src/modules/ai-allowance/services/ai-allowance.service.js';
 import { AiNoticesService } from '../src/modules/ai-allowance/services/ai-notices.service.js';
 import { AiSpendingService } from '../src/modules/ai-allowance/services/ai-spending.service.js';
@@ -45,18 +46,18 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
   };
   const publish = vi.fn();
   const spendings = new AiSpendingService(
-    db as never,
+    testDb(db),
     { get: async () => ({ aiDailySpendingLimit: 1_000 }) } as never,
     { publish } as never,
     { tryAcquire: async () => true },
   );
   const allowance = new AiAllowanceService(
-    db as never,
+    testDb(db),
     {
       aiAccess: async () => access,
     } as never,
     { enabled: true } as never,
-    new AiNoticesService({ publish } as never),
+    new AiNoticesService({ publish } as never, testDb(db)),
     spendings,
   );
   const execute = vi.fn();
@@ -66,19 +67,19 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
     build: async () => ({ ctx: {}, personName: 'Ольга' }),
   };
   const actions = new AssistantActionsService(
-    db as never,
+    testDb(db),
     contexts as never,
     { execute } as never,
     { redrawEnd } as never,
   );
   const requests = new AssistantRequestsService(
-    db as never,
+    testDb(db),
     allowance,
     actions,
     { recipient: async () => null, openedSince: async () => false } as never,
   );
   const asking = new AssistantAskService(
-    db as never,
+    testDb(db),
     contexts as never,
     allowance,
     {} as never,

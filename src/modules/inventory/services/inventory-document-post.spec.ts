@@ -5,6 +5,7 @@ import {
   Prisma,
   ProductUnit,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 import { InventoryDocumentItemCalculator } from '../calculators/inventory-document-item.calculator.js';
@@ -126,7 +127,7 @@ function setup(onHand = 5) {
   };
   const itemCompute = new InventoryDocumentItemCalculator();
   const drafts = new InventoryDocumentDraftService(
-    db as never,
+    testDb(db),
     products as never,
     {} as never,
     {} as never,
@@ -136,14 +137,14 @@ function setup(onHand = 5) {
   const compute = new InventoryValuationCalculator();
   const counters = { nextForLocation: vi.fn().mockResolvedValue(7) };
   const service = new InventoryDocumentService(
-    db as never,
+    testDb(db),
     products as never,
     drafts,
     locations as never,
     events.publisher,
     compute,
-    new InventoryBalanceLockService(),
-    new InventoryDocumentMovementService(compute),
+    new InventoryBalanceLockService(testDb(db)),
+    new InventoryDocumentMovementService(compute, testDb(db)),
     { stockBefore: () => new Map(), announceDrops: vi.fn() } as never,
     counters as never,
     itemCompute,

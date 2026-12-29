@@ -1,4 +1,5 @@
 import { ProductStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ProductLocationSearchOrderBy } from '../enums/product-location-search-order-by.enum.js';
 import { ProductPurpose } from '../enums/product-purpose.enum.js';
 import { ProductSearchService } from './product-search.service.js';
@@ -9,7 +10,7 @@ function setup() {
     productLocation: { findMany: vi.fn(), count: vi.fn() },
     $transaction: vi.fn((values: unknown[]) => Promise.all(values)),
   };
-  const service = new ProductSearchService(db as never);
+  const service = new ProductSearchService(testDb(db));
   return { db, service };
 }
 

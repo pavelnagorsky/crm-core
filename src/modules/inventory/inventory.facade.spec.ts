@@ -8,6 +8,10 @@ import {
   Prisma,
   ProductUnit,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { InventoryDocumentItemCalculator } from './calculators/inventory-document-item.calculator.js';
@@ -143,11 +147,15 @@ function setup(status: InventoryDocumentStatus) {
   };
   const events = { publish: vi.fn().mockResolvedValue('event-1') };
   const compute = new InventoryValuationCalculator();
-  const balanceLocks = new InventoryBalanceLockService();
-  const saleReversals = new InventorySaleReversalService(compute, balanceLocks);
+  const balanceLocks = new InventoryBalanceLockService(testDb(db));
+  const saleReversals = new InventorySaleReversalService(
+    compute,
+    balanceLocks,
+    testDb(db),
+  );
   const packagings = { resolveForReceipt: vi.fn().mockResolvedValue([]) };
   const drafts = new InventoryDocumentDraftService(
-    db as never,
+    testDb(db),
     products as never,
     packagings as never,
     suppliers as never,
@@ -226,11 +234,9 @@ describe('InventoryFacade', () => {
     expect(line.totalCost.toFixed(2)).toBe('200.00');
     expect(line.packagingName).toBe('Original box');
     expect(packagings.resolveForReceipt).not.toHaveBeenCalled();
-    expect(products.resolveForInventory).toHaveBeenCalledWith(
-      'location-1',
-      ['product-1'],
-      tx,
-    );
+    expect(products.resolveForInventory).toHaveBeenCalledWith('location-1', [
+      'product-1',
+    ]);
     expect(tx.inventoryDocumentItem.deleteMany).toHaveBeenCalledWith({
       where: { documentId: saved.id },
     });
@@ -325,17 +331,18 @@ describe('InventoryFacade', () => {
           averageUnitCost: new Prisma.Decimal(0),
         },
       ]);
-      await service.reverse(
-        tx as never,
-        'order-1',
-        [
-          {
-            orderItemId: original.orderItemId,
-            quantity: new Prisma.Decimal(1),
-            orderReturnItemId: 'return-item-1',
-          },
-        ],
-        new Date(),
+      await inTransaction(tx, () =>
+        service.reverse(
+          'order-1',
+          [
+            {
+              orderItemId: original.orderItemId,
+              quantity: new Prisma.Decimal(1),
+              orderReturnItemId: 'return-item-1',
+            },
+          ],
+          new Date(),
+        ),
       );
       const movement = tx.inventoryMovement.create.mock.calls[0][0].data;
       expect(movement.totalCost.toFixed(2)).toBe(expectedCost);
@@ -381,11 +388,9 @@ describe('InventoryFacade', () => {
       },
       actor,
     );
-    expect(products.resolveForInventory).toHaveBeenCalledWith(
-      'location-1',
-      ['product-1'],
-      undefined,
-    );
+    expect(products.resolveForInventory).toHaveBeenCalledWith('location-1', [
+      'product-1',
+    ]);
     const items =
       db.inventoryDocument.create.mock.calls[0][0].data.items.create;
     expect(
@@ -567,11 +572,9 @@ describe('InventoryFacade', () => {
       InventoryDocumentTargetStatus.POSTED,
       actor,
     );
-    expect(products.resolveForInventory).toHaveBeenCalledWith(
-      'location-2',
-      ['product-1'],
-      tx,
-    );
+    expect(products.resolveForInventory).toHaveBeenCalledWith('location-2', [
+      'product-1',
+    ]);
     const movements = tx.inventoryMovement.create.mock.calls.map(
       ([args]) => args.data,
     );
@@ -714,7 +717,7 @@ describe('InventoryFacade', () => {
       actor,
     );
 
-    expect(events.publish).toHaveBeenCalledWith(tx, StockFell, {
+    expect(events.publish).toHaveBeenCalledWith(StockFell, {
       locationId: 'location-1',
       actor: SYSTEM_ACTOR,
       data: {
@@ -766,7 +769,6 @@ describe('InventoryFacade', () => {
     );
 
     expect(events.publish).not.toHaveBeenCalledWith(
-      tx,
       StockFell,
       expect.anything(),
     );
@@ -787,23 +789,24 @@ describe('InventoryFacade', () => {
     tx.inventoryBalance.update.mockResolvedValue({});
     tx.inventoryMovement.create.mockResolvedValue({});
 
-    const [cost] = await service.postSale(
-      'location-1',
-      'order-1',
-      new Date('2026-10-01T10:00:00.000Z'),
-      [
-        {
-          orderItemId: 'order-item-1',
-          productLocationId: 'product-location-1',
-          productId: 'product-1',
-          productName: 'Shampoo',
-          productSku: 'SKU-1',
-          productUnit: ProductUnit.PIECE,
-          quantity: '2.000',
-          trackInventory: true,
-        },
-      ],
-      tx as never,
+    const [cost] = await inTransaction(tx, () =>
+      service.postSale(
+        'location-1',
+        'order-1',
+        new Date('2026-10-01T10:00:00.000Z'),
+        [
+          {
+            orderItemId: 'order-item-1',
+            productLocationId: 'product-location-1',
+            productId: 'product-1',
+            productName: 'Shampoo',
+            productSku: 'SKU-1',
+            productUnit: ProductUnit.PIECE,
+            quantity: '2.000',
+            trackInventory: true,
+          },
+        ],
+      ),
     );
 
     expect(cost.unitCost?.toFixed(2)).toBe('7.50');
@@ -863,17 +866,18 @@ describe('InventoryFacade', () => {
     tx.inventoryBalance.update.mockResolvedValue({});
     tx.inventoryMovement.create.mockResolvedValue({});
 
-    await service.reverse(
-      tx as never,
-      'order-1',
-      [
-        {
-          orderItemId: 'order-item-1',
-          quantity: new Prisma.Decimal(3),
-          orderReturnItemId: 'return-item-1',
-        },
-      ],
-      new Date('2026-10-01T10:05:00.000Z'),
+    await inTransaction(tx, () =>
+      service.reverse(
+        'order-1',
+        [
+          {
+            orderItemId: 'order-item-1',
+            quantity: new Prisma.Decimal(3),
+            orderReturnItemId: 'return-item-1',
+          },
+        ],
+        new Date('2026-10-01T10:05:00.000Z'),
+      ),
     );
 
     expect(tx.inventoryMovement.create).toHaveBeenCalledWith({
@@ -983,7 +987,6 @@ describe('InventoryFacade', () => {
     expect(suppliers.resolveActiveForDocument).toHaveBeenCalledWith(
       'brand-1',
       'supplier-1',
-      undefined,
     );
     expect(db.inventoryDocument.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1096,25 +1099,25 @@ function createInventoryService(
   balanceLocks: InventoryBalanceLockService,
   saleReversals: InventorySaleReversalService,
 ): InventoryFacade {
-  const lowStock = new InventoryLowStockService(events);
+  const lowStock = new InventoryLowStockService(events, testDb(db));
   return new InventoryFacade(
     new InventoryDocumentService(
-      db,
+      testDb(db),
       products,
       drafts,
       locations,
       events,
       compute,
       balanceLocks,
-      new InventoryDocumentMovementService(compute),
+      new InventoryDocumentMovementService(compute, testDb(db)),
       lowStock,
       { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
       new InventoryDocumentItemCalculator(),
     ),
     new InventoryReadService(
-      db,
+      testDb(db),
       products,
-      new InventoryStockReadService(db),
+      new InventoryStockReadService(testDb(db)),
       { findNames: vi.fn().mockResolvedValue(new Map()) } as never,
       { findCaptions: vi.fn().mockResolvedValue(new Map()) } as never,
     ),
@@ -1123,19 +1126,22 @@ function createInventoryService(
       balanceLocks,
       lowStock,
       new InventoryShortfallReceiptService(
-        new InventoryDocumentMovementService(compute),
-        new InventoryPurchaseCostService(db),
+        new InventoryDocumentMovementService(compute, testDb(db)),
+        new InventoryPurchaseCostService(testDb(db)),
         new InventoryPostedDocumentPublisher(events),
         { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
+        testDb(db),
       ),
+      testDb(db),
     ),
     saleReversals,
-    new InventoryPurchaseCostService(db),
+    new InventoryPurchaseCostService(testDb(db)),
     new InventoryReceiptImportService(
       new InventoryDocumentItemCalculator(),
       compute,
       new InventoryPostedDocumentPublisher(events),
       { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
+      testDb(db),
     ),
   );
 }

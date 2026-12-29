@@ -1,4 +1,8 @@
 import { Client } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
@@ -33,32 +37,37 @@ const row: ClientImportRow = {
 
 describe('ClientsService automatic booking registration', () => {
   it('creates a missing client or reuses an existing card without changing its contacts', async () => {
-    const upsert = vi.fn().mockResolvedValue({ id: 'client-1' });
-    const service = new ClientsService(
-      { client: { upsert } } as never,
-      {} as never,
-      {} as never,
-    );
+    const createMany = vi.fn().mockResolvedValue({ count: 0 });
+    const findUniqueOrThrow = vi.fn().mockResolvedValue({ id: 'client-1' });
+    const tx = { client: { createMany, findUniqueOrThrow } };
+    const service = new ClientsService(testDb(), {} as never, {} as never);
 
     await expect(
-      service.resolveForBooking(
-        'brand-1',
-        '+375291112233',
-        'Анна',
-        'Иванова',
-        'anna@example.com',
+      inTransaction(tx, () =>
+        service.resolveForBooking(
+          'brand-1',
+          '+375291112233',
+          'Анна',
+          'Иванова',
+          'anna@example.com',
+        ),
       ),
     ).resolves.toEqual({ id: 'client-1' });
-    expect(upsert).toHaveBeenCalledWith({
+    expect(createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          brandId: 'brand-1',
+          phone: '+375291112233',
+          firstName: 'Анна',
+          lastName: 'Иванова',
+          email: 'anna@example.com',
+          createdAt: expect.any(Date),
+        },
+      ],
+      skipDuplicates: true,
+    });
+    expect(findUniqueOrThrow).toHaveBeenCalledWith({
       where: { brandId_phone: { brandId: 'brand-1', phone: '+375291112233' } },
-      update: {},
-      create: {
-        brandId: 'brand-1',
-        phone: '+375291112233',
-        firstName: 'Анна',
-        lastName: 'Иванова',
-        email: 'anna@example.com',
-      },
     });
   });
 });
@@ -68,7 +77,7 @@ describe('ClientsService.insertImported', () => {
   const publish = vi.fn();
   const tx = { client: { createManyAndReturn } };
   const service = new ClientsService(
-    { $transaction: runIn(tx) } as never,
+    testDb({ $transaction: runIn(tx) }),
     { publish } as never,
     {} as never,
   );
@@ -93,7 +102,6 @@ describe('ClientsService.insertImported', () => {
     ).resolves.toBe(1);
 
     expect(publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'client.created' }),
       expect.objectContaining({
         brandId: 'business-1',
@@ -160,7 +168,7 @@ describe('ClientsService.setBan', () => {
   const publish = vi.fn();
   const tx = { client: { update } };
   const service = new ClientsService(
-    { client: { findFirst }, $transaction: runIn(tx) } as never,
+    testDb({ client: { findFirst }, $transaction: runIn(tx) }),
     { publish } as never,
     {} as never,
   );
@@ -191,7 +199,6 @@ describe('ClientsService.setBan', () => {
       data: { bannedAt: expect.any(Date), banReason: 'три неявки' },
     });
     expect(publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'client.ban-changed' }),
       expect.objectContaining({
         actor,
@@ -298,13 +305,15 @@ describe('ClientsService email filled while booking', () => {
       },
     };
     const service = new ClientsService(
-      {} as never,
+      testDb(),
       { publish: vi.fn() } as never,
       {} as never,
     );
 
     expect(
-      await service.fillMissingEmail('c1', 'anna@example.test', tx as never),
+      await inTransaction(tx, () =>
+        service.fillMissingEmail('c1', 'anna@example.test'),
+      ),
     ).toBe('other@example.test');
     expect(tx.client.updateMany).toHaveBeenCalledWith({
       where: { id: 'c1', email: null },
@@ -315,16 +324,20 @@ describe('ClientsService email filled while booking', () => {
   it('audits only the email change', async () => {
     const publish = vi.fn();
     const tx = {};
-    const service = new ClientsService({} as never, { publish } as never, {} as never);
-    await service.publishEmailFilled(
-      tx as never,
-      'business-1',
-      stored,
-      'anna@example.test',
-      actor,
+    const service = new ClientsService(
+      testDb(),
+      { publish } as never,
+      {} as never,
+    );
+    await inTransaction(tx, () =>
+      service.publishEmailFilled(
+        'business-1',
+        stored,
+        'anna@example.test',
+        actor,
+      ),
     );
     expect(publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ type: 'client.email-filled' }),
       expect.objectContaining({
         brandId: 'business-1',

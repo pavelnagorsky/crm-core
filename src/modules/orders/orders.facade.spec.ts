@@ -15,6 +15,10 @@ import {
 import { BookingStatus } from '../bookings/enums/booking-status.enum.js';
 import { createHash } from 'crypto';
 import {
+  inTransaction,
+  testDb,
+} from '../../shared/database/transactions/testing/test-database.js';
+import {
   OrderItemsConfirmed,
   OrderItemsReturned,
 } from './events/order.events.js';
@@ -214,7 +218,7 @@ function setup() {
   };
   const events = { publish: vi.fn() };
   const compute = new OrderPricingCalculator();
-  const persistence = new OrderPersistenceService(db as never, compute);
+  const persistence = new OrderPersistenceService(testDb(db), compute);
   const drafts = new OrderDraftService(
     products as never,
     staff as never,
@@ -231,7 +235,7 @@ function setup() {
       repricedIds: [],
     }),
     // Fresh prices equal the stored ones: the order comes back as it went in.
-    priceForConfirmation: vi.fn((_tx: unknown, order: OrderWithItems) =>
+    priceForConfirmation: vi.fn((order: OrderWithItems) =>
       Promise.resolve({ order, repricedItemIds: [] as string[] }),
     ),
     lockLimits: vi.fn(),
@@ -244,9 +248,10 @@ function setup() {
     drafts,
     persistence,
     audits,
-    new BookingVisitsService(db as never),
+    new BookingVisitsService(testDb(db)),
     productPricing as never,
     { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
+    testDb(db),
   );
   const stateAssertions = new OrderStateRules();
   const payments = {
@@ -263,7 +268,7 @@ function setup() {
   };
   const visits = { lockForOrder: vi.fn().mockResolvedValue(null) };
   const locks = new OrderLockService(persistence, visits as never);
-  const idempotency = new IdempotentOperation();
+  const idempotency = new IdempotentOperation(testDb(db));
   const orderPayments = new OrderPaymentService(
     locations as never,
     persistence,
@@ -281,6 +286,7 @@ function setup() {
     { voidForSale: vi.fn(), soldAbonements: vi.fn() } as never,
     audits,
     idempotency,
+    testDb(db),
   );
   const returns = new OrderReturnService(
     inventory as never,
@@ -292,9 +298,10 @@ function setup() {
     locks,
     idempotency,
     { preview: vi.fn().mockResolvedValue(null) } as never,
+    testDb(db),
   );
   const creation = new OrderCreationService(
-    db as never,
+    testDb(db),
     drafts,
     persistence,
     transitions,
@@ -313,6 +320,7 @@ function setup() {
     audits,
     payments as never,
     productPricing as never,
+    testDb(db),
   );
   const facade = new OrdersFacade(
     bookingSync,
@@ -913,11 +921,9 @@ describe('OrdersFacade', () => {
           quantity: '1',
         }),
       ]),
-      tx,
       { adjustMissingStock: null },
     );
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       OrderItemsConfirmed,
       expect.objectContaining({ data: { orderId: 'order-1', clientId: null } }),
     );
@@ -1268,7 +1274,6 @@ describe('OrdersFacade', () => {
     );
     expect(events.publish).toHaveBeenCalledWith(
       expect.anything(),
-      expect.anything(),
       expect.objectContaining({
         audit: expect.objectContaining({
           eventType: 'ORDER_UPDATED',
@@ -1330,7 +1335,6 @@ describe('OrdersFacade', () => {
     expect(updateData.lineTotal.toFixed(2)).toBe('30.00');
     expect(tx.orderItem.createMany).not.toHaveBeenCalled();
     expect(events.publish).toHaveBeenCalledWith(
-      expect.anything(),
       expect.anything(),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -1594,13 +1598,14 @@ describe('OrdersFacade', () => {
       items: [confirmedProduct],
     });
 
-    const removed = await service.syncForBooking(
-      tx as never,
-      cancelled({
-        id: 'booking-1',
-        locationId: 'location-1',
-      } as never),
-      owner,
+    const removed = await inTransaction(tx, () =>
+      service.syncForBooking(
+        cancelled({
+          id: 'booking-1',
+          locationId: 'location-1',
+        } as never),
+        owner,
+      ),
     );
 
     expect(tx.orderItem.deleteMany).toHaveBeenCalledWith({
@@ -1748,7 +1753,6 @@ describe('OrdersFacade', () => {
         expect.objectContaining({ orderItemId: 'item-1' }),
         expect.objectContaining({ orderItemId: 'item-2' }),
       ]),
-      tx,
       { adjustMissingStock: null },
     );
     // One heavy read of the order and one write that returns it (docs/refactoring-plan.md, F5).
@@ -1758,7 +1762,6 @@ describe('OrdersFacade', () => {
     // The cost snapshots in one statement, not one update per line.
     expect(tx.orderItem.update).not.toHaveBeenCalled();
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       OrderItemsConfirmed,
       expect.objectContaining({ data: { orderId: 'order-1', clientId: null } }),
     );
@@ -1774,7 +1777,7 @@ describe('OrdersFacade', () => {
       JSON.stringify(call).includes('FROM \\"Order\\"'),
     );
     expect(orderLock).toBeGreaterThanOrEqual(0);
-    expect(productPricing.lockLimits).toHaveBeenCalledWith(tx, 'location-1');
+    expect(productPricing.lockLimits).toHaveBeenCalledWith('location-1');
     expect(productPricing.lockLimits.mock.invocationCallOrder[0]).toBeLessThan(
       tx.$queryRaw.mock.invocationCallOrder[orderLock],
     );
@@ -2018,34 +2021,35 @@ describe('OrdersFacade', () => {
     tx.order.findFirst.mockResolvedValueOnce(orderWithService);
     tx.order.update.mockResolvedValue(orderWithService);
 
-    const result = await service.syncForBooking(
-      tx as never,
-      completed({
-        id: 'booking-1',
-        locationId: 'location-1',
-        clientId: 'client-1',
-        clientFirstName: 'Ann',
-        clientLastName: 'Client',
-        clientPhone: '+79000000000',
-        endAt: new Date('2026-10-01T11:00:00.000Z'),
-        items: [
-          {
-            id: 'booking-item-1',
-            serviceId: 'service-1',
-            serviceTitle: 'Haircut',
-            basePrice: new Prisma.Decimal(50),
-            staffPrice: new Prisma.Decimal(50),
-            listPrice: new Prisma.Decimal(50),
-            discountTotal: new Prisma.Decimal(0),
-            chargedPrice: new Prisma.Decimal(50),
-            customPrice: null,
-            staffId: 'staff-1',
-            staffName: 'Anna',
-            endAt: new Date('2026-10-01T11:00:00.000Z'),
-          },
-        ],
-      } as never),
-      owner,
+    const result = await inTransaction(tx, () =>
+      service.syncForBooking(
+        completed({
+          id: 'booking-1',
+          locationId: 'location-1',
+          clientId: 'client-1',
+          clientFirstName: 'Ann',
+          clientLastName: 'Client',
+          clientPhone: '+79000000000',
+          endAt: new Date('2026-10-01T11:00:00.000Z'),
+          items: [
+            {
+              id: 'booking-item-1',
+              serviceId: 'service-1',
+              serviceTitle: 'Haircut',
+              basePrice: new Prisma.Decimal(50),
+              staffPrice: new Prisma.Decimal(50),
+              listPrice: new Prisma.Decimal(50),
+              discountTotal: new Prisma.Decimal(0),
+              chargedPrice: new Prisma.Decimal(50),
+              customPrice: null,
+              staffId: 'staff-1',
+              staffName: 'Anna',
+              endAt: new Date('2026-10-01T11:00:00.000Z'),
+            },
+          ],
+        } as never),
+        owner,
+      ),
     );
 
     expect(tx.order.findUnique).toHaveBeenCalledWith(
@@ -2094,16 +2098,12 @@ describe('OrdersFacade', () => {
       items: [],
     });
 
-    const error = await service
-      .syncForBooking(
-        tx as never,
-        completed(bookingWithService('1500.00')),
-        owner,
-      )
-      .then(
-        () => null,
-        (caught: unknown) => caught,
-      );
+    const error = await inTransaction(tx, () =>
+      service.syncForBooking(completed(bookingWithService('1500.00')), owner),
+    ).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
 
     expect(error).toBeInstanceOf(AppException);
     expect((error as AppException).errorCode).toBe('ORDER_NOT_ACTIVE');
@@ -2148,34 +2148,35 @@ describe('OrdersFacade', () => {
     tx.order.findFirst.mockResolvedValueOnce(orderWithNewService);
     tx.order.update.mockResolvedValue(orderWithNewService);
 
-    await service.syncForBooking(
-      tx as never,
-      completed({
-        id: 'booking-1',
-        locationId: 'location-1',
-        clientId: 'client-1',
-        clientFirstName: 'Ann',
-        clientLastName: 'Client',
-        clientPhone: '+79000000000',
-        endAt: new Date('2026-10-01T11:00:00.000Z'),
-        items: [
-          {
-            id: 'booking-item-1',
-            serviceId: 'service-1',
-            serviceTitle: 'Haircut',
-            basePrice: new Prisma.Decimal(50),
-            staffPrice: new Prisma.Decimal(50),
-            listPrice: new Prisma.Decimal(50),
-            discountTotal: new Prisma.Decimal(0),
-            chargedPrice: new Prisma.Decimal(50),
-            customPrice: null,
-            staffId: 'staff-1',
-            staffName: 'Anna',
-            endAt: new Date('2026-10-01T11:00:00.000Z'),
-          },
-        ],
-      } as never),
-      owner,
+    await inTransaction(tx, () =>
+      service.syncForBooking(
+        completed({
+          id: 'booking-1',
+          locationId: 'location-1',
+          clientId: 'client-1',
+          clientFirstName: 'Ann',
+          clientLastName: 'Client',
+          clientPhone: '+79000000000',
+          endAt: new Date('2026-10-01T11:00:00.000Z'),
+          items: [
+            {
+              id: 'booking-item-1',
+              serviceId: 'service-1',
+              serviceTitle: 'Haircut',
+              basePrice: new Prisma.Decimal(50),
+              staffPrice: new Prisma.Decimal(50),
+              listPrice: new Prisma.Decimal(50),
+              discountTotal: new Prisma.Decimal(0),
+              chargedPrice: new Prisma.Decimal(50),
+              customPrice: null,
+              staffId: 'staff-1',
+              staffName: 'Anna',
+              endAt: new Date('2026-10-01T11:00:00.000Z'),
+            },
+          ],
+        } as never),
+        owner,
+      ),
     );
 
     expect(tx.orderItem.update).not.toHaveBeenCalled();
@@ -2238,27 +2239,30 @@ describe('OrdersFacade', () => {
     products.resolveForSale.mockResolvedValue([product(), secondProduct()]);
     staff.resolveForProductSale.mockResolvedValue([]);
 
-    const added = await service.addDraftProductsToBookingOrder(
-      {
-        id: 'booking-1',
-        locationId: 'location-1',
-        clientId: 'client-1',
-        clientFirstName: 'Ann',
-        clientLastName: 'Client',
-        clientPhone: '+79000000000',
-        endAt: now,
-        items: [],
-      } as never,
-      [
-        { productId: 'product-1', quantity: '1.000' },
-        { productId: 'product-2', quantity: '1.000' },
-      ],
-      employee,
-      tx as never,
-      true,
+    const added = await inTransaction(tx, () =>
+      service.addDraftProductsToBookingOrder(
+        {
+          id: 'booking-1',
+          locationId: 'location-1',
+          clientId: 'client-1',
+          clientFirstName: 'Ann',
+          clientLastName: 'Client',
+          clientPhone: '+79000000000',
+          endAt: now,
+          items: [],
+        } as never,
+        [
+          { productId: 'product-1', quantity: '1.000' },
+          { productId: 'product-2', quantity: '1.000' },
+        ],
+        employee,
+        true,
+      ),
     );
     expect(events.publish).not.toHaveBeenCalled();
-    await service.publishDraftProductsAdded(tx as never, added, employee);
+    await inTransaction(tx, () =>
+      service.publishDraftProductsAdded(added, employee),
+    );
 
     expect(tx.orderItem.createMany).toHaveBeenCalledWith({
       data: [
@@ -2276,7 +2280,6 @@ describe('OrdersFacade', () => {
     });
     expect(tx.$queryRaw).toHaveBeenCalled();
     expect(events.publish).toHaveBeenCalledWith(
-      expect.anything(),
       expect.anything(),
       expect.objectContaining({
         brandId: 'brand-1',
@@ -2313,8 +2316,8 @@ describe('OrdersFacade', () => {
     tx.order.findFirst.mockResolvedValue(existingOrder);
     products.resolveForSale.mockResolvedValue([product()]);
 
-    const error = await service
-      .addDraftProductsToBookingOrder(
+    const error = await inTransaction(tx, () =>
+      service.addDraftProductsToBookingOrder(
         {
           id: 'booking-1',
           locationId: 'location-1',
@@ -2327,13 +2330,12 @@ describe('OrdersFacade', () => {
         } as never,
         [{ productId: 'product-1', quantity: '0.500' }],
         owner,
-        tx as never,
         true,
-      )
-      .then(
-        () => null,
-        (caught: unknown) => caught,
-      );
+      ),
+    ).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
 
     expect(error).toBeInstanceOf(AppException);
     expect((error as AppException).errorCode).toBe(
@@ -2381,24 +2383,27 @@ describe('OrdersFacade', () => {
     tx.order.update.mockResolvedValue(refreshedOrder);
     products.resolveForSale.mockResolvedValue([product()]);
 
-    const added = await service.addDraftProductsToBookingOrder(
-      {
-        id: 'booking-1',
-        locationId: 'location-1',
-        clientId: 'client-1',
-        clientFirstName: 'Ann',
-        clientLastName: 'Client',
-        clientPhone: '+79000000000',
-        endAt: now,
-        items: [],
-      } as never,
-      [{ productId: 'product-1', quantity: '1.000' }],
-      owner,
-      tx as never,
-      true,
+    const added = await inTransaction(tx, () =>
+      service.addDraftProductsToBookingOrder(
+        {
+          id: 'booking-1',
+          locationId: 'location-1',
+          clientId: 'client-1',
+          clientFirstName: 'Ann',
+          clientLastName: 'Client',
+          clientPhone: '+79000000000',
+          endAt: now,
+          items: [],
+        } as never,
+        [{ productId: 'product-1', quantity: '1.000' }],
+        owner,
+        true,
+      ),
     );
     expect(events.publish).not.toHaveBeenCalled();
-    await service.publishDraftProductsAdded(tx as never, added, employee);
+    await inTransaction(tx, () =>
+      service.publishDraftProductsAdded(added, employee),
+    );
 
     expect(tx.orderItem.update).toHaveBeenCalledWith({
       where: { id: 'draft-product-1' },
@@ -2409,7 +2414,6 @@ describe('OrdersFacade', () => {
     });
     expect(tx.orderItem.createMany).not.toHaveBeenCalled();
     expect(events.publish).toHaveBeenCalledWith(
-      expect.anything(),
       expect.anything(),
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -2481,34 +2485,35 @@ describe('OrdersFacade', () => {
     tx.order.findFirst.mockResolvedValueOnce(orderWithVersionedService);
     tx.order.update.mockResolvedValue(orderWithVersionedService);
 
-    await service.syncForBooking(
-      tx as never,
-      completed({
-        id: 'booking-1',
-        locationId: 'location-1',
-        clientId: 'client-1',
-        clientFirstName: 'Ann',
-        clientLastName: 'Client',
-        clientPhone: '+79000000000',
-        endAt: new Date('2026-10-01T11:00:00.000Z'),
-        items: [
-          {
-            id: 'booking-item-1',
-            serviceId: 'service-1',
-            serviceTitle: 'Haircut',
-            basePrice: new Prisma.Decimal(50),
-            staffPrice: new Prisma.Decimal(50),
-            listPrice: new Prisma.Decimal(50),
-            discountTotal: new Prisma.Decimal(0),
-            chargedPrice: new Prisma.Decimal(50),
-            customPrice: new Prisma.Decimal(40),
-            staffId: 'staff-2',
-            staffName: 'Boris',
-            endAt: new Date('2026-10-01T11:00:00.000Z'),
-          },
-        ],
-      } as never),
-      owner,
+    await inTransaction(tx, () =>
+      service.syncForBooking(
+        completed({
+          id: 'booking-1',
+          locationId: 'location-1',
+          clientId: 'client-1',
+          clientFirstName: 'Ann',
+          clientLastName: 'Client',
+          clientPhone: '+79000000000',
+          endAt: new Date('2026-10-01T11:00:00.000Z'),
+          items: [
+            {
+              id: 'booking-item-1',
+              serviceId: 'service-1',
+              serviceTitle: 'Haircut',
+              basePrice: new Prisma.Decimal(50),
+              staffPrice: new Prisma.Decimal(50),
+              listPrice: new Prisma.Decimal(50),
+              discountTotal: new Prisma.Decimal(0),
+              chargedPrice: new Prisma.Decimal(50),
+              customPrice: new Prisma.Decimal(40),
+              staffId: 'staff-2',
+              staffName: 'Boris',
+              endAt: new Date('2026-10-01T11:00:00.000Z'),
+            },
+          ],
+        } as never),
+        owner,
+      ),
     );
 
     expect(tx.orderItem.updateMany).toHaveBeenCalledWith({
@@ -2548,13 +2553,25 @@ describe('OrdersFacade', () => {
         chargedPrice: new Prisma.Decimal('1500.00'),
       });
 
-    await service.syncForBooking(tx as never, completed(booking()), owner);
-    await service.syncForBooking(tx as never, reopened(booking()), owner);
-    await service.syncForBooking(tx as never, completed(booking()), owner);
-    await service.syncForBooking(tx as never, reopened(booking()), owner);
-    await service.syncForBooking(tx as never, completed(booking()), owner);
+    await inTransaction(tx, () =>
+      service.syncForBooking(completed(booking()), owner),
+    );
+    await inTransaction(tx, () =>
+      service.syncForBooking(reopened(booking()), owner),
+    );
+    await inTransaction(tx, () =>
+      service.syncForBooking(completed(booking()), owner),
+    );
+    await inTransaction(tx, () =>
+      service.syncForBooking(reopened(booking()), owner),
+    );
+    await inTransaction(tx, () =>
+      service.syncForBooking(completed(booking()), owner),
+    );
     // A repeated sync after the cycles finds the line with its stored layers.
-    await service.syncForBooking(tx as never, completed(booking()), owner);
+    await inTransaction(tx, () =>
+      service.syncForBooking(completed(booking()), owner),
+    );
 
     const confirmed = state.order.items.filter(
       (item) => item.status === OrderItemStatus.CONFIRMED,
@@ -2580,20 +2597,14 @@ describe('OrdersFacade', () => {
     const { service, tx } = setup();
     const state = attachStatefulBookingOrder(tx);
 
-    await service.syncForBooking(
-      tx as never,
-      completed(bookingWithService('1500.00')),
-      owner,
+    await inTransaction(tx, () =>
+      service.syncForBooking(completed(bookingWithService('1500.00')), owner),
     );
-    await service.syncForBooking(
-      tx as never,
-      completed(bookingWithService('1200.00')),
-      owner,
+    await inTransaction(tx, () =>
+      service.syncForBooking(completed(bookingWithService('1200.00')), owner),
     );
-    await service.syncForBooking(
-      tx as never,
-      completed(bookingWithService('1800.00')),
-      owner,
+    await inTransaction(tx, () =>
+      service.syncForBooking(completed(bookingWithService('1800.00')), owner),
     );
 
     const confirmed = state.order.items.filter(
@@ -2612,15 +2623,17 @@ describe('OrdersFacade', () => {
     const { service, tx } = setup();
     const state = attachStatefulBookingOrder(tx);
 
-    await service.syncForBooking(
-      tx as never,
-      completed(bookingWithService('1500.00', 'staff-a', 'Anna')),
-      owner,
+    await inTransaction(tx, () =>
+      service.syncForBooking(
+        completed(bookingWithService('1500.00', 'staff-a', 'Anna')),
+        owner,
+      ),
     );
-    await service.syncForBooking(
-      tx as never,
-      completed(bookingWithService('1500.00', 'staff-b', 'Boris')),
-      owner,
+    await inTransaction(tx, () =>
+      service.syncForBooking(
+        completed(bookingWithService('1500.00', 'staff-b', 'Boris')),
+        owner,
+      ),
     );
 
     const confirmed = state.order.items.filter(
@@ -2635,15 +2648,11 @@ describe('OrdersFacade', () => {
     const { service, tx } = setup();
     const state = attachStatefulBookingOrder(tx);
 
-    await service.syncForBooking(
-      tx as never,
-      completed(bookingWithService('1500.00')),
-      owner,
+    await inTransaction(tx, () =>
+      service.syncForBooking(completed(bookingWithService('1500.00')), owner),
     );
-    await service.syncForBooking(
-      tx as never,
-      completed(bookingWithService('1500.00')),
-      owner,
+    await inTransaction(tx, () =>
+      service.syncForBooking(completed(bookingWithService('1500.00')), owner),
     );
 
     const confirmed = state.order.items.filter(
@@ -2681,10 +2690,8 @@ describe('OrdersFacade', () => {
       const state = attachStatefulBookingOrder(tx);
       state.bookingLayers = [surcharge, promotion];
 
-      await service.syncForBooking(
-        tx as never,
-        completed(bookingWithItem(discounted)),
-        owner,
+      await inTransaction(tx, () =>
+        service.syncForBooking(completed(bookingWithItem(discounted)), owner),
       );
 
       const created = tx.orderItem.create.mock.calls[0][0].data;
@@ -2709,15 +2716,16 @@ describe('OrdersFacade', () => {
       const state = attachStatefulBookingOrder(tx);
       state.bookingLayers = [surcharge, promotion];
 
-      await service.syncForBooking(
-        tx as never,
-        completed(
-          bookingWithItem({
-            ...discounted,
-            customPrice: new Prisma.Decimal('45.00'),
-          }),
+      await inTransaction(tx, () =>
+        service.syncForBooking(
+          completed(
+            bookingWithItem({
+              ...discounted,
+              customPrice: new Prisma.Decimal('45.00'),
+            }),
+          ),
+          owner,
         ),
-        owner,
       );
 
       const created = tx.orderItem.create.mock.calls[0][0].data;
@@ -2762,10 +2770,8 @@ describe('OrdersFacade', () => {
       };
       state.order.items.push(legacy);
 
-      await service.syncForBooking(
-        tx as never,
-        completed(bookingWithItem()),
-        owner,
+      await inTransaction(tx, () =>
+        service.syncForBooking(completed(bookingWithItem()), owner),
       );
 
       expect(tx.orderItem.create).not.toHaveBeenCalled();
@@ -2799,10 +2805,14 @@ describe('OrdersFacade', () => {
           staffPrice: new Prisma.Decimal('1500.00'),
         });
       state.bookingLayers = [level];
-      await service.syncForBooking(tx as never, completed(booking()), owner);
+      await inTransaction(tx, () =>
+        service.syncForBooking(completed(booking()), owner),
+      );
 
       state.bookingLayers = [personal];
-      await service.syncForBooking(tx as never, completed(booking()), owner);
+      await inTransaction(tx, () =>
+        service.syncForBooking(completed(booking()), owner),
+      );
 
       expect(tx.orderItem.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ['service-item-1'] } },
@@ -2954,7 +2964,6 @@ describe('OrdersFacade', () => {
     expect(createData.items.create[0].lineTotal.toFixed(2)).toBe('30.00');
     expect(createData.items.create[0].lineCostSnapshot.toFixed(2)).toBe('9.00');
     expect(inventory.reverse).toHaveBeenCalledWith(
-      tx,
       'order-1',
       [
         {
@@ -2966,7 +2975,6 @@ describe('OrdersFacade', () => {
       new Date('2026-10-01T10:05:00.000Z'),
     );
     expect(events.publish).toHaveBeenCalledWith(
-      tx,
       OrderItemsReturned,
       expect.objectContaining({
         data: { orderId: 'order-1', clientId: null, payrollNote: null },

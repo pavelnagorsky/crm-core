@@ -7,7 +7,7 @@
 2. `BookingCreatePreparation` reads without a transaction: location, visibility, services,
    staff (`BookingSchedulingService`), prices (`PricingSession` STORE), the certificate code,
    products, and the client by phone (`findByPhoneForBooking`). Nothing is written.
-3. One short transaction, retried whole on a deadlock (`withTransactionRetry`). It takes its locks in the
+3. One short transaction, retried whole on a deadlock (`retryLabel`). It takes its locks in the
    order of `CLAUDE.md`, section «Lock order» (the source of truth; this file does not restate it):
    the request keys, the location (shared), the promotions, abonements and staff-day slots of the team
    (`VisitGuards.holdTeam`, with the re-check of the slots), the phone of an online request, the client

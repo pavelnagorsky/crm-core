@@ -7,6 +7,8 @@ import {
   Prisma,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
@@ -30,22 +32,22 @@ export class InventoryShortfallReceiptService {
     private readonly purchaseCosts: InventoryPurchaseCostService,
     private readonly documents: InventoryPostedDocumentPublisher,
     private readonly counters: BrandCounterService,
+    private readonly db: DatabaseService,
   ) {}
 
   async receive(
-    tx: Prisma.TransactionClient,
     locationId: string,
     lines: readonly InventoryShortfallReceiptLine[],
     occurredAt: Date,
     actor: AuditActor,
   ): Promise<void> {
+    requireTransaction();
     if (lines.length === 0) return;
     const lastCosts = await this.purchaseCosts.lastPurchaseUnitCosts(
       locationId,
       lines
         .filter((line) => line.balance.quantityOnHand.lte(0))
         .map((line) => line.balance.productLocationId),
-      tx,
     );
     const priced = lines.map((line) => {
       const unitCost = line.balance.quantityOnHand.gt(0)
@@ -56,11 +58,10 @@ export class InventoryShortfallReceiptService {
     });
     const now = actionNow();
     const number = await this.counters.nextForLocation(
-      tx,
       locationId,
       BrandCounterKind.INVENTORY_DOCUMENT,
     );
-    const document = await tx.inventoryDocument.create({
+    const document = await this.db.inventoryDocument.create({
       data: {
         id: randomUUID(),
         locationId,
@@ -94,7 +95,6 @@ export class InventoryShortfallReceiptService {
     for (const item of document.items) {
       const { line, unitCost } = priced[item.position];
       await this.movements.applyDocumentMovement(
-        tx,
         line.balance,
         item,
         document,
@@ -103,6 +103,6 @@ export class InventoryShortfallReceiptService {
         InventoryMovementType.ADJUSTMENT,
       );
     }
-    await this.documents.publish(tx, document, actor);
+    await this.documents.publish(document, actor);
   }
 }

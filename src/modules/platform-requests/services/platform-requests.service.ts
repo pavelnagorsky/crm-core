@@ -9,7 +9,6 @@ import {
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { PrivateFilesService } from '../../files/services/private-files.service.js';
@@ -45,10 +44,10 @@ export class PlatformRequestsService {
       );
     const brandId = await this.brandOf(found, changes);
     try {
-      await withTransactionRetry('platform-request.update', () =>
-        this.db.$transaction(async (tx) => {
-          const current = await lockRequest(tx, id);
-          await tx.platformRequest.update({
+      await this.db.$transaction(
+        async () => {
+          const current = await lockRequest(id);
+          await this.db.platformRequest.update({
             where: { id },
             data: {
               ...(changes.status && changes.status !== current.status
@@ -62,7 +61,8 @@ export class PlatformRequestsService {
                 : {}),
             },
           });
-        }),
+        },
+        { retryLabel: 'platform-request.update' },
       );
     } catch (error) {
       if (

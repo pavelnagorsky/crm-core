@@ -112,7 +112,7 @@ that publishes the event; `audit` keeps only the generic types and the renderer.
 cannot live in `client-card`, which calls those modules.
 
 `src/shared/database` is grouped by purpose: `errors/` (Prisma and Postgres codes, violation checks),
-`transactions/` (advisory locks, retry), `pagination/` (keyset, stable order, enum order, LIMIT/OFFSET),
+`transactions/` (the open transaction, advisory locks, retry), `pagination/` (keyset, stable order, enum order, LIMIT/OFFSET),
 `fragments/` (shared Prisma `where`/`select` and SQL pieces), `columns/` (column checks). A new helper goes into one
 of them, never into the root.
 
@@ -121,11 +121,32 @@ of them, never into the root.
 - Cross-domain data needs are satisfied by calling the owning service, not by importing that service's DB model or querying its tables.
 - Exception: a transactional re-check that must run inside an open `$transaction` may pass already-fetched entities to a pure computation method. Mark the call site with a comment explaining the reason.
 
-## Lock order
+## Transactions
 
-Every read inside `$transaction` goes through its `tx`, cached ones included (`getBookingSettings(id, tx)`,
-`pricing.open(..., tx)`): a read past it needs a second connection of the pool, and as many such writes at once as the
-pool has connections wait for each other until all of them fail. `test/write-connection-pool.e2e-spec.ts` checks it.
+`this.db` follows the open transaction (`ambientClient`, docs/transaction-context-plan.md): inside `$transaction` every
+query, in any service called from it, runs in that transaction. **Nobody passes `tx`**: no parameter, option or field for
+the client. `db.$transaction(async () => { ... })` gets no argument.
+
+- A nested `$transaction` joins the open one: no savepoint. When a joined one fails, the outer one rolls back even if the
+  error was caught. An isolation level other than the open one throws.
+- A method that locks or writes and means nothing alone starts with `requireTransaction()`. A plain read does not.
+- Work outside the database (cache invalidation, HTTP, logs of a success) goes through `await afterCommit(() => ...)`: it
+  runs after the commit, never after a rollback, and its failure is only logged. The cache is never filled inside a
+  transaction (`AppCacheService`).
+- Everything started inside is awaited inside: a promise or a timer that outlives the transaction throws. No external
+  call while it is open.
+- `Promise.all` inside a transaction gives no speed: it is one connection.
+- `isInTransaction()` only where the answer differs, as a cached read against a fresh one.
+- `{ retryLabel: 'booking.create' }` runs the whole transaction again on a deadlock or a serialization failure, up to 3
+  times, with a log line. It is a safety net, not a reason to take locks out of order. Only for a callback that writes
+  nothing outside the database (no HTTP, SMS, email, queue or cache writes) and keeps no state a second run would add to.
+- `AsyncLocalStorage` is used only by `transaction-context.ts` and `action-clock.ts` (lint rule): no other hidden state.
+- A script that runs services wraps its client: `ambientClient(new PrismaClient(...))`.
+- Specs: `testDb(double)` for the constructor, `inTransaction(client, () => ...)` around a method that needs an open
+  transaction (`src/shared/database/transactions/testing`). «In the same transaction» is checked by
+  `activeTransaction()?.client` inside the double. `test/write-connection-pool.e2e-spec.ts` runs writes on a small pool.
+
+## Lock order
 
 Every write transaction takes its locks in this order. It may skip a step, never go back to an earlier one.
 
@@ -162,9 +183,6 @@ Every write transaction takes its locks in this order. It may skip a step, never
 13. Bonus accounts (`BonusLedgerFacade.lockBonusAccounts`, FOR UPDATE in id order). An account created after this
     step is new and held by nobody; a bulk adjustment creates them in client id order.
 
-- A transaction never reads through `this.db` (a second pool connection) while it holds row locks: pass `tx`
-  (`LocationService.bookingWindowIn(tx)`, `StaffService.namesByIds(ids, tx)`). The group lock-order e2e
-  (`test/group-lock-order.e2e-spec.ts`) caught pool starvation from this.
 - Mailings take only their own advisory locks, after any of the steps above: `mailing-settings` (brand id) in a
   scenario or settings save, `mailing-client` (client id) per message. A campaign batch locks its clients in client
   id order; a scenario occasion is one client per transaction.
@@ -193,10 +211,6 @@ Every write transaction takes its locks in this order. It may skip a step, never
   location feature switch (`features`, FOR UPDATE on the row, then the upcoming bookings count) never lets a booking
   in between the check and the switch (docs/location-features-api.md). Never write to the `Brand` or `Location` row inside
   a booking, sale or stock transaction; a hot value of the brand gets its own row (as `BrandCounter`).
-- Write transactions run through `withTransactionRetry` (`src/shared/database/transactions/transaction-retry.ts`): a deadlock
-  or serialization failure runs the whole transaction again, up to 3 times, with a log line. It is a safety net,
-  not a reason to take locks out of order. Wrap only callbacks that write nothing outside the database (no HTTP,
-  SMS, email, queue or cache writes) and keep no state outside that a second run would add to.
 
 ## Operations and reactions: domain events
 
@@ -210,7 +224,7 @@ run through domain events.
   to an open period (see below).
 - **Through events:** reactions of other modules to what already happened: staff commissions and every correction,
   loyalty bonuses and levels, client and staff notifications, analytics. The operation's module does not know about
-  them: it publishes its event with `DomainEventPublisher.publish(tx, ...)` and nothing else.
+  them: it publishes its event with `DomainEventPublisher.publish(...)` in its transaction and nothing else.
 - **A subscriber syncs to the current state, it does not add.** It recomputes what should be there from the source
   (the visit, the sale) and writes the difference, so a repeated or reordered event gives the same result. The rules
   that make it true (docs/client-notice-state-plan.md):
@@ -232,7 +246,7 @@ run through domain events.
   check each path.
 - **Delivery:** the relay wakes on `NOTIFY` from a trigger on `DomainEvent` (fallback poll every 10 s); delayed
   reactions use `publish(..., { deliverAt })`; every subscriber queue has `<queue>.dead-letter`, replay with
-  `yarn events:replay`. Subscribers that care about order take `withSubjectLock(tx, subject)`.
+  `yarn events:replay`. Subscribers that care about order take `withSubjectLock(subject)`.
 - **Versions:** `defineDomainEvent<T>(type, version)`; raise `version` on an incompatible change of `T`. A subscriber
   handles the version of the `DomainEventType` its `@OnDomainEvent` names (one version per type per subscriber). An
   event of another version is not handed to the handler: it goes to `<queue>.dead-letter` with a log line
@@ -282,8 +296,8 @@ run through domain events.
 ## Job queue
 
 pg-boss lives in the application database. Rows that are sent by a pg-boss job (emails, SMS, staff notifications)
-are written with their job in the same transaction: `boss.insert(queue, jobs, { db: fromPrisma(tx) })` in the owning
-module's queue service. There is no outbox for jobs.
+are written with their job in the same transaction: `JobQueueService.insert(queue, jobs)` in the owning
+module's queue service joins the open one. There is no outbox for jobs.
 - Every app role puts jobs into the queue, so a queue that cannot start fails the start, as the database does
   (`JobQueueService.onModuleInit`).
 - Queues are created with `ensureQueue(boss, name, options)` (create, then apply changed options).

@@ -1,4 +1,4 @@
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { createTestCache } from '../../../shared/cache/testing/create-test-cache.js';
 import { ReviewAggregatesService } from './review-aggregates.service.js';
 
@@ -16,10 +16,7 @@ function setup() {
       { staffId: 'b', rating: 4, count: 1 },
     ]),
   };
-  const service = new ReviewAggregatesService(
-    db as unknown as DatabaseService,
-    createTestCache(),
-  );
+  const service = new ReviewAggregatesService(testDb(db), createTestCache());
   return { db, service };
 }
 

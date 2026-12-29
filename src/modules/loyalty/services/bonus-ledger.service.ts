@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccountType, LoyaltyEntryKind, Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BonusAccountState } from '../interfaces/bonus-account-state.interface.js';
@@ -14,8 +15,6 @@ import { WriteBonusLinesInput } from '../interfaces/write-bonus-lines-input.inte
 import { WrittenBonusLine } from '../interfaces/written-bonus-line.interface.js';
 import { BonusAccountsService } from './bonus-accounts.service.js';
 import { LoyaltyJournalService } from './loyalty-journal.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /** Rewards that keep a line even when nothing moves: the forgiven part is on record. */
 const REWARD_KINDS: ReadonlySet<LoyaltyEntryKind> = new Set([
@@ -57,20 +56,21 @@ export class BonusLedgerService {
    * is new and held by nobody else.
    */
   async lockForClients(
-    tx: Tx,
     brandId: string,
     clientIds: readonly string[],
   ): Promise<Map<string, BonusAccountState>> {
+    requireTransaction();
     const ids = [...new Set(clientIds)];
     if (!ids.length) return new Map();
-    const rows = await tx.$queryRaw<Array<{ clientId: string; balance: Prisma.Decimal }>>`
+    const rows = await this.db.$queryRaw<
+      Array<{ clientId: string; balance: Prisma.Decimal }>
+    >`
       SELECT "clientId", "balance" FROM "LoyaltyAccount"
       WHERE "brandId" = ${brandId} AND "type" = 'BONUS' AND "clientId" IN (${Prisma.join(ids)})
       ORDER BY "id"
       FOR UPDATE`;
     if (!rows.length) return new Map();
     const levels = await this.accounts.levelsOf(
-      tx,
       brandId,
       rows.map((row) => row.clientId),
     );
@@ -87,8 +87,9 @@ export class BonusLedgerService {
    * A line that moves nothing is written only for WELCOME and REFERRAL (their forgiven part lives in
    * `requestedAmount`). The account is created for a plus; without one a take-off writes nothing.
    */
-  async writeLines(tx: Tx, input: WriteBonusLinesInput): Promise<BonusLinesResult> {
-    const existing = await tx.loyaltyAccount.findFirst({
+  async writeLines(input: WriteBonusLinesInput): Promise<BonusLinesResult> {
+    requireTransaction();
+    const existing = await this.db.loyaltyAccount.findFirst({
       where: {
         brandId: input.brandId,
         clientId: input.clientId,
@@ -101,9 +102,13 @@ export class BonusLedgerService {
     if (!accountId && input.lines.some((line) => line.amount > 0)) {
       // A concurrent first write may have made the account meanwhile: read what it holds.
       accountId = (
-        await this.accounts.ensure(tx, input.brandId, input.clientId, input.currency)
+        await this.accounts.ensure(
+          input.brandId,
+          input.clientId,
+          input.currency,
+        )
       ).id;
-      const created = await tx.loyaltyAccount.findUniqueOrThrow({
+      const created = await this.db.loyaltyAccount.findUniqueOrThrow({
         where: { id: accountId },
         select: { balance: true },
       });
@@ -129,19 +134,27 @@ export class BonusLedgerService {
         purchaseId: line.purchaseId ?? null,
         referredClientId: line.referredClientId ?? null,
         idempotencyKey: line.idempotencyKey ?? null,
-        requestedAmount: amount === line.amount ? null : new Prisma.Decimal(line.amount),
+        requestedAmount:
+          amount === line.amount ? null : new Prisma.Decimal(line.amount),
       });
     }
     if (accountId && entries.length) {
-      await this.journal.writeEntries(tx, { id: accountId, issuedAt: null }, entries, input.meta);
-      await tx.loyaltyAccount.update({ where: { id: accountId }, data: { balance } });
+      await this.journal.writeEntries(
+        { id: accountId, issuedAt: null },
+        entries,
+        input.meta,
+      );
+      await this.db.loyaltyAccount.update({
+        where: { id: accountId },
+        data: { balance },
+      });
     }
     return { accountId, balance, lines: written };
   }
 
   /** Net bonus lines of a purchase per account, kind and referred client. */
-  async purchaseTotals(tx: Tx, purchaseId: string): Promise<PurchaseBonusTotal[]> {
-    const lines = await tx.loyaltyEntry.findMany({
+  async purchaseTotals(purchaseId: string): Promise<PurchaseBonusTotal[]> {
+    const lines = await this.db.loyaltyEntry.findMany({
       where: { purchaseId },
       select: {
         accountId: true,
@@ -154,7 +167,9 @@ export class BonusLedgerService {
     });
     const totals = new Map<string, PurchaseBonusTotal>();
     for (const line of lines) {
-      const key = [line.accountId, line.kind, line.referredClientId ?? ''].join('|');
+      const key = [line.accountId, line.kind, line.referredClientId ?? ''].join(
+        '|',
+      );
       const total = totals.get(key) ?? {
         accountId: line.accountId,
         clientId: line.account.clientId!,
@@ -175,13 +190,16 @@ export class BonusLedgerService {
    * `intended` - the net the lines asked for, `forgiven` - what the client kept beyond it.
    */
   async rewardNet(
-    tx: Tx,
     accountId: string,
     kind: LoyaltyEntryKind,
     referredClientId: string | null = null,
   ): Promise<{ intended: number; forgiven: number }> {
-    const lines = await tx.loyaltyEntry.findMany({
-      where: { accountId, kind, ...(referredClientId ? { referredClientId } : {}) },
+    const lines = await this.db.loyaltyEntry.findMany({
+      where: {
+        accountId,
+        kind,
+        ...(referredClientId ? { referredClientId } : {}),
+      },
       select: { amount: true, requestedAmount: true },
     });
     let amount = 0;
@@ -197,22 +215,42 @@ export class BonusLedgerService {
    * Referral rewards of the account granted in [from, to) that still stand: referred clients whose
    * REFERRAL lines net above 0 and whose last plus falls in the range.
    */
-  async referralRewardsIn(tx: Tx, accountId: string, from: Date, to: Date): Promise<number> {
-    const lines = await tx.loyaltyEntry.findMany({
-      where: { accountId, kind: LoyaltyEntryKind.REFERRAL, referredClientId: { not: null } },
-      select: { referredClientId: true, amount: true, requestedAmount: true, occurredAt: true },
+  async referralRewardsIn(
+    accountId: string,
+    from: Date,
+    to: Date,
+  ): Promise<number> {
+    const lines = await this.db.loyaltyEntry.findMany({
+      where: {
+        accountId,
+        kind: LoyaltyEntryKind.REFERRAL,
+        referredClientId: { not: null },
+      },
+      select: {
+        referredClientId: true,
+        amount: true,
+        requestedAmount: true,
+        occurredAt: true,
+      },
       orderBy: { createdAt: 'asc' },
     });
     const byClient = new Map<string, { net: number; grantedAt: Date | null }>();
     for (const line of lines) {
-      const row = byClient.get(line.referredClientId!) ?? { net: 0, grantedAt: null };
+      const row = byClient.get(line.referredClientId!) ?? {
+        net: 0,
+        grantedAt: null,
+      };
       const asked = (line.requestedAmount ?? line.amount).toNumber();
       row.net += asked;
       if (asked > 0) row.grantedAt = line.occurredAt;
       byClient.set(line.referredClientId!, row);
     }
     return [...byClient.values()].filter(
-      (row) => row.net > 0 && row.grantedAt && row.grantedAt >= from && row.grantedAt < to,
+      (row) =>
+        row.net > 0 &&
+        row.grantedAt &&
+        row.grantedAt >= from &&
+        row.grantedAt < to,
     ).length;
   }
 
@@ -220,7 +258,9 @@ export class BonusLedgerService {
    * The reward each of these referred clients brought their referrer while it stands (the net the
    * REFERRAL lines asked for); absent - none.
    */
-  async referralRewardAmounts(referredClientIds: readonly string[]): Promise<Map<string, number>> {
+  async referralRewardAmounts(
+    referredClientIds: readonly string[],
+  ): Promise<Map<string, number>> {
     if (!referredClientIds.length) return new Map();
     const lines = await this.db.loyaltyEntry.findMany({
       where: {
@@ -233,14 +273,16 @@ export class BonusLedgerService {
     for (const line of lines)
       net.set(
         line.referredClientId!,
-        (net.get(line.referredClientId!) ?? 0) + (line.requestedAmount ?? line.amount).toNumber(),
+        (net.get(line.referredClientId!) ?? 0) +
+          (line.requestedAmount ?? line.amount).toNumber(),
       );
     return new Map([...net].filter(([, amount]) => amount > 0));
   }
 
   /** The day of the last active purchase of the client: bonuses burn `expiryDays` after it. */
-  async setLastActivity(tx: Tx, accountId: string, day: string | null): Promise<void> {
-    await tx.loyaltyAccount.update({
+  async setLastActivity(accountId: string, day: string | null): Promise<void> {
+    requireTransaction();
+    await this.db.loyaltyAccount.update({
       where: { id: accountId },
       data: { lastActivityOn: day && TimeUtils.dateOnly(day) },
     });
@@ -250,9 +292,8 @@ export class BonusLedgerService {
   async timelineOf(
     brandId: string,
     clientId: string,
-    tx: Tx = this.db,
   ): Promise<BonusAccountTimeline | null> {
-    const row = await tx.loyaltyAccount.findFirst({
+    const row = await this.db.loyaltyAccount.findFirst({
       where: { brandId, clientId, type: LoyaltyAccountType.BONUS },
       select: TIMELINE_SELECT,
     });
@@ -260,12 +301,14 @@ export class BonusLedgerService {
   }
 
   /** A bonus account with its client, for a notice; null when it is gone or not a bonus account. */
-  async noticeAccount(accountId: string, tx: Tx = this.db): Promise<BonusNoticeAccount | null> {
-    const row = await tx.loyaltyAccount.findFirst({
+  async noticeAccount(accountId: string): Promise<BonusNoticeAccount | null> {
+    const row = await this.db.loyaltyAccount.findFirst({
       where: { id: accountId, type: LoyaltyAccountType.BONUS },
       select: {
         ...TIMELINE_SELECT,
-        client: { select: { firstName: true, lastName: true, phone: true, email: true } },
+        client: {
+          select: { firstName: true, lastName: true, phone: true, email: true },
+        },
       },
     });
     if (!row?.client) return null;
@@ -273,8 +316,9 @@ export class BonusLedgerService {
   }
 
   /** Sets the notice marks: the client was told about this burn day or review day. */
-  async markNotices(tx: Tx, accountId: string, marks: BonusNoticeMarks): Promise<void> {
-    await tx.loyaltyAccount.update({
+  async markNotices(accountId: string, marks: BonusNoticeMarks): Promise<void> {
+    requireTransaction();
+    await this.db.loyaltyAccount.update({
       where: { id: accountId },
       data: {
         ...(marks.expiringNoticeFor
@@ -288,8 +332,11 @@ export class BonusLedgerService {
   }
 
   /** GRANT and DEDUCT lines written with this request key on the brand's bonus accounts. */
-  async keyedEntries(tx: Tx, brandId: string, idempotencyKey: string): Promise<BonusKeyedEntry[]> {
-    const rows = await tx.loyaltyEntry.findMany({
+  async keyedEntries(
+    brandId: string,
+    idempotencyKey: string,
+  ): Promise<BonusKeyedEntry[]> {
+    const rows = await this.db.loyaltyEntry.findMany({
       where: {
         idempotencyKey,
         kind: { in: [LoyaltyEntryKind.GRANT, LoyaltyEntryKind.DEDUCT] },

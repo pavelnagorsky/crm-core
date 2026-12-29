@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, StaffKind, StaffShift, StaffStatus } from '@prisma/client';
+import { isInTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
@@ -37,8 +38,8 @@ export class StaffScheduleService {
   ) {}
 
   /**
-   * Work of the location's performers (or `staffIds`) from `from` to `to`, YYYY-MM-DD inclusive. `tx` reads
-   * everything fresh inside the write transaction (the re-check under the slot locks); `cached` serves slot lists
+   * Work of the location's performers (or `staffIds`) from `from` to `to`, YYYY-MM-DD inclusive. Inside
+   * the write transaction everything is read fresh (the re-check under the slot locks); `cached` serves slot lists
    * of the booking window from the schedule cache.
    */
   async effectiveShifts(
@@ -47,23 +48,25 @@ export class StaffScheduleService {
     to: string,
     options: {
       staffIds?: readonly string[];
-      tx?: Prisma.TransactionClient;
       cached?: boolean;
     } = {},
   ): Promise<WorkShift[]> {
-    const { staffIds, tx, cached } = options;
+    const { staffIds, cached } = options;
     if (staffIds?.length === 0 || from > to) return [];
-    if (cached && !tx && this.cache.enabled) {
+    if (cached && !isInTransaction() && this.cache.enabled) {
       const fromCache = await this.cachedShifts(locationId, from, to, staffIds);
       if (fromCache) return fromCache;
     }
-    const client = tx ?? this.db;
     const [shifts, staff, hours] = await Promise.all([
-      this.loadShifts(client, locationId, from, to, staffIds),
-      this.loadStaff(client, locationId, staffIds),
-      this.hours.read(locationId, tx),
+      this.loadShifts(locationId, from, to, staffIds),
+      this.loadStaff(locationId, staffIds),
+      this.hours.read(locationId),
     ]);
-    return resolveWorkShifts({ shifts, staff, days: this.hours.byDate(hours, from, to) });
+    return resolveWorkShifts({
+      shifts,
+      staff,
+      days: this.hours.byDate(hours, from, to),
+    });
   }
 
   /** The same rule with hours not saved yet: what an edit of the hours would leave. */
@@ -75,10 +78,14 @@ export class StaffScheduleService {
   ): Promise<WorkShift[]> {
     if (from > to) return [];
     const [shifts, staff] = await Promise.all([
-      this.loadShifts(this.db, locationId, from, to),
-      this.loadStaff(this.db, locationId),
+      this.loadShifts(locationId, from, to),
+      this.loadStaff(locationId),
     ]);
-    return resolveWorkShifts({ shifts, staff, days: this.hours.byDate(hours, from, to) });
+    return resolveWorkShifts({
+      shifts,
+      staff,
+      days: this.hours.byDate(hours, from, to),
+    });
   }
 
   /** Stored shifts of people, for payroll: hours by shift, whatever the location hours say. */
@@ -86,9 +93,8 @@ export class StaffScheduleService {
     locationId: string,
     from: Date,
     to: Date,
-    tx?: Prisma.TransactionClient,
   ): Promise<StaffShift[]> {
-    return (tx ?? this.db).staffShift.findMany({
+    return this.db.staffShift.findMany({
       where: {
         staff: {
           locationId,
@@ -176,13 +182,12 @@ export class StaffScheduleService {
   }
 
   private async loadShifts(
-    client: Prisma.TransactionClient,
     locationId: string,
     from: string,
     to: string,
     staffIds?: readonly string[],
   ): Promise<ShiftRow[]> {
-    const rows = await client.staffShift.findMany({
+    const rows = await this.db.staffShift.findMany({
       where: {
         staff: { locationId, location: ACTIVE_LOCATION_WHERE },
         ...(staffIds && { staffId: { in: [...staffIds] } }),
@@ -194,11 +199,10 @@ export class StaffScheduleService {
   }
 
   private loadStaff(
-    client: Prisma.TransactionClient,
     locationId: string,
     staffIds?: readonly string[],
   ): Promise<WorkShiftStaff[]> {
-    return client.staff.findMany({
+    return this.db.staff.findMany({
       where: {
         locationId,
         location: ACTIVE_LOCATION_WHERE,

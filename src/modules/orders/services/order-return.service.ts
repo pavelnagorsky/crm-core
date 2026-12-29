@@ -8,6 +8,7 @@ import {
   ProductUnit,
 } from '@prisma/client';
 import { createHash } from 'crypto';
+import { DatabaseService } from '../../../database/database.service.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -55,6 +56,7 @@ export class OrderReturnService {
     private readonly locks: OrderLockService,
     private readonly idempotency: IdempotentOperation,
     private readonly bonusReturns: BonusReturnPreviewFacade,
+    private readonly db: DatabaseService,
   ) {}
 
   async create(
@@ -68,9 +70,8 @@ export class OrderReturnService {
     const requestHash = this.requestHash(orderId, dto);
     const location = await this.locations.findById(locationId);
 
-    return this.persistence.inTransaction((tx) =>
+    return this.persistence.inTransaction(() =>
       this.idempotency.run(
-        tx,
         {
           locationId,
           idempotencyKey,
@@ -80,7 +81,6 @@ export class OrderReturnService {
         async () => {
           // After the key: booking first, then the order, the lock order of every order write.
           const { order, visit } = await this.locks.lockOrderWithVisit(
-            tx,
             locationId,
             orderId,
           );
@@ -95,7 +95,7 @@ export class OrderReturnService {
             );
           }
           const returnItems = this.resolveReturnItems(order, dto.items);
-          const orderReturn = await tx.orderReturn.create({
+          const orderReturn = await this.db.orderReturn.create({
             data: {
               locationId,
               orderId,
@@ -112,7 +112,6 @@ export class OrderReturnService {
           });
 
           await this.inventory.reverse(
-            tx,
             orderId,
             orderReturn.items.map((item) => ({
               orderItemId: item.orderItemId,
@@ -123,12 +122,11 @@ export class OrderReturnService {
           );
 
           const updated = await this.persistence.refreshTotals(
-            tx,
             locationId,
             orderId,
           );
           // One fact, one history row: the lines went back and the totals changed.
-          await this.events.publish(tx, OrderItemsReturned, {
+          await this.events.publish(OrderItemsReturned, {
             order: updated,
             brandId: location.brandId,
             actor,
@@ -154,7 +152,6 @@ export class OrderReturnService {
             },
           });
           const refund = await this.refundWithReturn(
-            tx,
             { order: updated, visit },
             orderReturn,
             dto.idempotencyKey,
@@ -171,9 +168,8 @@ export class OrderReturnService {
             },
           };
         },
-        async (replayTx, storedOrderId, ref) => ({
+        async (storedOrderId, ref) => ({
           order: await this.persistence.findInTransaction(
-            replayTx,
             locationId,
             storedOrderId,
           ),
@@ -193,12 +189,8 @@ export class OrderReturnService {
     orderId: string,
     items: readonly CreateOrderReturnItemDto[],
   ): Promise<OrderReturnPreview> {
-    return this.persistence.inTransaction(async (tx) => {
-      const locked = await this.locks.lockOrderWithVisit(
-        tx,
-        locationId,
-        orderId,
-      );
+    return this.persistence.inTransaction(async () => {
+      const locked = await this.locks.lockOrderWithVisit(locationId, orderId);
       this.stateAssertions.assertActive(locked.order.status);
       const lines = this.resolveReturnItems(locked.order, items);
       const totalAmount = lines.reduce(
@@ -208,30 +200,39 @@ export class OrderReturnService {
       // Every sale is paid: the whole return goes back; the marks say how much of it and how.
       const refundAmount = totalAmount;
       const marked = returnRefundAmount(
-        await this.payments.paidAmount(tx, orderId),
+        await this.payments.paidAmount(orderId),
         lockedOrderAmountDue(locked).minus(totalAmount),
         totalAmount,
       );
       const split = refundAmount.gt(0)
-        ? await this.payments.refundSplit(orderId, marked, tx)
+        ? await this.payments.refundSplit(orderId, marked)
         : null;
       const whole = split && {
         ...split,
         unmarked: refundAmount.minus(
-          split.parts.reduce((sum, part) => sum.plus(part.amount), new Prisma.Decimal(0)),
+          split.parts.reduce(
+            (sum, part) => sum.plus(part.amount),
+            new Prisma.Decimal(0),
+          ),
         ),
       };
-      const tracked = isMoneyTracked(await this.locations.getPaymentTracking(locationId, tx));
-      const refundSplit = whole && !tracked ? untrackedRefundSplit(whole) : whole;
+      const tracked = isMoneyTracked(
+        await this.locations.getPaymentTracking(locationId),
+      );
+      const refundSplit =
+        whole && !tracked ? untrackedRefundSplit(whole) : whole;
       const refunded = (methods: readonly PaymentMethod[]) =>
         (split?.parts ?? [])
           .filter((part) => methods.includes(part.method))
           .reduce((sum, part) => sum.plus(part.amount), new Prisma.Decimal(0));
-      const bonus = await this.bonusReturns.preview(tx, {
+      const bonus = await this.bonusReturns.preview({
         bookingId: locked.order.bookingId,
         orderId,
         productsAmount: totalAmount,
-        accountRefund: refunded([PaymentMethod.CERTIFICATE, PaymentMethod.BONUS]),
+        accountRefund: refunded([
+          PaymentMethod.CERTIFICATE,
+          PaymentMethod.BONUS,
+        ]),
         bonusRefund: refunded([PaymentMethod.BONUS]),
       });
       return {
@@ -259,7 +260,6 @@ export class OrderReturnService {
    * journaled.
    */
   private async refundWithReturn(
-    tx: Prisma.TransactionClient,
     locked: LockedOrder,
     orderReturn: Prisma.OrderReturnGetPayload<{ include: { items: true } }>,
     idempotencyKey: string,
@@ -272,14 +272,14 @@ export class OrderReturnService {
       new Prisma.Decimal(0),
     );
     const amount = returnRefundAmount(
-      await this.payments.paidAmount(tx, order.id),
+      await this.payments.paidAmount(order.id),
       lockedOrderAmountDue(locked),
       returnTotal,
     );
     if (amount.lte(0)) return null;
     // The same bounds as any payment date.
     assertPaymentDate(orderReturn.occurredAt, actionNow());
-    return this.payments.refundMarked(tx, {
+    return this.payments.refundMarked({
       locationId: order.locationId,
       orderId: order.id,
       bookingId: order.bookingId,

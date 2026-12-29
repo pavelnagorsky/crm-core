@@ -4,6 +4,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { BookingStatus, PrismaClient } from '@prisma/client';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { inTransaction } from '../src/shared/database/transactions/testing/test-database.js';
 import { CalendarViewFacade } from '../src/modules/calendar/api/calendar-view.facade.js';
 import { CalendarFacade } from '../src/modules/calendar/calendar.facade.js';
 import { PublicSlotPricingService } from '../src/modules/bookings/services/public-slot-pricing.service.js';
@@ -283,11 +284,12 @@ describe.skipIf(!enabled)('Slot parity on the local stage copy', () => {
             timezone,
           );
           const taken = await db.$transaction((tx) =>
-            calendar.findUnavailableSlot(
-              service.locationId,
-              [{ staffId, startAt, endAt }],
-              timezone,
-              tx,
+            inTransaction(tx, () =>
+              calendar.findUnavailableSlot(
+                service.locationId,
+                [{ staffId, startAt, endAt }],
+                timezone,
+              ),
             ),
           );
           if (taken)

@@ -4,6 +4,7 @@ import {
   Prisma,
   StaffKind,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import {
   BookingCancelled,
@@ -144,7 +145,7 @@ function scenario(options: {
     findForNotice: vi.fn().mockResolvedValue(options.current),
   };
   const scheduler = new BookingNoticeScheduler(
-    store.db as never,
+    testDb(store.db),
     store.inbox as never,
     store.notices,
     locations as never,
@@ -162,7 +163,7 @@ function scenario(options: {
     channel: vi.fn(async () => channel),
   };
   const sender = new BookingNoticeSender(
-    store.db as never,
+    testDb(store.db),
     store.inbox as never,
     bookings as never,
     store.notices,
@@ -196,10 +197,10 @@ function scenario(options: {
         sent: [
           ...emails.queueCreated.mock.calls.map(() => 'email:CREATED'),
           ...emails.queueStatus.mock.calls.map(
-            (call) => `email:${String(call[2])}`,
+            (call) => `email:${String(call[1])}`,
           ),
           ...messenger.queueEvent.mock.calls.map(
-            (call) => `message:${String(call[2])}`,
+            (call) => `message:${String(call[1])}`,
           ),
         ].sort(),
         known: row && {

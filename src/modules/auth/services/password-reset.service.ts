@@ -101,9 +101,9 @@ export class PasswordResetService {
       this.invalidCode();
     }
     const passwordHash = await hash(dto.password, PASSWORD_HASH_ROUNDS);
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       // Consume this exact code generation once; a simultaneous reset or reissue must invalidate this attempt.
-      const { count } = await tx.passwordResetCode.deleteMany({
+      const { count } = await this.db.passwordResetCode.deleteMany({
         where: {
           id: record.id,
           codeHash: record.codeHash,
@@ -113,13 +113,12 @@ export class PasswordResetService {
       });
       if (count !== 1) this.invalidCode();
       // The code came by email, so the reset also proves ownership of the address.
-      await this.users.update(
-        user.id,
-        { passwordHash, emailVerifiedAt: user.emailVerifiedAt ?? new Date() },
-        tx,
-      );
-      await tx.refreshToken.deleteMany({ where: { userId: user.id } });
-      await this.users.revokeSessions(user.id, tx);
+      await this.users.update(user.id, {
+        passwordHash,
+        emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+      });
+      await this.db.refreshToken.deleteMany({ where: { userId: user.id } });
+      await this.users.revokeSessions(user.id);
     });
     await this.access.invalidateUsers([user.id]);
     this.logger.log(`password reset success: userId=${user.id}`);

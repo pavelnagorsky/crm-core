@@ -1,6 +1,10 @@
 import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { AssistantActionStatus } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { ToolExecutor } from '../../assistant-tools/services/tool-executor.service.js';
 import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 import { AssistantActionsService } from './assistant-actions.service.js';
@@ -55,11 +59,11 @@ function setup(
   };
   const telegram = { redrawEnd: vi.fn() };
   const service = new AssistantActionsService(
-    {
+    testDb({
       assistantAction: table,
       $transaction: (work: (tx: unknown) => unknown) =>
         work({ assistantAction: table }),
-    } as unknown as DatabaseService,
+    }),
     {
       build: () =>
         options.lost
@@ -157,10 +161,7 @@ it('drop leaves everything as it is and takes the buttons away', async () => {
     data: { status: DROPPED },
   });
   expect(tools.execute).not.toHaveBeenCalled();
-  expect(telegram.redrawEnd).toHaveBeenCalledExactlyOnceWith(
-    'r',
-    expect.anything(),
-  );
+  expect(telegram.redrawEnd).toHaveBeenCalledExactlyOnceWith('r');
 });
 
 it('drop of an ended action draws nothing', async () => {
@@ -247,12 +248,17 @@ it('closeLost: ends what a restart cut off without asking to repeat it', async (
 describe('offer', () => {
   it('leaves one card with buttons: the earlier ones are dropped and drawn again', async () => {
     const { service, table, telegram } = setup();
-    const tx = { assistantAction: table } as never;
-    await service.offer(
-      { id: 'new', userId: 'u' },
-      { tool: 't', input: {}, preview: {} as never, rest: 'отменить Ольгу' },
-      tx,
-      NOW,
+    const tx = { assistantAction: table };
+    let redrawnIn: unknown;
+    telegram.redrawEnd.mockImplementation(async () => {
+      redrawnIn = activeTransaction()?.client;
+    });
+    await inTransaction(tx, () =>
+      service.offer(
+        { id: 'new', userId: 'u' },
+        { tool: 't', input: {}, preview: {} as never, rest: 'отменить Ольгу' },
+        NOW,
+      ),
     );
     expect(table.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -260,7 +266,8 @@ describe('offer', () => {
         data: { status: DROPPED, rest: null },
       }),
     );
-    expect(telegram.redrawEnd).toHaveBeenCalledWith('r', tx);
+    expect(telegram.redrawEnd).toHaveBeenCalledWith('r');
+    expect(redrawnIn).toBe(tx);
     expect(table.create.mock.calls[0][0]).toMatchObject({
       data: { requestId: 'new', rest: 'отменить Ольгу' },
     });
@@ -269,9 +276,9 @@ describe('offer', () => {
 
 it('choose: drops the waiting one and uses up its rest', async () => {
   const { service, table } = setup();
-  await service.choose('r', 'отменить Ольгу', {
-    assistantAction: table,
-  } as never);
+  await inTransaction({ assistantAction: table }, () =>
+    service.choose('r', 'отменить Ольгу'),
+  );
   expect(table.updateMany.mock.calls.map(([args]) => args as object)).toEqual([
     { where: { requestId: 'r', status: WAITING }, data: { status: DROPPED } },
     { where: { requestId: 'r', rest: 'отменить Ольгу' }, data: { rest: null } },

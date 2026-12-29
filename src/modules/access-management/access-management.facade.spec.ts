@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { BusinessRole, UserRole } from '@prisma/client';
+import { testDb } from '../../shared/database/transactions/testing/test-database.js';
 import { Claim } from '../access/enums/claim.enum.js';
 import { Write } from '../access/utils/permission.js';
 import { PermissionEffect } from '../access/enums/permission-effect.enum.js';
@@ -43,7 +44,7 @@ describe('Access management transactions', () => {
   const notifications = { sendEmail: vi.fn() };
   const users = { findById: vi.fn() };
   const service = new AccessManagementFacade(
-    db as never,
+    testDb(db),
     access as never,
     administration as never,
     auth as never,
@@ -75,7 +76,7 @@ describe('Access management transactions', () => {
     access.lockBrand.mockResolvedValue(undefined);
     brands.acquireActiveOperationLock.mockResolvedValue(true);
     auth.resolveTokenPayload.mockImplementation(async (userId) => {
-      expect(access.lockBrand).toHaveBeenCalledWith('brand-1', tx);
+      expect(access.lockBrand).toHaveBeenCalledWith('brand-1');
       return { ...fresh, sub: userId };
     });
     administration.membership.mockResolvedValue({
@@ -110,7 +111,6 @@ describe('Access management transactions', () => {
     );
     expect(auth.resolveTokenPayload).toHaveBeenCalledExactlyOnceWith(
       signed.sub,
-      tx,
     );
     expect(administration.replaceOwner).toHaveBeenCalledExactlyOnceWith(
       'brand-1',
@@ -118,7 +118,6 @@ describe('Access management transactions', () => {
       'previous-owner',
       'new-owner',
       'Recovery',
-      tx,
     );
     expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
       'previous-owner',
@@ -172,7 +171,6 @@ describe('Access management transactions', () => {
 
     expect(auth.resolveTokenPayload).toHaveBeenCalledExactlyOnceWith(
       signed.sub,
-      tx,
     );
     expect(administration.changePolicy).toHaveBeenCalledExactlyOnceWith(
       fresh,
@@ -180,7 +178,6 @@ describe('Access management transactions', () => {
       'location-1',
       3,
       dto.changes,
-      tx,
     );
     expect(access.invalidateUsers).not.toHaveBeenCalled();
     expect(access.invalidateBrand).toHaveBeenCalledExactlyOnceWith('brand-1');
@@ -211,7 +208,6 @@ describe('Access management transactions', () => {
       fresh,
       'brand-1',
       'invitation',
-      tx,
     );
     expect(administration.createInvitation).not.toHaveBeenCalled();
     expect(access.invalidateUsers).not.toHaveBeenCalled();
@@ -266,7 +262,6 @@ describe('Access management transactions', () => {
       undefined,
       BusinessRole.STAFF,
       3,
-      tx,
     );
     expect(access.invalidateUsers).not.toHaveBeenCalled();
     expect(access.invalidateBrand).toHaveBeenCalledExactlyOnceWith('brand-1');
@@ -327,7 +322,6 @@ describe('Access management transactions', () => {
       signed.sub,
       BusinessRole.MANAGER,
       null,
-      tx,
     );
     expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
       signed.sub,
@@ -377,7 +371,6 @@ describe('Access management transactions', () => {
       expect(staff.releaseAccessProfile).toHaveBeenCalledExactlyOnceWith(
         'location-1',
         'employee',
-        tx,
       );
       expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
         'employee',

@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { BusinessRole, Prisma, UserRole } from '@prisma/client';
+import { BusinessRole, UserRole } from '@prisma/client';
 import { IFrontendConfig } from '../../config/interfaces/frontend-config.interface.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
@@ -56,19 +56,16 @@ export class AccessManagementFacade {
   private async withAccessLock<T>(
     token: TokenPayloadDto,
     brandId: string,
-    operation: (
-      token: TokenPayloadDto,
-      tx: Prisma.TransactionClient,
-    ) => Promise<T>,
+    operation: (token: TokenPayloadDto) => Promise<T>,
     options: AccessChangeOptions = {},
   ): Promise<T> {
     const result = await this.db.$transaction(
-      async (tx) => {
-        if (!(await this.brands.acquireActiveOperationLock(brandId, tx)))
+      async () => {
+        if (!(await this.brands.acquireActiveOperationLock(brandId)))
           throw new NotFoundException('Brand not found');
-        await this.access.lockBrand(brandId, tx);
-        const current = await this.auth.resolveTokenPayload(token.sub, tx);
-        return operation(current, tx);
+        await this.access.lockBrand(brandId);
+        const current = await this.auth.resolveTokenPayload(token.sub);
+        return operation(current);
       },
       { timeout: 15000 },
     );
@@ -87,14 +84,13 @@ export class AccessManagementFacade {
     return this.withAccessLock(
       token,
       brandId,
-      (actor, tx) =>
+      (actor) =>
         this.administration.changePolicy(
           actor,
           brandId,
           locationId,
           dto.expectedVersion,
           dto.changes,
-          tx,
         ),
       { invalidateBrand: true },
     );
@@ -110,14 +106,13 @@ export class AccessManagementFacade {
     return this.withAccessLock(
       token,
       brandId,
-      (actor, tx) =>
+      (actor) =>
         this.administration.resetPolicy(
           actor,
           brandId,
           locationId,
           role,
           version,
-          tx,
         ),
       { invalidateBrand: true },
     );
@@ -139,14 +134,13 @@ export class AccessManagementFacade {
     return this.withAccessLock(
       token,
       brandId,
-      async (actor, tx) => {
+      async (actor) => {
         const membership = await this.administration.membership(
           brandId,
           locationId,
           id,
-          tx,
         );
-        await this.protectAdmin(actor.sub, membership.userId, tx);
+        await this.protectAdmin(actor.sub, membership.userId);
         affected.push(membership.userId);
         const result = await this.administration.changeMembership(
           actor,
@@ -155,7 +149,6 @@ export class AccessManagementFacade {
           id,
           dto?.role ?? null,
           version,
-          tx,
         );
         if (dto?.role === BusinessRole.STAFF) {
           if (!locationId || !dto.staffId)
@@ -167,15 +160,10 @@ export class AccessManagementFacade {
             locationId,
             dto.staffId,
             membership.userId,
-            tx,
           );
         }
         if (!dto && locationId)
-          await this.staff.releaseAccessProfile(
-            locationId,
-            membership.userId,
-            tx,
-          );
+          await this.staff.releaseAccessProfile(locationId, membership.userId);
         return result;
       },
       { affectedUserIds: affected },
@@ -187,10 +175,10 @@ export class AccessManagementFacade {
     brandId: string,
     dto: CreateAccessInvitationDto,
   ) {
-    return this.withAccessLock(token, brandId, async (actor, tx) => {
+    return this.withAccessLock(token, brandId, async (actor) => {
       for (const grant of dto.grants) {
         if (grant.locationId) {
-          const location = await this.locations.findById(grant.locationId, tx);
+          const location = await this.locations.findById(grant.locationId);
           if (location.brandId !== brandId)
             throw new AppException(
               ErrorCode.ACCESS_GRANT_INVALID,
@@ -201,15 +189,9 @@ export class AccessManagementFacade {
           await this.staff.resolveInvitationProfile(
             grant.locationId,
             grant.staffId,
-            tx,
           );
       }
-      return this.administration.createInvitation(
-        actor,
-        brandId,
-        dto.grants,
-        tx,
-      );
+      return this.administration.createInvitation(actor, brandId, dto.grants);
     });
   }
 
@@ -218,8 +200,8 @@ export class AccessManagementFacade {
   }
 
   invitationLink(token: TokenPayloadDto, brandId: string, id: string) {
-    return this.withAccessLock(token, brandId, (actor, tx) =>
-      this.administration.invitationLink(actor, brandId, id, tx),
+    return this.withAccessLock(token, brandId, (actor) =>
+      this.administration.invitationLink(actor, brandId, id),
     );
   }
 
@@ -243,8 +225,8 @@ export class AccessManagementFacade {
   }
 
   revoke(token: TokenPayloadDto, brandId: string, id: string) {
-    return this.withAccessLock(token, brandId, (actor, tx) =>
-      this.administration.revokeInvitation(actor, brandId, id, tx),
+    return this.withAccessLock(token, brandId, (actor) =>
+      this.administration.revokeInvitation(actor, brandId, id),
     );
   }
 
@@ -285,11 +267,9 @@ export class AccessManagementFacade {
     return this.withAccessLock(
       token,
       found.brandId,
-      async (actor, tx) => {
-        const invitation = await this.administration.invitationByToken(
-          rawToken,
-          tx,
-        );
+      async (actor) => {
+        const invitation =
+          await this.administration.invitationByToken(rawToken);
         if (!invitation)
           throw new AppException(
             ErrorCode.ACCESS_INVITATION_INVALID,
@@ -297,11 +277,8 @@ export class AccessManagementFacade {
           );
         if (invitation.acceptedById === actor.sub) return invitation;
         this.administration.assertPending(invitation);
-        const issuer = await this.auth.resolveTokenPayload(
-          invitation.issuerId,
-          tx,
-        );
-        await this.protectAdmin(issuer.sub, actor.sub, tx);
+        const issuer = await this.auth.resolveTokenPayload(invitation.issuerId);
+        await this.protectAdmin(issuer.sub, actor.sub);
         for (const grant of invitation.grants) {
           this.administration.assertRole(
             issuer,
@@ -310,10 +287,7 @@ export class AccessManagementFacade {
             grant.locationId ?? undefined,
           );
           if (grant.locationId) {
-            const location = await this.locations.findById(
-              grant.locationId,
-              tx,
-            );
+            const location = await this.locations.findById(grant.locationId);
             if (location.brandId !== invitation.brandId)
               throw new AppException(
                 ErrorCode.ACCESS_GRANT_INVALID,
@@ -330,7 +304,6 @@ export class AccessManagementFacade {
               grant.locationId,
               grant.staffId,
               actor.sub,
-              tx,
             );
           }
           await this.administration.grantMembership(
@@ -338,14 +311,12 @@ export class AccessManagementFacade {
             actor.sub,
             grant.role,
             grant.locationId,
-            tx,
           );
         }
         const accepted = await this.administration.markAccepted(
           invitation.brandId,
           invitation.id,
           actor.sub,
-          tx,
         );
         affectedUserIds.push(actor.sub);
         return accepted;
@@ -364,19 +335,18 @@ export class AccessManagementFacade {
     return this.withAccessLock(
       token,
       brandId,
-      async (actor, tx) => {
+      async (actor) => {
         if (!hasGlobalPermission(actor.permissions))
           throw new ForbiddenException();
-        await this.protectAdmin(actor.sub, previousUserId, tx);
-        await this.protectAdmin(actor.sub, newUserId, tx);
-        await this.users.findById(newUserId, tx);
+        await this.protectAdmin(actor.sub, previousUserId);
+        await this.protectAdmin(actor.sub, newUserId);
+        await this.users.findById(newUserId);
         await this.administration.replaceOwner(
           brandId,
           actor.sub,
           previousUserId,
           newUserId,
           reason,
-          tx,
         );
       },
       { affectedUserIds: [previousUserId, newUserId] },
@@ -387,12 +357,8 @@ export class AccessManagementFacade {
     return `${this.config.get<IFrontendConfig>('frontend')!.domain}/invitation#token=${token}`;
   }
 
-  private async protectAdmin(
-    actorId: string,
-    targetId: string,
-    tx: Prisma.TransactionClient,
-  ) {
-    const target = await this.users.findById(targetId, tx);
+  private async protectAdmin(actorId: string, targetId: string) {
+    const target = await this.users.findById(targetId);
     if (target.role === UserRole.ADMIN && target.id !== actorId)
       throw new ForbiddenException(
         'Platform administrators cannot be managed through business access',

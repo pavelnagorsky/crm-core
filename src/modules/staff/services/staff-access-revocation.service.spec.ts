@@ -1,4 +1,5 @@
 import { BusinessRole, StaffStatus, UserRole } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { StaffService } from './staff.service.js';
@@ -34,13 +35,13 @@ describe('Staff access revocation transaction', () => {
   };
   const events = { publish: vi.fn() };
   const service = new StaffService(
-    db as never,
+    testDb(db),
     events as never,
     { findById: vi.fn().mockResolvedValue({ brandId: 'brand-1' }) } as never,
     access as never,
     { findById: vi.fn().mockResolvedValue({ role: UserRole.USER }) } as never,
     { invalidate: vi.fn() } as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
   const actor = { id: 'owner-1', name: 'Owner', role: AuditActorRole.OWNER };
   let transactionActive: boolean;
@@ -90,7 +91,6 @@ describe('Staff access revocation transaction', () => {
         'location-1',
         'staff-1',
         'user-1',
-        tx,
         actor.id,
       );
       expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
@@ -99,7 +99,6 @@ describe('Staff access revocation transaction', () => {
       expect(transactionCompleted).toBe(true);
       if (operation === 'delete')
         expect(events.publish).toHaveBeenCalledWith(
-          tx,
           expect.objectContaining({ type: 'staff.deleted' }),
           expect.objectContaining({
             locationId: 'location-1',
@@ -146,7 +145,7 @@ describe('Staff access revocation transaction', () => {
       const membership = { locationId: 'location-1', userId: 'user-1', role };
       let memberships = [membership];
       const accessService = new AccessService(
-        {} as never,
+        testDb(),
         {} as never,
         {} as never,
         {} as never,

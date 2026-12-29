@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { SeriesGranularity } from '../../../dashboard/enums/series-granularity.enum.js';
 import { BookingsAggregatesService } from './bookings-aggregates.service.js';
 
@@ -7,7 +8,7 @@ describe('BookingsAggregatesService location scope', () => {
     $queryRaw: vi.fn(),
     booking: { groupBy: vi.fn().mockResolvedValue([]) },
   };
-  const service = new BookingsAggregatesService(db as never);
+  const service = new BookingsAggregatesService(testDb(db));
   const range = {
     locationIds: ['location-1', 'location-2'],
     from: new Date('2026-10-01T00:00:00.000Z'),

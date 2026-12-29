@@ -51,7 +51,7 @@ export class WaitingQuestions {
       orderBy: { waitingSince: 'asc' },
       take: MAX_QUESTIONS,
     });
-    return this.db.$transaction((tx) =>
+    return this.db.$transaction(() =>
       this.cards.create(
         questions.map(({ id }) => ({
           ...place,
@@ -65,7 +65,6 @@ export class WaitingQuestions {
           sendAt: now,
           expiresAt: null,
         })),
-        tx,
       ),
     );
   }

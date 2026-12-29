@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow, isInHistory } from '../../../shared/time/action-clock.js';
 import { AuditService } from '../../audit/services/audit.service.js';
 import { DomainEventInput } from '../interfaces/domain-event-input.interface.js';
@@ -17,18 +19,21 @@ const BRAND_CACHE_SIZE = 5_000;
 export class DomainEventPublisher {
   private readonly brands = new Map<string, string>();
 
-  constructor(private readonly audit: AuditService) {}
+  constructor(
+    private readonly audit: AuditService,
+    private readonly db: DatabaseService,
+  ) {}
 
   async publish<TData>(
-    tx: Prisma.TransactionClient,
     type: DomainEventType<TData>,
     input: DomainEventInput<TData>,
   ): Promise<string> {
+    requireTransaction();
     const occurredAt = input.occurredAt ?? actionNow();
     const locationId = input.locationId ?? null;
     const brandId =
-      input.brandId ?? (locationId ? await this.brandOf(tx, locationId) : null);
-    const event = await tx.domainEvent.create({
+      input.brandId ?? (locationId ? await this.brandOf(locationId) : null);
+    const event = await this.db.domainEvent.create({
       data: {
         type: type.type,
         version: type.version,
@@ -52,7 +57,7 @@ export class DomainEventPublisher {
         throw new Error(
           `Domain event ${type.type} has an audit entry but no brand or location`,
         );
-      await this.audit.record(tx, {
+      await this.audit.record({
         ...input.audit,
         brandId,
         locationId,
@@ -64,13 +69,10 @@ export class DomainEventPublisher {
   }
 
   /** Read once per location: the brand of a location does not change (F11). */
-  private async brandOf(
-    tx: Prisma.TransactionClient,
-    locationId: string,
-  ): Promise<string | null> {
+  private async brandOf(locationId: string): Promise<string | null> {
     const known = this.brands.get(locationId);
     if (known) return known;
-    const location = await tx.location.findUnique({
+    const location = await this.db.location.findUnique({
       where: { id: locationId },
       select: { brandId: true },
     });

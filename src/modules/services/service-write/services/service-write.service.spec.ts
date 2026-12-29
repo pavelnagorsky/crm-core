@@ -5,6 +5,10 @@ import {
   ServiceStatus,
   StaffKind,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { CreateServiceDto } from '../dto/create-service.dto.js';
@@ -72,7 +76,7 @@ function setup(old = stored()) {
   const publisher = { publish: vi.fn() };
   const staff = { assignAllResources: vi.fn() };
   const service = new ServiceWriteService(
-    db as never,
+    testDb(db),
     locations as never,
     { invalidate: vi.fn() } as never,
     publisher as never,
@@ -189,9 +193,8 @@ describe('ServiceWriteService hourly price', () => {
 
   it('starter services keep the mode and kind of their template', async () => {
     const { db, service } = setup();
-    await service.createStarterServices(
-      'l1',
-      [
+    await inTransaction(db, () =>
+      service.createStarterServices('l1', [
         {
           categoryId: 'c1',
           title: 'Пул',
@@ -207,8 +210,7 @@ describe('ServiceWriteService hourly price', () => {
           durationMaxMinutes: 240,
           durationStepMinutes: 30,
         },
-      ],
-      db as never,
+      ]),
     );
     expect(db.service.createManyAndReturn.mock.calls[0][0].data[0]).toMatchObject(
       {
@@ -315,7 +317,9 @@ describe('ServiceWriteService guests', () => {
       { peopleMax: null, peopleIncluded: null, extraPersonPrice: null },
       actor,
     );
-    expect(publisher.publish.mock.calls[0][2].audit.payload.currency).toBe('BYN');
+    expect(publisher.publish.mock.calls[0][1].audit.payload.currency).toBe(
+      'BYN',
+    );
   });
 
   it('update: clearing the guests clears all three fields', async () => {
@@ -370,7 +374,7 @@ describe('ServiceWriteService group services', () => {
       groupSeats: 12,
       seatsPerBooking: 1,
     });
-    expect(publisher.publish.mock.calls[0][2].audit.payload).toMatchObject({
+    expect(publisher.publish.mock.calls[0][1].audit.payload).toMatchObject({
       groupSeats: 12,
     });
   });

@@ -11,6 +11,7 @@ import {
   PrismaClient,
   ValidityUnit,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { AbonementCoverageService } from '../src/modules/loyalty/services/abonement-coverage.service.js';
 import { AbonementReserveQuery } from '../src/modules/loyalty/services/abonement-reserve.query.js';
 
@@ -289,8 +290,8 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
     };
 
     const coverage = new AbonementCoverageService(
-      tx as never,
-      new AbonementReserveQuery(tx as never),
+      testDb(tx),
+      new AbonementReserveQuery(testDb(tx)),
     );
     return {
       brand,

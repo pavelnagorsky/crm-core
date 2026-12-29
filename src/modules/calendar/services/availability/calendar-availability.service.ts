@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { BookingVisibility, Prisma } from '@prisma/client';
+import { BookingVisibility } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -302,7 +302,7 @@ export class CalendarAvailabilityService {
   /**
    * The candidates free for a line at `startAt`: the service inside the shift, the service and
    * the buffer cut by the shift end clear of visits and blocks (docs/resources-rental-tech.md
-   * 5.1). With `tx`: read in the booking transaction, under the staff-day locks.
+   * 5.1). Read in the booking transaction, under the staff-day locks.
    */
   async filterAvailableStaff<T extends { id: string }>(
     locationId: string,
@@ -310,7 +310,6 @@ export class CalendarAvailabilityService {
     startAt: Date,
     timing: LineTiming,
     timezone: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<T[]> {
     if (!candidates.length) return [];
     const date = TimeUtils.zonedDateStr(startAt, timezone);
@@ -321,7 +320,6 @@ export class CalendarAvailabilityService {
       from: date,
       to: date,
       freshShifts: true,
-      tx,
     });
     return candidates.filter((candidate) =>
       this.engine.isFree(
@@ -343,7 +341,6 @@ export class CalendarAvailabilityService {
     locationId: string,
     lines: readonly LinePlacement[],
     timezone: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<Date[]> {
     if (lines.length === 0) return [];
     const dates = lines
@@ -356,7 +353,6 @@ export class CalendarAvailabilityService {
       from: dates[0],
       to: dates[dates.length - 1],
       freshShifts: true,
-      tx,
     });
     return lines.map((line) =>
       this.engine.lineEnd(window, line.staffId, line.startAt, line, timezone),
@@ -372,7 +368,6 @@ export class CalendarAvailabilityService {
     locationId: string,
     items: readonly T[],
     timezone: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<T | null> {
     if (items.length === 0) return null;
     const dates = items
@@ -385,7 +380,6 @@ export class CalendarAvailabilityService {
       from: dates[0],
       to: dates[dates.length - 1],
       excludeItemIds: items.flatMap((item) => (item.id ? [item.id] : [])),
-      tx,
     });
     return (
       items.find(
@@ -403,7 +397,7 @@ export class CalendarAvailabilityService {
 
   /**
    * Items whose staff member is busy with a visit, another group session or a block; their shift
-   * is not asked for. One read for the whole range. With `tx`: under the staff-day locks.
+   * is not asked for. One read for the whole range. In the booking transaction: under the staff-day locks.
    */
   async staffTimeConflicts<T extends StaffTimeItem>(
     locationId: string,
@@ -411,7 +405,6 @@ export class CalendarAvailabilityService {
     timezone: string,
     options: {
       excludeSessionIds?: readonly string[];
-      tx?: Prisma.TransactionClient;
     } = {},
   ): Promise<StaffTimeConflict<T>[]> {
     if (items.length === 0) return [];
@@ -426,7 +419,6 @@ export class CalendarAvailabilityService {
       from: dates[0],
       to: dates[dates.length - 1],
       excludeSessionIds: options.excludeSessionIds,
-      tx: options.tx,
     });
     return items.flatMap((item) => {
       const busy = this.engine.busyWith(window, item, timezone);

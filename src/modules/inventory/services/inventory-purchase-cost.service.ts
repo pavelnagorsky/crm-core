@@ -15,12 +15,10 @@ export class InventoryPurchaseCostService {
   async lastPurchaseUnitCosts(
     locationId: string,
     productLocationIds: readonly string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<Map<string, Prisma.Decimal>> {
     const ids = [...new Set(productLocationIds)];
     if (ids.length === 0) return new Map();
-    const client = tx ?? this.db;
-    const rows = await client.$queryRaw<
+    const rows = await this.db.$queryRaw<
       { productLocationId: string; unitCost: Prisma.Decimal }[]
     >(Prisma.sql`
       SELECT DISTINCT ON (item."productLocationId")

@@ -26,7 +26,7 @@ export class ClientAiStateService {
     userId: string,
     now = new Date(),
   ): Promise<ClientAiState> {
-    const terms = await this.addons.terms(brandId, FEATURE, undefined, now);
+    const terms = await this.addons.terms(brandId, FEATURE, now);
     if (!terms)
       throw new AppException(
         ErrorCode.SUBSCRIPTION_NOT_STARTED,

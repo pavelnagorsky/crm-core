@@ -84,9 +84,9 @@ describe('StaffConversations', () => {
   });
 
   it('an answer leaves nothing for the bot and is sent after the commit', async () => {
-    const { service, db, messages, questions } = setup();
+    const { service, messages, questions } = setup();
     await service.reply(chat(), answer('maria'), NOON);
-    expect(questions.drop).toHaveBeenCalledWith('chat', db);
+    expect(questions.drop).toHaveBeenCalledWith('chat');
     expect(messages.deliver).toHaveBeenCalledWith('message-1');
   });
 
@@ -114,7 +114,7 @@ describe('StaffConversations', () => {
   });
 
   it('«Вернуть боту» closes the talk and the bot answers what was not', async () => {
-    const { service, rows, registry, words, db } = setup([
+    const { service, rows, registry, words } = setup([
       led({ waitingSince: after(5) }),
     ]);
     await service.release(rows[0], 'maria', after(10));
@@ -122,7 +122,6 @@ describe('StaffConversations', () => {
     expect(words.giveBack).toHaveBeenCalledWith(
       expect.objectContaining({ waitingSince: after(5) }),
       after(10),
-      db,
     );
     expect(registry.resumeDialog).toHaveBeenCalledWith('chat');
   });
@@ -153,7 +152,6 @@ describe('StaffConversations', () => {
     expect(words.giveBack).toHaveBeenCalledWith(
       expect.objectContaining({ chatId: 'chat', waitingSince: after(5) }),
       after(12),
-      expect.anything(),
     );
   });
 

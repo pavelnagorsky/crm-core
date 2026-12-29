@@ -1,4 +1,8 @@
 import { AiFeature, BillingSettings, Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AiCeilingStep } from '../enums/ai-ceiling-step.enum.js';
 import { AiSpendingService } from './ai-spending.service.js';
 
@@ -19,7 +23,7 @@ function setup({ sum = null as string | null, first = true, limit = 10 } = {}) {
   const publish = vi.fn();
   const tryAcquire = vi.fn().mockResolvedValue(first);
   const service = new AiSpendingService(
-    db as never,
+    testDb(db),
     {
       get: async () => ({
         aiDailySpendingLimit: limit,
@@ -55,7 +59,7 @@ describe('AiSpendingService', () => {
     expect(tryAcquire.mock.calls[0][0]).toBe(
       'ai-paused:TEAM_ASSISTANT:2026-12-25:10',
     );
-    expect(publish.mock.calls[0][2]).toMatchObject({
+    expect(publish.mock.calls[0][1]).toMatchObject({
       data: { feature: scope.feature, day: '2026-12-25', limit: 10 },
     });
     const told = setup({ sum: '10', first: false });
@@ -75,7 +79,9 @@ describe('AiSpendingService', () => {
     async (sum, limit, hasPaid, over) => {
       const { service, db } = setup({ sum, limit });
       await expect(
-        service.isOver(scope.feature, { hasPaid }, db as never, NOW),
+        inTransaction(db, () =>
+          service.isOver(scope.feature, { hasPaid }, NOW),
+        ),
       ).resolves.toBe(over);
       expect(db.aiSpendingDaily.aggregate.mock.calls[0][0].where).toEqual({
         day,
@@ -95,7 +101,9 @@ describe('AiSpendingService', () => {
     ])('spent %s of 20, paid %s: paused %s', async (sum, hasPaid, over) => {
       const { service, db } = setup({ sum });
       await expect(
-        service.isOver(client.feature, { hasPaid }, db as never, NOW),
+        inTransaction(db, () =>
+          service.isOver(client.feature, { hasPaid }, NOW),
+        ),
       ).resolves.toBe(over);
     });
 
@@ -103,11 +111,8 @@ describe('AiSpendingService', () => {
       const { service, db } = setup({ sum: '10' });
       const settings = { aiClientDailySpendingLimit: 5 } as BillingSettings;
       await expect(
-        service.isOver(
-          client.feature,
-          { hasPaid: true, settings },
-          db as never,
-          NOW,
+        inTransaction(db, () =>
+          service.isOver(client.feature, { hasPaid: true, settings }, NOW),
         ),
       ).resolves.toBe(true);
     });
@@ -119,7 +124,7 @@ describe('AiSpendingService', () => {
     ])('spent %s: Klendo is told %j', async (sum, steps) => {
       const { service, publish } = setup({ sum });
       await service.record(client, spent, NOW);
-      expect(publish.mock.calls.map(([, , { data }]) => data.step)).toEqual(
+      expect(publish.mock.calls.map(([, { data }]) => data.step)).toEqual(
         steps,
       );
     });

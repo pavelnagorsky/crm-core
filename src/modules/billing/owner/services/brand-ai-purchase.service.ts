@@ -50,7 +50,7 @@ export class BrandAiPurchaseService {
     choice: AiPackChoice,
     now = new Date(),
   ): Promise<AiPackQuote> {
-    const terms = await this.addons.terms(brandId, FEATURE, undefined, now);
+    const terms = await this.addons.terms(brandId, FEATURE, now);
     if (!terms)
       throw new AppException(
         ErrorCode.SUBSCRIPTION_NOT_STARTED,
@@ -73,21 +73,21 @@ export class BrandAiPurchaseService {
   ): Promise<PaymentWithNextAction> {
     const payment = await this.subscriptions.withLock(
       brandId,
-      async (subscription, tx) => {
+      async (subscription) => {
         // Money does not lift a suspension.
         if (subscription.suspendedAt)
           throw new AppException(
             ErrorCode.SUBSCRIPTION_SUSPENDED,
             HttpStatus.CONFLICT,
           );
-        const terms = await this.addons.termsOf(subscription, FEATURE, tx, now);
+        const terms = await this.addons.termsOf(subscription, FEATURE, now);
         if (terms.addon?.disabledAt)
           throw new AppException(ErrorCode.AI_OFF, HttpStatus.CONFLICT, {
             brandId,
           });
         const quote = AiPackQuoteCalculator.quote(
           terms,
-          await this.packs.findAll(tx),
+          await this.packs.findAll(),
           choice,
           now,
         );
@@ -97,12 +97,7 @@ export class BrandAiPurchaseService {
             HttpStatus.CONFLICT,
           );
         const actor = BillingActors.owner(userId);
-        return this.requests.createForAi(
-          subscription,
-          { quote, actor },
-          tx,
-          now,
-        );
+        return this.requests.createForAi(subscription, { quote, actor }, now);
       },
     );
     return { payment, nextAction: await this.nextActions.forPayment(payment) };
@@ -110,13 +105,12 @@ export class BrandAiPurchaseService {
 
   /** Without an open request nothing happens: it may have just been paid or expired. */
   async cancelPending(brandId: string, userId: string): Promise<void> {
-    await this.subscriptions.withLock(brandId, (subscription, tx) =>
+    await this.subscriptions.withLock(brandId, (subscription) =>
       this.requests.cancelPending(
         subscription,
         PURPOSE,
         BillingActors.owner(userId),
         'canceled_by_owner',
-        tx,
       ),
     );
   }

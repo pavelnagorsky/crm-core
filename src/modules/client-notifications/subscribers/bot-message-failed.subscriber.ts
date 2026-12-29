@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ClientBotMessage, Prisma, SmsMessageKind } from '@prisma/client';
+import { ClientBotMessage, SmsMessageKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { BookingReachService } from '../../bookings/services/booking-reach.service.js';
@@ -59,28 +59,26 @@ export class BotMessageFailedSubscriber {
     now = new Date(),
   ): Promise<void> {
     const { messageId } = event.data;
-    await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, event, CLIENT_BOT_FALLBACK_QUEUE)))
-        return;
-      const message = await this.bot.find(messageId, tx);
+    await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(event, CLIENT_BOT_FALLBACK_QUEUE))) return;
+      const message = await this.bot.find(messageId);
       if (!message) return;
       const rule = (
         VISIT_MESSAGE_RULES as Partial<Record<string, VisitMessageRule>>
       )[message.kind];
-      if (rule) await this.tellVisit(tx, message, rule, now);
-      else await this.tellSeries(tx, message);
+      if (rule) await this.tellVisit(message, rule, now);
+      else await this.tellSeries(message);
     });
   }
 
   private async tellVisit(
-    tx: Prisma.TransactionClient,
     { id, bookingId, payload, reminderKey }: ClientBotMessage,
     { statuses, sms, isOwnStep }: VisitMessageRule,
     now: Date,
   ): Promise<void> {
     if (!bookingId || isOwnStep) return;
-    await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
-    const booking = await this.bookings.findForNotice(bookingId, tx);
+    await withSubjectLock({ type: AuditEntity.BOOKING, id: bookingId });
+    const booking = await this.bookings.findForNotice(bookingId);
     const { startAt } = payload as unknown as BookingMessagePayload;
     if (
       !booking ||
@@ -90,13 +88,13 @@ export class BotMessageFailedSubscriber {
       return;
     const isQueued =
       sms === SmsMessageKind.REMINDER
-        ? await this.remind(tx, booking, reminderKey, now)
-        : sms !== null && (await this.sms.queueEvent(tx, booking, sms));
+        ? await this.remind(booking, reminderKey, now)
+        : sms !== null && (await this.sms.queueEvent(booking, sms));
     if (!isQueued) {
-      await this.reach.markNotReached(bookingId, tx, now);
+      await this.reach.markNotReached(bookingId, now);
       // This email was held back in favour of the message.
       if (sms === SmsMessageKind.WAITLIST_ENROLLED)
-        await this.emails.queueStatus(tx, booking, 'WAITLIST_ENROLLED');
+        await this.emails.queueStatus(booking, 'WAITLIST_ENROLLED');
     }
     this.logger.log(
       `client bot message goes another way: messageId=${id} bookingId=${bookingId} sms=${isQueued}`,
@@ -105,7 +103,6 @@ export class BotMessageFailedSubscriber {
 
   /** By SMS only when this reminder is on for SMS: a free one never turns into a paid one. */
   private async remind(
-    tx: Prisma.TransactionClient,
     booking: NoticeBooking,
     reminderKey: string | null,
     now: Date,
@@ -113,24 +110,21 @@ export class BotMessageFailedSubscriber {
     if (
       !reminderKey ||
       !booking.clientPhone?.trim() ||
-      !(await this.reminders.goesBySms(booking, reminderKey, tx))
+      !(await this.reminders.goesBySms(booking, reminderKey))
     )
       return false;
-    const { timezone } = await this.locations.profile(booking.locationId, tx);
+    const { timezone } = await this.locations.profile(booking.locationId);
     const sendAt = eventSendAt(now, timezone);
     return (
       sendAt < booking.startAt &&
-      this.reminderSms.queue(tx, booking, [{ sendAt, reminderKey }])
+      this.reminderSms.queue(booking, [{ sendAt, reminderKey }])
     );
   }
 
-  private async tellSeries(
-    tx: Prisma.TransactionClient,
-    message: ClientBotMessage,
-  ): Promise<void> {
-    const notice = await this.reader.ofMessage(message, tx);
+  private async tellSeries(message: ClientBotMessage): Promise<void> {
+    const notice = await this.reader.ofMessage(message);
     if (!notice) return;
-    const client = await this.reader.client(notice.clientId, tx);
-    if (client) await this.series.queueSms(tx, notice, client);
+    const client = await this.reader.client(notice.clientId);
+    if (client) await this.series.queueSms(notice, client);
   }
 }

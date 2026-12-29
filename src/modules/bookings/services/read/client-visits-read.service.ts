@@ -103,7 +103,6 @@ export class ClientVisitsReadService {
 
   /** What a person has booked through the bots of the brand, whatever chat it was in. */
   async botVisits(
-    tx: Prisma.TransactionClient,
     { brandId, clientId, phone }: ClientVisitsOf & { phone: string },
     now = new Date(),
   ): Promise<BotVisitCounts> {
@@ -119,13 +118,13 @@ export class ClientVisitsReadService {
       startAt: { gt: now },
     };
     return {
-      lastDay: await tx.booking.count({
+      lastDay: await this.db.booking.count({
         where: { ...where, createdAt: { gt: subDays(now, 1) } },
       }),
-      upcoming: await tx.booking.count({
+      upcoming: await this.db.booking.count({
         where: { ...upcoming, groupSessionId: null },
       }),
-      upcomingSessions: await tx.booking.count({
+      upcomingSessions: await this.db.booking.count({
         where: { ...upcoming, groupSessionId: { not: null } },
       }),
     };

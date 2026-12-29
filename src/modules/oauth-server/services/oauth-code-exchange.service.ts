@@ -6,7 +6,6 @@ import {
   UserRole,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { PLATFORM_CONNECTION_LIFE_MS } from '../constants/oauth.constants.js';
@@ -77,15 +76,15 @@ export class OAuthCodeExchangeService {
         : null;
 
     const refreshToken = newSecret();
-    const created = await withTransactionRetry('oauth-code-exchange', () =>
-      this.db.$transaction(async (tx) => {
-        const consumed = await tx.oAuthAuthorizationRequest.updateMany({
+    const created = await this.db.$transaction(
+      async () => {
+        const consumed = await this.db.oAuthAuthorizationRequest.updateMany({
           where: { id: request.id, consumedAt: null, expiresAt: { gt: now } },
           data: { consumedAt: now },
         });
         if (consumed.count !== 1) return null;
         // Connecting the same program again replaces the person's previous connection to the same brand.
-        const previous = await tx.aiConnection.findMany({
+        const previous = await this.db.aiConnection.findMany({
           where: {
             userId,
             clientId: request.clientId,
@@ -96,7 +95,7 @@ export class OAuthCodeExchangeService {
           select: { id: true },
         });
         if (previous.length)
-          await tx.aiConnection.updateMany({
+          await this.db.aiConnection.updateMany({
             where: { id: { in: previous.map((row) => row.id) } },
             data: { revokedAt: now },
           });
@@ -104,7 +103,7 @@ export class OAuthCodeExchangeService {
           choice.kind === AiConnectionKind.PLATFORM
             ? new Date(now.getTime() + PLATFORM_CONNECTION_LIFE_MS)
             : null;
-        const connection = await tx.aiConnection.create({
+        const connection = await this.db.aiConnection.create({
           data: {
             userId,
             kind: choice.kind,
@@ -126,14 +125,15 @@ export class OAuthCodeExchangeService {
             },
           },
         });
-        await tx.oAuthAuthorizationRequest.update({
+        await this.db.oAuthAuthorizationRequest.update({
           where: { id: request.id },
           data: { connectionId: connection.id },
         });
         if (email)
-          await this.mail.platformConnected(email, request.clientName, now, tx);
+          await this.mail.platformConnected(email, request.clientName, now);
         return { connection, previousIds: previous.map((row) => row.id) };
-      }),
+      },
+      { retryLabel: 'oauth-code-exchange' },
     );
     if (!created) {
       const current = await this.db.oAuthAuthorizationRequest.findUnique({

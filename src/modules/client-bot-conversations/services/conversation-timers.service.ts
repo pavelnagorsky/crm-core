@@ -107,8 +107,8 @@ export class ConversationTimers implements OnApplicationBootstrap {
     );
     switch (step.timer) {
       case ConversationTimer.REMIND:
-        await this.move(conversation, { remindedAt: now }, (tx, changed) =>
-          this.notices.tellTeam(changed, chat, true, tx),
+        await this.move(conversation, { remindedAt: now }, (changed) =>
+          this.notices.tellTeam(changed, chat, true),
         );
         return;
       case ConversationTimer.GIVE_PHONE:
@@ -121,11 +121,11 @@ export class ConversationTimers implements OnApplicationBootstrap {
         );
         break;
       case ConversationTimer.END_LEAD:
-        await this.move(conversation, backToWaiting(), async (tx, changed) => {
-          await this.words.giveBack(changed, now, tx);
+        await this.move(conversation, backToWaiting(), async (changed) => {
+          await this.words.giveBack(changed, now);
           // Whoever led the talk has not answered, the rest may not have heard of it at all.
           if (!changed.remindedAt)
-            await this.notices.tellTeam(changed, chat, false, tx);
+            await this.notices.tellTeam(changed, chat, false);
         });
         break;
       case ConversationTimer.CLOSE:
@@ -185,17 +185,14 @@ export class ConversationTimers implements OnApplicationBootstrap {
     );
     const screen = words(phone);
     const sent: { id?: string | null } = {};
-    await this.move(conversation, change, async (tx, changed) => {
+    await this.move(conversation, change, async (changed) => {
       if (conversation.status === HUMAN && changed.status === WAITING)
-        await this.words.giveBack(changed, now, tx);
-      sent.id = await this.messages.queue(
-        {
-          chatId: chat.id,
-          kind: ClientBotMessageKind.ANSWER,
-          payload: { screen: screen as unknown as Prisma.InputJsonObject },
-        },
-        tx,
-      );
+        await this.words.giveBack(changed, now);
+      sent.id = await this.messages.queue({
+        chatId: chat.id,
+        kind: ClientBotMessageKind.ANSWER,
+        payload: { screen: screen as unknown as Prisma.InputJsonObject },
+      });
     });
     if (sent.id) await this.messages.deliver(sent.id);
   }

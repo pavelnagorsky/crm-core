@@ -1,6 +1,8 @@
 import { certificateColumns } from '../../loyalty/rules/certificate-columns.rules.js';
 import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
 import { Payment, Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
@@ -93,15 +95,14 @@ function recordAccountIds(
  */
 @Injectable()
 export class PaymentLedgerService {
-  constructor(private readonly loyalty: LoyaltyLedgerFacade) {}
+  constructor(
+    private readonly loyalty: LoyaltyLedgerFacade,
+    private readonly db: DatabaseService,
+  ) {}
 
   /** First lock of a keyed payment action, taken before any read. */
-  async lockKey(
-    tx: Prisma.TransactionClient,
-    locationId: string,
-    idempotencyKey: string,
-  ): Promise<void> {
-    await AdvisoryLock.xact(tx, 'payment-operation', locationId, idempotencyKey);
+  async lockKey(locationId: string, idempotencyKey: string): Promise<void> {
+    await AdvisoryLock.xact('payment-operation', locationId, idempotencyKey);
   }
 
   /**
@@ -109,12 +110,11 @@ export class PaymentLedgerService {
    * request: 409 PAYMENT_IDEMPOTENCY_CONFLICT with `{ operationId }`.
    */
   async findReplay(
-    tx: Prisma.TransactionClient,
     locationId: string,
     idempotencyKey: string,
     requestHash: string,
   ): Promise<PaymentOperationWithPayments | null> {
-    const existing = await tx.paymentOperation.findUnique({
+    const existing = await this.db.paymentOperation.findUnique({
       where: { locationId_idempotencyKey: { locationId, idempotencyKey } },
       include: operationInclude,
     });
@@ -128,11 +128,10 @@ export class PaymentLedgerService {
    * operation with the key is a different request. 409 PAYMENT_IDEMPOTENCY_CONFLICT.
    */
   async assertKeyUnused(
-    tx: Prisma.TransactionClient,
     locationId: string,
     idempotencyKey: string,
   ): Promise<void> {
-    const existing = await tx.paymentOperation.findUnique({
+    const existing = await this.db.paymentOperation.findUnique({
       where: { locationId_idempotencyKey: { locationId, idempotencyKey } },
       select: { id: true },
     });
@@ -150,12 +149,11 @@ export class PaymentLedgerService {
    * of each.
    */
   async record(
-    tx: Prisma.TransactionClient,
     command: PaymentCommand,
     context: PaymentRecordContext,
   ): Promise<PaymentChange> {
     const { request } = command;
-    const active = await this.activeRecords(tx, command.orderId);
+    const active = await this.activeRecords(command.orderId);
     const previousId = activePaymentOperationId(active);
     assertNoPaymentExpected(request, previousId);
     if (previousId && !command.canReplace)
@@ -173,9 +171,9 @@ export class PaymentLedgerService {
     );
     const bonusAccountId =
       plan.bonus && command.clientId
-        ? await this.loyalty.bonusAccountId(tx, context.brandId, command.clientId)
+        ? await this.loyalty.bonusAccountId(context.brandId, command.clientId)
         : null;
-    const accounts = await this.loyalty.lockAccounts(tx, [
+    const accounts = await this.loyalty.lockAccounts([
       ...plan.certificates.map((part) => part.accountId),
       ...(bonusAccountId ? [bonusAccountId] : []),
       ...recordAccountIds(replaced),
@@ -187,18 +185,26 @@ export class PaymentLedgerService {
     );
     const previous = previousId
       ? await this.voidReplaced(
-          tx,
           previousId,
           command,
           plan.certificates,
           accounts,
         )
       : null;
-    const at = { brandId: context.brandId, locationId: command.locationId, occurredAt };
-    this.assertCertificatesCanPay(plan.certificates, accounts, at, command.eligibleBase);
+    const at = {
+      brandId: context.brandId,
+      locationId: command.locationId,
+      occurredAt,
+    };
+    this.assertCertificatesCanPay(
+      plan.certificates,
+      accounts,
+      at,
+      command.eligibleBase,
+    );
     const bonus = plan.bonus
       ? {
-          terms: await this.loyalty.bonusPaymentTerms(tx, context.brandId),
+          terms: await this.loyalty.bonusPaymentTerms(context.brandId),
           clientId: command.clientId,
           base: command.eligibleBase,
         }
@@ -209,7 +215,7 @@ export class PaymentLedgerService {
         (bonusAccountId && accounts.get(bonusAccountId)) || null,
         { ...at, amount: plan.bonus, bonus },
       );
-    const operation = await this.createOperation(tx, {
+    const operation = await this.createOperation({
       ...command,
       type: PaymentType.PAYMENT,
       parts: [
@@ -239,7 +245,7 @@ export class PaymentLedgerService {
     for (const record of operation.payments) {
       const type = accountTypeOf(record);
       if (type)
-        await this.loyalty.redeem(tx, type, {
+        await this.loyalty.redeem(type, {
           accountId: record.accountId!,
           brandId: context.brandId,
           amount: record.amount,
@@ -277,14 +283,11 @@ export class PaymentLedgerService {
    * (`refundSplit`): certificates get their part back (REFUND line of each), then bonuses (whole),
    * then card, then cash. At most what the marks brought in net of their refunds (409 PAYMENT_REFUND_EXCEEDS_PAID).
    */
-  async refund(
-    tx: Prisma.TransactionClient,
-    command: RefundCommand,
-  ): Promise<PaymentChange> {
-    const active = await this.activeRecords(tx, command.orderId);
+  async refund(command: RefundCommand): Promise<PaymentChange> {
+    const active = await this.activeRecords(command.orderId);
     const split = refundSplit(active, command.amount);
     assertRefundWithinLimit(command.amount, split.refundable);
-    return this.writeRefund(tx, command, split.parts);
+    return this.writeRefund(command, split.parts);
   }
 
   /**
@@ -293,26 +296,21 @@ export class PaymentLedgerService {
    * back the way `refund` does, the rest (`RefundSplit.unmarked`) is a refund with no record,
    * as the unmarked payment had none. Null when no mark covers any of it.
    */
-  async refundMarked(
-    tx: Prisma.TransactionClient,
-    command: RefundCommand,
-  ): Promise<PaymentChange | null> {
-    const active = await this.activeRecords(tx, command.orderId);
+  async refundMarked(command: RefundCommand): Promise<PaymentChange | null> {
+    const active = await this.activeRecords(command.orderId);
     const split = refundSplit(active, command.amount);
     if (split.parts.length === 0) return null;
-    return this.writeRefund(tx, command, split.parts);
+    return this.writeRefund(command, split.parts);
   }
 
   private async writeRefund(
-    tx: Prisma.TransactionClient,
     command: RefundCommand,
     parts: PaymentPart[],
   ): Promise<PaymentChange> {
     const accounts = await this.loyalty.lockAccounts(
-      tx,
       parts.flatMap((part) => (part.accountId ? [part.accountId] : [])),
     );
-    const operation = await this.createOperation(tx, {
+    const operation = await this.createOperation({
       ...command,
       type: PaymentType.REFUND,
       parts,
@@ -321,7 +319,7 @@ export class PaymentLedgerService {
     for (const record of operation.payments) {
       const type = accountTypeOf(record);
       if (!type) continue;
-      await this.loyalty.refund(tx, type, {
+      await this.loyalty.refund(type, {
         accountId: record.accountId!,
         amount: record.amount,
         paymentId: record.id,
@@ -346,19 +344,18 @@ export class PaymentLedgerService {
    * Null when nothing is active any more, so a retry is a no-op.
    */
   async void(
-    tx: Prisma.TransactionClient,
     command: VoidPaymentCommand,
     currency: string,
   ): Promise<PaymentChange | null> {
-    const operation = await this.findOperationOrThrow(tx, command);
+    const operation = await this.findOperationOrThrow(command);
     assertVoidNotLinkedToReturn(operation);
     if (isOperationVoided(operation)) return null;
     assertVoidNotCertificateRefund(operation);
     if (operation.type === PaymentType.PAYMENT)
       assertPaymentVoidWithoutRefunds(
-        await this.hasActiveRefunds(tx, command.orderId),
+        await this.hasActiveRefunds(command.orderId),
       );
-    return this.voidOperation(tx, operation, command, currency);
+    return this.voidOperation(operation, command, currency);
   }
 
   /**
@@ -367,19 +364,17 @@ export class PaymentLedgerService {
    * 404 PAYMENT_OPERATION_NOT_FOUND for an operation of another order.
    */
   async undo(
-    tx: Prisma.TransactionClient,
     command: UndoPaymentCommand,
     currency: string,
   ): Promise<PaymentChange | null> {
-    const operation = await this.findOperationOrThrow(tx, command);
+    const operation = await this.findOperationOrThrow(command);
     if (isOperationVoided(operation)) return null;
     assertPaymentUndoable(operation, {
       actorId: command.actor.id,
-      hasActiveRefunds: await this.hasActiveRefunds(tx, command.orderId),
+      hasActiveRefunds: await this.hasActiveRefunds(command.orderId),
       now: command.now,
     });
     return this.voidOperation(
-      tx,
       operation,
       { ...command, reason: PAYMENT_UNDO_VOID_REASON },
       currency,
@@ -388,31 +383,24 @@ export class PaymentLedgerService {
 
   /** One operation of an order with all its records, voided ones included; null if none. */
   findOperation(
-    tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
     operationId: string,
   ): Promise<PaymentOperationWithPayments | null> {
-    return tx.paymentOperation.findFirst({
+    return this.db.paymentOperation.findFirst({
       where: { id: operationId, orderId, locationId },
       include: operationInclude,
     });
   }
 
   /** Active payments minus active refunds of an order, certificates included. */
-  async paidAmount(
-    tx: Prisma.TransactionClient,
-    orderId: string,
-  ): Promise<Prisma.Decimal> {
-    return paymentTotals(await this.activeRecords(tx, orderId)).paidAmount;
+  async paidAmount(orderId: string): Promise<Prisma.Decimal> {
+    return paymentTotals(await this.activeRecords(orderId)).paidAmount;
   }
 
   /** Whether the journal holds any record of the order, voided ones included. */
-  async hasOperations(
-    tx: Prisma.TransactionClient,
-    orderId: string,
-  ): Promise<boolean> {
-    return (await tx.paymentOperation.count({ where: { orderId } })) > 0;
+  async hasOperations(orderId: string): Promise<boolean> {
+    return (await this.db.paymentOperation.count({ where: { orderId } })) > 0;
   }
 
   /**
@@ -452,11 +440,9 @@ export class PaymentLedgerService {
 
   /** The operation of the order with all its records. 404 PAYMENT_OPERATION_NOT_FOUND. */
   private async findOperationOrThrow(
-    tx: Prisma.TransactionClient,
     scope: Pick<VoidPaymentCommand, 'locationId' | 'orderId' | 'operationId'>,
   ): Promise<PaymentOperationWithPayments> {
     const operation = await this.findOperation(
-      tx,
       scope.locationId,
       scope.orderId,
       scope.operationId,
@@ -475,25 +461,22 @@ export class PaymentLedgerService {
    * link the replaced payment made. `accounts` are locked and get the fresh state.
    */
   private async voidReplaced(
-    tx: Prisma.TransactionClient,
     operationId: string,
     command: PaymentCommand,
     spentAgain: readonly CertificatePart[],
     accounts: Accounts,
   ): Promise<PaymentOperationWithPayments> {
-    const previous = await tx.paymentOperation.findUniqueOrThrow({
+    const previous = await this.db.paymentOperation.findUniqueOrThrow({
       where: { id: operationId },
       include: { payments: { where: { voidedAt: null } } },
     });
     await this.voidRecords(
-      tx,
       previous.id,
       PAYMENT_REPLACEMENT_VOID_REASON,
       command.actor,
     );
     const again = new Set(spentAgain.map((part) => part.accountId));
     await this.reverseAccounts(
-      tx,
       previous.payments,
       { ...command, reason: PAYMENT_REPLACEMENT_VOID_REASON },
       accounts,
@@ -504,7 +487,6 @@ export class PaymentLedgerService {
 
   /** REDEEM_REVERSAL of each record of a voided payment paid from a loyalty account. */
   private async reverseAccounts(
-    tx: Prisma.TransactionClient,
     records: readonly Payment[],
     scope: Pick<
       VoidPaymentCommand,
@@ -519,7 +501,7 @@ export class PaymentLedgerService {
       // A refund to an account is never voided (assertVoidNotCertificateRefund).
       if (record.type !== PaymentType.PAYMENT) continue;
       const keepClientLink = keepLinkOf.has(record.accountId!);
-      const account = await this.loyalty.reverseRedeem(tx, type, {
+      const account = await this.loyalty.reverseRedeem(type, {
         accountId: record.accountId!,
         amount: record.amount,
         paymentId: record.id,
@@ -533,7 +515,7 @@ export class PaymentLedgerService {
         replacedPaymentIds:
           keepClientLink || type !== CERTIFICATE
             ? []
-            : await this.replacedCertificateRecords(tx, record),
+            : await this.replacedCertificateRecords(record),
         actor: scope.actor,
       });
       accounts.set(account.id, account);
@@ -546,19 +528,18 @@ export class PaymentLedgerService {
    * Newest first.
    */
   private async replacedCertificateRecords(
-    tx: Prisma.TransactionClient,
     record: Pick<Payment, 'operationId' | 'orderId' | 'accountId'>,
   ): Promise<string[]> {
     const ids: string[] = [];
     let operationId: string | null = record.operationId;
     while (operationId) {
       const operation: { replacesOperationId: string | null } | null =
-        await tx.paymentOperation.findFirst({
+        await this.db.paymentOperation.findFirst({
           where: { id: operationId, orderId: record.orderId },
           select: { replacesOperationId: true },
         });
       if (!operation?.replacesOperationId) break;
-      const replaced = await tx.payment.findFirst({
+      const replaced = await this.db.payment.findFirst({
         where: {
           operationId: operation.replacesOperationId,
           orderId: record.orderId,
@@ -577,14 +558,14 @@ export class PaymentLedgerService {
 
   /** Creates an operation with one record per part, all by its author. */
   private createOperation(
-    tx: Prisma.TransactionClient,
     operation: NewPaymentOperation,
   ): Promise<PaymentOperationWithPayments> {
+    requireTransaction();
     const author = {
       createdById: operation.actor.id ?? null,
       createdByName: operation.actor.name,
     };
-    return tx.paymentOperation.create({
+    return this.db.paymentOperation.create({
       data: {
         locationId: operation.locationId,
         orderId: operation.orderId,
@@ -619,7 +600,6 @@ export class PaymentLedgerService {
    * The change carries the operation with the records it voided.
    */
   private async voidOperation(
-    tx: Prisma.TransactionClient,
     operation: PaymentOperationWithPayments,
     command: Pick<
       VoidPaymentCommand,
@@ -628,9 +608,9 @@ export class PaymentLedgerService {
     currency: string,
   ): Promise<PaymentChange> {
     const records = operation.payments.filter((payment) => !payment.voidedAt);
-    const accounts = await this.loyalty.lockAccounts(tx, recordAccountIds(records));
-    await this.voidRecords(tx, operation.id, command.reason, command.actor);
-    await this.reverseAccounts(tx, records, command, accounts);
+    const accounts = await this.loyalty.lockAccounts(recordAccountIds(records));
+    await this.voidRecords(operation.id, command.reason, command.actor);
+    await this.reverseAccounts(records, command, accounts);
     return this.change(
       PaymentChangeKind.VOIDED,
       { ...command, currency },
@@ -674,33 +654,27 @@ export class PaymentLedgerService {
     };
   }
 
-  private async hasActiveRefunds(
-    tx: Prisma.TransactionClient,
-    orderId: string,
-  ): Promise<boolean> {
-    const refunds = await tx.payment.count({
+  private async hasActiveRefunds(orderId: string): Promise<boolean> {
+    const refunds = await this.db.payment.count({
       where: { orderId, type: PaymentType.REFUND, voidedAt: null },
     });
     return refunds > 0;
   }
 
-  private activeRecords(
-    tx: Prisma.TransactionClient,
-    orderId: string,
-  ): Promise<Payment[]> {
-    return tx.payment.findMany({
+  private activeRecords(orderId: string): Promise<Payment[]> {
+    return this.db.payment.findMany({
       where: { orderId, voidedAt: null },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
   }
 
   private async voidRecords(
-    tx: Prisma.TransactionClient,
     operationId: string,
     reason: string | null,
     actor: AuditActor,
   ): Promise<void> {
-    await tx.payment.updateMany({
+    requireTransaction();
+    await this.db.payment.updateMany({
       where: { operationId, voidedAt: null },
       data: {
         voidedAt: new Date(),

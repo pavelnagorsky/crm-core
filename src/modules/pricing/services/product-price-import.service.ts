@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
-  Prisma,
   PriceChangeCatalog,
   PriceChangeSource,
   PriceChangeTarget,
@@ -86,7 +85,7 @@ export class ProductPriceImportService {
     const conflicts =
       effectiveDate === null
         ? []
-        : await this.writer.findConflicts(this.db, locationId, effectiveDate, {
+        : await this.writer.findConflicts(locationId, effectiveDate, {
             productIds: new Map(
               rows.map((row) => [row.productLocationId, row.productId]),
             ),
@@ -119,10 +118,10 @@ export class ProductPriceImportService {
     const fileName = Buffer.from(file?.originalname ?? '', 'latin1')
       .toString('utf8')
       .slice(0, 255);
-    const done = await this.db.$transaction(
-      async (tx) => {
-        await this.lock.lock(tx, locationId);
-        await this.applier.applyDue(tx, locationId, now);
+    const written = await this.db.$transaction(
+      async () => {
+        await this.lock.lock(locationId);
+        await this.applier.applyDue(locationId, now);
         // The same check again under the lock: another change may have landed meanwhile.
         const { plan, rows } = await this.load(
           locationId,
@@ -130,10 +129,9 @@ export class ProductPriceImportService {
           effectiveDate,
           false,
           now,
-          tx,
         );
         this.assertImportable(plan);
-        const written = await this.writer.write(tx, {
+        return this.writer.write({
           locationId,
           catalog: PriceChangeCatalog.PRODUCTS,
           source: PriceChangeSource.IMPORT,
@@ -160,19 +158,12 @@ export class ProductPriceImportService {
           actor,
           now,
         });
-        return {
-          written,
-          due: written ? [] : this.applier.takeDueApplied(tx),
-        };
       },
       { timeout: PRICE_CHANGE_TX_TIMEOUT_MS },
     );
-    if (!done.written) {
-      await this.writer.afterCommitDue(locationId, done.due);
-      return { change: null };
-    }
-    await this.writer.afterCommit(locationId, done.written);
-    return { change: await this.history.findSummary(done.written.changeId) };
+    if (!written) return { change: null };
+    await this.writer.afterCommit(locationId, written);
+    return { change: await this.history.findSummary(written.changeId) };
   }
 
   private assertImportable(plan: ProductPriceImportPlan): void {
@@ -226,9 +217,8 @@ export class ProductPriceImportService {
     effectiveDate: string | null,
     canReadCost: boolean,
     now: Date,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<Loaded> {
-    const { timezone } = await this.locations.getLocale(locationId, db);
+    const { timezone } = await this.locations.getLocale(locationId);
     const date = effectiveDate ?? TimeUtils.zonedDateStr(now, timezone);
     const ids = [
       ...new Set(
@@ -239,9 +229,9 @@ export class ProductPriceImportService {
       ),
     ];
     const [refs, priced, entries] = await Promise.all([
-      this.products.findLocationRefs(locationId, ids, db),
-      this.products.listPriced(locationId, db),
-      this.scheduled.listForSnapshot(locationId, db),
+      this.products.findLocationRefs(locationId, ids),
+      this.products.listPriced(locationId),
+      this.scheduled.listForSnapshot(locationId),
     ]);
     const plan = planProductPriceImport(
       sheet,
@@ -259,7 +249,6 @@ export class ProductPriceImportService {
     const costs = await this.inventory.lastPurchaseUnitCosts(
       locationId,
       changed.map((product) => product.productLocationId),
-      db,
     );
     const rows = buildProductImportRows(
       plan.prices,

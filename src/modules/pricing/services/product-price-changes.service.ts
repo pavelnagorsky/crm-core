@@ -50,15 +50,14 @@ export class ProductPriceChangesService {
   ): Promise<ProductPriceChangeDetailView> {
     const spec = parseProductPriceChangeSpec(dto);
     const result = await this.db.$transaction(
-      async (tx) => {
-        await this.lock.lock(tx, locationId);
-        await this.applier.applyDue(tx, locationId, now);
+      async () => {
+        await this.lock.lock(locationId);
+        await this.applier.applyDue(locationId, now);
         const preview = await this.previews.compute(
           locationId,
           spec,
           false,
           now,
-          tx,
         );
         const selected = selectChangedRows(
           preview.rows,
@@ -82,7 +81,7 @@ export class ProductPriceChangesService {
           beforePrice: MoneyUtils.fromMinor(row.before),
           afterPrice: after === null ? null : MoneyUtils.fromMinor(after),
         }));
-        return this.writer.write(tx, {
+        return this.writer.write({
           locationId,
           catalog: PriceChangeCatalog.PRODUCTS,
           source: PriceChangeSource.RULE,

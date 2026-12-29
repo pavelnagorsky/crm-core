@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { MailingCampaign, MailingCampaignStatus, SmsMessageKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -65,64 +64,76 @@ export class MailingCampaignSenderService {
 
     for (const [index, batch] of batches.entries()) {
       const last = index === batches.length - 1;
-      await withTransactionRetry('mailing-campaign', () =>
-        this.db.$transaction(
-          async (tx) => {
-            let queued = 0;
-            let skipped = 0;
-            for (const entry of batch) {
-              const outcome = await this.dispatcher.dispatch(tx, {
-                brandId: campaign.brandId,
-                brandLocationIds,
-                clientId: entry.clientId,
-                scenario: null,
-                campaignId: campaign.id,
-                occasionKey: campaign.id,
-                kind: SmsMessageKind.MAILING_CAMPAIGN,
-                location: location.get(entry.locationId) ?? null,
-                template: campaign.text,
-                service: '',
-                staff: '',
-                serviceId: null,
-                staffId: null,
-                priceRuleId: promotionForLocation(choices, entry.locationId, live),
-                utmCampaign: mailingUtmCampaign({ campaignId: campaign.id }),
-                frequencyDays,
-                now,
-              });
-              if (outcome === MailingDispatchOutcome.QUEUED) queued += 1;
-              if (outcome === MailingDispatchOutcome.SKIPPED) skipped += 1;
-            }
-            const updated = await tx.mailingCampaign.update({
-              where: { id: campaign.id },
-              data: { queued: { increment: queued }, skipped: { increment: skipped } },
-            });
-            if (!last) return;
-            const { count } = await tx.mailingCampaign.updateMany({
-              where: { id: campaign.id, status: MailingCampaignStatus.SENDING },
-              data: { status: MailingCampaignStatus.SENT, sentAt: now },
-            });
-            if (!count) return;
-            await this.publisher.publish(tx, MailingCampaignSent, {
+      await this.db.$transaction(
+        async () => {
+          let queued = 0;
+          let skipped = 0;
+          for (const entry of batch) {
+            const outcome = await this.dispatcher.dispatch({
               brandId: campaign.brandId,
-              actor,
-              subject: { type: AuditEntity.MAILING_CAMPAIGN, id: campaign.id },
-              data: { campaignId: campaign.id, queued: updated.queued, skipped: updated.skipped },
-              audit: {
-                entityType: AuditEntity.MAILING_CAMPAIGN,
-                entityId: campaign.id,
-                eventType: AuditEvent.MAILING_CAMPAIGN_SENT,
-                actionType: AuditActionType.ACTION,
-                payload: {
-                  audience: labels.get(campaign.id) ?? '',
-                  queued: updated.queued,
-                  skipped: updated.skipped,
-                },
-              },
+              brandLocationIds,
+              clientId: entry.clientId,
+              scenario: null,
+              campaignId: campaign.id,
+              occasionKey: campaign.id,
+              kind: SmsMessageKind.MAILING_CAMPAIGN,
+              location: location.get(entry.locationId) ?? null,
+              template: campaign.text,
+              service: '',
+              staff: '',
+              serviceId: null,
+              staffId: null,
+              priceRuleId: promotionForLocation(
+                choices,
+                entry.locationId,
+                live,
+              ),
+              utmCampaign: mailingUtmCampaign({ campaignId: campaign.id }),
+              frequencyDays,
+              now,
             });
-          },
-          { timeout: MAILING_CAMPAIGN_BATCH_TIMEOUT_MS },
-        ),
+            if (outcome === MailingDispatchOutcome.QUEUED) queued += 1;
+            if (outcome === MailingDispatchOutcome.SKIPPED) skipped += 1;
+          }
+          const updated = await this.db.mailingCampaign.update({
+            where: { id: campaign.id },
+            data: {
+              queued: { increment: queued },
+              skipped: { increment: skipped },
+            },
+          });
+          if (!last) return;
+          const { count } = await this.db.mailingCampaign.updateMany({
+            where: { id: campaign.id, status: MailingCampaignStatus.SENDING },
+            data: { status: MailingCampaignStatus.SENT, sentAt: now },
+          });
+          if (!count) return;
+          await this.publisher.publish(MailingCampaignSent, {
+            brandId: campaign.brandId,
+            actor,
+            subject: { type: AuditEntity.MAILING_CAMPAIGN, id: campaign.id },
+            data: {
+              campaignId: campaign.id,
+              queued: updated.queued,
+              skipped: updated.skipped,
+            },
+            audit: {
+              entityType: AuditEntity.MAILING_CAMPAIGN,
+              entityId: campaign.id,
+              eventType: AuditEvent.MAILING_CAMPAIGN_SENT,
+              actionType: AuditActionType.ACTION,
+              payload: {
+                audience: labels.get(campaign.id) ?? '',
+                queued: updated.queued,
+                skipped: updated.skipped,
+              },
+            },
+          });
+        },
+        {
+          retryLabel: 'mailing-campaign',
+          timeout: MAILING_CAMPAIGN_BATCH_TIMEOUT_MS,
+        },
       );
     }
     this.logger.log(`mailing campaign sent: id=${campaign.id} clients=${entries.length}`);

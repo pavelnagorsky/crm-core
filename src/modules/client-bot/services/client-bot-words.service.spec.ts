@@ -1,5 +1,9 @@
 import { ClientBotMessage, Prisma } from '@prisma/client';
 import { addMinutes } from 'date-fns';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientBotWords } from './client-bot-words.service.js';
 
 type Where = Prisma.ClientBotMessageWhereInput;
@@ -57,10 +61,15 @@ function setup(rows: Row[]) {
   return {
     // Whatever goes in a transaction must not read past it.
     forBot: async () =>
-      texts(await new ClientBotWords({} as never).forBot('chat', NOON, db)),
-    lastText: () => new ClientBotWords({} as never).lastText('chat', db),
+      texts(
+        await inTransaction(db, () =>
+          new ClientBotWords(testDb()).forBot('chat', NOON),
+        ),
+      ),
+    lastText: () =>
+      inTransaction(db, () => new ClientBotWords(testDb()).lastText('chat')),
     forPerson: async (take = 3) =>
-      texts(await new ClientBotWords(db).forPerson('chat', NOON, take)),
+      texts(await new ClientBotWords(testDb(db)).forPerson('chat', NOON, take)),
   };
 }
 

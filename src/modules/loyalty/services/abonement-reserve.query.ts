@@ -39,15 +39,14 @@ export class AbonementReserveQuery {
 
   private async held(
     accountIds: readonly string[],
-    { excludeBookingId, tx }: AbonementsForOptions,
+    { excludeBookingId }: AbonementsForOptions,
   ): Promise<AbonementHeldItem[]> {
     const ids = [...new Set(accountIds)];
     if (!ids.length) return [];
-    const db = tx ?? this.db;
     const excluded = excludeBookingId
       ? Prisma.sql`AND b."id" <> ${excludeBookingId}`
       : Prisma.empty;
-    return db.$queryRaw<AbonementHeldItem[]>`
+    return this.db.$queryRaw<AbonementHeldItem[]>`
       SELECT bi."id" AS "bookingItemId",
              bi."bookingId",
              bi."abonementAccountId" AS "accountId",

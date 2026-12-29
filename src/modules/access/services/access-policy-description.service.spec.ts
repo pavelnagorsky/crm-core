@@ -1,5 +1,6 @@
 import { PermissionAccess } from '../enums/permission-access.enum.js';
 import { BusinessRole } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { Claim } from '../enums/claim.enum.js';
 import { Read, Write } from '../utils/permission.js';
 import { PermissionCalculator } from '../calculators/permission.calculator.js';
@@ -14,7 +15,7 @@ describe('Editable access policy', () => {
     locationPermissionOverride: { findMany: vi.fn().mockResolvedValue([]) },
   };
   const service = new AccessAdministrationService(
-    db as never,
+    testDb(db),
     {} as never,
     new PermissionCalculator(),
     {} as never,

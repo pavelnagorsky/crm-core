@@ -62,19 +62,18 @@ export class ClientAcquisitionSubscriber {
    * the client the booking belongs to now is synced. Events of one booking run one at a time.
    */
   private async sync(bookingId: string): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
-      const acquired = await this.clients.acquiredBy(bookingId, tx);
-      const owner = await this.bookings.clientOf(bookingId, tx);
+    await this.db.$transaction(async () => {
+      await withSubjectLock({ type: AuditEntity.BOOKING, id: bookingId });
+      const acquired = await this.clients.acquiredBy(bookingId);
+      const owner = await this.bookings.clientOf(bookingId);
       const clientIds = [...new Set([acquired, owner])].filter(
         (id): id is string => id !== null,
       );
       for (const clientId of [...clientIds].sort())
-        await withSubjectLock(tx, { type: AuditEntity.CLIENT, id: clientId });
+        await withSubjectLock({ type: AuditEntity.CLIENT, id: clientId });
       for (const clientId of clientIds) {
-        const first = await this.bookings.firstBooking(clientId, tx);
+        const first = await this.bookings.firstBooking(clientId);
         await this.clients.syncAcquisition(
-          tx,
           clientId,
           first && {
             bookingId: first.id,

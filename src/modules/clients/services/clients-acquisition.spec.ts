@@ -1,4 +1,8 @@
 import { Client } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
@@ -60,7 +64,7 @@ function setup() {
     ),
   };
   const service = new ClientsService(
-    db as never,
+    testDb(db),
     { publish: vi.fn() } as never,
     {} as never,
   );
@@ -80,7 +84,7 @@ describe('ClientsService.syncAcquisition', () => {
     const { db, service, tx } = setup();
     db.client.findUnique.mockResolvedValue(stored());
 
-    await service.syncAcquisition(tx, 'c1', first);
+    await inTransaction(tx, () => service.syncAcquisition('c1', first));
 
     expect(db.client.update).toHaveBeenCalledExactlyOnceWith({
       where: { id: 'c1' },
@@ -100,7 +104,7 @@ describe('ClientsService.syncAcquisition', () => {
       stored({ acquisitionSource: TrafficSource.WALK_IN }),
     );
 
-    await service.syncAcquisition(tx, 'c1', first);
+    await inTransaction(tx, () => service.syncAcquisition('c1', first));
 
     expect(db.client.update).toHaveBeenCalledExactlyOnceWith({
       where: { id: 'c1' },
@@ -119,7 +123,7 @@ describe('ClientsService.syncAcquisition', () => {
       }),
     );
 
-    await service.syncAcquisition(tx, 'c1', first);
+    await inTransaction(tx, () => service.syncAcquisition('c1', first));
 
     expect(db.client.update.mock.calls[0][0].data).toMatchObject({
       acquisitionSource: TrafficSource.INSTAGRAM,
@@ -139,7 +143,7 @@ describe('ClientsService.syncAcquisition', () => {
       }),
     );
 
-    await service.syncAcquisition(tx, 'c1', first);
+    await inTransaction(tx, () => service.syncAcquisition('c1', first));
 
     expect(db.client.update).not.toHaveBeenCalled();
   });
@@ -156,7 +160,7 @@ describe('ClientsService.syncAcquisition', () => {
       }),
     );
 
-    await service.syncAcquisition(tx, 'c1', null);
+    await inTransaction(tx, () => service.syncAcquisition('c1', null));
 
     expect(db.client.update).toHaveBeenCalledExactlyOnceWith({
       where: { id: 'c1' },
@@ -180,7 +184,7 @@ describe('ClientsService.syncAcquisition', () => {
       }),
     );
 
-    await service.syncAcquisition(tx, 'c1', null);
+    await inTransaction(tx, () => service.syncAcquisition('c1', null));
 
     expect(db.client.update).toHaveBeenCalledExactlyOnceWith({
       where: { id: 'c1' },
@@ -192,7 +196,7 @@ describe('ClientsService.syncAcquisition', () => {
     const { db, service, tx } = setup();
     db.client.findUnique.mockResolvedValue(stored({ importedAt: acquiredAt }));
 
-    await service.syncAcquisition(tx, 'c1', first);
+    await inTransaction(tx, () => service.syncAcquisition('c1', first));
 
     expect(db.client.update).not.toHaveBeenCalled();
   });
@@ -413,16 +417,15 @@ describe('ClientsService import and search', () => {
 describe('ClientsService.resolveForBooking race', () => {
   it('reads the client a concurrent first booking created', async () => {
     const winner = stored({ id: 'winner' });
-    const upsert = vi.fn().mockRejectedValue({ code: 'P2002' });
+    const createMany = vi.fn().mockResolvedValue({ count: 0 });
     const findUniqueOrThrow = vi.fn().mockResolvedValue(winner);
-    const service = new ClientsService(
-      { client: { upsert, findUniqueOrThrow } } as never,
-      {} as never,
-      {} as never,
-    );
+    const tx = { client: { createMany, findUniqueOrThrow } };
+    const service = new ClientsService(testDb(), {} as never, {} as never);
 
     await expect(
-      service.resolveForBooking('brand-1', '+375291112233', 'Анна', ''),
+      inTransaction(tx, () =>
+        service.resolveForBooking('brand-1', '+375291112233', 'Анна', ''),
+      ),
     ).resolves.toBe(winner);
     expect(findUniqueOrThrow).toHaveBeenCalledWith({
       where: { brandId_phone: { brandId: 'brand-1', phone: '+375291112233' } },
@@ -430,15 +433,14 @@ describe('ClientsService.resolveForBooking race', () => {
   });
 
   it('rethrows other errors', async () => {
-    const service = new ClientsService(
-      {
-        client: { upsert: vi.fn().mockRejectedValue(new Error('down')) },
-      } as never,
-      {} as never,
-      {} as never,
-    );
+    const tx = {
+      client: { createMany: vi.fn().mockRejectedValue(new Error('down')) },
+    };
+    const service = new ClientsService(testDb(), {} as never, {} as never);
     await expect(
-      service.resolveForBooking('brand-1', '+375291112233', 'Анна', ''),
+      inTransaction(tx, () =>
+        service.resolveForBooking('brand-1', '+375291112233', 'Анна', ''),
+      ),
     ).rejects.toThrow('down');
   });
 });

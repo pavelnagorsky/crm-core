@@ -1,13 +1,13 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   BillingActorRole,
-  Prisma,
   Subscription,
   SubscriptionEventType,
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -31,8 +31,6 @@ import { SubscriptionService } from '../../subscriptions/services/subscription.s
 import { PaymentProviderRegistry } from '../payment-provider.registry.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /** Lifecycle of a PENDING request: created, canceled or expired (plan section 4.2). */
 @Injectable()
 export class PaymentRequestService {
@@ -54,7 +52,6 @@ export class PaymentRequestService {
   async create(
     subscription: Subscription,
     input: PaymentRequestInput,
-    tx: Tx,
     now = new Date(),
   ): Promise<SubscriptionPayment> {
     const payment = await this.open(
@@ -68,16 +65,10 @@ export class PaymentRequestService {
       },
       input.price,
       input.actor,
-      tx,
       now,
     );
     if (this.providers.find(payment.provider)?.capabilities.adminConfirmable)
-      await this.periods.extendGraceForRequest(
-        subscription,
-        input.actor,
-        tx,
-        now,
-      );
+      await this.periods.extendGraceForRequest(subscription, input.actor, now);
     return payment;
   }
 
@@ -85,7 +76,6 @@ export class PaymentRequestService {
   createForAi(
     subscription: Subscription,
     { quote, actor }: AiPaymentRequestInput,
-    tx: Tx,
     now = new Date(),
   ): Promise<SubscriptionPayment> {
     return this.open(
@@ -99,7 +89,6 @@ export class PaymentRequestService {
       },
       quote.price,
       actor,
-      tx,
       now,
       quote.validUntil,
     );
@@ -111,9 +100,9 @@ export class PaymentRequestService {
     purpose: SubscriptionPaymentPurpose,
     actor: BillingActor,
     reason: string,
-    tx: Tx,
   ): Promise<SubscriptionPayment | null> {
-    const pending = await tx.subscriptionPayment.findFirst({
+    requireTransaction();
+    const pending = await this.db.subscriptionPayment.findFirst({
       where: {
         subscriptionId: subscription.id,
         purpose,
@@ -121,7 +110,7 @@ export class PaymentRequestService {
       },
     });
     if (!pending) return null;
-    const canceled = await tx.subscriptionPayment.update({
+    const canceled = await this.db.subscriptionPayment.update({
       where: { id: pending.id },
       data: {
         status: SubscriptionPaymentStatus.CANCELED,
@@ -133,7 +122,6 @@ export class PaymentRequestService {
       SubscriptionEventType.PAYMENT_CANCELED,
       actor,
       { ...EventPayload.payment(canceled), reason },
-      tx,
     );
     return canceled;
   }
@@ -145,8 +133,8 @@ export class PaymentRequestService {
     now = new Date(),
   ): Promise<SubscriptionPayment> {
     const { brandId } = await this.payments.findById(id);
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      const payment = await this.payments.findById(id, tx);
+    return this.subscriptions.withLock(brandId, async (subscription) => {
+      const payment = await this.payments.findById(id);
       if (payment.status !== SubscriptionPaymentStatus.PENDING)
         throw new AppException(
           ErrorCode.SUBSCRIPTION_PAYMENT_NOT_OPEN,
@@ -154,7 +142,7 @@ export class PaymentRequestService {
           { status: payment.status },
         );
       if (payment.detailsSentAt) return payment;
-      const sent = await tx.subscriptionPayment.update({
+      const sent = await this.db.subscriptionPayment.update({
         where: { id },
         data: { detailsSentAt: now },
       });
@@ -163,7 +151,6 @@ export class PaymentRequestService {
         SubscriptionEventType.PAYMENT_DETAILS_SENT,
         actor,
         EventPayload.payment(sent),
-        tx,
       );
       return sent;
     });
@@ -179,8 +166,8 @@ export class PaymentRequestService {
       ? await this.payments.findForBrand(options.brandId, id)
       : await this.payments.findById(id);
     const byOwner = actor.role === BillingActorRole.OWNER;
-    return this.subscriptions.withLock(payment.brandId, async (_, tx) => {
-      const { count } = await tx.subscriptionPayment.updateMany({
+    return this.subscriptions.withLock(payment.brandId, async () => {
+      const { count } = await this.db.subscriptionPayment.updateMany({
         where: {
           id,
           status: {
@@ -198,7 +185,7 @@ export class PaymentRequestService {
           adminNote: options.adminNote ?? undefined,
         },
       });
-      const current = await tx.subscriptionPayment.findUniqueOrThrow({
+      const current = await this.db.subscriptionPayment.findUniqueOrThrow({
         where: { id },
       });
       if (!count)
@@ -212,15 +199,14 @@ export class PaymentRequestService {
         SubscriptionEventType.PAYMENT_CANCELED,
         actor,
         { ...EventPayload.payment(current), reason: current.failureReason },
-        tx,
       );
       return current;
     });
   }
 
   /** Brand deletion (plan section 4.7): the open requests are canceled in the same transaction. */
-  async cancelOpenPayments(brandId: string, tx: Tx): Promise<void> {
-    const subscription = await this.subscriptions.lock(brandId, tx);
+  async cancelOpenPayments(brandId: string): Promise<void> {
+    const subscription = await this.subscriptions.lock(brandId);
     if (!subscription) return;
     for (const purpose of Object.values(SubscriptionPaymentPurpose))
       await this.cancelPending(
@@ -228,14 +214,13 @@ export class PaymentRequestService {
         purpose,
         BillingActors.system(),
         'brand_deleted',
-        tx,
       );
   }
 
   /** PENDING past expiresAt → EXPIRED in one statement. Returns the expired payments. */
   async expireDue(now = new Date()): Promise<SubscriptionPayment[]> {
-    const expired = await this.db.$transaction(async (tx) => {
-      const rows = await tx.subscriptionPayment.updateManyAndReturn({
+    const expired = await this.db.$transaction(async () => {
+      const rows = await this.db.subscriptionPayment.updateManyAndReturn({
         where: {
           status: SubscriptionPaymentStatus.PENDING,
           expiresAt: { lt: now },
@@ -249,7 +234,6 @@ export class PaymentRequestService {
         })),
         SubscriptionEventType.PAYMENT_EXPIRED,
         BillingActors.system(),
-        tx,
       );
       return rows;
     });
@@ -263,19 +247,19 @@ export class PaymentRequestService {
     what: RequestedPurchase,
     price: SubscriptionPrice,
     actor: BillingActor,
-    tx: Tx,
     now: Date,
     validUntil: Date | null = null,
   ): Promise<SubscriptionPayment> {
-    const settings = await this.settings.read(tx);
+    requireTransaction();
+    const settings = await this.settings.read();
     const dueAt = TimeUtils.addDaysInTz(
       now,
       settings.paymentRequestTtlDays,
       subscription.timezone,
     );
     const provider = this.providers.forOwners();
-    await this.cancelPending(subscription, what.purpose, actor, 'replaced', tx);
-    const payment = await tx.subscriptionPayment.create({
+    await this.cancelPending(subscription, what.purpose, actor, 'replaced');
+    const payment = await this.db.subscriptionPayment.create({
       data: {
         ...what,
         subscriptionId: subscription.id,
@@ -294,9 +278,8 @@ export class PaymentRequestService {
       SubscriptionEventType.PAYMENT_CREATED,
       actor,
       EventPayload.payment(payment),
-      tx,
     );
-    await this.publisher.publish(tx, SubscriptionPaymentRequested, {
+    await this.publisher.publish(SubscriptionPaymentRequested, {
       brandId: subscription.brandId,
       actor: BillingActors.audit(actor),
       subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },

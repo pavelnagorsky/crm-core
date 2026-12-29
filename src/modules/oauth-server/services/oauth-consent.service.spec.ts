@@ -1,5 +1,5 @@
 import { AiAccessLevel, AiConnectionKind } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { createFakeOAuthDb } from '../testing/fake-oauth-db.js';
 import { MCP_URL, testUrls } from '../testing/oauth-test-setup.js';
 import { sha256Hex } from '../utils/secrets.js';
@@ -26,10 +26,7 @@ function setup() {
   });
   return {
     db,
-    service: new OAuthConsentService(
-      db as unknown as DatabaseService,
-      testUrls(),
-    ),
+    service: new OAuthConsentService(testDb(db), testUrls()),
   };
 }
 

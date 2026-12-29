@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { BookingSearchRequestDto } from '../../dto/booking-search-request.dto.js';
 import { BookingSearchOrderBy } from '../../enums/booking-search-order-by.enum.js';
@@ -11,7 +12,7 @@ describe('Participant-scoped booking queries', () => {
     booking: { findMany: vi.fn(), count: vi.fn(), groupBy: vi.fn() },
     $transaction: vi.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
   };
-  const service = new BookingReadService(db as never);
+  const service = new BookingReadService(testDb(db));
   const ownFilter = { items: { some: { staffId: 'anna' } } };
 
   beforeEach(() => {
@@ -125,7 +126,7 @@ describe('BookingReadService.exportPage', () => {
     booking: { findMany: vi.fn() },
     $queryRaw: vi.fn(),
   };
-  const service = new BookingReadService(db as never);
+  const service = new BookingReadService(testDb(db));
 
   beforeEach(() => {
     vi.clearAllMocks();

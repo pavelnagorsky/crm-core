@@ -9,6 +9,7 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditActor } from '../src/modules/audit/interfaces/audit-actor.interface.js';
 import { BonusNoticesService } from '../src/modules/client-notifications/loyalty/services/bonus-notices.service.js';
@@ -95,16 +96,20 @@ describe.skipIf(!url)('loyalty bonus daily job, adjustments, notices and reads o
           ? (run: (client: Prisma.TransactionClient) => unknown) => run(tx)
           : (target as unknown as Record<PropertyKey, unknown>)[key],
     }) as never;
-    const accounts = new BonusAccountsService(inTx);
+    const accounts = new BonusAccountsService(testDb(inTx));
     const loyalty = {
-      clearBonusLevels: (t: Prisma.TransactionClient, ids: string[]) => accounts.clearLevels(t, ids),
+      clearBonusLevels: (ids: string[]) => accounts.clearLevels(ids),
       leveledBonusAccounts: (brandId: string) => accounts.leveled(brandId),
-      bonusLevelsOf: (t: Prisma.TransactionClient, brandId: string, ids: string[]) =>
-        accounts.levelsOf(t, brandId, ids),
-      setBonusLevel: (t: Prisma.TransactionClient, input: never) => accounts.setLevel(t, input),
+      bonusLevelsOf: (brandId: string, ids: string[]) =>
+        accounts.levelsOf(brandId, ids),
+      setBonusLevel: (input: never) => accounts.setLevel(input),
     } as unknown as LoyaltyFacade;
     const ledger = new BonusLedgerFacade(
-      new BonusLedgerService(inTx, accounts, new LoyaltyJournalService()),
+      new BonusLedgerService(
+        testDb(inTx),
+        accounts,
+        new LoyaltyJournalService(testDb(inTx)),
+      ),
     );
     const locations = {
       listByBrand: (brandId: string) =>
@@ -118,18 +123,29 @@ describe.skipIf(!url)('loyalty bonus daily job, adjustments, notices and reads o
         ),
     } as unknown as LocationService;
     const audit = { record: vi.fn(async () => undefined) };
-    const publisher = new DomainEventPublisher(audit as never);
-    const programs = new BonusProgramFacade(inTx);
-    const purchases = new LoyaltyPurchasesService(inTx);
-    const program = new BonusProgramService(inTx, programs, loyalty, locations, purchases, publisher);
-    const clients = new ClientsService(inTx, publisher, new ClientAcquisitionReadService(inTx));
-    const bookingReads = new BookingReadService(inTx);
+    const publisher = new DomainEventPublisher(audit as never, testDb(inTx));
+    const programs = new BonusProgramFacade(testDb(inTx));
+    const purchases = new LoyaltyPurchasesService(testDb(inTx));
+    const program = new BonusProgramService(
+      testDb(inTx),
+      programs,
+      loyalty,
+      locations,
+      purchases,
+      publisher,
+    );
+    const clients = new ClientsService(
+      testDb(inTx),
+      publisher,
+      new ClientAcquisitionReadService(testDb(inTx)),
+    );
+    const bookingReads = new BookingReadService(testDb(inTx));
     const noticeLocations = new BonusNoticeLocationService(purchases, clients, {
-      findIncludingDeleted: (t: Prisma.TransactionClient, id: string) =>
-        bookingReads.findIncludingDeleted(t, id),
+      findIncludingDeleted: (id: string) =>
+        bookingReads.findIncludingDeleted(id),
     } as never);
     const daily = new BonusDailyService(
-      inTx,
+      testDb(inTx),
       programs,
       program,
       loyalty,
@@ -145,7 +161,7 @@ describe.skipIf(!url)('loyalty bonus daily job, adjustments, notices and reads o
       queueBonusSms: vi.fn(async () => ({ id: randomUUID() })),
     };
     const adjustments = new BonusAdjustmentService(
-      inTx,
+      testDb(inTx),
       programs,
       program,
       ledger,
@@ -155,7 +171,7 @@ describe.skipIf(!url)('loyalty bonus daily job, adjustments, notices and reads o
     );
     const notifications = { enqueue: vi.fn(async () => undefined) };
     const notices = new BonusNoticesService(
-      inTx,
+      testDb(inTx),
       ledger,
       programs,
       clients,
@@ -163,10 +179,10 @@ describe.skipIf(!url)('loyalty bonus daily job, adjustments, notices and reads o
       notifications as never,
       locations,
       { pathsByLocation: async () => new Map() } as never,
-      new DomainEventInbox(),
+      new DomainEventInbox(testDb(inTx)),
       { get: () => ({ domain: 'klendo.test' }) } as never,
     );
-    const orderReads = new OrderPersistenceService(inTx, {} as never);
+    const orderReads = new OrderPersistenceService(testDb(inTx), {} as never);
     const ranges = {
       resolveForBrand: async () => ({
         from: new Date('2026-11-30T21:00:00.000Z'),
@@ -174,8 +190,8 @@ describe.skipIf(!url)('loyalty bonus daily job, adjustments, notices and reads o
       }),
     };
     const reads = new BonusReadService(
-      inTx,
-      new BonusAccountsQuery(inTx, programs, program),
+      testDb(inTx),
+      new BonusAccountsQuery(testDb(inTx), programs, program),
       programs,
       program,
       ledger,
@@ -396,9 +412,13 @@ describe.skipIf(!url)('loyalty bonus daily job, adjustments, notices and reads o
         expect.objectContaining({
           kind: 'BONUS_EXPIRING',
           locationId: s.location.id,
-          values: { balance: '40', balanceText: '40 бонусов', date: '17.12.2026', link: '' },
+          values: {
+            balance: '40',
+            balanceText: '40 бонусов',
+            date: '17.12.2026',
+            link: '',
+          },
         }),
-        expect.anything(),
       );
       expect(s.notifications.enqueue).toHaveBeenCalledTimes(1);
 
@@ -468,7 +488,6 @@ describe.skipIf(!url)('loyalty bonus daily job, adjustments, notices and reads o
       await s.notices.onAdjusted(toMessage(grantEvent) as never);
       expect(s.clientNotifications.queueBonusSms).toHaveBeenCalledWith(
         expect.objectContaining({ kind: 'BONUS_EARNED', ignoreSwitch: true }),
-        expect.anything(),
       );
       expect(s.notifications.enqueue).not.toHaveBeenCalled();
 

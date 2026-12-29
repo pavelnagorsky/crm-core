@@ -1,7 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -45,16 +43,14 @@ export class ClientPeople {
     actor: AuditActor,
     now = new Date(),
   ): Promise<void> {
-    const write = async (tx: Prisma.TransactionClient) => {
+    const write = async () => {
       const isChanged = await this.chats.setMuted(
         chat.id,
         isMuted ? now : null,
-        tx,
       );
       if (!isChanged) return;
-      if (isMuted) await this.questions.drop(chat.id, tx);
+      if (isMuted) await this.questions.drop(chat.id);
       await this.publisher.publish(
-        tx,
         isMuted ? ClientPersonMuted : ClientPersonUnmuted,
         {
           ...this.inJournal(
@@ -69,9 +65,7 @@ export class ClientPeople {
         },
       );
     };
-    await withTransactionRetry('client-person.mute', () =>
-      this.db.$transaction(write),
-    );
+    await this.db.$transaction(write, { retryLabel: 'client-person.mute' });
     if (!isMuted) return;
     const open = await this.store.findOpen(chat.id);
     if (open) await this.store.change(open.id, () => closed(now));
@@ -101,14 +95,13 @@ export class ClientPeople {
       personName(chat.name),
       [client?.firstName, client?.lastName].filter(Boolean).join(' '),
     ];
-    const write = async (tx: Prisma.TransactionClient) => {
-      if (!(await this.phones.linkClient(chat.id, clientId, actor.id!, tx)))
+    const write = async () => {
+      if (!(await this.phones.linkClient(chat.id, clientId, actor.id!)))
         throw new AppException(
           ErrorCode.CLIENT_DIALOG_NO_PHONE,
           HttpStatus.CONFLICT,
         );
       await this.publisher.publish(
-        tx,
         clientId ? ClientPersonLinked : ClientPersonUnlinked,
         {
           ...this.inJournal(
@@ -123,9 +116,7 @@ export class ClientPeople {
         },
       );
     };
-    await withTransactionRetry('client-person.link', () =>
-      this.db.$transaction(write),
-    );
+    await this.db.$transaction(write, { retryLabel: 'client-person.link' });
   }
 
   private inJournal(

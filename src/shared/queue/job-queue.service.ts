@@ -5,7 +5,6 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
 import { fromPrisma, JobInsert, PgBoss } from 'pg-boss';
 import { activeTransaction } from '../database/transactions/transaction-context.js';
 
@@ -67,11 +66,8 @@ export class JobQueueService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /** Puts jobs into a queue. Inside a transaction they exist only if it commits. */
-  async insert(
-    queue: string,
-    jobs: JobInsert[],
-    tx: Prisma.TransactionClient | undefined = activeTransaction()?.client,
-  ): Promise<void> {
+  async insert(queue: string, jobs: JobInsert[]): Promise<void> {
+    const tx = activeTransaction()?.client;
     await this.boss.insert(queue, jobs, tx && { db: fromPrisma(tx) });
   }
 

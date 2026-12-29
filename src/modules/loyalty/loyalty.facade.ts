@@ -68,8 +68,6 @@ import { LoyaltyAnalyticsService } from './services/loyalty-analytics.service.js
 import { LoyaltyJournalService } from './services/loyalty-journal.service.js';
 import { LoyaltyPublicService } from './services/loyalty-public.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * Public API of the loyalty domain for other modules (docs/loyalty-stage1-api.md): the sale of an
  * account, reads, templates and rules. Journal writes of payments and the cabinet go through
@@ -107,21 +105,27 @@ export class LoyaltyFacade {
   // ─── Sales (the order transaction) ─────────────────────────────────────────
 
   /** ACTIVE certificate of a confirmed CERTIFICATE line: code, serial number, link, ISSUE. */
-  issueCertificate(tx: Tx, input: IssueCertificateInput): Promise<LoyaltyAccountWithLocations> {
-    return this.certificateLedger.issue(tx, input);
+  issueCertificate(
+    input: IssueCertificateInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    return this.certificateLedger.issue(input);
   }
 
   /** ACTIVE abonement of a confirmed ABONEMENT line: number, counters, ISSUE, CLIENT_LINKED, START with ON_SALE. */
-  issueAbonement(tx: Tx, input: IssueAbonementInput): Promise<LoyaltyAccountWithLocations> {
-    return this.abonementLedger.issue(tx, input);
+  issueAbonement(
+    input: IssueAbonementInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    return this.abonementLedger.issue(input);
   }
 
   /**
    * Voids the untouched certificates and abonements of a voided sale; 409
    * CERTIFICATE_ALREADY_USED or ABONEMENT_ALREADY_USED `{ accountIds }` otherwise.
    */
-  voidForSale(tx: Tx, input: VoidSaleAccountsInput): Promise<LoyaltyAccountWithLocations[]> {
-    return this.ledger.voidForSale(tx, input);
+  voidForSale(
+    input: VoidSaleAccountsInput,
+  ): Promise<LoyaltyAccountWithLocations[]> {
+    return this.ledger.voidForSale(input);
   }
 
   // ─── Notifications ─────────────────────────────────────────────────────────
@@ -129,11 +133,9 @@ export class LoyaltyFacade {
   /** The certificate with its client for a notice; null when there is none. */
   certificateForNotice(
     accountId: string,
-    tx?: Tx,
   ): Promise<Sold<CertificateNoticeRow> | null> {
-    return this.accounts.findCertificateForNotice(accountId, tx);
+    return this.accounts.findCertificateForNotice(accountId);
   }
-
 
   // ─── Templates ─────────────────────────────────────────────────────────────
 
@@ -145,9 +147,8 @@ export class LoyaltyFacade {
     locationId: string,
     templateId: string,
     amount: string | null | undefined,
-    tx?: Tx,
   ): Promise<CertificateSaleTerms> {
-    return this.templates.resolveForSale(locationId, templateId, amount, tx);
+    return this.templates.resolveForSale(locationId, templateId, amount);
   }
 
   /**
@@ -157,9 +158,8 @@ export class LoyaltyFacade {
   resolveAbonementTemplateForSale(
     locationId: string,
     templateId: string,
-    tx?: Tx,
   ): Promise<AbonementSaleTerms> {
-    return this.abonementTemplates.resolveForSale(locationId, templateId, tx);
+    return this.abonementTemplates.resolveForSale(locationId, templateId);
   }
 
   /**
@@ -167,12 +167,10 @@ export class LoyaltyFacade {
    * with it get the default level of its location, so sold abonements keep its masters.
    */
   replaceDeletedAbonementLevel(
-    tx: Tx,
     priceLevelId: string,
     defaultLevelId: string,
   ): Promise<void> {
     return this.abonementTemplates.replaceDeletedLevel(
-      tx,
       priceLevelId,
       defaultLevelId,
     );
@@ -208,39 +206,39 @@ export class LoyaltyFacade {
    * Locks abonement accounts (FOR UPDATE, id order) in a booking write, before their reserve
    * is read again with `abonementsFor`. The lock of `lockAccounts` without reading the rows.
    */
-  async lockAbonementAccounts(tx: Tx, accountIds: readonly string[]): Promise<void> {
-    await this.journal.lockAccountRows(tx, accountIds);
+  async lockAbonementAccounts(accountIds: readonly string[]): Promise<void> {
+    await this.journal.lockAccountRows(accountIds);
   }
 
   /**
    * Status, owner and freezes of an abonement as they are now: which future bookings it still
    * covers (docs/refactoring-plan.md, D10). Null for an unknown account or not an abonement.
    */
-  async abonementCoverageState(tx: Tx, accountId: string): Promise<AbonementCoverageState | null> {
-    const account = await this.accounts.findSoldById(accountId, tx);
+  async abonementCoverageState(
+    accountId: string,
+  ): Promise<AbonementCoverageState | null> {
+    const account = await this.accounts.findSoldById(accountId);
     if (!account || account.type !== LoyaltyAccountType.ABONEMENT) return null;
     return {
       status: account.status,
       clientId: account.clientId,
-      freezes: await this.abonementLedger.freezePeriods(tx, accountId),
+      freezes: await this.abonementLedger.freezePeriods(accountId),
     };
   }
 
   /** A certificate or an abonement by id (the sale columns set); null when there is none. */
   findAccount(
     accountId: string,
-    tx?: Tx,
   ): Promise<Sold<LoyaltyAccountWithLocations> | null> {
-    return this.accounts.findSoldById(accountId, tx);
+    return this.accounts.findSoldById(accountId);
   }
 
   /** A certificate of the brand by an entered code; null when not found or malformed. */
   findCertificateByCode(
     brandId: string,
     code: string,
-    tx?: Tx,
   ): Promise<Sold<LoyaltyAccountWithLocations> | null> {
-    return this.accounts.findByCode(brandId, code, tx);
+    return this.accounts.findByCode(brandId, code);
   }
 
   /** The certificate of a public page link. */
@@ -253,9 +251,8 @@ export class LoyaltyFacade {
   /** Displayed codes (K7M-4QX2) of certificate accounts by id, for payment parts. */
   certificateCodes(
     accountIds: readonly string[],
-    tx?: Tx,
   ): Promise<Map<string, string>> {
-    return this.orderReads.codes(accountIds, tx);
+    return this.orderReads.codes(accountIds);
   }
 
   /** Certificates sold by CERTIFICATE order lines, by order item id. */
@@ -275,30 +272,27 @@ export class LoyaltyFacade {
   /** Money given back per sold certificate or abonement line, by order item id. */
   refundedByOrderItems(
     orderItemIds: readonly string[],
-    tx?: Tx,
   ): Promise<Map<string, Prisma.Decimal>> {
-    return this.orderReads.refundedByOrderItems(orderItemIds, tx);
+    return this.orderReads.refundedByOrderItems(orderItemIds);
   }
 
   // ─── Bonus accounts (docs/loyalty-stage2-api.md) ───────────────────────────
 
   /** The bonus account of a client, created when missing, locked FOR UPDATE. */
   ensureBonusAccount(
-    tx: Tx,
     brandId: string,
     clientId: string,
     currency: string,
   ): Promise<{ id: string }> {
-    return this.bonusAccounts.ensure(tx, brandId, clientId, currency);
+    return this.bonusAccounts.ensure(brandId, clientId, currency);
   }
 
   /** Level columns of the bonus accounts of these clients, by client id. */
   bonusLevelsOf(
-    tx: Tx,
     brandId: string,
     clientIds: readonly string[],
   ): Promise<Map<string, BonusAccountLevel>> {
-    return this.bonusAccounts.levelsOf(tx, brandId, clientIds);
+    return this.bonusAccounts.levelsOf(brandId, clientIds);
   }
 
   /** Clients of the brand with a level above the first one. */
@@ -307,16 +301,13 @@ export class LoyaltyFacade {
   }
 
   /** Accounts on levels about to be deleted drop to the first level; returns them as they were. */
-  clearBonusLevels(
-    tx: Tx,
-    levelIds: readonly string[],
-  ): Promise<BonusAccountLevel[]> {
-    return this.bonusAccounts.clearLevels(tx, levelIds);
+  clearBonusLevels(levelIds: readonly string[]): Promise<BonusAccountLevel[]> {
+    return this.bonusAccounts.clearLevels(levelIds);
   }
 
   /** Sets the level of a client, creating the bonus account; returns the level before. */
-  setBonusLevel(tx: Tx, input: SetBonusLevelInput): Promise<BonusAccountLevel> {
-    return this.bonusAccounts.setLevel(tx, input);
+  setBonusLevel(input: SetBonusLevelInput): Promise<BonusAccountLevel> {
+    return this.bonusAccounts.setLevel(input);
   }
 
   // ─── Bonus discount and payment (docs/loyalty-stage2-api.md, sections 5 and 6) ─
@@ -328,14 +319,13 @@ export class LoyaltyFacade {
   levelDiscountFor(
     brandId: string,
     clientId: string,
-    tx?: Tx,
   ): Promise<BonusLevelDiscount | null> {
-    return this.bonusTerms.levelDiscountFor(brandId, clientId, tx);
+    return this.bonusTerms.levelDiscountFor(brandId, clientId);
   }
 
   /** Paying with bonuses in the brand; null - the program was never set up. */
-  bonusPaymentTerms(brandId: string, tx?: Tx): Promise<BonusPaymentTerms | null> {
-    return this.bonusTerms.terms(brandId, tx);
+  bonusPaymentTerms(brandId: string): Promise<BonusPaymentTerms | null> {
+    return this.bonusTerms.terms(brandId);
   }
 
   /** The bonus line of the payment window: balance, the most bonuses may pay, why not. */
@@ -348,8 +338,8 @@ export class LoyaltyFacade {
   }
 
   /** Whole bonuses on the client's account; 0 without an account. */
-  async bonusBalance(brandId: string, clientId: string, tx?: Tx): Promise<number> {
-    return bonusBalance(await this.bonusTerms.account(brandId, clientId, tx));
+  async bonusBalance(brandId: string, clientId: string): Promise<number> {
+    return bonusBalance(await this.bonusTerms.account(brandId, clientId));
   }
 
   /** The bonus part of a payment spread over the eligible lines in proportion to their price. */
@@ -375,12 +365,8 @@ export class LoyaltyFacade {
    * The code to store on a booking of the location: normalized, of an ACTIVE certificate valid
    * there. 409 CERTIFICATE_NOT_USABLE `{ status }` otherwise.
    */
-  assertCodeForBooking(
-    locationId: string,
-    code: string,
-    tx?: Tx,
-  ): Promise<string> {
-    return this.publicReads.assertUsableForBooking(locationId, code, tx);
+  assertCodeForBooking(locationId: string, code: string): Promise<string> {
+    return this.publicReads.assertUsableForBooking(locationId, code);
   }
 
   /** ACTIVE certificates linked to a client, valid at the location, soonest expiry first. */
@@ -430,12 +416,17 @@ export class LoyaltyFacade {
 
   /** Visits taken from abonements at the location in the period, any abonement. */
   /** Bonuses earned for purchases of the location and paid with bonuses there, in the period. */
-  async bonusMovementHere(range: CertificateLedgerRange): Promise<BonusMovementHere> {
+  async bonusMovementHere(
+    range: CertificateLedgerRange,
+  ): Promise<BonusMovementHere> {
     const [earned, spent] = await Promise.all([
       this.analytics.bonusEarnedHere(range),
-      this.analytics.redeemedHere(range, undefined, LoyaltyAccountType.BONUS),
+      this.analytics.redeemedHere(range, LoyaltyAccountType.BONUS),
     ]);
-    return { earned, spent: { amount: spent.amount.toNumber(), payments: spent.paymentsCount } };
+    return {
+      earned,
+      spent: { amount: spent.amount.toNumber(), payments: spent.paymentsCount },
+    };
   }
 
   abonementRedeemedHere(
@@ -453,7 +444,9 @@ export class LoyaltyFacade {
   }
 
   /** The same adjustment with the certificate and abonement sales it is made of. */
-  loyaltyRevenueByType(range: CertificateLedgerRange): Promise<LoyaltyRevenueByType> {
+  loyaltyRevenueByType(
+    range: CertificateLedgerRange,
+  ): Promise<LoyaltyRevenueByType> {
     return this.analytics.revenueByType(range);
   }
 
@@ -495,7 +488,10 @@ export class LoyaltyFacade {
 
   /** «Истекает»: ACTIVE and at most 14 days left in the account zone. */
   isExpiringSoon(
-    account: Pick<Sold<LoyaltyAccountWithLocations>, 'status' | 'validUntil' | 'timezone'>,
+    account: Pick<
+      Sold<LoyaltyAccountWithLocations>,
+      'status' | 'validUntil' | 'timezone'
+    >,
     now: Date,
   ): boolean {
     return isAccountExpiringSoon(account, now);

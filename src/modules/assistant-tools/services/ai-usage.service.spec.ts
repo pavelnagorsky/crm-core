@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AiUsageService } from './ai-usage.service.js';
 
 const DAY = new Date('2026-12-21T00:00:00Z');
@@ -14,7 +15,7 @@ function setup() {
     },
     $transaction: vi.fn(async () => []),
   };
-  return { db, service: new AiUsageService(db as never) };
+  return { db, service: new AiUsageService(testDb(db)) };
 }
 
 const group = (
@@ -82,7 +83,10 @@ describe('AiUsageService', () => {
       expect(db.aiUsageDaily.deleteMany).toHaveBeenCalledWith({
         where: { day: DAY },
       });
-      expect(db.$transaction).toHaveBeenCalledWith(['deleted', 'created']);
+      expect(db.$transaction).toHaveBeenCalledWith(
+        ['deleted', 'created'],
+        undefined,
+      );
     });
   });
 

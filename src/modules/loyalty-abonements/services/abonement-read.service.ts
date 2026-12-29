@@ -133,12 +133,8 @@ export class AbonementReadService {
   }
 
   /** An abonement of the brand; 404 ABONEMENT_NOT_FOUND for an unknown one or another brand's. */
-  async findRow(
-    brandId: string,
-    accountId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<AbonementRow> {
-    const row = await db.loyaltyAccount.findFirst({
+  async findRow(brandId: string, accountId: string): Promise<AbonementRow> {
+    const row = await this.db.loyaltyAccount.findFirst({
       where: { id: accountId, brandId, type: ABONEMENT },
       include: ABONEMENT_ROW_INCLUDE,
     });
@@ -147,7 +143,10 @@ export class AbonementReadService {
   }
 
   /** The card: live composition, freezes, the sale, bookings holding visits, the refund. */
-  async detail(brandId: string, accountId: string): Promise<AbonementDetailView> {
+  async detail(
+    brandId: string,
+    accountId: string,
+  ): Promise<AbonementDetailView> {
     const found = await this.db.loyaltyAccount.findFirst({
       where: { id: accountId, brandId, type: ABONEMENT },
       include: ABONEMENT_DETAIL_INCLUDE,
@@ -215,7 +214,11 @@ export class AbonementReadService {
   async forClient(
     brandId: string,
     clientId: string,
-  ): Promise<{ items: AbonementRow[]; reserved: Map<string, number>; now: Date }> {
+  ): Promise<{
+    items: AbonementRow[];
+    reserved: Map<string, number>;
+    now: Date;
+  }> {
     await this.clients.findInBrand(brandId, clientId);
     const where = { brandId, clientId, type: ABONEMENT };
     const [active, others] = await Promise.all([

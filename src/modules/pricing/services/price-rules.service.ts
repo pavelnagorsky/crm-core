@@ -8,6 +8,7 @@ import {
   PriceValueType,
   StaffStatus,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
@@ -131,34 +132,26 @@ export class PriceRulesService {
       null,
       rule.promotion?.promoCode ?? null,
       () =>
-        this.db.$transaction(async (tx) => {
-          await lockRules(tx, locationId);
-          await this.assertNoHolidayConflict(tx, locationId, null, {
+        this.db.$transaction(async () => {
+          await lockRules(locationId);
+          await this.assertNoHolidayConflict(locationId, null, {
             ...rule,
             enabled,
           });
           await this.assertPromoCodeFree(
-            tx,
             locationId,
             null,
             rule.promotion?.promoCode ?? null,
           );
-          const saved = await tx.priceRule.create({
+          const saved = await this.db.priceRule.create({
             data: createData(locationId, rule, enabled, actor.id ?? null),
             include: PRICE_RULE_INCLUDE,
           });
-          await this.publish(
-            tx,
-            PriceRuleCreated,
-            locationId,
-            saved.id,
-            actor,
-            {
-              eventType: AuditEvent.PRICE_RULE_CREATED,
-              actionType: AuditActionType.CREATE,
-              payload: { name: saved.name, kind: saved.kind },
-            },
-          );
+          await this.publish(PriceRuleCreated, locationId, saved.id, actor, {
+            eventType: AuditEvent.PRICE_RULE_CREATED,
+            actionType: AuditActionType.CREATE,
+            payload: { name: saved.name, kind: saved.kind },
+          });
           return saved;
         }),
     );
@@ -167,15 +160,15 @@ export class PriceRulesService {
   }
 
   /**
-   * A surcharge of a location created in `tx` with its starter catalog (onboarding): validated like
+   * A surcharge of a location created in one transaction with its starter catalog (onboarding): validated like
    * a save, with its audit. The location is new, so no other rule or cached price can conflict.
    */
   async createStarterSurcharge(
-    tx: Prisma.TransactionClient,
     locationId: string,
     input: StarterSurchargeInput,
     actor: AuditActor,
   ): Promise<void> {
+    requireTransaction();
     const rule = normalizePriceRuleInput({
       kind: PriceRuleKind.SURCHARGE,
       scheduleType: PriceScheduleType.WEEKLY,
@@ -191,10 +184,10 @@ export class PriceRulesService {
         id,
       })),
     });
-    const saved = await tx.priceRule.create({
+    const saved = await this.db.priceRule.create({
       data: createData(locationId, rule, input.enabled, actor.id ?? null),
     });
-    await this.publish(tx, PriceRuleCreated, locationId, saved.id, actor, {
+    await this.publish(PriceRuleCreated, locationId, saved.id, actor, {
       eventType: AuditEvent.PRICE_RULE_CREATED,
       actionType: AuditActionType.CREATE,
       payload: { name: saved.name, kind: saved.kind },
@@ -230,26 +223,25 @@ export class PriceRulesService {
       ruleId,
       rule.promotion?.promoCode ?? null,
       () =>
-        this.db.$transaction(async (tx) => {
-          await lockRules(tx, locationId);
-          const current = await this.reads.findRule(locationId, ruleId, tx);
+        this.db.$transaction(async () => {
+          await lockRules(locationId);
+          const current = await this.reads.findRule(locationId, ruleId);
           assertNotArchived(current);
           const enabled = rule.enabled ?? current.enabled;
-          await this.assertNoHolidayConflict(tx, locationId, ruleId, {
+          await this.assertNoHolidayConflict(locationId, ruleId, {
             ...rule,
             enabled,
           });
           await this.assertPromoCodeFree(
-            tx,
             locationId,
             ruleId,
             rule.promotion?.promoCode ?? null,
           );
-          await tx.priceRuleTarget.deleteMany({ where: { ruleId } });
-          await tx.priceRuleInterval.deleteMany({ where: { ruleId } });
-          await tx.priceRuleDate.deleteMany({ where: { ruleId } });
-          await tx.priceRuleStaff.deleteMany({ where: { ruleId } });
-          const updated = await tx.priceRule.update({
+          await this.db.priceRuleTarget.deleteMany({ where: { ruleId } });
+          await this.db.priceRuleInterval.deleteMany({ where: { ruleId } });
+          await this.db.priceRuleDate.deleteMany({ where: { ruleId } });
+          await this.db.priceRuleStaff.deleteMany({ where: { ruleId } });
+          const updated = await this.db.priceRule.update({
             where: { id: ruleId },
             data: updateData(rule, enabled),
             include: PRICE_RULE_INCLUDE,
@@ -274,18 +266,11 @@ export class PriceRulesService {
             PRICE_RULE_AUDIT_FIELDS,
           );
           if (changes.length > 0)
-            await this.publish(
-              tx,
-              PriceRuleUpdated,
-              locationId,
-              ruleId,
-              actor,
-              {
-                eventType: AuditEvent.PRICE_RULE_UPDATED,
-                actionType: AuditActionType.MODIFY,
-                payload: { name: updated.name, kind: updated.kind, changes },
-              },
-            );
+            await this.publish(PriceRuleUpdated, locationId, ruleId, actor, {
+              eventType: AuditEvent.PRICE_RULE_UPDATED,
+              actionType: AuditActionType.MODIFY,
+              payload: { name: updated.name, kind: updated.kind, changes },
+            });
           return { view: updatedView };
         }),
     );
@@ -300,25 +285,23 @@ export class PriceRulesService {
     enabled: boolean,
     actor: AuditActor,
   ): Promise<PriceRuleView> {
-    const { rule, changed } = await this.db.$transaction(async (tx) => {
-      await lockRules(tx, locationId);
-      const current = await this.reads.findRule(locationId, ruleId, tx);
+    const { rule, changed } = await this.db.$transaction(async () => {
+      await lockRules(locationId);
+      const current = await this.reads.findRule(locationId, ruleId);
       assertNotArchived(current);
       if (current.enabled === enabled) return { rule: current, changed: false };
       if (enabled)
         await this.assertNoHolidayConflict(
-          tx,
           locationId,
           ruleId,
           holidayFacts(current, true),
         );
-      const updated = await tx.priceRule.update({
+      const updated = await this.db.priceRule.update({
         where: { id: ruleId },
         data: { enabled },
         include: PRICE_RULE_INCLUDE,
       });
       await this.publish(
-        tx,
         enabled ? PriceRuleEnabled : PriceRuleDisabled,
         locationId,
         ruleId,
@@ -344,16 +327,16 @@ export class PriceRulesService {
     ruleId: string,
     actor: AuditActor,
   ): Promise<PriceRuleView> {
-    const { rule, changed } = await this.db.$transaction(async (tx) => {
-      await lockRules(tx, locationId);
-      const current = await this.reads.findRule(locationId, ruleId, tx);
+    const { rule, changed } = await this.db.$transaction(async () => {
+      await lockRules(locationId);
+      const current = await this.reads.findRule(locationId, ruleId);
       if (current.archivedAt !== null) return { rule: current, changed: false };
-      const updated = await tx.priceRule.update({
+      const updated = await this.db.priceRule.update({
         where: { id: ruleId },
         data: { archivedAt: new Date() },
         include: PRICE_RULE_INCLUDE,
       });
-      await this.publish(tx, PriceRuleArchived, locationId, ruleId, actor, {
+      await this.publish(PriceRuleArchived, locationId, ruleId, actor, {
         eventType: AuditEvent.PRICE_RULE_ARCHIVED,
         actionType: AuditActionType.MODIFY,
         payload: { name: updated.name, kind: updated.kind },
@@ -379,29 +362,23 @@ export class PriceRulesService {
       ruleId,
       null,
       () =>
-        this.db.$transaction(async (tx) => {
-          await lockRules(tx, locationId);
-          const current = await this.reads.findRule(locationId, ruleId, tx);
+        this.db.$transaction(async () => {
+          await lockRules(locationId);
+          const current = await this.reads.findRule(locationId, ruleId);
           if (current.archivedAt === null)
             return { rule: current, changed: false };
           await this.assertNoHolidayConflict(
-            tx,
             locationId,
             ruleId,
             holidayFacts(current, current.enabled),
           );
-          await this.assertPromoCodeFree(
-            tx,
-            locationId,
-            ruleId,
-            current.promoCode,
-          );
-          const updated = await tx.priceRule.update({
+          await this.assertPromoCodeFree(locationId, ruleId, current.promoCode);
+          const updated = await this.db.priceRule.update({
             where: { id: ruleId },
             data: { archivedAt: null },
             include: PRICE_RULE_INCLUDE,
           });
-          await this.publish(tx, PriceRuleRestored, locationId, ruleId, actor, {
+          await this.publish(PriceRuleRestored, locationId, ruleId, actor, {
             eventType: AuditEvent.PRICE_RULE_RESTORED,
             actionType: AuditActionType.MODIFY,
             payload: { name: updated.name, kind: updated.kind },
@@ -423,10 +400,10 @@ export class PriceRulesService {
     ruleId: string,
     actor: AuditActor,
   ): Promise<PriceRuleView> {
-    const created = await this.db.$transaction(async (tx) => {
-      await lockRules(tx, locationId);
-      const source = await this.reads.findRule(locationId, ruleId, tx);
-      const copy = await tx.priceRule.create({
+    const created = await this.db.$transaction(async () => {
+      await lockRules(locationId);
+      const source = await this.reads.findRule(locationId, ruleId);
+      const copy = await this.db.priceRule.create({
         data: {
           locationId,
           kind: source.kind,
@@ -483,7 +460,7 @@ export class PriceRulesService {
         },
         include: PRICE_RULE_INCLUDE,
       });
-      await this.publish(tx, PriceRuleCreated, locationId, copy.id, actor, {
+      await this.publish(PriceRuleCreated, locationId, copy.id, actor, {
         eventType: AuditEvent.PRICE_RULE_CREATED,
         actionType: AuditActionType.CREATE,
         payload: { name: copy.name, copiedFrom: ruleId },
@@ -582,7 +559,6 @@ export class PriceRulesService {
 
   /** 409 PROMO_CODE_TAKEN { ruleId, ruleName } when another live promotion has the code. */
   private async assertPromoCodeFree(
-    tx: Prisma.TransactionClient,
     locationId: string,
     ruleId: string | null,
     promoCode: string | null,
@@ -592,7 +568,6 @@ export class PriceRulesService {
       locationId,
       promoCode,
       ruleId,
-      tx,
     );
     if (owner) throw promoCodeTaken(owner);
   }
@@ -636,17 +611,12 @@ export class PriceRulesService {
   }
 
   private async assertNoHolidayConflict(
-    tx: Prisma.TransactionClient,
     locationId: string,
     ruleId: string | null,
     rule: PriceRuleHolidayFacts,
   ): Promise<void> {
     if (!isExclusiveHoliday(rule)) return;
-    const others = await this.reads.listExclusiveHolidays(
-      locationId,
-      ruleId,
-      tx,
-    );
+    const others = await this.reads.listExclusiveHolidays(locationId, ruleId);
     const conflict = findHolidayConflict(rule, others);
     if (conflict)
       throw new AppException(
@@ -681,7 +651,9 @@ export class PriceRulesService {
         this.staff.listInLocation(locationId, StaffScope.PERFORMERS),
         this.locations.getTerms(locationId),
       ]);
-    const performerOf = new Map(performers.map((member) => [member.id, member]));
+    const performerOf = new Map(
+      performers.map((member) => [member.id, member]),
+    );
     const today = TimeUtils.zonedDateStr(now, timezone);
     const nameOf = new Map(
       names.map((target) => [`${target.type}:${target.id}`, target.name]),
@@ -715,14 +687,13 @@ export class PriceRulesService {
   }
 
   private async publish(
-    tx: Prisma.TransactionClient,
     event: DomainEventType<{ ruleId: string }>,
     locationId: string,
     ruleId: string,
     actor: AuditActor,
     audit: Pick<AuditLogEvent, 'eventType' | 'actionType' | 'payload'>,
   ): Promise<void> {
-    await this.publisher.publish(tx, event, {
+    await this.publisher.publish(event, {
       locationId,
       actor,
       subject: { type: AuditEntity.PRICE_RULE, id: ruleId },
@@ -847,9 +818,6 @@ function createData(
 }
 
 /** Serializes the rule writes of one location until the transaction ends. */
-async function lockRules(
-  tx: Prisma.TransactionClient,
-  locationId: string,
-): Promise<void> {
-  await AdvisoryLock.xact(tx, 'price-rules', locationId);
+async function lockRules(locationId: string): Promise<void> {
+  await AdvisoryLock.xact('price-rules', locationId);
 }

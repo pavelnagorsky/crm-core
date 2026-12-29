@@ -2,7 +2,7 @@ import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { ReviewSearchOrderBy } from '../enums/review-search-order-by.enum.js';
 import { HttpStatus } from '@nestjs/common';
 import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -51,7 +51,7 @@ function setup(existing: unknown = null) {
   const aggregates = { invalidateLocation: vi.fn() };
   const events = { publish: vi.fn() };
   const service = new ReviewsService(
-    db as unknown as DatabaseService,
+    testDb(db),
     aggregates as unknown as ReviewAggregatesService,
     events as never,
   );
@@ -101,7 +101,6 @@ describe('ReviewsService.submitForBooking', () => {
     ]);
     expect(aggregates.invalidateLocation).toHaveBeenCalledWith('loc');
     expect(events.publish).toHaveBeenCalledWith(
-      db,
       expect.objectContaining({ type: 'review.created' }),
       expect.objectContaining({
         actor: expect.objectContaining({ role: 'CLIENT' }),
@@ -127,8 +126,8 @@ describe('ReviewsService.submitForBooking', () => {
     });
     expect(db.review.create).not.toHaveBeenCalled();
     expect(aggregates.invalidateLocation).toHaveBeenCalledOnce();
-    expect(events.publish.mock.calls[0][1].type).toBe('review.updated');
-    expect(events.publish.mock.calls[0][2].audit).toMatchObject({
+    expect(events.publish.mock.calls[0][0].type).toBe('review.updated');
+    expect(events.publish.mock.calls[0][1].audit).toMatchObject({
       eventType: AuditEvent.REVIEW_UPDATED,
       payload: { changes: [{ field: 'rating', from: '4', to: '2' }] },
     });
@@ -164,7 +163,7 @@ describe('ReviewsService.submitForBooking', () => {
     );
     expect(result.created).toBe(false);
     expect(db.review.update).toHaveBeenCalledOnce();
-    expect(events.publish.mock.calls[0][2].audit.eventType).toBe(
+    expect(events.publish.mock.calls[0][1].audit.eventType).toBe(
       AuditEvent.REVIEW_UPDATED,
     );
   });
@@ -179,7 +178,7 @@ describe('ReviewsService.listPublished', () => {
       },
     };
     const service = new ReviewsService(
-      db as unknown as DatabaseService,
+      testDb(db),
       {} as ReviewAggregatesService,
       {} as never,
     );
@@ -226,7 +225,7 @@ describe('ReviewsService.listPublished', () => {
       },
     };
     const service = new ReviewsService(
-      db as unknown as DatabaseService,
+      testDb(db),
       {} as ReviewAggregatesService,
       {} as never,
     );

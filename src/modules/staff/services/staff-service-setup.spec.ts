@@ -1,4 +1,6 @@
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { StaffStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
 import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
@@ -35,13 +37,13 @@ function setup(level: { id: string; isDefault: boolean } | null = null) {
   const invalidate = vi.fn().mockResolvedValue(undefined);
   const events = new RecordingPublisher();
   const service = new StaffService(
-    { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } as never,
+    testDb({ $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) }),
     events.publisher,
     {} as never,
     {} as never,
     {} as never,
     { invalidate } as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
   vi.spyOn(service, 'findWithServiceCountInLocation').mockResolvedValue(
     old as never,
@@ -125,8 +127,8 @@ describe('StaffService.setServiceSetup', () => {
       'staff-1',
       { serviceIds: ['s1', 's2', 's3'] },
       ACTOR,
-      (inner) => {
-        expect(inner).toBe(tx);
+      () => {
+        expect(requireTransaction()).toBe(tx);
         order.push('prices');
         return Promise.resolve([{ field: 'Cut', from: '5.00', to: '10.00' }]);
       },

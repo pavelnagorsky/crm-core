@@ -6,6 +6,7 @@ import {
   GroupWaitlistStatus,
   Prisma,
 } from '@prisma/client';
+import { requireTransaction } from '../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
@@ -15,8 +16,6 @@ import { WaitlistJoin } from './interfaces/waitlist-join.interface.js';
 import { isWaitlistOpen, waitlistClosesAt } from './rules/waitlist.rules.js';
 import { GroupSessionEventsService } from './services/events/group-session-events.service.js';
 import { GroupSessionLocks } from './services/write/group-session-locks.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 const IN_LINE = [
   { createdAt: 'asc' },
@@ -89,9 +88,8 @@ export class GroupWaitlistFacade {
   findByKey(
     locationId: string,
     idempotencyKey: string,
-    tx: Tx = this.db,
   ): Promise<GroupWaitlistEntry | null> {
-    return tx.groupWaitlistEntry.findUnique({
+    return this.db.groupWaitlistEntry.findUnique({
       where: { locationId_idempotencyKey: { locationId, idempotencyKey } },
     });
   }
@@ -120,16 +118,16 @@ export class GroupWaitlistFacade {
   }
 
   /** The first in line; under the lock of the session. */
-  first(tx: Tx, sessionId: string): Promise<GroupWaitlistEntry | null> {
-    return tx.groupWaitlistEntry.findFirst({
+  first(sessionId: string): Promise<GroupWaitlistEntry | null> {
+    return this.db.groupWaitlistEntry.findFirst({
       where: { sessionId, status: GroupWaitlistStatus.WAITING },
       orderBy: IN_LINE,
     });
   }
 
   /** The phone is already in line; under the lock of the session. */
-  async hasPhone(tx: Tx, sessionId: string, phone: string): Promise<boolean> {
-    const found = await tx.groupWaitlistEntry.findFirst({
+  async hasPhone(sessionId: string, phone: string): Promise<boolean> {
+    const found = await this.db.groupWaitlistEntry.findFirst({
       where: { sessionId, phone, status: GroupWaitlistStatus.WAITING },
       select: { id: true },
     });
@@ -137,16 +135,18 @@ export class GroupWaitlistFacade {
   }
 
   /** At the end of the line; under the lock of the session. */
-  add(tx: Tx, join: WaitlistJoin): Promise<GroupWaitlistEntry> {
-    return tx.groupWaitlistEntry.create({
+  add(join: WaitlistJoin): Promise<GroupWaitlistEntry> {
+    requireTransaction();
+    return this.db.groupWaitlistEntry.create({
       // The moment under the lock, not the start of the transaction: it is the place in line.
       data: { ...join, createdAt: new Date() },
     });
   }
 
   /** The guest has a booking now, made in the same transaction under the lock of the session. */
-  async enrolled(tx: Tx, entryId: string, bookingId: string): Promise<void> {
-    const { count } = await tx.groupWaitlistEntry.updateMany({
+  async enrolled(entryId: string, bookingId: string): Promise<void> {
+    requireTransaction();
+    const { count } = await this.db.groupWaitlistEntry.updateMany({
       where: { id: entryId, status: GroupWaitlistStatus.WAITING },
       data: { status: GroupWaitlistStatus.ENROLLED, bookingId },
     });
@@ -154,8 +154,8 @@ export class GroupWaitlistFacade {
   }
 
   /** 409 WAITLIST_ENTRY_CLOSED when the guest is not in line; under the lock of the session. */
-  async assertWaiting(tx: Tx, entryId: string): Promise<void> {
-    const entry = await tx.groupWaitlistEntry.findUnique({
+  async assertWaiting(entryId: string): Promise<void> {
+    const entry = await this.db.groupWaitlistEntry.findUnique({
       where: { id: entryId },
       select: { status: true },
     });
@@ -171,18 +171,18 @@ export class GroupWaitlistFacade {
     { status, failReason }: WaitlistClose,
     actor: AuditActor,
   ): Promise<GroupWaitlistEntry> {
-    return this.db.$transaction(async (tx) => {
-      await this.locks.lockSessions(tx, [entry.sessionId]);
-      const current = await tx.groupWaitlistEntry.findUniqueOrThrow({
+    return this.db.$transaction(async () => {
+      await this.locks.lockSessions([entry.sessionId]);
+      const current = await this.db.groupWaitlistEntry.findUniqueOrThrow({
         where: { id: entry.id },
       });
       if (current.status === GroupWaitlistStatus.ENROLLED) throw this.closed();
       if (current.status !== GroupWaitlistStatus.WAITING) return current;
-      const closed = await tx.groupWaitlistEntry.update({
+      const closed = await this.db.groupWaitlistEntry.update({
         where: { id: entry.id },
         data: { status, failReason: failReason ?? null },
       });
-      await this.events.waitlistChanged(tx, closed, actor);
+      await this.events.waitlistChanged(closed, actor);
       return closed;
     });
   }
@@ -203,10 +203,9 @@ export class GroupWaitlistFacade {
 
   /** Guests who joined without the SMS code, for the limits of such requests. */
   countUnverified(
-    tx: Tx,
     by: { phone: string; waitingAt: Date } | { requestIp: string; since: Date },
   ): Promise<number> {
-    return tx.groupWaitlistEntry.count({
+    return this.db.groupWaitlistEntry.count({
       where:
         'phone' in by
           ? {

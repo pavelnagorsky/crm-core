@@ -48,7 +48,10 @@ function utc(moment: Date): Prisma.Sql {
 export class LoyaltyAnalyticsService {
   constructor(private readonly db: DatabaseService) {}
 
-  async expiringCounts(brandId: string, now = new Date()): Promise<LoyaltyExpiringCounts> {
+  async expiringCounts(
+    brandId: string,
+    now = new Date(),
+  ): Promise<LoyaltyExpiringCounts> {
     const accounts = await this.db.loyaltyAccount.findMany({
       where: {
         brandId,
@@ -78,13 +81,10 @@ export class LoyaltyAnalyticsService {
    * is VOIDED; a certificate voided by hand stays in the order and splits into «refunded» and
    * «voided»).
    */
-  async movement(
-    range: CertificateLedgerRange,
-    client: Prisma.TransactionClient = this.db,
-  ): Promise<CertificateMovement> {
+  async movement(range: CertificateLedgerRange): Promise<CertificateMovement> {
     const [rows, refunds] = await Promise.all([
-      this.movementRows(range, LoyaltyAccountType.CERTIFICATE, 'amount', client),
-      this.voidRefunds(range, LoyaltyAccountType.CERTIFICATE, 'amount', client),
+      this.movementRows(range, LoyaltyAccountType.CERTIFICATE, 'amount'),
+      this.voidRefunds(range, LoyaltyAccountType.CERTIFICATE, 'amount'),
     ]);
     return certificateMovement(rows, refunds);
   }
@@ -95,11 +95,10 @@ export class LoyaltyAnalyticsService {
    */
   async abonementMovement(
     range: CertificateLedgerRange,
-    client: Prisma.TransactionClient = this.db,
   ): Promise<CertificateMovement> {
     const [rows, refunds] = await Promise.all([
-      this.movementRows(range, LoyaltyAccountType.ABONEMENT, 'value', client),
-      this.voidRefunds(range, LoyaltyAccountType.ABONEMENT, 'value', client),
+      this.movementRows(range, LoyaltyAccountType.ABONEMENT, 'value'),
+      this.voidRefunds(range, LoyaltyAccountType.ABONEMENT, 'value'),
     ]);
     return abonementMovement(rows, refunds);
   }
@@ -112,10 +111,11 @@ export class LoyaltyAnalyticsService {
     range: CertificateLedgerRange,
     type: LoyaltyAccountType,
     column: 'amount' | 'value',
-    client: Prisma.TransactionClient,
   ): Promise<VoidRefunds> {
     const sum = Prisma.raw(`e."${column}"`);
-    const [row] = await client.$queryRaw<Array<{ closed: string; money: string }>>(Prisma.sql`
+    const [row] = await this.db.$queryRaw<
+      Array<{ closed: string; money: string }>
+    >(Prisma.sql`
       SELECT COALESCE(SUM(LEAST(v.refund, v."balanceLeft")), 0)::text AS closed,
              COALESCE(SUM(v.refund), 0)::text AS money
       FROM (
@@ -144,10 +144,9 @@ export class LoyaltyAnalyticsService {
     range: CertificateLedgerRange,
     type: LoyaltyAccountType,
     column: 'amount' | 'value',
-    client: Prisma.TransactionClient,
   ): Promise<CertificateMovementRow[]> {
     const sum = Prisma.raw(`e."${column}"`);
-    const rows = await client.$queryRaw<
+    const rows = await this.db.$queryRaw<
       Array<{ kind: LoyaltyEntryKind; before: string; within: string }>
     >(Prisma.sql`
       SELECT e."kind"::text AS kind,
@@ -181,10 +180,11 @@ export class LoyaltyAnalyticsService {
    */
   async redeemedHere(
     range: CertificateLedgerRange,
-    client: Prisma.TransactionClient = this.db,
-    type: typeof LoyaltyAccountType.CERTIFICATE | typeof LoyaltyAccountType.BONUS = LoyaltyAccountType.CERTIFICATE,
+    type:
+      | typeof LoyaltyAccountType.CERTIFICATE
+      | typeof LoyaltyAccountType.BONUS = LoyaltyAccountType.CERTIFICATE,
   ): Promise<CertificateRedeemedHere> {
-    const rows = await client.$queryRaw<
+    const rows = await this.db.$queryRaw<
       Array<{ amount: string; paymentsCount: bigint }>
     >(Prisma.sql`
       SELECT COALESCE(-SUM(e."amount"), 0)::text AS amount,
@@ -219,11 +219,8 @@ export class LoyaltyAnalyticsService {
    * Bonuses earned for the purchases of the location in the period: EARN lines net, by the
    * moment of each line (docs/loyalty-stage2-api.md, section 13).
    */
-  async bonusEarnedHere(
-    range: CertificateLedgerRange,
-    client: Prisma.TransactionClient = this.db,
-  ): Promise<number> {
-    const rows = await client.$queryRaw<Array<{ amount: string }>>(Prisma.sql`
+  async bonusEarnedHere(range: CertificateLedgerRange): Promise<number> {
+    const rows = await this.db.$queryRaw<Array<{ amount: string }>>(Prisma.sql`
       SELECT COALESCE(SUM(e."amount"), 0)::text AS amount
       FROM "LoyaltyEntry" e
       JOIN "LoyaltyPurchase" p ON p."id" = e."purchaseId"
@@ -242,9 +239,10 @@ export class LoyaltyAnalyticsService {
    */
   async abonementRedeemedHere(
     range: CertificateLedgerRange,
-    client: Prisma.TransactionClient = this.db,
   ): Promise<AbonementRedeemedHere> {
-    const rows = await client.$queryRaw<Array<{ value: string; visits: string }>>(
+    const rows = await this.db.$queryRaw<
+      Array<{ value: string; visits: string }>
+    >(
       Prisma.sql`
         SELECT COALESCE(-SUM(e."value"), 0)::text AS value,
                COALESCE(-SUM(e."amount"), 0)::text AS visits
@@ -269,11 +267,8 @@ export class LoyaltyAnalyticsService {
    * and abonement sales - certificate and bonus payments - money paid back at a void. Negative when more
    * was redeemed than sold. A visit paid by an abonement is no revenue: the sale was.
    */
-  async revenue(
-    range: CertificateLedgerRange,
-    client: Prisma.TransactionClient = this.db,
-  ): Promise<Prisma.Decimal> {
-    const rows = await client.$queryRaw<
+  async revenue(range: CertificateLedgerRange): Promise<Prisma.Decimal> {
+    const rows = await this.db.$queryRaw<
       Array<{ part: CertificateRevenuePart; amount: string }>
     >(Prisma.sql`
       WITH parts AS (${this.partsSql(range)})
@@ -295,10 +290,13 @@ export class LoyaltyAnalyticsService {
    */
   async revenueByType(
     range: CertificateLedgerRange,
-    client: Prisma.TransactionClient = this.db,
   ): Promise<LoyaltyRevenueByType> {
-    const rows = await client.$queryRaw<
-      Array<{ part: CertificateRevenuePart; type: LoyaltyAccountType; amount: string }>
+    const rows = await this.db.$queryRaw<
+      Array<{
+        part: CertificateRevenuePart;
+        type: LoyaltyAccountType;
+        amount: string;
+      }>
     >(Prisma.sql`
       WITH parts AS (${this.partsSql(range)})
       SELECT part, type, COALESCE(SUM(amount), 0)::text AS amount
@@ -317,10 +315,9 @@ export class LoyaltyAnalyticsService {
   /** The same adjustment per bucket of the dashboard series; buckets without movement are absent. */
   async revenueSeries(
     range: CertificateRevenueSeriesRange,
-    client: Prisma.TransactionClient = this.db,
   ): Promise<CertificateRevenueSeriesRow[]> {
     const bucket = this.bucketSql(range.granularity, range.timezone);
-    const rows = await client.$queryRaw<
+    const rows = await this.db.$queryRaw<
       Array<{ bucket: Date; part: CertificateRevenuePart; amount: string }>
     >(Prisma.sql`
       WITH parts AS (${this.partsSql(range)})

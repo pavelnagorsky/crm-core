@@ -1,4 +1,5 @@
 import { BookingStatus, Prisma } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { BookingSummaryRequestDto } from '../../dto/booking-summary-request.dto.js';
 import { BookingSummaryReadService } from './booking-summary-read.service.js';
 
@@ -51,7 +52,7 @@ function setup() {
     getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
   };
   const service = new BookingSummaryReadService(
-    db as never,
+    testDb(db),
     locations as never,
     occupancy as never,
   );

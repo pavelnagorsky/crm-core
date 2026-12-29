@@ -1,5 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -29,16 +31,18 @@ function refOf(value: Prisma.JsonValue): OrderOperationRef {
  */
 @Injectable()
 export class IdempotentOperation {
+  constructor(private readonly db: DatabaseService) {}
+
   async run<T>(
-    tx: Prisma.TransactionClient,
     request: OrderOperationRequest,
     operation: () => Promise<OrderOperationOutcome<T>>,
     replay: OrderOperationReplay<T>,
   ): Promise<T> {
+    requireTransaction();
     const { locationId, idempotencyKey } = request;
     // The first lock of the operation: a key has no row to lock before it is stored.
-    await AdvisoryLock.xact(tx, 'order-operation', locationId, idempotencyKey);
-    const stored = await tx.orderOperation.findUnique({
+    await AdvisoryLock.xact('order-operation', locationId, idempotencyKey);
+    const stored = await this.db.orderOperation.findUnique({
       where: { locationId_idempotencyKey: { locationId, idempotencyKey } },
     });
     if (stored) {
@@ -51,10 +55,10 @@ export class IdempotentOperation {
           HttpStatus.CONFLICT,
           { orderId: stored.orderId },
         );
-      return replay(tx, stored.orderId, refOf(stored.resultRef));
+      return replay(stored.orderId, refOf(stored.resultRef));
     }
     const outcome = await operation();
-    await tx.orderOperation.create({
+    await this.db.orderOperation.create({
       data: {
         locationId,
         orderId: outcome.orderId,

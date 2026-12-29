@@ -6,8 +6,8 @@ import {
   GroupSeriesStatus,
   GroupSession,
   GroupSessionStatus,
-  Prisma,
 } from '@prisma/client';
+import { requireTransaction } from '../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../shared/database/fragments/active-business.where.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
@@ -18,8 +18,6 @@ import { SeriesForNotice } from './interfaces/series-for-notice.interface.js';
 import { SeriesMemberInput } from './interfaces/series-member-input.interface.js';
 import { SessionStartRange } from './interfaces/session-start-range.interface.js';
 import { GroupSessionEventsService } from './services/events/group-session-events.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /**
  * Permanent members of a series, for bookings (docs/companies-groups-tech.md, 6.3). Every write
@@ -37,11 +35,8 @@ export class GroupSeriesFacade {
   }
 
   /** The series with its service and staff names; null for an unknown one or one of a deleted location. */
-  async findForNotice(
-    seriesId: string,
-    tx: Tx = this.db,
-  ): Promise<SeriesForNotice | null> {
-    const row = await tx.groupSeries.findFirst({
+  async findForNotice(seriesId: string): Promise<SeriesForNotice | null> {
+    const row = await this.db.groupSeries.findFirst({
       where: { id: seriesId, location: ACTIVE_LOCATION_WHERE },
       select: {
         locationId: true,
@@ -58,15 +53,13 @@ export class GroupSeriesFacade {
   }
 
   /**
-   * Ids of the sessions of a series that start in `startAt`, any status. Pass `tx` inside a
-   * transaction that holds locks.
+   * Ids of the sessions of a series that start in `startAt`, any status.
    */
   async sessionIds(
     seriesId: string,
     startAt: SessionStartRange,
-    tx: Tx = this.db,
   ): Promise<string[]> {
-    const rows = await tx.groupSession.findMany({
+    const rows = await this.db.groupSession.findMany({
       where: { seriesId, startAt },
       select: { id: true },
     });
@@ -78,20 +71,22 @@ export class GroupSeriesFacade {
    * generator adds meanwhile are either seen after this transaction or enrolled by their event.
    * 409 GROUP_SERIES_ENDED; GROUP_SERIES_MEMBER_EXISTS for a member with another party size.
    */
-  async join(tx: Tx, input: SeriesMemberInput): Promise<GroupSeriesMember> {
+  async join(input: SeriesMemberInput): Promise<GroupSeriesMember> {
+    requireTransaction();
     const { seriesId, clientId, partySize } = input;
-    await tx.$queryRaw`SELECT "id" FROM "GroupSeries" WHERE "id" = ${seriesId} FOR UPDATE`;
-    const series = await tx.groupSeries.findUniqueOrThrow({
+    await this.db
+      .$queryRaw`SELECT "id" FROM "GroupSeries" WHERE "id" = ${seriesId} FOR UPDATE`;
+    const series = await this.db.groupSeries.findUniqueOrThrow({
       where: { id: seriesId },
     });
     if (series.status !== GroupSeriesStatus.ACTIVE)
       throw new AppException(ErrorCode.GROUP_SERIES_ENDED, HttpStatus.CONFLICT);
     const fromDate = TimeUtils.dateOnly(input.fromDate);
-    const member = await tx.groupSeriesMember.findFirst({
+    const member = await this.db.groupSeriesMember.findFirst({
       where: { seriesId, clientId, status: GroupSeriesMemberStatus.ACTIVE },
     });
     if (!member)
-      return tx.groupSeriesMember.create({
+      return this.db.groupSeriesMember.create({
         data: {
           seriesId,
           clientId,
@@ -107,7 +102,7 @@ export class GroupSeriesFacade {
         { partySize: member.partySize },
       );
     if (member.fromDate <= fromDate) return member;
-    return tx.groupSeriesMember.update({
+    return this.db.groupSeriesMember.update({
       where: { id: member.id },
       data: { fromDate },
     });
@@ -121,9 +116,8 @@ export class GroupSeriesFacade {
     notifyClient: boolean,
     actor: AuditActor,
   ): Promise<void> {
-    await this.db.$transaction((tx) =>
+    await this.db.$transaction(() =>
       this.events.memberEnrolled(
-        tx,
         locationId,
         member,
         fromStartAt,
@@ -144,9 +138,10 @@ export class GroupSeriesFacade {
     fromStartAt: Date,
     actor: AuditActor,
   ): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "GroupSeriesMember" WHERE "seriesId" = ${seriesId} AND "clientId" = ${clientId} ORDER BY "id" FOR UPDATE`;
-      const members = await tx.groupSeriesMember.findMany({
+    await this.db.$transaction(async () => {
+      await this.db
+        .$queryRaw`SELECT "id" FROM "GroupSeriesMember" WHERE "seriesId" = ${seriesId} AND "clientId" = ${clientId} ORDER BY "id" FOR UPDATE`;
+      const members = await this.db.groupSeriesMember.findMany({
         where: { seriesId, clientId },
       });
       if (members.length === 0)
@@ -158,11 +153,11 @@ export class GroupSeriesFacade {
         (member) => member.status === GroupSeriesMemberStatus.ACTIVE,
       );
       if (!active) return;
-      await tx.groupSeriesMember.update({
+      await this.db.groupSeriesMember.update({
         where: { id: active.id },
         data: { status: GroupSeriesMemberStatus.LEFT, leftAt: new Date() },
       });
-      await this.events.memberLeft(tx, locationId, active, fromStartAt, actor);
+      await this.events.memberLeft(locationId, active, fromStartAt, actor);
     });
   }
 
@@ -170,8 +165,9 @@ export class GroupSeriesFacade {
    * Holds the membership while a booking is made by it: 409 GROUP_SERIES_MEMBER_LEFT when the
    * client was taken off meanwhile, so leaving never misses a booking.
    */
-  async holdMember(tx: Tx, memberId: string): Promise<void> {
-    const rows = await tx.$queryRaw<{ status: GroupSeriesMemberStatus }[]>`
+  async holdMember(memberId: string): Promise<void> {
+    requireTransaction();
+    const rows = await this.db.$queryRaw<{ status: GroupSeriesMemberStatus }[]>`
       SELECT "status" FROM "GroupSeriesMember" WHERE "id" = ${memberId} FOR SHARE`;
     if (rows[0]?.status !== GroupSeriesMemberStatus.ACTIVE)
       throw new AppException(

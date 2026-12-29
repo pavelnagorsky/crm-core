@@ -50,9 +50,9 @@ export class BookingReminderScheduler {
     event: DomainEventMessage<{ bookingId: string }>,
   ): Promise<void> {
     const { bookingId } = event.data;
-    await this.db.$transaction(async (tx) => {
-      await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
-      await this.reminders.sync(tx, bookingId);
+    await this.db.$transaction(async () => {
+      await withSubjectLock({ type: AuditEntity.BOOKING, id: bookingId });
+      await this.reminders.sync(bookingId);
     });
   }
 }

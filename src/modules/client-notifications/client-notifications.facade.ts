@@ -1,7 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   BookingStatus,
-  Prisma,
   SmsMessage,
   SmsMessageKind,
   SmsMessageStatus,
@@ -173,9 +172,8 @@ export class ClientNotificationsFacade {
       SmsCertificateKind,
       'CERTIFICATE_REDEEMED' | 'CERTIFICATE_EXPIRING'
     >,
-    tx?: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const row = await this.settings.get(locationId, tx);
+    const row = await this.settings.get(locationId);
     return kind === SmsMessageKind.CERTIFICATE_REDEEMED
       ? row.emailCertificateRedeemed
       : row.emailCertificateExpiring;
@@ -184,18 +182,17 @@ export class ClientNotificationsFacade {
   /**
    * SMS about a certificate. `CERTIFICATE_LINK` is sent by hand: it needs the connection (409
    * SMS_NOT_CONNECTED) and has no switch. The automatic kinds go only when their switch is on
-   * and SMS are connected, otherwise null. Night messages wait for 9:00. Inside `tx` the message
+   * and SMS are connected, otherwise null. Night messages wait for 9:00. Inside a transaction the message
    * is queued only if the transaction commits.
    */
   async queueCertificateSms(
     input: QueueCertificateSmsInput,
-    tx?: Prisma.TransactionClient,
   ): Promise<SmsMessage | null> {
     const manual = input.kind === SmsMessageKind.CERTIFICATE_LINK;
-    const row = await this.settings.get(input.locationId, tx);
+    const row = await this.settings.get(input.locationId);
     const setting = manual ? null : smsEventSetting(input.kind);
     if (setting && !row[setting.toggle]) return null;
-    const connection = await this.readyConnections.find(input.locationId, tx);
+    const connection = await this.readyConnections.find(input.locationId);
     if (!connection) {
       if (manual)
         throw new AppException(
@@ -205,7 +202,7 @@ export class ClientNotificationsFacade {
       return null;
     }
     if (!input.phone.trim()) return null;
-    const profile = await this.locations.profile(input.locationId, tx);
+    const profile = await this.locations.profile(input.locationId);
     const template =
       (setting ? row[setting.text] : row[CERTIFICATE_LINK_TEXT_FIELD]) ??
       SMS_DEFAULT_TEXTS[input.kind];
@@ -218,35 +215,27 @@ export class ClientNotificationsFacade {
       sender: connection.sender,
       sendAt: eventSendAt(new Date(), profile.timezone),
     });
-    return tx
-      ? this.outbox.enqueue(message, tx)
-      : this.messages.transaction((inner) =>
-          this.outbox.enqueue(message, inner),
-        );
+    return this.messages.transaction(() => this.outbox.enqueue(message));
   }
 
   /** Whether the email about an expiring abonement is on at the location (the client must have an address). */
-  async abonementEmailEnabled(
-    locationId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    return (await this.settings.get(locationId, tx)).emailAbonementExpiring;
+  async abonementEmailEnabled(locationId: string): Promise<boolean> {
+    return (await this.settings.get(locationId)).emailAbonementExpiring;
   }
 
   /**
    * The SMS about an expiring abonement from the location. It goes only when its switch is on
-   * and SMS are connected, otherwise null. Night messages wait for 9:00. Inside `tx` the
+   * and SMS are connected, otherwise null. Night messages wait for 9:00. Inside a transaction the
    * message is queued only if the transaction commits.
    */
   async queueAbonementSms(
     input: QueueAbonementSmsInput,
-    tx?: Prisma.TransactionClient,
   ): Promise<SmsMessage | null> {
-    const row = await this.settings.get(input.locationId, tx);
+    const row = await this.settings.get(input.locationId);
     if (!row.smsAbonementExpiring) return null;
-    const connection = await this.readyConnections.find(input.locationId, tx);
+    const connection = await this.readyConnections.find(input.locationId);
     if (!connection || !input.phone.trim()) return null;
-    const profile = await this.locations.profile(input.locationId, tx);
+    const profile = await this.locations.profile(input.locationId);
     const message = composeAbonementSms({
       input,
       template:
@@ -258,20 +247,15 @@ export class ClientNotificationsFacade {
       sender: connection.sender,
       sendAt: eventSendAt(new Date(), profile.timezone),
     });
-    return tx
-      ? this.outbox.enqueue(message, tx)
-      : this.messages.transaction((inner) =>
-          this.outbox.enqueue(message, inner),
-        );
+    return this.messages.transaction(() => this.outbox.enqueue(message));
   }
 
   /** Whether the email about bonuses or a level of this kind is on at the location. */
   async bonusEmailEnabled(
     locationId: string,
     kind: SmsBonusKind,
-    tx: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const row = await this.settings.get(locationId, tx);
+    const row = await this.settings.get(locationId);
     switch (kind) {
       case SmsMessageKind.BONUS_EARNED:
         return row.emailBonusEarned;
@@ -301,18 +285,15 @@ export class ClientNotificationsFacade {
   /**
    * The SMS about bonuses or a level from the location. It goes only when its switch is on (or the
    * staff asked for it, `ignoreSwitch`) and SMS are connected, otherwise null. Night messages wait
-   * for 9:00. Inside `tx` the message is queued only if the transaction commits.
+   * for 9:00. Inside a transaction the message is queued only if the transaction commits.
    */
-  async queueBonusSms(
-    input: QueueBonusSmsInput,
-    tx?: Prisma.TransactionClient,
-  ): Promise<SmsMessage | null> {
-    const row = await this.settings.get(input.locationId, tx);
+  async queueBonusSms(input: QueueBonusSmsInput): Promise<SmsMessage | null> {
+    const row = await this.settings.get(input.locationId);
     const setting = smsEventSetting(input.kind);
     if (!input.ignoreSwitch && !row[setting.toggle]) return null;
-    const connection = await this.readyConnections.find(input.locationId, tx);
+    const connection = await this.readyConnections.find(input.locationId);
     if (!connection || !input.phone.trim()) return null;
-    const profile = await this.locations.profile(input.locationId, tx);
+    const profile = await this.locations.profile(input.locationId);
     const message = composeBonusSms({
       input,
       template: row[setting.text] ?? SMS_DEFAULT_TEXTS[input.kind],
@@ -321,11 +302,7 @@ export class ClientNotificationsFacade {
       sender: connection.sender,
       sendAt: eventSendAt(new Date(), profile.timezone),
     });
-    return tx
-      ? this.outbox.enqueue(message, tx)
-      : this.messages.transaction((inner) =>
-          this.outbox.enqueue(message, inner),
-        );
+    return this.messages.transaction(() => this.outbox.enqueue(message));
   }
 
   async smsSummary(
@@ -379,17 +356,16 @@ export class ClientNotificationsFacade {
   }
 
   /**
-   * A mailing SMS from the location, in `tx`: the row and its job exist only if `tx` commits.
+   * A mailing SMS from the location: the row and its job exist only if the transaction commits.
    * Null when SMS cannot go out from the location now (no ACTIVE connection with a sender) or the
    * phone is empty. Night messages wait for 9:00.
    */
   async queueMailingSms(
-    tx: Prisma.TransactionClient,
     input: QueueMailingSmsInput,
   ): Promise<SmsMessage | null> {
-    const connection = await this.readyConnections.find(input.locationId, tx);
+    const connection = await this.readyConnections.find(input.locationId);
     if (!connection || !input.phone.trim()) return null;
-    const profile = await this.locations.profile(input.locationId, tx);
+    const profile = await this.locations.profile(input.locationId);
     return this.outbox.enqueue(
       composeMailingSms({
         input,
@@ -399,7 +375,6 @@ export class ClientNotificationsFacade {
         sender: connection.sender,
         sendAt: input.sendAt ?? eventSendAt(new Date(), profile.timezone),
       }),
-      tx,
     );
   }
 

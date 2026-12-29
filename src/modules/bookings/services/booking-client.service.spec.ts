@@ -1,6 +1,7 @@
 import { customTimeTimingsStub } from '../testing/custom-time-timings.stub.js';
 import { bookingAbonementStub } from '../testing/booking-abonement.stub.js';
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { pricingSnapshot } from '../../pricing/engine/testing/pricing-snapshot.factory.js';
 import { createPricingFacadeStub } from '../../pricing/testing/pricing-facade.stub.js';
@@ -71,7 +72,7 @@ function setup() {
     bookingAbonementStub(),
   );
   const reschedule = new BookingRescheduleService(
-    db as never,
+    testDb(db),
     staff as never,
     locations as never,
     { repriceBookingDrafts: vi.fn() } as never,
@@ -126,17 +127,14 @@ describe('Client booking changes', () => {
       'biz',
       'haircut',
       'anna',
-      tx,
     );
     expect(write.lockUnchangedBooking).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ id: 'booking-1' }),
     );
     expect(slots.assertSlotsAvailable).toHaveBeenCalledWith(
       'biz',
       expect.any(Array),
       'Europe/Minsk',
-      tx,
     );
     expect(tx.bookingItem.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -169,7 +167,6 @@ describe('Client booking changes', () => {
       promoCode: null,
     });
     expect(events.edited).toHaveBeenCalledExactlyOnceWith(
-      tx,
       old,
       expect.objectContaining({ startAt: new Date('2026-10-29T11:00:00Z') }),
       expect.objectContaining({ role: AuditActorRole.CLIENT }),
@@ -200,7 +197,6 @@ describe('Client booking changes', () => {
       status: BookingStatus.PENDING,
     });
     expect(statusSteps.write).toHaveBeenCalledExactlyOnceWith(
-      tx,
       old.id,
       BookingStatus.PENDING,
       expect.objectContaining({ role: AuditActorRole.CLIENT }),

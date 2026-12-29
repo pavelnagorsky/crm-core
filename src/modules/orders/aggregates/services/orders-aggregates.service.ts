@@ -59,9 +59,8 @@ export class OrdersAggregatesService {
   async notSpecified(
     range: FinanceRange,
     limit: number,
-    client: Prisma.TransactionClient = this.db,
   ): Promise<NotSpecifiedResult> {
-    const rows = await client.$queryRaw<NotSpecifiedSqlRow[]>(Prisma.sql`
+    const rows = await this.db.$queryRaw<NotSpecifiedSqlRow[]>(Prisma.sql`
       WITH due_rows AS (${this.dueRowsSql(range)})
       SELECT kind,
              "orderId",
@@ -86,11 +85,8 @@ export class OrdersAggregatesService {
    * Ids of the orders of the range that are due and have no active payment record: the same
    * rows as `notSpecified`, all of them. Visits without an order have no id and are left out.
    */
-  async notSpecifiedOrderIds(
-    range: FinanceRange,
-    client: Prisma.TransactionClient = this.db,
-  ): Promise<string[]> {
-    const rows = await client.$queryRaw<{ orderId: string }[]>(Prisma.sql`
+  async notSpecifiedOrderIds(range: FinanceRange): Promise<string[]> {
+    const rows = await this.db.$queryRaw<{ orderId: string }[]>(Prisma.sql`
       WITH due_rows AS (${this.dueRowsSql(range)})
       SELECT DISTINCT "orderId"
       FROM due_rows
@@ -584,7 +580,10 @@ export class OrdersAggregatesService {
     return Prisma.join(parts, ' AND ');
   }
 
-  private soldItemBaseScope(range: SoldItemRange, alias: 'i' | 'pi'): Prisma.Sql[] {
+  private soldItemBaseScope(
+    range: SoldItemRange,
+    alias: 'i' | 'pi',
+  ): Prisma.Sql[] {
     const location = Prisma.raw(`${alias}."locationId"`);
     const parts: Prisma.Sql[] = [
       range.locationIds.length

@@ -1,3 +1,4 @@
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { BookingCalendarReadService } from './booking-calendar-read.service.js';
 
 function item(
@@ -23,7 +24,7 @@ function item(
 function setup(rows: ReturnType<typeof item>[]) {
   const db = { bookingItem: { findMany: vi.fn().mockResolvedValue(rows) } };
   const service = new BookingCalendarReadService(
-    db as never,
+    testDb(db),
     {} as never,
     {} as never,
     {} as never,

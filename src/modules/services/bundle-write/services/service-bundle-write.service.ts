@@ -64,8 +64,8 @@ export class ServiceBundleWriteService {
       dto.fixedPrice == null
         ? undefined
         : (await this.locationService.getLocale(locationId)).currency;
-    const bundle = await this.db.$transaction(async (tx) => {
-      const created = await tx.serviceBundle.create({
+    const bundle = await this.db.$transaction(async () => {
+      const created = await this.db.serviceBundle.create({
         data: {
           locationId,
           categoryId: dto.categoryId ?? null,
@@ -87,7 +87,7 @@ export class ServiceBundleWriteService {
         },
         include: serviceBundleInclude,
       });
-      await this.publisher.publish(tx, ServiceBundleCreated, {
+      await this.publisher.publish(ServiceBundleCreated, {
         locationId,
         actor,
         subject: { type: AuditEntity.SERVICE, id: created.id },
@@ -149,8 +149,8 @@ export class ServiceBundleWriteService {
       dto.fixedPrice === undefined
         ? undefined
         : (await this.locationService.getLocale(locationId)).currency;
-    const { bundle, changes } = await this.db.$transaction(async (tx) => {
-      const updated = await tx.serviceBundle.update({
+    const { bundle, changes } = await this.db.$transaction(async () => {
+      const updated = await this.db.serviceBundle.update({
         where: { id: bundleId },
         data: {
           categoryId: dto.categoryId,
@@ -186,7 +186,7 @@ export class ServiceBundleWriteService {
         const priceChanged = diff.some(
           (change) => change.field === 'fixedPrice',
         );
-        await this.publisher.publish(tx, ServiceBundleUpdated, {
+        await this.publisher.publish(ServiceBundleUpdated, {
           locationId,
           actor,
           subject: { type: AuditEntity.SERVICE, id: bundleId },
@@ -225,12 +225,12 @@ export class ServiceBundleWriteService {
         ErrorCode.SERVICE_STATUS_ALREADY_SET,
         HttpStatus.CONFLICT,
       );
-    await this.db.$transaction(async (tx) => {
-      await tx.serviceBundle.update({
+    await this.db.$transaction(async () => {
+      await this.db.serviceBundle.update({
         where: { id: bundleId },
         data: { status },
       });
-      await this.publisher.publish(tx, ServiceBundleStatusChanged, {
+      await this.publisher.publish(ServiceBundleStatusChanged, {
         locationId,
         actor,
         subject: { type: AuditEntity.SERVICE, id: bundleId },
@@ -259,9 +259,9 @@ export class ServiceBundleWriteService {
   ): Promise<void> {
     const bundle = await this.findInLocation(locationId, bundleId);
     try {
-      await this.db.$transaction(async (tx) => {
-        await tx.serviceBundle.delete({ where: { id: bundleId } });
-        await this.publisher.publish(tx, ServiceBundleDeleted, {
+      await this.db.$transaction(async () => {
+        await this.db.serviceBundle.delete({ where: { id: bundleId } });
+        await this.publisher.publish(ServiceBundleDeleted, {
           locationId,
           actor,
           subject: { type: AuditEntity.SERVICE, id: bundleId },

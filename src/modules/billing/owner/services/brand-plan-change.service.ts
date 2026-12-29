@@ -87,7 +87,7 @@ export class BrandPlanChangeService {
       this.usage.usage(brandId),
       this.plans.findAllCached(),
     ]);
-    await this.subscriptions.withLock(brandId, async (subscription, tx) => {
+    await this.subscriptions.withLock(brandId, async (subscription) => {
       const plan = PlanOfferResolver.changeTarget(
         subscription,
         dto.planCode,
@@ -103,15 +103,8 @@ export class BrandPlanChangeService {
         SubscriptionPaymentPurpose.PLAN,
         actor,
         'plan_changed',
-        tx,
       );
-      return this.subscriptionPlans.changePlan(
-        subscription,
-        plan,
-        actor,
-        tx,
-        now,
-      );
+      return this.subscriptionPlans.changePlan(subscription, plan, actor, now);
     });
     return this.query.details(brandId, now);
   }

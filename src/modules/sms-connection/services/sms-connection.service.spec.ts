@@ -4,7 +4,7 @@ import {
   SmsConnectionStatus,
   SmsProviderKind,
 } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { createSmsGateway } from '../../../shared/sms/create-sms-gateway.js';
 import { SmsErrorCode } from '../../../shared/sms/enums/sms-error-code.enum.js';
@@ -53,14 +53,14 @@ describe('SmsConnectionService', () => {
   /** Calls of SmsServiceFailed: the location and the data. */
   const failures = () =>
     publisher.publish.mock.calls
-      .filter(([, type]) => type === SmsServiceFailed)
-      .map(([, , input]) => [
+      .filter(([type]) => type === SmsServiceFailed)
+      .map(([, input]) => [
         input.locationId,
         input.data.provider,
         input.data.error,
       ]);
   const service = new SmsConnectionService(
-    db as unknown as DatabaseService,
+    testDb(db),
     cipher as unknown as SmsCredentialsCipher,
     publisher as unknown as DomainEventPublisher,
   );

@@ -54,7 +54,7 @@ export class TelegramRequestCardsService {
     const drafts = requests.map((booking) =>
       requestDraft(booking, linkId, brandId, now),
     );
-    return this.rows.transaction((tx) => this.cards.create(drafts, tx));
+    return this.rows.transaction(() => this.cards.create(drafts));
   }
 
   /** How many `send` would send for all days ahead, by location; one where it would refuse is absent. */

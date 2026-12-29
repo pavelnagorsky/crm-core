@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { Claim } from '../../access/enums/claim.enum.js';
 import { Read } from '../../access/utils/permission.js';
 import { tokenPayload } from '../../auth/testing/factories/token-payload.factory.js';
@@ -10,13 +11,13 @@ import { StaffSeatsService } from './staff-seats.service.js';
 describe('Own staff data access', () => {
   const db = { staff: { findFirst: vi.fn() } };
   const staff = new StaffService(
-    db as never,
+    testDb(db),
     {} as never,
     {} as never,
     {} as never,
     {} as never,
     { invalidate: vi.fn() } as never,
-    new StaffSeatsService({} as never, createBillingFacadeStub()),
+    new StaffSeatsService(testDb(), createBillingFacadeStub()),
   );
   const service = new StaffAccessService(staff);
 

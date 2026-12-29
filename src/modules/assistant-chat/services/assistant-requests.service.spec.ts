@@ -4,6 +4,10 @@ import {
   AssistantRequestStatus,
   Prisma,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AiAllowanceService } from '../../ai-allowance/services/ai-allowance.service.js';
 import { AssistantWaitingKind } from '../enums/assistant-waiting-kind.enum.js';
@@ -57,7 +61,7 @@ function setup(
     writer: vi.fn().mockResolvedValue({ linkId: 'l', userId: 'u' }),
   };
   const service = new AssistantRequestsService(
-    db,
+    testDb(db),
     allowance as unknown as AiAllowanceService,
     actions as unknown as AssistantActionsService,
     telegram as unknown as AssistantTelegramService,
@@ -107,7 +111,6 @@ describe('finish', () => {
     expect(counted.allowance.release).toHaveBeenCalledWith(
       { brandId: 'b', feature: AiFeature.TEAM_ASSISTANT },
       'p',
-      expect.anything(),
     );
     expect(counted.written().data).toMatchObject({
       period: null,
@@ -135,7 +138,6 @@ describe('finish', () => {
     expect(run.actions.offer).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'r', userId: 'u' }),
       action,
-      expect.anything(),
     );
   });
 
@@ -425,8 +427,10 @@ describe('replace', () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([active])
       .mockResolvedValue([]);
-    const tx = { assistantRequest: run.table } as never;
-    expect(await run.service.replace('u', 'b', tx)).toBe(active);
+    const tx = { assistantRequest: run.table };
+    expect(await inTransaction(tx, () => run.service.replace('u', 'b'))).toBe(
+      active,
+    );
     expect(run.table.updateManyAndReturn).toHaveBeenLastCalledWith({
       where: {
         userId: 'u',
@@ -440,19 +444,22 @@ describe('replace', () => {
       [{ where: { id: 'r' }, data: { period: null } }],
     ]);
     expect(run.telegram.sendEnd).not.toHaveBeenCalled();
-    expect(await run.service.replace('u', 'b', tx)).toBeNull();
+    expect(
+      await inTransaction(tx, () => run.service.replace('u', 'b')),
+    ).toBeNull();
   });
 
   it('one about another business is stopped aloud', async () => {
     const run = setup();
     const other = { id: 'other', brandId: 'x' };
     run.table.updateManyAndReturn.mockReset().mockResolvedValueOnce([other]);
-    const tx = { assistantRequest: run.table } as never;
-    expect(await run.service.replace('u', 'b', tx)).toBeNull();
+    const tx = { assistantRequest: run.table };
+    expect(
+      await inTransaction(tx, () => run.service.replace('u', 'b')),
+    ).toBeNull();
     expect(run.telegram.sendEnd).toHaveBeenCalledExactlyOnceWith(
       other,
       expect.anything(),
-      tx,
     );
     expect(run.allowance.release).not.toHaveBeenCalled();
   });
@@ -467,8 +474,8 @@ describe('replace', () => {
       .mockResolvedValueOnce([
         { id: 'other', brandId: 'x', period: '2026-12', startedAt },
       ]);
-    const tx = { assistantRequest: run.table } as never;
-    await run.service.replace('u', 'b', tx);
+    const tx = { assistantRequest: run.table };
+    await inTransaction(tx, () => run.service.replace('u', 'b'));
     expect(run.allowance.release).toHaveBeenCalledTimes(released);
   });
 
@@ -506,7 +513,9 @@ describe('takeFreeWords', () => {
     const run = setup();
     run.table.findFirst.mockResolvedValue(last);
     run.telegram.openedSince.mockResolvedValue(opened);
-    const tx = { assistantRequest: run.table } as never;
-    expect(await run.service.takeFreeWords('u', 'b', tx, NOW)).toBe(free);
+    const tx = { assistantRequest: run.table };
+    expect(
+      await inTransaction(tx, () => run.service.takeFreeWords('u', 'b', NOW)),
+    ).toBe(free);
   });
 });

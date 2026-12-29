@@ -6,7 +6,7 @@ import {
   SmsMessageKind,
   StaffKind,
 } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BookingChange } from '../../bookings/enums/booking-change.enum.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
@@ -15,6 +15,7 @@ import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
 import { BookingSmsService } from '../services/booking-sms.service.js';
 import { DomainEventInbox } from '../../domain-events/services/domain-event-inbox.service.js';
+import { activeTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { BookingNoticeService } from '../services/booking-notice.service.js';
 import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
 import { SmsLocationService } from '../services/sms-location.service.js';
@@ -124,26 +125,28 @@ function setup({
     ),
   };
   const inbox = {
-    claim: vi.fn(
-      async (_tx: unknown, message: { id: string }, consumer: string) => {
-        const key = `${message.id}:${consumer}`;
-        if (handled.has(key)) return false;
-        handled.add(key);
-        return true;
-      },
-    ),
+    claim: vi.fn(async (message: { id: string }, consumer: string) => {
+      const key = `${message.id}:${consumer}`;
+      if (handled.has(key)) return false;
+      handled.add(key);
+      return true;
+    }),
   };
   const bookings = { findForNotice: vi.fn().mockResolvedValue(current) };
+  const queuedIn: unknown[] = [];
+  const recordTransaction = (): void => {
+    queuedIn.push(activeTransaction()?.client);
+  };
   const emails = {
-    queueCreated: vi.fn(),
+    queueCreated: vi.fn(async (..._args: unknown[]) => recordTransaction()),
     queueStatus: vi.fn(),
     queueReviewRequest: vi.fn(),
   };
   const messenger = {
-    queueEvent: vi.fn(async (..._args: unknown[]) => ({
-      channel: null,
-      messageId: 'm1' as string | null,
-    })),
+    queueEvent: vi.fn(async (..._args: unknown[]) => {
+      recordTransaction();
+      return { channel: null, messageId: 'm1' as string | null };
+    }),
     queueRestored: vi.fn(async (..._args: unknown[]) => ({
       channel: null,
       messageId: 'm2' as string | null,
@@ -165,7 +168,7 @@ function setup({
   };
   const subscriber = new BookingEventsSubscriber(
     bookings as unknown as SmsBookingReader,
-    db as unknown as DatabaseService,
+    testDb(db),
     inbox as unknown as DomainEventInbox,
     emails as unknown as BookingEmailService,
     messenger as never,
@@ -175,7 +178,17 @@ function setup({
     notices as unknown as BookingNoticeService,
     bot as never,
   );
-  return { subscriber, emails, messenger, sms, bot, inbox, db, notices };
+  return {
+    subscriber,
+    emails,
+    messenger,
+    sms,
+    bot,
+    inbox,
+    db,
+    notices,
+    queuedIn,
+  };
 }
 
 const nothingSent = (ctx: ReturnType<typeof setup>) => {
@@ -208,23 +221,20 @@ describe('BookingEventsSubscriber', () => {
       await ctx.subscriber.onCreated(message);
       expect(ctx.db.$transaction).toHaveBeenCalledTimes(1);
       expect(ctx.inbox.claim).toHaveBeenCalledWith(
-        tx,
         message,
         'client-notifications.events',
       );
       expect(ctx.emails.queueCreated).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ id: 'b1' }),
       );
       expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ id: 'b1' }),
         SmsMessageKind.SELF_BOOKED,
         { eventId: expect.any(String) },
       );
+      expect(ctx.queuedIn).toEqual([tx, tx]);
       // The text described the booking as it is: the client knows it so now.
       expect(ctx.notices.advanceKnown).toHaveBeenCalledWith(
-        tx,
         'b1',
         expect.objectContaining({ status: BookingStatus.CONFIRMED }),
       );
@@ -305,7 +315,6 @@ describe('BookingEventsSubscriber', () => {
       const ctx = setup();
       await ctx.subscriber.onRescheduled(moved());
       expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ id: 'b1' }),
         'RESCHEDULED',
         {
@@ -314,7 +323,6 @@ describe('BookingEventsSubscriber', () => {
         },
       );
       expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
-        tx,
         expect.anything(),
         SmsMessageKind.SELF_RESCHEDULED,
         { eventId: expect.any(String) },
@@ -369,7 +377,6 @@ describe('BookingEventsSubscriber', () => {
         ),
       );
       expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ id: 'b1' }),
         'RESCHEDULED_PENDING',
         expect.anything(),
@@ -396,7 +403,6 @@ describe('BookingEventsSubscriber', () => {
       });
       await ctx.subscriber.onCancelled(cancelled());
       expect(ctx.emails.queueStatus).toHaveBeenCalledExactlyOnceWith(
-        tx,
         expect.objectContaining({ id: 'b1' }),
         'CANCELLED_BY_CLIENT',
       );
@@ -446,12 +452,10 @@ describe('BookingEventsSubscriber', () => {
       const ctx = setup();
       await ctx.subscriber.onConfirmed(confirmed());
       expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-        tx,
         expect.anything(),
         'CONFIRMED',
       );
       expect(ctx.messenger.queueEvent).toHaveBeenCalledWith(
-        tx,
         expect.anything(),
         SmsMessageKind.REQUEST_CONFIRMED,
         { eventId: expect.any(String) },
@@ -508,7 +512,6 @@ describe('BookingEventsSubscriber', () => {
         const ctx = setup();
         await run(ctx);
         expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-          tx,
           expect.objectContaining({ id: 'b1' }),
           'CONFIRMED',
         );
@@ -527,7 +530,6 @@ describe('BookingEventsSubscriber', () => {
       const e = restored();
       await told.subscriber.onRestored(e);
       expect(told.messenger.queueRestored).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ id: 'b1' }),
         { eventId: e.id },
       );
@@ -618,11 +620,9 @@ describe('BookingEventsSubscriber', () => {
       const ctx = setup({ current: done() });
       await ctx.subscriber.onReviewRequestDue(due());
       expect(ctx.emails.queueReviewRequest).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ id: 'b1' }),
       );
       expect(ctx.sms.queueReviewRequest).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ id: 'b1' }),
       );
     });

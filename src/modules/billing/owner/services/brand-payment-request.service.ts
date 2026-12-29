@@ -89,14 +89,14 @@ export class BrandPaymentRequestService {
     ]);
     const payment = await this.subscriptions.withLock(
       brandId,
-      async (subscription, tx) => {
+      async (subscription) => {
         // Money does not lift a suspension.
         if (subscription.suspendedAt)
           throw new AppException(
             ErrorCode.SUBSCRIPTION_SUSPENDED,
             HttpStatus.CONFLICT,
           );
-        const settings = await this.settings.read(tx);
+        const settings = await this.settings.read();
         const offer = PlanOfferResolver.offer(
           subscription,
           dto.planCode,
@@ -121,7 +121,6 @@ export class BrandPaymentRequestService {
             comment: dto.comment ?? null,
             actor,
           },
-          tx,
           now,
         );
       },

@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Prisma, PrivateFile } from '@prisma/client';
+import { PrivateFile } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -71,14 +72,11 @@ export class PrivateFilesService {
    * Runs inside the caller's transaction; any missing, foreign or already
    * attached id fails the whole call with FILE_NOT_FOUND.
    */
-  async attach(
-    ids: string[],
-    userId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
+  async attach(ids: string[], userId: string): Promise<void> {
+    requireTransaction();
     const unique = [...new Set(ids)];
     if (!unique.length) return;
-    const { count } = await tx.privateFile.updateMany({
+    const { count } = await this.db.privateFile.updateMany({
       where: { id: { in: unique }, userId, attachedAt: null },
       data: { attachedAt: new Date() },
     });

@@ -5,6 +5,10 @@ import { OrderCreationService } from './order-creation.service.js';
 import { OrderPricingPreviewService } from './order-pricing-preview.service.js';
 import { OrderProductTransitionService } from './order-product-transition.service.js';
 import { OrderStatus } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 
 // The checks below run before any collaborator is touched, so none is needed.
 const none = undefined as never;
@@ -12,7 +16,7 @@ const none = undefined as never;
 describe('abonement sale validation', () => {
   const fixedSales = new OrderFixedPriceSales(none, none);
   const creation = new OrderCreationService(
-    none,
+    testDb(none),
     none,
     none,
     none,
@@ -56,7 +60,6 @@ describe('abonement sale validation', () => {
       const preview = new OrderPricingPreviewService(
         none,
         none,
-        none,
         drafts as never,
         none,
         none,
@@ -84,7 +87,7 @@ describe('void of a sale with abonements', () => {
     const order = { id: 'order-1', status: OrderStatus.ACTIVE, items };
     const calls: string[] = [];
     const persistence = {
-      inTransaction: (fn: (t: unknown) => unknown) => fn(tx),
+      inTransaction: (work: () => unknown) => inTransaction(tx, work),
       lockOrder: vi.fn(),
       findInTransaction: vi.fn().mockResolvedValue(order),
     };
@@ -101,7 +104,7 @@ describe('void of a sale with abonements', () => {
       }),
     };
     const audits = {
-      publish: vi.fn().mockImplementation((_tx: unknown, type: { type: string }) => {
+      publish: vi.fn().mockImplementation((type: { type: string }) => {
         calls.push(type.type);
         return Promise.resolve();
       }),
@@ -116,6 +119,7 @@ describe('void of a sale with abonements', () => {
       loyalty as never,
       audits as never,
       none,
+      testDb(),
     );
     return { service, loyalty, audits, calls, persistence };
   }
@@ -143,11 +147,9 @@ describe('void of a sale with abonements', () => {
       OrderVoided.type,
     ]);
     expect(loyalty.voidForSale).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ orderId: 'order-1', reason: 'oops' }),
     );
     expect(audits.publish).toHaveBeenCalledWith(
-      tx,
       OrderVoided,
       expect.objectContaining({
         actor,

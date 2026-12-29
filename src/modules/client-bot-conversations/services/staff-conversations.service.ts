@@ -76,8 +76,8 @@ export class StaffConversations {
     now: Date,
   ): Promise<void> {
     const sent: { id?: string } = {};
-    const queue = async (tx: Prisma.TransactionClient) => {
-      await this.questions.drop(chat.id, tx);
+    const queue = async () => {
+      await this.questions.drop(chat.id);
       const id = await this.messages.queue(
         {
           chatId: chat.id,
@@ -87,7 +87,6 @@ export class StaffConversations {
           staffUserId: userId,
           dedupeKey: answerKey(userId, externalId),
         },
-        tx,
         now,
       );
       if (!id) throw new RepeatedAnswerError();
@@ -136,8 +135,7 @@ export class StaffConversations {
         state.staffUserId === message.staffUserId
           ? stillWaits(state, now)
           : null,
-      (tx, conversation) =>
-        this.notices.tellLeader(conversation, chat, now, tx),
+      (conversation) => this.notices.tellLeader(conversation, chat, now),
     );
   }
 
@@ -153,7 +151,7 @@ export class StaffConversations {
         status === HUMAN && staffUserId === userId
           ? null
           : afterTake(userId, now),
-      (tx) => this.questions.drop(chatId, tx),
+      () => this.questions.drop(chatId),
     );
   }
 
@@ -178,11 +176,11 @@ export class StaffConversations {
       false,
       ({ status }) =>
         status === HUMAN ? { ...closed(now), releasedAt: now } : null,
-      async (tx, conversation) => {
+      async (conversation) => {
         noAnswerId = null;
-        const isLeft = await this.words.giveBack(conversation, now, tx);
+        const isLeft = await this.words.giveBack(conversation, now);
         if (!isLeft && conversation.waitingSince)
-          noAnswerId = await this.messages.queue(noAnswer, tx, now);
+          noAnswerId = await this.messages.queue(noAnswer, now);
       },
       now,
     );
@@ -201,8 +199,8 @@ export class StaffConversations {
       userId,
       false,
       () => closed(now),
-      (tx, { staffUserId }) =>
-        staffUserId ? this.questions.drop(open.chatId, tx) : Promise.resolve(),
+      ({ staffUserId }) =>
+        staffUserId ? this.questions.drop(open.chatId) : Promise.resolve(),
       now,
     );
   }

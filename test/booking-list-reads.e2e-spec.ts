@@ -5,6 +5,7 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { BookingSummaryRequestDto } from '../src/modules/bookings/dto/booking-summary-request.dto.js';
 import { BookingStatus as BookingStatusDto } from '../src/modules/bookings/enums/booking-status.enum.js';
 import { BookingCalendarReadService } from '../src/modules/bookings/services/read/booking-calendar-read.service.js';
@@ -123,7 +124,7 @@ describe.skipIf(!url)('Bookings list reads on PostgreSQL', () => {
 
   const summaryService = (tx: Prisma.TransactionClient) =>
     new BookingSummaryReadService(
-      tx as never,
+      testDb(tx),
       { getLocale: async () => ({ timezone: 'Europe/Minsk' }) } as never,
       {
         calculateRange: async () => ({
@@ -224,7 +225,7 @@ describe.skipIf(!url)('Bookings list reads on PostgreSQL', () => {
       await visit(at('2030-02-01T11:00:00Z'));
 
       const reads = new BookingCalendarReadService(
-        tx as never,
+        testDb(tx),
         {} as never,
         {} as never,
         {} as never,

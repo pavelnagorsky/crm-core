@@ -4,7 +4,7 @@ import { NotificationsService } from '../../notifications/services/notifications
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, User, UserRole } from '@prisma/client';
 import { createHash } from 'crypto';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PermissionCalculator } from '../../access/calculators/permission.calculator.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { UserService } from '../../user/services/user.service.js';
@@ -71,13 +71,13 @@ describe('AuthService refresh token storage', () => {
     ),
   };
   const service = new AuthService(
-    db as unknown as DatabaseService,
+    testDb(db),
     users as unknown as UserService,
     jwt as unknown as JwtService,
     { sendSecret: vi.fn() } as unknown as NotificationsService,
     config as unknown as ConfigService,
     new AccessService(
-      db as unknown as DatabaseService,
+      testDb(db),
       new PermissionCalculator(),
       {} as never,
       {} as never,
@@ -427,7 +427,7 @@ describe('AuthService email confirmation', () => {
         run(tx),
       ),
     };
-    const users = new UserService(db as never);
+    const users = new UserService(testDb(db));
     const access = {
       resolvePermissions: vi.fn().mockResolvedValue({
         brandMemberships: [],
@@ -444,7 +444,7 @@ describe('AuthService email confirmation', () => {
     };
     const signIns = { record: vi.fn().mockResolvedValue(undefined) };
     const service = new AuthService(
-      db as never,
+      testDb(db),
       users,
       jwt,
       {} as never,
@@ -564,7 +564,7 @@ describe('AuthService confirmation email resend', () => {
     ),
   };
   const service = new AuthService(
-    {} as never,
+    testDb(),
     users as unknown as UserService,
     { signAsync: vi.fn().mockResolvedValue('email-token') } as never,
     notifications as unknown as NotificationsService,

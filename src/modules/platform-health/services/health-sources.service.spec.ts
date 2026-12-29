@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { HEALTH_TIMEOUT_MS } from '../constants/health.constants.js';
 import { HealthSourcesService } from './health-sources.service.js';
 
@@ -8,7 +9,7 @@ describe('HealthSourcesService', () => {
     vi.useFakeTimers();
     const hang = () => new Promise<never>(() => undefined);
     const service = new HealthSourcesService(
-      { $queryRaw: hang } as never,
+      testDb({ $queryRaw: hang }),
       { ping: hang } as never,
       { ready: true } as never,
       { healthSnapshot: hang } as never,

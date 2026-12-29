@@ -51,10 +51,9 @@ export class ServicePriceChangeReadService {
   async findDetail(
     locationId: string,
     changeId: string,
-    db: Prisma.TransactionClient = this.db,
     currents: ReadonlyMap<string, number | null> | null = null,
   ): Promise<ServicePriceChangeDetailView> {
-    const change = await db.priceChange.findFirst({
+    const change = await this.db.priceChange.findFirst({
       where: { id: changeId, locationId, catalog: PriceChangeCatalog.SERVICES },
       include: { items: true },
     });
@@ -66,8 +65,12 @@ export class ServicePriceChangeReadService {
     const price = await this.catalog.loadPriceCatalog(locationId);
     const categories = new Map(price.categories.map((c) => [c.id, c.name]));
     const categoryOf = new Map<string, string | null>([
-      ...price.services.map((s) => [s.id, categories.get(s.categoryId ?? '') ?? null] as const),
-      ...price.bundles.map((b) => [b.id, categories.get(b.categoryId ?? '') ?? null] as const),
+      ...price.services.map(
+        (s) => [s.id, categories.get(s.categoryId ?? '') ?? null] as const,
+      ),
+      ...price.bundles.map(
+        (b) => [b.id, categories.get(b.categoryId ?? '') ?? null] as const,
+      ),
     ]);
     const items: PriceChangeItemRecord[] = change.items.map((item) => ({
       id: item.id,
@@ -84,7 +87,8 @@ export class ServicePriceChangeReadService {
       applySkip: item.applySkip,
       rollbackSkip: item.rollbackSkip,
       rolledBack: item.rolledBack,
-      categoryName: categoryOf.get(item.serviceId ?? item.bundleId ?? '') ?? null,
+      categoryName:
+        categoryOf.get(item.serviceId ?? item.bundleId ?? '') ?? null,
     }));
     const [{ createdBy }] = await this.history.withAuthors([change]);
     return {
@@ -108,7 +112,11 @@ export class ServicePriceChangeReadService {
           catalog: PriceChangeCatalog.SERVICES,
           status: PriceChangeStatus.SCHEDULED,
         },
-        orderBy: [{ effectiveDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        orderBy: [
+          { effectiveDate: 'asc' },
+          { createdAt: 'asc' },
+          { id: 'asc' },
+        ],
         select: {
           id: true,
           effectiveDate: true,
@@ -146,7 +154,9 @@ export class ServicePriceChangeReadService {
   }
 
   /** Author names by id; an author that no longer exists gives null. */
-  withAuthors(changes: readonly PriceChange[]): Promise<PriceChangeSummaryView[]> {
+  withAuthors(
+    changes: readonly PriceChange[],
+  ): Promise<PriceChangeSummaryView[]> {
     return this.history.withAuthors(changes);
   }
 }

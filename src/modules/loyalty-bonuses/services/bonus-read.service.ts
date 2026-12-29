@@ -147,14 +147,22 @@ export class BonusReadService {
     const tz = locale.timezone;
     const today = TimeUtils.zonedDateStr(now, tz);
     const countFrom = program?.countPurchasesFrom ?? ANY_DAY;
-    const spend = await this.purchases.spendOf(this.db, brandId, clientId, levelWindow(today, countFrom, tz));
+    const spend = await this.purchases.spendOf(
+      brandId,
+      clientId,
+      levelWindow(today, countFrom, tz),
+    );
     const level = accountLevel(program, account?.levelId ?? null);
     const reviewOn = account?.levelReviewOn ? TimeUtils.dateOnlyStr(account.levelReviewOn) : null;
     const keep =
       level && account?.levelId && reviewOn
         ? keepRemaining(
             level.threshold,
-            await this.purchases.spendOf(this.db, brandId, clientId, keepWindow(reviewOn, today, countFrom, tz)),
+            await this.purchases.spendOf(
+              brandId,
+              clientId,
+              keepWindow(reviewOn, today, countFrom, tz),
+            ),
           )
         : null;
     return {

@@ -71,22 +71,16 @@ export class BookingReadService {
    * A booking with its items as it is now, a deleted one too, in the caller's transaction; null
    * when unknown. For subscribers that sync to the state of a visit (payroll).
    */
-  findIncludingDeleted(
-    tx: Prisma.TransactionClient,
-    bookingId: string,
-  ): Promise<BookingWithItems | null> {
-    return tx.booking.findUnique({
+  findIncludingDeleted(bookingId: string): Promise<BookingWithItems | null> {
+    return this.db.booking.findUnique({
       where: { id: bookingId },
       include: bookingWithItemsInclude,
     });
   }
 
   /** Completed bookings of a group session: who came. */
-  async sessionAttendance(
-    tx: Prisma.TransactionClient,
-    sessionId: string,
-  ): Promise<SessionAttendance[]> {
-    const rows = await tx.booking.findMany({
+  async sessionAttendance(sessionId: string): Promise<SessionAttendance[]> {
+    const rows = await this.db.booking.findMany({
       where: {
         groupSessionId: sessionId,
         deletedAt: null,
@@ -97,8 +91,8 @@ export class BookingReadService {
     return rows.map((row) => ({ bookingId: row.id, people: row.partySize }));
   }
 
-  async hasAny(brandId: string, tx: Prisma.TransactionClient): Promise<boolean> {
-    const booking = await tx.booking.findFirst({
+  async hasAny(brandId: string): Promise<boolean> {
+    const booking = await this.db.booking.findFirst({
       where: { location: { brandId } },
       select: { id: true },
     });

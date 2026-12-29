@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AccountAdminService } from './account-admin.service.js';
 
@@ -25,7 +26,7 @@ describe('AccountAdminService', () => {
   const notifications = { enqueue: vi.fn() };
   const config = { get: () => ({ domain: 'https://klendo.test' }) };
   const service = new AccountAdminService(
-    db as never,
+    testDb(db),
     users as never,
     auth as never,
     access as never,

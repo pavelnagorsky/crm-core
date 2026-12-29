@@ -1,9 +1,13 @@
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { ServiceResponseDto } from '../dto/service-response.dto.js';
 import { ServiceReadService } from './service-read.service.js';
 
 describe('ServiceReadService.findIdsByFilter', () => {
   const findMany = vi.fn();
-  const service = new ServiceReadService({ service: { findMany } } as never);
+  const service = new ServiceReadService(testDb({ service: { findMany } }));
 
   beforeEach(() => {
     findMany.mockReset();
@@ -59,7 +63,7 @@ describe('ServiceResponseDto', () => {
 
 describe('ServiceReadService.resolveCatalogEntries', () => {
   const findMany = vi.fn();
-  const service = new ServiceReadService({ service: { findMany } } as never);
+  const service = new ServiceReadService(testDb({ service: { findMany } }));
 
   beforeEach(() => {
     findMany.mockReset();
@@ -67,9 +71,12 @@ describe('ServiceReadService.resolveCatalogEntries', () => {
   });
 
   it('loads only selected catalog entries in the caller transaction', async () => {
-    await service.resolveCatalogEntries('business-1', ['selected'], {
-      service: { findMany },
-    } as never);
+    await inTransaction(
+      {
+        service: { findMany },
+      },
+      () => service.resolveCatalogEntries('business-1', ['selected']),
+    );
 
     expect(findMany.mock.calls[0][0].where).toEqual({
       location: { deletedAt: null, brand: { deletedAt: null } },

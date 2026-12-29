@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma, ServiceStatus, StaffKind } from '@prisma/client';
+import { ServiceStatus, StaffKind } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { DatabaseService } from '../../../../database/database.service.js';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
@@ -26,6 +28,7 @@ export class ServiceImportWriteService {
     private readonly locationService: LocationService,
     private readonly publisher: DomainEventPublisher,
     private readonly cache: AppCacheService,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -33,20 +36,19 @@ export class ServiceImportWriteService {
    * order after the last of the category. No staff are assigned.
    */
   async create(
-    tx: Prisma.TransactionClient,
     locationId: string,
     inputs: readonly ImportedServiceInput[],
   ): Promise<ImportedCatalogCreation> {
+    requireTransaction();
     const names = [
       ...new Set(inputs.flatMap((input) => input.categoryName ?? [])),
     ];
     const { categoryByName, created } = await this.categories.resolveByNames(
-      tx,
       locationId,
       names,
     );
 
-    const lastOrders = await tx.service.groupBy({
+    const lastOrders = await this.db.service.groupBy({
       by: ['categoryId'],
       where: { locationId },
       _max: { sortOrder: true },
@@ -79,7 +81,7 @@ export class ServiceImportWriteService {
       };
     });
     const services = rows.length
-      ? await tx.service.createManyAndReturn({ data: rows })
+      ? await this.db.service.createManyAndReturn({ data: rows })
       : [];
     const byId = new Map(services.map((service) => [service.id, service]));
     return {
@@ -93,17 +95,16 @@ export class ServiceImportWriteService {
 
   /** Publishes the created categories and services in the transaction that wrote them. */
   async publishCreated(
-    tx: Prisma.TransactionClient,
     locationId: string,
     creation: ImportedCatalogCreation,
     actor: AuditActor,
   ): Promise<void> {
     if (creation.categories.length === 0 && creation.services.length === 0)
       return;
-    const { currency } = await this.locationService.getLocale(locationId, tx);
+    const { currency } = await this.locationService.getLocale(locationId);
     const occurredAt = new Date();
     for (const category of creation.categories) {
-      await this.publisher.publish(tx, ServiceCategoryCreated, {
+      await this.publisher.publish(ServiceCategoryCreated, {
         locationId,
         actor,
         occurredAt,
@@ -119,7 +120,7 @@ export class ServiceImportWriteService {
       });
     }
     for (const { service, categoryName } of creation.services) {
-      await this.publisher.publish(tx, ServiceCreated, {
+      await this.publisher.publish(ServiceCreated, {
         locationId,
         actor,
         occurredAt,

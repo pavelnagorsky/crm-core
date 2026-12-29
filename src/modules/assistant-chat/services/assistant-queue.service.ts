@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import { ASSISTANT_REQUEST_QUEUE } from '../constants/assistant-chat.constants.js';
 
@@ -9,11 +8,9 @@ export class AssistantQueueService {
   constructor(private readonly jobQueue: JobQueueService) {}
 
   /** The job exists only if the transaction commits. */
-  async send(requestId: string, tx: Prisma.TransactionClient): Promise<void> {
-    await this.jobQueue.insert(
-      ASSISTANT_REQUEST_QUEUE,
-      [{ data: { requestId } }],
-      tx,
-    );
+  async send(requestId: string): Promise<void> {
+    await this.jobQueue.insert(ASSISTANT_REQUEST_QUEUE, [
+      { data: { requestId } },
+    ]);
   }
 }

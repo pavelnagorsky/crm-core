@@ -1,4 +1,5 @@
 import { AiFeature, AiNoticeKind } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AiStoppedVariant } from '../../notifications/enums/ai-stopped-variant.enum.js';
 import { AiCeilingStep } from '../enums/ai-ceiling-step.enum.js';
 import { AiNoticeMailSubscriber } from './ai-notice-mail.subscriber.js';
@@ -9,7 +10,7 @@ function setup({
 } = {}) {
   const notifications = { enqueue: vi.fn() };
   const subscriber = new AiNoticeMailSubscriber(
-    { $transaction: (run: Function) => run({}) } as never,
+    testDb({ $transaction: (run: Function) => run({}) }),
     { claim: async () => claimed } as never,
     notifications as never,
     {

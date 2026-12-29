@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PaymentTrackingMode } from '../../location/enums/payment-tracking-mode.enum.js';
 import { FinanceSummaryService } from './finance-summary.service.js';
 
@@ -24,7 +25,7 @@ function setup(mode: PaymentTrackingMode, since: Date) {
   };
   const ordersAggregates = { notSpecified: vi.fn().mockResolvedValue(listed) };
   const service = new FinanceSummaryService(
-    db as never,
+    testDb(db),
     locations as never,
     paymentsAggregates as never,
     ordersAggregates as never,
@@ -45,10 +46,11 @@ describe('FinanceSummaryService.summary', () => {
     expect(summary.notSpecified.items).toEqual([]);
     expect(summary.notSpecified.count).toBe(0);
     expect(summary.notSpecified.amount.toFixed(2)).toBe('0.00');
-    expect(paymentsAggregates.moneyTotals).toHaveBeenCalledWith(
-      { locationId: 'location-1', from, to },
-      {},
-    );
+    expect(paymentsAggregates.moneyTotals).toHaveBeenCalledWith({
+      locationId: 'location-1',
+      from,
+      to,
+    });
     expect(summary.money).toEqual({ marker: 'money' });
   });
 
@@ -62,12 +64,12 @@ describe('FinanceSummaryService.summary', () => {
     expect(ordersAggregates.notSpecified).toHaveBeenCalledWith(
       { locationId: 'location-1', from: since, to },
       20,
-      {},
     );
-    expect(paymentsAggregates.moneyTotals).toHaveBeenCalledWith(
-      { locationId: 'location-1', from, to },
-      {},
-    );
+    expect(paymentsAggregates.moneyTotals).toHaveBeenCalledWith({
+      locationId: 'location-1',
+      from,
+      to,
+    });
     expect(summary.notSpecified).toBe(listed);
   });
 
@@ -80,7 +82,6 @@ describe('FinanceSummaryService.summary', () => {
     expect(ordersAggregates.notSpecified).toHaveBeenCalledWith(
       { locationId: 'location-1', from, to },
       20,
-      {},
     );
   });
 

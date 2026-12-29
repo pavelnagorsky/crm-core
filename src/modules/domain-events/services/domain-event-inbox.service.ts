@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DomainEventMessage } from '../interfaces/domain-event-message.interface.js';
 
 /**
@@ -8,17 +9,19 @@ import { DomainEventMessage } from '../interfaces/domain-event-message.interface
  */
 @Injectable()
 export class DomainEventInbox {
+  constructor(private readonly db: DatabaseService) {}
+
   /**
    * True the first time this consumer sees the event, false for a redelivery. A concurrent
    * delivery waits on the row until the first one commits or rolls back. `consumer` is the name of
    * the subscriber queue.
    */
   async claim(
-    tx: Prisma.TransactionClient,
     message: Pick<DomainEventMessage, 'id'>,
     consumer: string,
   ): Promise<boolean> {
-    const { count } = await tx.domainEventInbox.createMany({
+    requireTransaction();
+    const { count } = await this.db.domainEventInbox.createMany({
       data: [{ eventId: message.id, consumer }],
       skipDuplicates: true,
     });

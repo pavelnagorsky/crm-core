@@ -28,9 +28,9 @@ export class AccountAdminService {
   /** Signs the person out everywhere; the Telegram and AI connections stop working too. */
   async endSessions(userId: string): Promise<void> {
     await this.users.findById(userId);
-    await this.db.$transaction(async (tx) => {
-      await tx.refreshToken.deleteMany({ where: { userId } });
-      await this.users.revokeSessions(userId, tx);
+    await this.db.$transaction(async () => {
+      await this.db.refreshToken.deleteMany({ where: { userId } });
+      await this.users.revokeSessions(userId);
     });
     await this.access.invalidateUsers([userId]);
   }

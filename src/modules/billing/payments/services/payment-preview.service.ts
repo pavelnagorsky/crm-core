@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { SubscriptionPaymentPurpose } from '@prisma/client';
-import { DatabaseService } from '../../../../database/database.service.js';
 import { AccessDatesCalculator } from '../../compute/access-dates.calculator.js';
 import { PaymentTermsResolver } from '../../compute/payment-terms.resolver.js';
 import { SubscriptionStateCalculator } from '../../compute/subscription-state.calculator.js';
@@ -28,7 +27,6 @@ import { SubscriptionPaymentService } from './subscription-payment.service.js';
 @Injectable()
 export class PaymentPreviewService {
   constructor(
-    private readonly db: DatabaseService,
     private readonly payments: SubscriptionPaymentService,
     private readonly subscriptions: SubscriptionService,
     private readonly periods: SubscriptionPeriodService,
@@ -47,7 +45,7 @@ export class PaymentPreviewService {
     if ('kind' in input)
       return this.ofAi(
         subscription,
-        await this.aiApplication.termsByHand(subscription, input, this.db, now),
+        await this.aiApplication.termsByHand(subscription, input, now),
         now,
       );
     const { plan, billingPeriod, paidAt } = input;
@@ -95,12 +93,7 @@ export class PaymentPreviewService {
     terms: PaymentTerms,
     now: Date,
   ): Promise<PaymentPreview> {
-    const { period } = await this.periods.project(
-      subscription,
-      terms,
-      this.db,
-      now,
-    );
+    const { period } = await this.periods.project(subscription, terms, now);
     return previewOf(
       subscription,
       period,
@@ -119,7 +112,6 @@ export class PaymentPreviewService {
     const { months } = await this.aiApplication.project(
       subscription,
       terms,
-      this.db,
       now,
     );
     const periodEnd = months.at(-1)!.endsAt;

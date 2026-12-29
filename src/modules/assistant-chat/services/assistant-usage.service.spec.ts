@@ -1,4 +1,5 @@
 import { AiFeature } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AssistantUsageService } from './assistant-usage.service.js';
 
 const feature = AiFeature.TEAM_ASSISTANT;
@@ -13,7 +14,7 @@ const paid = {
 function setup(access: object = paid) {
   const assistantRequest = { groupBy: vi.fn() };
   const service = new AssistantUsageService(
-    { assistantRequest } as never,
+    testDb({ assistantRequest }),
     { aiAccess: async () => access } as never,
     { used: async () => 13 } as never,
     {

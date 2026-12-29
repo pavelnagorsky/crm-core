@@ -1,4 +1,8 @@
 import { Prisma, PriceChangeSkip, PriceChangeTarget } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { PriceChangeStore } from './price-change-store.service.js';
 
 const item = (id: string, over: object) => ({
@@ -52,12 +56,11 @@ describe('PriceChangeStore.loadStates', () => {
       priceLevel: { findMany: vi.fn(async () => [{ id: 'old-vip' }]) },
     };
     const products = { lockLocationRefs: vi.fn(async () => []) };
-    const states = await new PriceChangeStore(products as never).loadStates(
-      tx as never,
-      [
+    const states = await inTransaction(tx, () =>
+      new PriceChangeStore(products as never, testDb()).loadStates([
         item('i1', { priceLevelId: 'vip' }),
         item('i2', { priceLevelId: 'old-vip' }),
-      ] as never,
+      ] as never),
     );
     expect(states.get('i1')).toEqual({ skip: null, current: 5000 });
     expect(states.get('i2')).toEqual({
@@ -75,17 +78,16 @@ describe('PriceChangeStore.loadStates', () => {
       ]),
     };
     const tx = emptyServiceTx();
-    const states = await new PriceChangeStore(products as never).loadStates(
-      tx as never,
-      [
+    const states = await inTransaction(tx, () =>
+      new PriceChangeStore(products as never, testDb()).loadStates([
         product('i1', 'pl-1'),
         product('i2', 'pl-2'),
         product('i3', 'pl-3'),
         product('i4', null),
         product('i5', 'pl-gone'),
-      ] as never,
+      ] as never),
     );
-    expect(products.lockLocationRefs).toHaveBeenCalledWith(tx, [
+    expect(products.lockLocationRefs).toHaveBeenCalledWith([
       'pl-1',
       'pl-2',
       'pl-3',
@@ -107,15 +109,16 @@ describe('PriceChangeStore.writePrices', () => {
       ['i1', product('i1', 'pl-1')],
       ['i2', item('i2', { targetType: PriceChangeTarget.BASE })],
     ]);
-    await new PriceChangeStore(products as never).writePrices(
-      tx as never,
-      items as never,
-      [
-        { itemId: 'i1', price: 6050 },
-        { itemId: 'i2', price: 1000 },
-      ],
+    await inTransaction(tx, () =>
+      new PriceChangeStore(products as never, testDb()).writePrices(
+        items as never,
+        [
+          { itemId: 'i1', price: 6050 },
+          { itemId: 'i2', price: 1000 },
+        ],
+      ),
     );
-    expect(products.setRetailPrices).toHaveBeenCalledWith(tx, [
+    expect(products.setRetailPrices).toHaveBeenCalledWith([
       { productLocationId: 'pl-1', retailPrice: new Prisma.Decimal('60.5') },
     ]);
   });

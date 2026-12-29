@@ -238,8 +238,8 @@ export class ClientBotSender {
   }
 
   private async fail(message: ClientBotMessage, reason: string): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      const { count } = await tx.clientBotMessage.updateMany({
+    await this.db.$transaction(async () => {
+      const { count } = await this.db.clientBotMessage.updateMany({
         where: {
           id: message.id,
           status:
@@ -251,11 +251,11 @@ export class ClientBotSender {
       });
       const { isNotice, tellsFailure } = this.registry.builderOf(message.kind);
       if (!count || !(isNotice || tellsFailure)) return;
-      const chat = await tx.clientBotChat.findUniqueOrThrow({
+      const chat = await this.db.clientBotChat.findUniqueOrThrow({
         where: { id: message.chatId },
         select: { bot: { select: { brandId: true } } },
       });
-      await this.publisher.publish(tx, ClientBotMessageFailed, {
+      await this.publisher.publish(ClientBotMessageFailed, {
         brandId: chat.bot.brandId,
         actor: SYSTEM_ACTOR,
         data: {

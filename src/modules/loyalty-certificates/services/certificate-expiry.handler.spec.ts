@@ -3,6 +3,7 @@
  * certificate expiry and expiring notices.
  */
 import { AuditEvent, LoyaltyAccountStatus, LoyaltyAccountType } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 import {
@@ -63,7 +64,7 @@ function setup(options: { expire?: Account[]; warn?: Account[] } = {}) {
   };
   const loyalty = {
     lockAccounts: vi.fn(
-      async (_tx: unknown, ids: string[]) =>
+      async (ids: string[]) =>
         new Map(
           ids.flatMap((id) =>
             accounts.has(id) ? [[id, accounts.get(id)!] as const] : [],
@@ -83,7 +84,7 @@ function setup(options: { expire?: Account[]; warn?: Account[] } = {}) {
     events as never,
     published.publisher,
   );
-  const job = new LoyaltyExpiryJob(db as never, loyalty as never, [handler]);
+  const job = new LoyaltyExpiryJob(testDb(db), loyalty as never, [handler]);
   // The certificate part of one run of the expiry job.
   const service = {
     runOnce: async (now: Date) => {
@@ -113,12 +114,11 @@ describe('expiry of passed certificates', () => {
     const result = await service.runOnce(NOON_MINSK);
     expect(result).toEqual({ expired: 1, used: 0, notified: 0 });
     // Last day 10.11, so it burns at 11.11 00:00 in Minsk (+3) = 10.11 21:00 UTC.
-    expect(loyalty.expire).toHaveBeenCalledWith(expect.anything(), 'CERTIFICATE', 'a1', {
+    expect(loyalty.expire).toHaveBeenCalledWith('CERTIFICATE', 'a1', {
       occurredAt: new Date('2026-11-10T21:00:00Z'),
       actor: { name: LOYALTY_SYSTEM_ACTOR_NAME, role: AuditActorRole.SYSTEM },
     });
-    const [, before, actor, publication] = events.publish.mock.calls[0] as [
-      unknown,
+    const [before, actor, publication] = events.publish.mock.calls[0] as [
       { id: string },
       { role: AuditActorRole },
       AccountPublication,
@@ -230,9 +230,8 @@ describe('expiring notices', () => {
     const { service, tx, loyalty, published } = setup({ warn: [soon('a1')] });
     const result = await service.runOnce(NOON_MINSK);
     expect(result).toEqual({ expired: 0, used: 0, notified: 1 });
-    expect(loyalty.lockAccounts).toHaveBeenCalledWith(tx, ['a1']);
+    expect(loyalty.lockAccounts).toHaveBeenCalledWith(['a1']);
     expect(loyalty.markExpiringNotice).toHaveBeenCalledWith(
-      tx,
       'a1',
       new Date('2026-12-01T00:00:00Z'),
     );

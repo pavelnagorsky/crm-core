@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditPayload } from '../../audit/interfaces/audit-payload.interface.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
@@ -13,12 +12,11 @@ export class OrderEvents {
   constructor(private readonly publisher: DomainEventPublisher) {}
 
   async publish(
-    tx: Prisma.TransactionClient,
     type: DomainEventType<OrderEventData>,
     input: OrderEventInput,
   ): Promise<void> {
     const { order, audit } = input;
-    await this.publisher.publish(tx, type, {
+    await this.publisher.publish(type, {
       brandId: input.brandId ?? null,
       locationId: order.locationId,
       actor: input.actor,

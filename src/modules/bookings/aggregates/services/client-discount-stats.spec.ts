@@ -1,9 +1,10 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { ClientDiscountStatsService } from './client-discount-stats.service.js';
 
 describe('ClientDiscountStatsService.clientDiscountStats', () => {
   const db = { $queryRaw: vi.fn() };
-  const service = new ClientDiscountStatsService(db as never);
+  const service = new ClientDiscountStatsService(testDb(db));
 
   beforeEach(() => vi.clearAllMocks());
 

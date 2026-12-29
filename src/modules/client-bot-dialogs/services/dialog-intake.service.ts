@@ -1,7 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { ClientBotAnswer } from '../../client-bot/interfaces/client-bot-answer.interface.js';
 import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
 import { ClientBotQuestions } from '../../client-bot/services/client-bot-questions.service.js';
@@ -50,9 +48,7 @@ export class DialogIntake {
     answerAt: Date,
     answer: ClientBotAnswer,
   ): Promise<void> {
-    await this.say(chatId, answerAt, answer, (tx) =>
-      this.questions.drop(chatId, tx),
-    );
+    await this.say(chatId, answerAt, answer, () => this.questions.drop(chatId));
   }
 
   /** The person has to give something first: the question waits for `resume`. */
@@ -61,16 +57,14 @@ export class DialogIntake {
     answerAt: Date,
     answer: ClientBotAnswer,
   ): Promise<void> {
-    await this.say(chatId, answerAt, answer, (tx) =>
-      this.questions.hold(chatId, tx),
-    );
+    await this.say(chatId, answerAt, answer, () => this.questions.hold(chatId));
   }
 
   /** The question ends without an answer from here. False: it has moved on. */
   async drop(chatId: string, answerAt: Date): Promise<boolean> {
-    return this.within(async (tx) => {
-      if (!(await this.questions.isCurrent(chatId, answerAt, tx))) return false;
-      await this.questions.drop(chatId, tx);
+    return this.within(async () => {
+      if (!(await this.questions.isCurrent(chatId, answerAt))) return false;
+      await this.questions.drop(chatId);
       return true;
     });
   }
@@ -79,13 +73,13 @@ export class DialogIntake {
     chatId: string,
     answerAt: Date,
     answer: ClientBotAnswer,
-    end: (tx: Prisma.TransactionClient) => Promise<void>,
+    end: () => Promise<void>,
   ): Promise<void> {
     const draft = await this.messages.draftOf(chatId, answer);
-    const messageId = await this.within(async (tx) => {
-      if (!(await this.questions.isCurrent(chatId, answerAt, tx))) return null;
-      await end(tx);
-      return this.messages.queue(draft, tx);
+    const messageId = await this.within(async () => {
+      if (!(await this.questions.isCurrent(chatId, answerAt))) return null;
+      await end();
+      return this.messages.queue(draft);
     });
     if (messageId) await this.messages.deliver(messageId);
   }
@@ -95,23 +89,18 @@ export class DialogIntake {
     messageId: string | null,
     answerAt: Date,
   ): Promise<void> {
-    await this.within(async (tx) => {
-      await this.questions.wait(chatId, messageId, answerAt, tx);
+    await this.within(async () => {
+      await this.questions.wait(chatId, messageId, answerAt);
       // Started again with both messages.
-      await this.requests.stopRunning(chatId, tx);
+      await this.requests.stopRunning(chatId);
       await this.queue.send(
         { chatId, answerAt: answerAt.toISOString() },
         answerAt,
-        tx,
       );
     });
   }
 
-  private within<T>(
-    run: (tx: Prisma.TransactionClient) => Promise<T>,
-  ): Promise<T> {
-    return withTransactionRetry('client question', () =>
-      this.db.$transaction(run),
-    );
+  private within<T>(run: () => Promise<T>): Promise<T> {
+    return this.db.$transaction(run, { retryLabel: 'client question' });
   }
 }

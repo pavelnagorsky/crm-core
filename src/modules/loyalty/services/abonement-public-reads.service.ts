@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { soldAccount } from '../rules/loyalty-sale.rules.js';
 import { Sold } from '../interfaces/sold.interface.js';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import {
@@ -24,11 +23,8 @@ export class AbonementPublicReadsService {
   ) {}
 
   /** The abonement with its client and composition for a notice; null when there is none. */
-  async forNotice(
-    accountId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<Sold<AbonementNoticeRow> | null> {
-    const row = await tx.loyaltyAccount.findFirst({
+  async forNotice(accountId: string): Promise<Sold<AbonementNoticeRow> | null> {
+    const row = await this.db.loyaltyAccount.findFirst({
       where: { id: accountId, type: LoyaltyAccountType.ABONEMENT },
       include: ABONEMENT_NOTICE_INCLUDE,
     });
@@ -54,7 +50,10 @@ export class AbonementPublicReadsService {
         status: LoyaltyAccountStatus.ACTIVE,
       },
       include: ABONEMENT_PUBLIC_INCLUDE,
-      orderBy: [{ validUntil: { sort: 'asc', nulls: 'last' } }, { issuedAt: 'asc' }],
+      orderBy: [
+        { validUntil: { sort: 'asc', nulls: 'last' } },
+        { issuedAt: 'asc' },
+      ],
     });
     if (rows.length === 0) return [];
     const { byCounter: reserved } = await this.reserve.reserve(

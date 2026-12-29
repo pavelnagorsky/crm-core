@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma, SmsMessage } from '@prisma/client';
+import { SmsMessage } from '@prisma/client';
 import { NewSmsMessage } from '../interfaces/new-sms-message.interface.js';
 import { SmsMessageService } from './sms-message.service.js';
 import { SmsQueueService } from './sms-queue.service.js';
@@ -14,13 +14,10 @@ export class SmsOutboxService {
     private readonly queue: SmsQueueService,
   ) {}
 
-  /** Both exist only if `tx` commits. */
-  async enqueue(
-    message: NewSmsMessage,
-    tx: Prisma.TransactionClient,
-  ): Promise<SmsMessage> {
-    const row = await this.messages.create(message, tx);
-    await this.queue.send([{ messageId: row.id, sendAt: row.sendAt }], tx);
+  /** Both exist only if the transaction commits. */
+  async enqueue(message: NewSmsMessage): Promise<SmsMessage> {
+    const row = await this.messages.create(message);
+    await this.queue.send([{ messageId: row.id, sendAt: row.sendAt }]);
     this.logger.log(
       `sms queued: messageId=${row.id} kind=${row.kind} sendAt=${row.sendAt.toISOString()}`,
     );

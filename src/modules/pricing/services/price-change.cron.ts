@@ -80,9 +80,9 @@ export class PriceChangeCron {
       let applied: PriceChangeApplyResult | null;
       try {
         applied = await this.db.$transaction(
-          async (tx) => {
-            await this.lock.lock(tx, locationId);
-            return this.applier.apply(tx, id, now, PRICE_CHANGE_SYSTEM_ACTOR);
+          async () => {
+            await this.lock.lock(locationId);
+            return this.applier.apply(id, now, PRICE_CHANGE_SYSTEM_ACTOR);
           },
           { timeout: PRICE_CHANGE_TX_TIMEOUT_MS },
         );

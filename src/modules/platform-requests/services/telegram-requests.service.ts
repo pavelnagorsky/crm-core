@@ -5,7 +5,6 @@ import {
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { TelegramLinksService } from '../../telegram/services/telegram-links.service.js';
 import { RequestAuthor } from '../interfaces/request-author.interface.js';
 import { TelegramRequestEvent } from '../interfaces/telegram-request-event.interface.js';
@@ -32,13 +31,13 @@ export class TelegramRequestsService {
       telegramTopicId: event.topicId,
       telegramCase: event.case,
     };
-    await withTransactionRetry('platform-request.telegram', () =>
-      this.db.$transaction(async (tx) => {
-        await AdvisoryLock.xact(tx, 'platform-request-topic', event.topicId);
-        const known = await tx.platformRequest.count({ where: key });
+    await this.db.$transaction(
+      async () => {
+        await AdvisoryLock.xact('platform-request-topic', event.topicId);
+        const known = await this.db.platformRequest.count({ where: key });
         if (!known && event.kind !== PlatformRequestEventKind.CLIENT_WROTE)
           return;
-        const { id: requestId } = await tx.platformRequest.upsert({
+        const { id: requestId } = await this.db.platformRequest.upsert({
           where: { telegramTopicId_telegramCase: key },
           create: {
             ...key,
@@ -55,19 +54,20 @@ export class TelegramRequestsService {
           },
           select: { id: true },
         });
-        await tx.platformRequestEvent.createMany({
+        await this.db.platformRequestEvent.createMany({
           data: [{ requestId, kind: event.kind, at, eventKey: event.eventKey }],
           skipDuplicates: true,
         });
-        const events = await tx.platformRequestEvent.findMany({
+        const events = await this.db.platformRequestEvent.findMany({
           where: { requestId },
           orderBy: [{ at: 'asc' }, { id: 'asc' }],
         });
-        await tx.platformRequest.update({
+        await this.db.platformRequest.update({
           where: { id: requestId },
           data: { ...stateFromEvents(events), createdAt: events[0].at },
         });
-      }),
+      },
+      { retryLabel: 'platform-request.telegram' },
     );
   }
 

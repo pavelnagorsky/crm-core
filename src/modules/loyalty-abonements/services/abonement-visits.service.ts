@@ -5,6 +5,7 @@ import {
   LoyaltyEntryKind,
   Prisma,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -26,8 +27,6 @@ import { AbonementBookingState } from '../interfaces/abonement-booking-state.int
 import { AbonementSyncItem } from '../interfaces/abonement-sync-item.interface.js';
 import { planVisitSync } from '../rules/abonement-visit-sync.rules.js';
 import { AbonementTermService } from './abonement-term.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /** Rounds of «lock, read again» before giving up on a booking whose abonements keep changing. */
 const LOCK_ROUNDS = 3;
@@ -65,20 +64,20 @@ export class AbonementVisitsService {
     actor: AuditActor,
     now = actionNow(),
   ): Promise<void> {
-    const first = await this.readState(this.db, bookingId);
+    const first = await this.readState(bookingId);
     if (!first?.accountIds.length) return;
-    await this.db.$transaction(async (tx) => {
-      const state = await this.lockAndRead(tx, bookingId, first.accountIds);
+    await this.db.$transaction(async () => {
+      const state = await this.lockAndRead(bookingId, first.accountIds);
       if (!state) return;
-      await this.decideNoShow(tx, state);
+      await this.decideNoShow(state);
       const plan = planVisitSync(state, state.items, state.lines);
       const items = new Map(state.items.map((item) => [item.id, item]));
       for (const { bookingItemId, accountId } of plan.reverse)
-        await this.reverse(tx, state, accountId, bookingItemId, items, actor, now);
-      for (const item of plan.record) await this.record(tx, state, item, actor);
+        await this.reverse(state, accountId, bookingItemId, items, actor, now);
+      for (const item of plan.record) await this.record(state, item, actor);
       for (const accountId of state.accountIds) {
-        const account = await this.loyalty.findAccount(accountId, tx);
-        if (account) await this.term.expireIfDue(tx, account, now);
+        const account = await this.loyalty.findAccount(accountId);
+        if (account) await this.term.expireIfDue(account, now);
       }
     }, LOYALTY_CABINET_TRANSACTION);
   }
@@ -88,16 +87,15 @@ export class AbonementVisitsService {
    * edited meanwhile onto another abonement gets that one locked too.
    */
   private async lockAndRead(
-    tx: Tx,
     bookingId: string,
     accountIds: readonly string[],
   ): Promise<AbonementBookingState | null> {
     const locked = new Set<string>();
     let wanted = [...accountIds];
     for (let round = 0; round < LOCK_ROUNDS; round++) {
-      await this.loyalty.lockAbonementAccounts(tx, wanted);
+      await this.loyalty.lockAbonementAccounts(wanted);
       wanted.forEach((id) => locked.add(id));
-      const state = await this.readState(tx, bookingId);
+      const state = await this.readState(bookingId);
       if (!state) return null;
       wanted = state.accountIds.filter((id) => !locked.has(id));
       if (!wanted.length) return state;
@@ -109,12 +107,11 @@ export class AbonementVisitsService {
 
   /** The booking (deleted ones too), its items and the VISIT lines of its items; null when gone. */
   private async readState(
-    db: Tx,
     bookingId: string,
   ): Promise<AbonementBookingState | null> {
-    const booking = await this.bookings.findAbonementItems(bookingId, db);
+    const booking = await this.bookings.findAbonementItems(bookingId);
     if (!booking) return null;
-    const lines = await db.loyaltyEntry.findMany({
+    const lines = await this.db.loyaltyEntry.findMany({
       where: {
         kind: { in: [LoyaltyEntryKind.VISIT, LoyaltyEntryKind.VISIT_REVERSAL] },
         OR: [
@@ -140,7 +137,9 @@ export class AbonementVisitsService {
       noShowWritesOff: item.noShowWritesOff,
     }));
     const tracked = lines.flatMap((line) =>
-      line.bookingItemId ? [{ ...line, bookingItemId: line.bookingItemId }] : [],
+      line.bookingItemId
+        ? [{ ...line, bookingItemId: line.bookingItemId }]
+        : [],
     );
     const accountIds = [
       ...new Set([
@@ -164,30 +163,37 @@ export class AbonementVisitsService {
    * The no-show decision of the items on abonements: taken once, by the brand setting at the
    * first sync of the no-show; removed when the booking is no longer a no-show.
    */
-  private async decideNoShow(tx: Tx, state: AbonementBookingState): Promise<void> {
+  private async decideNoShow(state: AbonementBookingState): Promise<void> {
+    requireTransaction();
     const onAbonement = state.items.filter((item) => item.counterId);
     if (state.status === BookingStatus.NO_SHOW) {
       if (state.deleted) return;
-      const undecided = onAbonement.filter((item) => item.noShowWritesOff === null);
+      const undecided = onAbonement.filter(
+        (item) => item.noShowWritesOff === null,
+      );
       if (!undecided.length) return;
-      const writesOff = await this.brands.abonementNoShowWritesOff(state.brandId, tx);
-      await tx.abonementNoShow.createMany({
+      const writesOff = await this.brands.abonementNoShowWritesOff(
+        state.brandId,
+      );
+      await this.db.abonementNoShow.createMany({
         data: undecided.map((item) => ({ bookingItemId: item.id, writesOff })),
         skipDuplicates: true,
       });
-      const decided = await tx.abonementNoShow.findMany({
+      const decided = await this.db.abonementNoShow.findMany({
         where: { bookingItemId: { in: undecided.map((item) => item.id) } },
         select: { bookingItemId: true, writesOff: true },
       });
       for (const row of decided) {
-        const item = state.items.find((candidate) => candidate.id === row.bookingItemId);
+        const item = state.items.find(
+          (candidate) => candidate.id === row.bookingItemId,
+        );
         if (item) item.noShowWritesOff = row.writesOff;
       }
       return;
     }
     const decided = state.items.filter((item) => item.noShowWritesOff !== null);
     if (!decided.length) return;
-    await tx.abonementNoShow.deleteMany({
+    await this.db.abonementNoShow.deleteMany({
       where: { bookingItemId: { in: decided.map((item) => item.id) } },
     });
     for (const item of decided) item.noShowWritesOff = null;
@@ -195,7 +201,6 @@ export class AbonementVisitsService {
 
   /** VISIT_REVERSAL of one net VISIT of the item on this abonement, with its event. */
   private async reverse(
-    tx: Tx,
     state: AbonementBookingState,
     accountId: string,
     bookingItemId: string,
@@ -211,7 +216,7 @@ export class AbonementVisitsService {
           line.accountId === accountId &&
           line.kind === LoyaltyEntryKind.VISIT,
       );
-    const change = await this.abonements.reverseVisit(tx, {
+    const change = await this.abonements.reverseVisit({
       accountId,
       bookingId: state.id,
       bookingItemId,
@@ -227,7 +232,13 @@ export class AbonementVisitsService {
       kind: LoyaltyEntryKind.VISIT_REVERSAL,
       counterId: visit.counterId,
     });
-    await this.publishVisit(tx, change.account, visit.counterId, 1, state.id, actor);
+    await this.publishVisit(
+      change.account,
+      visit.counterId,
+      1,
+      state.id,
+      actor,
+    );
   }
 
   /**
@@ -236,15 +247,14 @@ export class AbonementVisitsService {
    * event is not retried for nothing.
    */
   private async record(
-    tx: Tx,
     state: AbonementBookingState,
     item: AbonementSyncItem,
     actor: AuditActor,
   ): Promise<void> {
     const accountId = item.accountId!;
     const counterId = item.counterId!;
-    const account = await this.loyalty.findAccount(accountId, tx);
-    const counter = await tx.abonementCounter.findFirst({
+    const account = await this.loyalty.findAccount(accountId);
+    const counter = await this.db.abonementCounter.findFirst({
       where: { id: counterId, accountId },
       select: { balance: true },
     });
@@ -259,7 +269,7 @@ export class AbonementVisitsService {
       );
       return;
     }
-    const result = await this.abonements.recordVisit(tx, {
+    const result = await this.abonements.recordVisit({
       accountId,
       counterId,
       visitPrice: item.visitPrice ?? new Prisma.Decimal(0),
@@ -277,7 +287,6 @@ export class AbonementVisitsService {
     });
     if (result.started && result.account.validUntil)
       await this.events.publish(
-        tx,
         result.account,
         actor,
         accountPublication(
@@ -291,29 +300,33 @@ export class AbonementVisitsService {
           null,
         ),
       );
-    await this.publishVisit(tx, result.account, counterId, -1, state.id, actor);
+    await this.publishVisit(result.account, counterId, -1, state.id, actor);
   }
 
   /** `loyalty.abonement-visit-written-off` with the counter balance after the line. No audit entry. */
   private async publishVisit(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     counterId: string,
     visits: number,
     bookingId: string,
     actor: AuditActor,
   ): Promise<void> {
-    const counter = await tx.abonementCounter.findUniqueOrThrow({
+    const counter = await this.db.abonementCounter.findUniqueOrThrow({
       where: { id: counterId },
       select: { balance: true },
     });
     await this.events.publish(
-      tx,
       account,
       actor,
       accountPublication(
         AbonementVisitWrittenOff,
-        { accountId: account.id, counterId, visits, balance: counter.balance, bookingId },
+        {
+          accountId: account.id,
+          counterId,
+          visits,
+          balance: counter.balance,
+          bookingId,
+        },
         null,
       ),
     );

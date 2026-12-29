@@ -16,6 +16,10 @@ import {
   PrismaClient,
   ReferralRewardState,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditActor } from '../src/modules/audit/interfaces/audit-actor.interface.js';
 import { ClientAcquisitionReadService } from '../src/modules/bookings/aggregates/services/client-acquisition-read.service.js';
@@ -107,60 +111,72 @@ describe.skipIf(!url)('loyalty bonus purchases on PostgreSQL', () => {
                 : (target as unknown as Record<PropertyKey, unknown>)[key],
           })
     ) as never;
-    const accounts = new BonusAccountsService(inTx);
-    const certificateReads = new CertificateOrderReadsService(inTx, {
+    const accounts = new BonusAccountsService(testDb(inTx));
+    const certificateReads = new CertificateOrderReadsService(testDb(inTx), {
       get: () => ({ domain: '' }),
     } as never);
-    const soldAccounts = new LoyaltyAccountsService(inTx);
+    const soldAccounts = new LoyaltyAccountsService(testDb(inTx));
     const loyalty = {
-      clearBonusLevels: (t: Prisma.TransactionClient, ids: string[]) => accounts.clearLevels(t, ids),
+      clearBonusLevels: (ids: string[]) => accounts.clearLevels(ids),
       leveledBonusAccounts: (brandId: string) => accounts.leveled(brandId),
-      bonusLevelsOf: (t: Prisma.TransactionClient, brandId: string, ids: string[]) =>
-        accounts.levelsOf(t, brandId, ids),
-      setBonusLevel: (t: Prisma.TransactionClient, input: never) => accounts.setLevel(t, input),
-      refundedByOrderItems: (ids: string[], t?: Prisma.TransactionClient) =>
-        certificateReads.refundedByOrderItems(ids, t),
+      bonusLevelsOf: (brandId: string, ids: string[]) =>
+        accounts.levelsOf(brandId, ids),
+      setBonusLevel: (input: never) => accounts.setLevel(input),
+      refundedByOrderItems: (ids: string[]) =>
+        certificateReads.refundedByOrderItems(ids),
       findAccount: (id: string) => soldAccounts.findSoldById(id),
     } as unknown as LoyaltyFacade;
     const ledger = new BonusLedgerFacade(
-      new BonusLedgerService(inTx, accounts, new LoyaltyJournalService()),
+      new BonusLedgerService(
+        testDb(inTx),
+        accounts,
+        new LoyaltyJournalService(testDb(inTx)),
+      ),
     );
     const locations = {
       listByBrand: (brandId: string) =>
         tx.location.findMany({ where: { brandId, deletedAt: null }, orderBy: { createdAt: 'asc' } }),
     } as unknown as LocationService;
     const audit = { record: vi.fn(async () => undefined) };
-    const publisher = new DomainEventPublisher(audit as never);
-    const programs = new BonusProgramFacade(inTx);
-    const purchases = new LoyaltyPurchasesService(inTx);
-    const program = new BonusProgramService(inTx, programs, loyalty, locations, purchases, publisher);
-    const bookingReads = new BookingReadService(inTx);
-    const orderReads = new OrderPersistenceService(inTx, {} as never);
-    const paymentReads = new PaymentReadService(inTx, { certificateCodes: async () => new Map() } as never);
+    const publisher = new DomainEventPublisher(audit as never, testDb(inTx));
+    const programs = new BonusProgramFacade(testDb(inTx));
+    const purchases = new LoyaltyPurchasesService(testDb(inTx));
+    const program = new BonusProgramService(
+      testDb(inTx),
+      programs,
+      loyalty,
+      locations,
+      purchases,
+      publisher,
+    );
+    const bookingReads = new BookingReadService(testDb(inTx));
+    const orderReads = new OrderPersistenceService(testDb(inTx), {} as never);
+    const paymentReads = new PaymentReadService(testDb(inTx), {
+      certificateCodes: async () => new Map(),
+    } as never);
     const orders = {
-      purchaseLines: async (t: Prisma.TransactionClient, ref: { bookingId: string }) => {
-        const order = await orderReads.findAnyInTransaction(t, ref);
+      purchaseLines: async (ref: { bookingId: string }) => {
+        const order = await orderReads.findAnyInTransaction(ref);
         return order ? orderPurchaseLines(order) : null;
       },
     } as unknown as OrdersFacade;
     const reader = new PurchaseSourceReader(
       {
-        findIncludingDeleted: (t: Prisma.TransactionClient, id: string) =>
-          bookingReads.findIncludingDeleted(t, id),
+        findIncludingDeleted: (id: string) =>
+          bookingReads.findIncludingDeleted(id),
       } as unknown as BookingsFacade,
       orders,
       {
-        totalsByOrders: (ids: string[], t?: Prisma.TransactionClient) =>
-          paymentReads.totalsByOrders(ids, t),
+        totalsByOrders: (ids: string[]) => paymentReads.totalsByOrders(ids),
       } as unknown as PaymentsFacade,
       loyalty,
     );
-    const visits = new ClientAcquisitionReadService(inTx);
-    const clients = new ClientsService(inTx, publisher, visits);
+    const visits = new ClientAcquisitionReadService(testDb(inTx));
+    const clients = new ClientsService(testDb(inTx), publisher, visits);
     const rewards = new BonusRewardsService(visits, clients, ledger, publisher);
     const levels = new BonusLevelChangeService(loyalty, purchases, publisher);
     const sync = new PurchaseSyncService(
-      inTx,
+      testDb(inTx),
       reader,
       orders,
       clients,
@@ -344,7 +360,13 @@ describe.skipIf(!url)('loyalty bonus purchases on PostgreSQL', () => {
       });
     };
     const sync = (ref: PurchaseRef) =>
-      all.syncService.syncPurchase(tx, ref, { brandId: brand.id, actor: ACTOR, now: NOW });
+      inTransaction(tx, () =>
+        all.syncService.syncPurchase(ref, {
+          brandId: brand.id,
+          actor: ACTOR,
+          now: NOW,
+        }),
+      );
     const account = (clientId: string) =>
       tx.loyaltyAccount.findFirst({
         where: { brandId: brand.id, clientId, type: LoyaltyAccountType.BONUS },
@@ -678,7 +700,7 @@ describe.skipIf(!url)('loyalty bonus purchases on PostgreSQL', () => {
   it('a first booking made completed with a referrer is the first visit: the reward comes in any event order', async () => {
     await inRolledBackTransaction(async (tx) => {
       const s = await seed(tx, programData({ welcomeBonus: 3, referralBonus: 15 }));
-      const visits = new ClientAcquisitionReadService(tx as never);
+      const visits = new ClientAcquisitionReadService(testDb(tx));
       const anna = await s.client();
       /** A manual booking of a new client, completed at once, «Кто порекомендовал» - Anna. */
       const referredVisit = async (clientId: string) => {
@@ -691,14 +713,18 @@ describe.skipIf(!url)('loyalty bonus purchases on PostgreSQL', () => {
       };
       /** What the acquisition projection does for the client's first booking. */
       const project = async (clientId: string) => {
-        const first = (await visits.firstBooking(clientId, tx))!;
-        await s.clients.syncAcquisition(tx, clientId, {
-          bookingId: first.id,
-          source: first.trafficSource,
-          detail: first.trafficSourceDetail,
-          acquiredAt: first.createdAt,
-          referredById: first.referredById,
-        });
+        const first = (await inTransaction(tx, () =>
+          visits.firstBooking(clientId),
+        ))!;
+        await inTransaction(tx, () =>
+          s.clients.syncAcquisition(clientId, {
+            bookingId: first.id,
+            source: first.trafficSource,
+            detail: first.trafficSourceDetail,
+            acquiredAt: first.createdAt,
+            referredById: first.referredById,
+          }),
+        );
       };
       const state = async (clientId: string) =>
         (await tx.client.findUniqueOrThrow({ where: { id: clientId } })).referralRewardState;

@@ -9,8 +9,6 @@ import { BonusPaymentInfo } from '../interfaces/bonus-payment-info.interface.js'
 import { BonusPaymentTerms } from '../interfaces/bonus-payment-terms.interface.js';
 import { bonusPaymentInfo } from '../rules/bonus-payment.rules.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * What the bonus program means for one client now (docs/loyalty-stage2-api.md, sections 5 and 6):
  * the discount of their level and the terms of paying with bonuses. Reads the program through
@@ -24,8 +22,8 @@ export class BonusTermsService {
   ) {}
 
   /** Paying with bonuses in the brand; null - the program was never set up. */
-  async terms(brandId: string, tx?: Tx): Promise<BonusPaymentTerms | null> {
-    const program = await this.program.find(brandId, tx);
+  async terms(brandId: string): Promise<BonusPaymentTerms | null> {
+    const program = await this.program.find(brandId);
     return program
       ? {
           enabled: program.enabled,
@@ -39,9 +37,12 @@ export class BonusTermsService {
   account(
     brandId: string,
     clientId: string,
-    tx?: Tx,
-  ): Promise<{ id: string; clientId: string | null; balance: Prisma.Decimal } | null> {
-    return (tx ?? this.db).loyaltyAccount.findFirst({
+  ): Promise<{
+    id: string;
+    clientId: string | null;
+    balance: Prisma.Decimal;
+  } | null> {
+    return this.db.loyaltyAccount.findFirst({
       where: { brandId, clientId, type: LoyaltyAccountType.BONUS },
       select: { id: true, clientId: true, balance: true },
     });
@@ -54,16 +55,16 @@ export class BonusTermsService {
   async levelDiscountFor(
     brandId: string,
     clientId: string,
-    tx?: Tx,
   ): Promise<BonusLevelDiscount | null> {
-    const program = await this.program.find(brandId, tx);
+    const program = await this.program.find(brandId);
     if (!program?.enabled || !program.levels.length) return null;
-    const account = await (tx ?? this.db).loyaltyAccount.findFirst({
+    const account = await this.db.loyaltyAccount.findFirst({
       where: { brandId, clientId, type: LoyaltyAccountType.BONUS },
       select: { levelId: true },
     });
     const level =
-      program.levels.find((item) => item.id === account?.levelId) ?? program.levels[0];
+      program.levels.find((item) => item.id === account?.levelId) ??
+      program.levels[0];
     if (level.rewardType !== LoyaltyRewardType.DISCOUNT) return null;
     const servicesBp = positiveBp(level.servicesPercent);
     const productsBp = positiveBp(level.productsPercent);

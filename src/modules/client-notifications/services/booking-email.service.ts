@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BookingStatus, Prisma } from '@prisma/client';
+import { BookingStatus } from '@prisma/client';
 import { canClientManageBooking } from '../../bookings/rules/booking-client.rules.js';
 import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -39,10 +39,7 @@ export class BookingEmailService {
   ) {}
 
   /** A new booking: "waiting for confirmation" for a request, "you are booked" for a confirmed one. */
-  async queueCreated(
-    tx: Prisma.TransactionClient,
-    booking: NoticeBooking,
-  ): Promise<void> {
+  async queueCreated(booking: NoticeBooking): Promise<void> {
     if (!booking.clientEmail) return;
     if (
       booking.status !== BookingStatus.PENDING &&
@@ -51,7 +48,6 @@ export class BookingEmailService {
       return;
     const { timezone, terms } = await this.locations.profile(
       booking.locationId,
-      tx,
     );
     const data = bookingEmailData(
       booking,
@@ -66,15 +62,13 @@ export class BookingEmailService {
         : new BookingConfirmedNotification(
             data,
             link,
-            await this.canChange(booking, tx),
+            await this.canChange(booking),
           ),
-      tx,
     );
   }
 
   /** A confirmed request, a move or a cancellation. */
   async queueStatus(
-    tx: Prisma.TransactionClient,
     booking: NoticeBooking,
     status: BookingStatusChangedStatus,
     details: BookingStatusEmailDetails = {},
@@ -83,7 +77,6 @@ export class BookingEmailService {
     const cancelled = CANCELLED_STATUSES.includes(status);
     const { timezone, currency, terms } = await this.locations.profile(
       booking.locationId,
-      tx,
     );
     await this.notifications.enqueue(
       new BookingStatusChangedNotification(
@@ -99,40 +92,31 @@ export class BookingEmailService {
           ),
           // A cancelled booking has nothing left to manage.
           manageLink: cancelled ? null : this.manageLink(booking.id),
-          canChange: !cancelled && (await this.canChange(booking, tx)),
+          canChange: !cancelled && (await this.canChange(booking)),
         },
       ),
-      tx,
     );
   }
 
   /** Asks the client of a completed visit for a review. */
-  async queueReviewRequest(
-    tx: Prisma.TransactionClient,
-    booking: NoticeBooking,
-  ): Promise<void> {
+  async queueReviewRequest(booking: NoticeBooking): Promise<void> {
     if (!booking.clientEmail) return;
     const { timezone, terms } = await this.locations.profile(
       booking.locationId,
-      tx,
     );
     await this.notifications.enqueue(
       new ReviewRequestNotification(
         bookingEmailData(booking, booking.clientEmail, timezone, terms),
         this.manageLink(booking.id),
       ),
-      tx,
     );
   }
 
   /** The guest may move and cancel online when the email goes: the button and hint follow it. */
-  private async canChange(
-    booking: NoticeBooking,
-    tx: Prisma.TransactionClient,
-  ): Promise<boolean> {
+  private async canChange(booking: NoticeBooking): Promise<boolean> {
     return canClientManageBooking(
       booking,
-      await this.locationSettings.getBookingSettings(booking.locationId, tx),
+      await this.locationSettings.getBookingSettings(booking.locationId),
     );
   }
 

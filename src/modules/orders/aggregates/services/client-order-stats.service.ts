@@ -35,27 +35,18 @@ export class ClientOrderStatsService {
   ) {}
 
   /** Orders of the completed visits of the client, with or without products. */
-  visitOrders(
-    clientId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<ClientOrderRow[]> {
-    return this.orderRows(this.visitOrderWhere(clientId), tx);
+  visitOrders(clientId: string): Promise<ClientOrderRow[]> {
+    return this.orderRows(this.visitOrderWhere(clientId));
   }
 
   /** Sales of the client, oldest first. */
-  sales(
-    clientId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<ClientOrderRow[]> {
-    return this.orderRows(this.saleWhere(clientId), tx);
+  sales(clientId: string): Promise<ClientOrderRow[]> {
+    return this.orderRows(this.saleWhere(clientId));
   }
 
   /** Current client of an order; null when the order was deleted. */
-  async clientOf(
-    orderId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<string | null> {
-    const order = await tx.order.findUnique({
+  async clientOf(orderId: string): Promise<string | null> {
+    const order = await this.db.order.findUnique({
       where: { id: orderId },
       select: { clientId: true },
     });
@@ -63,14 +54,11 @@ export class ClientOrderStatsService {
   }
 
   /** Full spend totals per currency for the client activity projection. */
-  async spendByCurrency(
-    clientId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<ClientSpendTotal[]> {
+  async spendByCurrency(clientId: string): Promise<ClientSpendTotal[]> {
     const [visits, visitOrders, sales] = await Promise.all([
-      this.bookings.completedVisits(clientId, tx),
-      this.visitOrders(clientId, tx),
-      this.sales(clientId, tx),
+      this.bookings.completedVisits(clientId),
+      this.visitOrders(clientId),
+      this.sales(clientId),
     ]);
     const locationIds = [
       ...new Set([
@@ -79,7 +67,7 @@ export class ClientOrderStatsService {
         ...sales.map((order) => order.locationId),
       ]),
     ];
-    const currencyByLocation = await this.locations.currenciesFor(locationIds, tx);
+    const currencyByLocation = await this.locations.currenciesFor(locationIds);
     const documents = buildClientSpendDocuments(
       visits,
       visitOrders,
@@ -163,11 +151,8 @@ export class ClientOrderStatsService {
    * One row per order of `where` (alias `o`). The sold lines and their returns are summed in
    * separate subqueries: one join of both would repeat each line per return.
    */
-  private async orderRows(
-    where: Prisma.Sql,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<ClientOrderRow[]> {
-    const rows = await tx.$queryRaw<
+  private async orderRows(where: Prisma.Sql): Promise<ClientOrderRow[]> {
+    const rows = await this.db.$queryRaw<
       Array<{
         orderId: string;
         bookingId: string | null;

@@ -47,17 +47,16 @@ export class CalendarEventService {
   ): Promise<CalendarEvent[]> {
     const staffIds = dto.staffIds?.length ? dto.staffIds : [null];
     const times = await this.instants(locationId, dto);
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async () => {
       const events: CalendarEvent[] = [];
       for (const staffId of staffIds) {
-        const event = await tx.calendarEvent.create({
+        const event = await this.db.calendarEvent.create({
           data: {
             ...this.buildEventData(locationId, dto, times, staffId),
             createdByUserId: actor.id ?? null,
           },
         });
         await this.record(
-          tx,
           CalendarBlockCreated,
           AuditEvent.CALENDAR_BLOCK_CREATED,
           null,
@@ -79,8 +78,8 @@ export class CalendarEventService {
     const event = await this.findInLocation(locationId, eventId);
     const times = await this.instants(event.locationId, dto);
     if (!dto.thisOnly) {
-      return this.db.$transaction(async (tx) => {
-        const updated = await tx.calendarEvent.update({
+      return this.db.$transaction(async () => {
+        const updated = await this.db.calendarEvent.update({
           where: { id: eventId },
           data: this.buildEventData(
             event.locationId,
@@ -90,7 +89,6 @@ export class CalendarEventService {
           ),
         });
         await this.record(
-          tx,
           CalendarBlockUpdated,
           AuditEvent.CALENDAR_BLOCK_UPDATED,
           event,
@@ -100,14 +98,14 @@ export class CalendarEventService {
         return updated;
       });
     }
-    const updated = await this.db.$transaction(async (tx) => {
+    const updated = await this.db.$transaction(async () => {
       const occurrenceDate = new Date(dto.occurrenceDate!);
-      await tx.calendarEventCancelledOccurrence.upsert({
+      await this.db.calendarEventCancelledOccurrence.upsert({
         where: { eventId_occurrenceDate: { eventId, occurrenceDate } },
         create: { eventId, occurrenceDate },
         update: {},
       });
-      const created = await tx.calendarEvent.create({
+      const created = await this.db.calendarEvent.create({
         data: {
           ...this.buildEventData(
             event.locationId,
@@ -122,7 +120,6 @@ export class CalendarEventService {
         },
       });
       await this.record(
-        tx,
         CalendarBlockUpdated,
         AuditEvent.CALENDAR_BLOCK_UPDATED,
         event,
@@ -145,15 +142,14 @@ export class CalendarEventService {
     if (dto.thisOnly) {
       const occurrenceDate = new Date(dto.occurrenceDate!);
       const { timezone } = await this.locations.getLocale(locationId);
-      await this.db.$transaction(async (tx) => {
+      await this.db.$transaction(async () => {
         const cancellation =
-          await tx.calendarEventCancelledOccurrence.createMany({
+          await this.db.calendarEventCancelledOccurrence.createMany({
             data: [{ eventId, occurrenceDate }],
             skipDuplicates: true,
           });
         if (cancellation.count === 0) return;
         await this.record(
-          tx,
           CalendarBlockDeleted,
           AuditEvent.CALENDAR_BLOCK_DELETED,
           event,
@@ -165,10 +161,9 @@ export class CalendarEventService {
       });
       return;
     }
-    await this.db.$transaction(async (tx) => {
-      await tx.calendarEvent.delete({ where: { id: eventId } });
+    await this.db.$transaction(async () => {
+      await this.db.calendarEvent.delete({ where: { id: eventId } });
       await this.record(
-        tx,
         CalendarBlockDeleted,
         AuditEvent.CALENDAR_BLOCK_DELETED,
         event,
@@ -201,13 +196,12 @@ export class CalendarEventService {
       dto,
     );
     if (!dto.thisOnly) {
-      return this.db.$transaction(async (tx) => {
-        const updated = await tx.calendarEvent.update({
+      return this.db.$transaction(async () => {
+        const updated = await this.db.calendarEvent.update({
           where: { id: eventId },
           data: { startDateTime, endDateTime },
         });
         await this.record(
-          tx,
           CalendarBlockMoved,
           AuditEvent.CALENDAR_BLOCK_MOVED,
           event,
@@ -218,13 +212,13 @@ export class CalendarEventService {
       });
     }
     const occurrenceDate = new Date(dto.occurrenceDate!);
-    const updated = await this.db.$transaction(async (tx) => {
-      await tx.calendarEventCancelledOccurrence.upsert({
+    const updated = await this.db.$transaction(async () => {
+      await this.db.calendarEventCancelledOccurrence.upsert({
         where: { eventId_occurrenceDate: { eventId, occurrenceDate } },
         create: { eventId, occurrenceDate },
         update: {},
       });
-      const created = await tx.calendarEvent.create({
+      const created = await this.db.calendarEvent.create({
         data: {
           locationId: event.locationId,
           staffId: event.staffId,
@@ -241,7 +235,6 @@ export class CalendarEventService {
         },
       });
       await this.record(
-        tx,
         CalendarBlockMoved,
         AuditEvent.CALENDAR_BLOCK_MOVED,
         event,
@@ -259,7 +252,6 @@ export class CalendarEventService {
    * new and the previous master), and the publisher writes one, so each row is published on its own.
    */
   private async record(
-    tx: Prisma.TransactionClient,
     type: DomainEventType<CalendarBlockEventData>,
     eventType: AuditEvent,
     before: CalendarEvent | null,
@@ -312,7 +304,7 @@ export class CalendarEventService {
       );
     }
     for (const target of targets.values())
-      await this.publisher.publish(tx, type, {
+      await this.publisher.publish(type, {
         locationId: event.locationId,
         actor,
         subject: { type: AuditEntity.CALENDAR, id: event.id },

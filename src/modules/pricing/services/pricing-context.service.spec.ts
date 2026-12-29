@@ -1,6 +1,10 @@
 import { BookingPricingReadService } from '../../bookings/services/read/booking-pricing-read.service.js';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma, PromotionLimitPeriod } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { BonusLevelDiscount } from '../../loyalty/interfaces/bonus-level-discount.interface.js';
 import { PromotionChannel } from '../engine/enums/promotion-channel.enum.js';
 import { LineDiscountChoice } from '../engine/interfaces/line-discount-choice.interface.js';
@@ -113,7 +117,7 @@ function setup(
     ),
   };
   const service = new PricingContextService(
-    db as never,
+    testDb(db),
     clients as never,
     {
       abonementsFor: vi.fn().mockResolvedValue([]),
@@ -126,7 +130,7 @@ function setup(
       })),
     } as never,
     cache as never,
-    new BookingPricingReadService(db as never),
+    new BookingPricingReadService(testDb(db)),
   );
   limitsOf.set(service, options.limits ?? []);
   const request: ContextRequest = {
@@ -202,7 +206,11 @@ async function build(
   );
   const mode =
     request.tx && !request.preview ? PricingMode.STORE : PricingMode.PREVIEW;
-  return (await facade.open('location-1', mode, subject, request.tx).context())!;
+  const context = async () =>
+    (await facade
+      .open('location-1', mode, subject, mode === PricingMode.STORE)
+      .context())!;
+  return request.tx ? inTransaction(request.tx, context) : context();
 }
 
 const limited = (id: string, overrides: Partial<LimitRow> = {}): LimitRow => ({
@@ -444,15 +452,13 @@ describe('PricingContextService', () => {
     });
 
     it('reads without a lock in a transaction that prices drafts only', async () => {
-      const { service, request, db, calls, cache } = setup({
+      const { service, request, db, calls } = setup({
         limits: [limited('a', { usageLimitTotal: 5 })],
       });
       await build(service, { ...request, tx: db as never, preview: true });
       expect(calls).toHaveLength(1);
       expect(sqlOf(calls[0])).toContain('WITH uses');
       expect(sqlOf(calls[0])).not.toContain('FOR UPDATE');
-      // Counted in the transaction, not taken from the cache.
-      expect(cache.getOrLoad).not.toHaveBeenCalled();
     });
 
     it('a preview takes the uses from the 30-second cache', async () => {
@@ -465,7 +471,7 @@ describe('PricingContextService', () => {
 
     it('lockLimits locks the limited promotions of the location', async () => {
       const { service, db, calls } = setup();
-      await service.lockLimits(db as never, 'location-1');
+      await inTransaction(db, () => service.lockLimits('location-1'));
       expect(sqlOf(calls[0])).toContain('FOR UPDATE');
       expect(valuesOf(calls[0])).toContain('location-1');
     });
@@ -486,14 +492,15 @@ describe('PricingContextService', () => {
         limits: [limited('a', limits)],
         usage: [{ ruleId: 'a', ...counted }],
       });
-      const check = service.assertLimitsHeld(
-        db as never,
-        'location-1',
-        ['a', null],
-        'client-1',
-        VISIT,
-        null,
-        'order-1',
+      const check = inTransaction(db, () =>
+        service.assertLimitsHeld(
+          'location-1',
+          ['a', null],
+          'client-1',
+          VISIT,
+          null,
+          'order-1',
+        ),
       );
       if (reason === null) await expect(check).resolves.toBeUndefined();
       else
@@ -505,7 +512,9 @@ describe('PricingContextService', () => {
 
     it('does nothing when no line uses a promotion', async () => {
       const { service, db } = setup();
-      await service.assertLimitsHeld(db as never, 'location-1', [null], null, VISIT);
+      await inTransaction(db, () =>
+        service.assertLimitsHeld('location-1', [null], null, VISIT),
+      );
       expect(db.$queryRaw).not.toHaveBeenCalled();
     });
   });

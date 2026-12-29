@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import {
-  Prisma,
   SubscriptionPayment,
   SubscriptionPaymentProvider,
   SubscriptionPaymentPurpose,
@@ -15,8 +14,6 @@ import { PaymentToApply } from '../../interfaces/payment-to-apply.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { SubscriptionPeriodService } from '../../subscriptions/services/subscription-period.service.js';
 import { PaymentRequestService } from './payment-request.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /**
  * Makes a payment for the plan PAID on the locked subscription: projects the period it buys, writes the row
@@ -35,14 +32,12 @@ export class PaymentApplicationService {
     subscription: SubscriptionWithPlan,
     pending: PaymentToApply,
     actor: BillingActor,
-    tx: Tx,
     now: Date,
     complimentary?: ComplimentaryLength,
   ): Promise<SubscriptionPayment> {
     const projection = await this.periods.project(
       subscription,
       pending.terms,
-      tx,
       now,
       complimentary,
     );
@@ -55,17 +50,15 @@ export class PaymentApplicationService {
         SubscriptionPaymentPurpose.PLAN,
         actor,
         'paid_otherwise',
-        tx,
       );
     await this.periods.applyPayment(
       subscription,
       payment,
       projection,
       actor,
-      tx,
       complimentary,
     );
-    await this.publisher.publish(tx, SubscriptionPaymentReceived, {
+    await this.publisher.publish(SubscriptionPaymentReceived, {
       brandId: subscription.brandId,
       actor: BillingActors.audit(actor),
       subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },

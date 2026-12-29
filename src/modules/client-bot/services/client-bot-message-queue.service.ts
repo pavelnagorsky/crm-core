@@ -1,6 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
 import { JobWithMetadata } from 'pg-boss';
 import { runsBackgroundWork } from '../../../config/app-role.config.js';
 import { IAppConfig } from '../../../config/interfaces/app-config.interface.js';
@@ -78,11 +77,8 @@ export class ClientBotMessageQueue implements OnApplicationBootstrap {
     }
   }
 
-  /** With `tx` the jobs exist only if it commits. */
-  async send(
-    jobs: { messageId: string; startAfter?: Date }[],
-    tx?: Prisma.TransactionClient,
-  ): Promise<void> {
+  /** Inside a transaction the jobs exist only if it commits. */
+  async send(jobs: { messageId: string; startAfter?: Date }[]): Promise<void> {
     if (!jobs.length) return;
     await this.jobQueue.insert(
       CLIENT_BOT_MESSAGE_QUEUE,
@@ -91,7 +87,6 @@ export class ClientBotMessageQueue implements OnApplicationBootstrap {
         singletonKey: messageId,
         ...(startAfter && { startAfter }),
       })),
-      tx,
     );
   }
 }

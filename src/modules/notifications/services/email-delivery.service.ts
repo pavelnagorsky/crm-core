@@ -137,7 +137,6 @@ export class EmailDeliveryService {
           deliveryMode: EmailDeliveryMode.DIRECT,
           status: EmailStatus.SENDING,
         },
-        undefined,
         storePayload,
       )
       .catch((error: unknown) => {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { inTransaction } from '../../../shared/database/transactions/testing/test-database.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { BotVisitLimits } from './bot-visit-limits.service.js';
 
@@ -18,8 +19,8 @@ describe('BotVisitLimits', () => {
   });
 
   it('locks the phone, then the card: two phones of one card wait for each other', async () => {
-    await limits.admit({} as never, who, false);
-    expect(lock.mock.calls.map(([, ...key]) => key)).toEqual([
+    await inTransaction({}, () => limits.admit(who, false));
+    expect(lock.mock.calls.map((key) => key)).toEqual([
       ['client-bot-booking', 'brand', '375291234567'],
       ['client-bot-booking', 'client'],
     ]);
@@ -37,7 +38,7 @@ describe('BotVisitLimits', () => {
       ...counts,
     });
     await expect(
-      limits.admit({} as never, who, isSession),
+      inTransaction({}, () => limits.admit(who, isSession)),
     ).rejects.toMatchObject({ payload: { limit } });
   });
 });

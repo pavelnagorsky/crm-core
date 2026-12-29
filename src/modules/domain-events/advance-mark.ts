@@ -7,8 +7,8 @@
  * Call it in the transaction of the effect, after `withSubjectLock`:
  *
  *   const moved = await advanceMark({
- *     create: () => tx.thing.createMany({ data: [{ id, version, ...state }], skipDuplicates: true }),
- *     overwriteIfOlder: () => tx.thing.updateMany({
+ *     create: () => this.db.thing.createMany({ data: [{ id, version, ...state }], skipDuplicates: true }),
+ *     overwriteIfOlder: () => this.db.thing.updateMany({
  *       where: { id, OR: [{ version: null }, { version: { lt: version } }] },
  *       data: { version, ...state },
  *     }),

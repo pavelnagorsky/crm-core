@@ -8,7 +8,7 @@ import {
 } from './transaction-context.js';
 import { withTransactionRetry } from './transaction-retry.js';
 
-type Work = (tx: Prisma.TransactionClient) => Promise<unknown>;
+type Work = () => Promise<unknown>;
 type Transact = (work: unknown, options?: object) => Promise<unknown>;
 
 /** Of the client itself, whatever transaction is open. */
@@ -77,7 +77,7 @@ async function open(
         afterCommit,
       };
       try {
-        const value = await runInTransaction(active, () => work(client));
+        const value = await runInTransaction(active, work);
         if (active.failure) throw active.failure.error;
         return value;
       } finally {
@@ -101,7 +101,7 @@ async function join(
       throw new Error(
         `A ${level} transaction cannot join an open ${active.isolationLevel} one`,
       );
-    if (typeof work === 'function') return await work(active.client);
+    if (typeof work === 'function') return await work();
     const results: unknown[] = [];
     // Prisma promises are lazy: each query starts when awaited.
     for (const query of work) results.push(await query);

@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { BrandCounterKind, Prisma } from '@prisma/client';
+import { BrandCounterKind } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { BrandCounterService } from '../../../brand/counters/brand-counter.service.js';
@@ -45,9 +46,8 @@ export class BookingStore {
   async findReplay(
     locationId: string,
     request: BookingCreationRequest,
-    tx?: Prisma.TransactionClient,
   ): Promise<BookingWithItems | null> {
-    const existing = await (tx ?? this.db).booking.findUnique({
+    const existing = await this.db.booking.findUnique({
       where: {
         locationId_idempotencyKey: {
           locationId,
@@ -81,21 +81,18 @@ export class BookingStore {
     });
   }
 
-  async insert(
-    tx: Prisma.TransactionClient,
-    write: NewBookingWrite,
-  ): Promise<BookingWithItems> {
+  async insert(write: NewBookingWrite): Promise<BookingWithItems> {
+    requireTransaction();
     const { prepared, client, items, admission, request, session } = write;
     const { locationId, attribution, traffic, actor } = prepared;
     const status = admission?.unverified
       ? BookingStatus.PENDING
       : prepared.status;
     const number = await this.counters.nextForLocation(
-      tx,
       locationId,
       BrandCounterKind.BOOKING,
     );
-    const booking = await tx.booking.create({
+    const booking = await this.db.booking.create({
       data: {
         number,
         locationId,
@@ -179,35 +176,32 @@ export class BookingStore {
               .join(' '),
             role: AuditActorRole.CLIENT,
           });
-    await this.statusSteps.write(tx, booking.id, booking.status, creator);
+    await this.statusSteps.write(booking.id, booking.status, creator);
     // Where the client came from follows `booking.created` (clients.acquisition subscriber).
     await this.events.created(
-      tx,
       booking,
       creator,
       prepared.currency,
       prepared.bundleTitle,
-      await this.origin(tx, booking, write),
+      await this.origin(booking, write),
     );
     const operationActor = actor ?? {
       name: 'System',
       role: AuditActorRole.SYSTEM,
     };
     if (status === BookingStatus.COMPLETED)
-      await this.orders.syncForBooking(tx, booking, operationActor);
+      await this.orders.syncForBooking(booking, operationActor);
     if (prepared.products.length > 0) {
       const added = await this.orders.addDraftProductsToBookingOrder(
         booking,
         prepared.products,
         operationActor,
-        tx,
         prepared.canOverridePrice,
       );
-      await this.orders.publishDraftProductsAdded(tx, added, operationActor);
+      await this.orders.publishDraftProductsAdded(added, operationActor);
     }
     if (!prepared.paymentPlan) return booking;
     const payment = await this.bookingPayment.applyLocked(
-      tx,
       booking,
       prepared.paymentPlan,
       operationActor,
@@ -217,7 +211,6 @@ export class BookingStore {
 
   /** What made the booking besides a person: the series or the waitlist. */
   private async origin(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     write: NewBookingWrite,
   ): Promise<BookingCreatedOrigin> {
@@ -225,7 +218,7 @@ export class BookingStore {
     if (prepared.seriesMemberId)
       return {
         origin: BookingEventOrigin.SERIES_MEMBER,
-        abonementRanOut: await this.abonementRanOut(tx, booking, write),
+        abonementRanOut: await this.abonementRanOut(booking, write),
       };
     if (prepared.waitlist && !prepared.actor)
       return { origin: BookingEventOrigin.WAITLIST, abonementRanOut: false };
@@ -235,10 +228,9 @@ export class BookingStore {
   /**
    * The system books a permanent member at the usual price while the session before was by an
    * abonement: staff are told once (docs/companies-groups-tech.md, 6.3). A person who enrolls the
-   * client sees it at once. The sessions are read through `tx`: the transaction holds their locks.
+   * client sees it at once.
    */
   private async abonementRanOut(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     { prepared, session }: NewBookingWrite,
   ): Promise<boolean> {
@@ -248,13 +240,11 @@ export class BookingStore {
       booking.items.some((item) => item.abonementAccountId !== null)
     )
       return false;
-    const earlier = await this.series.sessionIds(
-      session.seriesId,
-      { lt: booking.startAt },
-      tx,
-    );
+    const earlier = await this.series.sessionIds(session.seriesId, {
+      lt: booking.startAt,
+    });
     if (earlier.length === 0) return false;
-    const previous = await tx.booking.findFirst({
+    const previous = await this.db.booking.findFirst({
       where: {
         clientId: booking.clientId,
         deletedAt: null,

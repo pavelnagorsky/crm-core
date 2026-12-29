@@ -4,6 +4,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
 import { ConversationStore } from '../services/conversation-store.service.js';
 import { ConversationTimerQueue } from '../services/conversation-timer-queue.service.js';
@@ -71,7 +72,7 @@ export function conversationTable(rows: ClientBotConversation[] = []) {
     ),
   };
   const store = new ConversationStore(
-    db as never,
+    testDb(db),
     schedules as unknown as WorkSchedules,
     timers as unknown as ConversationTimerQueue,
     cards as unknown as TelegramCardsService,

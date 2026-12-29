@@ -1,4 +1,5 @@
 import { BookingStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { BookingRequestsUnanswered } from '../events/booking.events.js';
 import { UnansweredRequestCandidate } from '../interfaces/unanswered-request-candidate.interface.js';
@@ -32,7 +33,7 @@ function setup(candidates: UnansweredRequestCandidate[]) {
   };
   const publisher = { publish: vi.fn().mockResolvedValue('event-1') };
   const cron = new BookingRequestsUnansweredCron(
-    db as never,
+    testDb(db),
     publisher as never,
   );
   return { cron, db, tx, publisher };
@@ -55,7 +56,7 @@ describe('BookingRequestsUnansweredCron', () => {
   });
 
   it('publishes one event per location with the requests of the day that started by 22:00', async () => {
-    const { cron, tx, publisher } = setup([
+    const { cron, publisher } = setup([
       // 19:00 local.
       request('late', '2026-12-04T16:00:00Z', {
         items: [
@@ -78,37 +79,33 @@ describe('BookingRequestsUnansweredCron', () => {
     await expect(cron.announce(minsk22)).resolves.toBe(1);
 
     expect(publisher.publish).toHaveBeenCalledTimes(1);
-    expect(publisher.publish).toHaveBeenCalledWith(
-      tx,
-      BookingRequestsUnanswered,
-      {
-        locationId: 'loc-minsk',
-        actor: SYSTEM_ACTOR,
-        data: {
-          day: '2026-12-04',
-          requests: [
-            {
-              bookingId: 'early',
-              staffUserIds: ['user-1'],
-              clientName: 'Анна К.',
-              startAt: '2026-12-04T07:00:00.000Z',
-            },
-            {
-              bookingId: 'late',
-              staffUserIds: ['user-2'],
-              clientName: 'Анна К.',
-              startAt: '2026-12-04T16:00:00.000Z',
-            },
-            {
-              bookingId: 'edge',
-              staffUserIds: ['user-1'],
-              clientName: 'Олег',
-              startAt: '2026-12-04T19:00:00.000Z',
-            },
-          ],
-        },
+    expect(publisher.publish).toHaveBeenCalledWith(BookingRequestsUnanswered, {
+      locationId: 'loc-minsk',
+      actor: SYSTEM_ACTOR,
+      data: {
+        day: '2026-12-04',
+        requests: [
+          {
+            bookingId: 'early',
+            staffUserIds: ['user-1'],
+            clientName: 'Анна К.',
+            startAt: '2026-12-04T07:00:00.000Z',
+          },
+          {
+            bookingId: 'late',
+            staffUserIds: ['user-2'],
+            clientName: 'Анна К.',
+            startAt: '2026-12-04T16:00:00.000Z',
+          },
+          {
+            bookingId: 'edge',
+            staffUserIds: ['user-1'],
+            clientName: 'Олег',
+            startAt: '2026-12-04T19:00:00.000Z',
+          },
+        ],
       },
-    );
+    });
   });
 
   it('skips locations outside their 22:00 hour', async () => {
@@ -138,7 +135,7 @@ describe('BookingRequestsUnansweredCron', () => {
     ]);
 
     await expect(cron.announce(now)).resolves.toBe(1);
-    const [, , input] = publisher.publish.mock.calls[0];
+    const [, input] = publisher.publish.mock.calls[0];
     expect(input.locationId).toBe('loc-kolkata');
     expect(input.data.day).toBe('2026-12-04');
     expect(

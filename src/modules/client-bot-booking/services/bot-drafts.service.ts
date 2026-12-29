@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ClientBotDraft, ClientBotDraftStatus, Prisma } from '@prisma/client';
 import { subDays } from 'date-fns';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { DRAFT_TTL_MS } from '../constants/client-bot-booking.constants.js';
 import { DraftContent } from '../interfaces/draft-content.interface.js';
@@ -21,13 +22,13 @@ export class BotDrafts {
     },
     now = new Date(),
   ): Promise<ClientBotDraft> {
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async () => {
       // One being confirmed right now is not touched: it is about to become a booking.
-      await tx.clientBotDraft.updateMany({
+      await this.db.clientBotDraft.updateMany({
         where: { chatId, status: ClientBotDraftStatus.READY },
         data: { status: ClientBotDraftStatus.DROPPED },
       });
-      return tx.clientBotDraft.create({
+      return this.db.clientBotDraft.create({
         data: {
           chatId,
           locationId: draft.locationId,
@@ -87,12 +88,9 @@ export class BotDrafts {
     return draft?.bookingId ?? null;
   }
 
-  async setBooked(
-    id: string,
-    bookingId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await tx.clientBotDraft.update({
+  async setBooked(id: string, bookingId: string): Promise<void> {
+    requireTransaction();
+    await this.db.clientBotDraft.update({
       where: { id },
       data: { status: ClientBotDraftStatus.DONE, bookingId },
     });

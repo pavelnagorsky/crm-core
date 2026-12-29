@@ -6,6 +6,7 @@ import {
   SubscriptionEventType,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { AiAddonService } from '../../addons/services/ai-addon.service.js';
 import { AiPackService } from '../../addons/services/ai-pack.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
@@ -56,6 +57,7 @@ function setup(
     {},
     {
       get: (_, table: string) => {
+        if (table === 'constructor') return Object;
         const read = async (args?: { where?: unknown }) => {
           queries += 1;
           wheres[table] = args?.where;
@@ -73,9 +75,9 @@ function setup(
     };
   const settings = { get: async () => SETTINGS } as never;
   const plans = { findAllCached: async () => [plan()] } as never;
-  const subscriptions = new SubscriptionService(db, {} as never);
-  const payments = new SubscriptionPaymentService(db);
-  const events = new SubscriptionEventService(db);
+  const subscriptions = new SubscriptionService(testDb(db), {} as never);
+  const payments = new SubscriptionPaymentService(testDb(db));
+  const events = new SubscriptionEventService(testDb(db));
   const access = new SubscriptionAccessService(
     {} as never,
     settings,
@@ -88,7 +90,12 @@ function setup(
       new Map(rows.map(({ brandId }) => [brandId, { staff: 3, locations: 1 }])),
     ),
   } as never;
-  const addons = new AiAddonService(db, subscriptions, events, settings);
+  const addons = new AiAddonService(
+    testDb(db),
+    subscriptions,
+    events,
+    settings,
+  );
   const service = new BillingDirectoryService(
     subscriptions,
     new SubscriptionMoneyService(events),
@@ -97,8 +104,8 @@ function setup(
     settings,
     plans,
     addons,
-    new AiPackService(db, addons),
-    new SubscriptionNoticeService(db, {} as never),
+    new AiPackService(testDb(db), addons),
+    new SubscriptionNoticeService(testDb(db), {} as never),
   );
   return { service, wheres, queries: () => queries };
 }

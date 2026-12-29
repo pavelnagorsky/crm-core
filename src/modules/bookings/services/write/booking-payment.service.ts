@@ -8,8 +8,8 @@ import { actionNow } from '../../../../shared/time/action-clock.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrderWithItems } from '../../../orders/interfaces/order-with-items.interface.js';
@@ -138,23 +138,20 @@ export class BookingPaymentService {
       ...planned,
       stock: stockOptions(dto.adjustMissingStock, canAdjustStock, actor),
     };
-    const result = await withTransactionRetry('booking.pay', () =>
-      this.db.$transaction(
-        async (tx) => {
-          const replay = await this.lockForBooking(tx, booking, plan);
-          if (replay) return { replay, outcome: null };
-          const outcome = await this.payLocked(
-            tx,
-            booking,
-            dto.expectedVersion,
-            plan,
-            actor,
-            participantStaffId,
-          );
-          return { replay: null, outcome };
-        },
-        { maxWait: 5_000, timeout: 30_000 },
-      ),
+    const result = await this.db.$transaction(
+      async () => {
+        const replay = await this.lockForBooking(booking, plan);
+        if (replay) return { replay, outcome: null };
+        const outcome = await this.payLocked(
+          booking,
+          dto.expectedVersion,
+          plan,
+          actor,
+          participantStaffId,
+        );
+        return { replay: null, outcome };
+      },
+      { retryLabel: 'booking.pay', maxWait: 5_000, timeout: 30_000 },
     );
     if (result.replay)
       return { orderId: result.replay.orderId, operationId: result.replay.id };
@@ -167,19 +164,17 @@ export class BookingPaymentService {
    * operation of an earlier identical request, which skips the whole step.
    */
   async lockForBooking(
-    tx: Prisma.TransactionClient,
     booking: Pick<BookingWithItems, 'id' | 'locationId'>,
     plan: VisitPaymentPlan,
   ): Promise<PaymentOperationWithPayments | null> {
     const replay = plan.payment
       ? await this.payments.lockKeyForReplay(
-          tx,
           booking.locationId,
           plan.payment.input.idempotencyKey,
           this.requestHash(booking.id, plan),
         )
       : null;
-    if (!replay) await this.lockLimitsForProducts(tx, booking.locationId, plan);
+    if (!replay) await this.lockLimitsForProducts(booking.locationId, plan);
     return replay;
   }
 
@@ -188,17 +183,15 @@ export class BookingPaymentService {
    * have used, since the booking is new.
    */
   async lockForNewBooking(
-    tx: Prisma.TransactionClient,
     locationId: string,
     plan: VisitPaymentPlan,
   ): Promise<void> {
     if (plan.payment)
       await this.payments.lockUnusedKey(
-        tx,
         locationId,
         plan.payment.input.idempotencyKey,
       );
-    await this.lockLimitsForProducts(tx, locationId, plan);
+    await this.lockLimitsForProducts(locationId, plan);
   }
 
   /**
@@ -206,11 +199,10 @@ export class BookingPaymentService {
    * here, before the booking and the order, as every write that takes it does.
    */
   private async lockLimitsForProducts(
-    tx: Prisma.TransactionClient,
     locationId: string,
     plan: VisitPaymentPlan,
   ): Promise<void> {
-    if (confirmsProducts(plan)) await this.pricing.lockLimits(tx, locationId);
+    if (confirmsProducts(plan)) await this.pricing.lockLimits(locationId);
   }
 
   /**
@@ -219,7 +211,6 @@ export class BookingPaymentService {
    * then records or replaces the payment for the amount due computed under the order lock.
    */
   async applyLocked(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     plan: VisitPaymentPlan,
     actor: AuditActor,
@@ -227,9 +218,9 @@ export class BookingPaymentService {
     assertProductsConfirmable(booking, plan);
     const completes = !!plan.payment && completesOnPayment(booking, plan.now);
     const current = completes
-      ? await this.lifecycle.completeInTransaction(booking, actor, tx)
+      ? await this.lifecycle.completeInTransaction(booking, actor)
       : booking;
-    const locked = await this.orders.lockBookingOrder(current, actor, tx);
+    const locked = await this.orders.lockBookingOrder(current, actor);
     const confirmedItemIds = productItemIdsToConfirm(plan, locked.items);
     const confirmation =
       confirmedItemIds.length > 0
@@ -237,7 +228,6 @@ export class BookingPaymentService {
             locked,
             confirmedItemIds,
             plan.expectedProductTotal!,
-            tx,
             plan.now,
             plan.stock,
           )
@@ -245,14 +235,13 @@ export class BookingPaymentService {
     const order = confirmation?.order ?? locked;
     if (confirmation)
       await this.orders.recordProductsConfirmed(
-        tx,
         order,
         confirmedItemIds,
         actor,
         confirmation.repricedItemIds,
       );
-    const change = await this.recordPayment(tx, current, order, plan, actor);
-    if (change) await this.events.paid(tx, current, actor);
+    const change = await this.recordPayment(current, order, plan, actor);
+    if (change) await this.events.paid(current, actor);
     return {
       booking: current,
       completedFrom: completes ? (booking.status as BookingStatus) : null,
@@ -310,14 +299,13 @@ export class BookingPaymentService {
 
   /** `pay` after the key lock: locks the booking and checks the participant again. */
   private async payLocked(
-    tx: Prisma.TransactionClient,
     booking: Pick<BookingWithItems, 'id' | 'locationId'>,
     expectedVersion: number,
     plan: VisitPaymentPlan,
     actor: AuditActor,
     participantStaffId: string | undefined,
   ): Promise<VisitPaymentOutcome> {
-    const locked = await this.lockBooking(tx, booking.locationId, booking.id);
+    const locked = await this.lockBooking(booking.locationId, booking.id);
     // After the replay check: a retried payment answers from its operation, not with a conflict.
     if (locked.version !== expectedVersion)
       throw new AppException(
@@ -328,12 +316,11 @@ export class BookingPaymentService {
       { staffIds: locked.items.map((item) => item.staffId) },
       participantStaffId,
     );
-    return this.applyLocked(tx, locked, plan, actor);
+    return this.applyLocked(locked, plan, actor);
   }
 
   /** Records or replaces the payment for the amount due under the order lock; null without one. */
   private async recordPayment(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     order: OrderWithItems,
     plan: VisitPaymentPlan,
@@ -341,7 +328,7 @@ export class BookingPaymentService {
   ): Promise<PaymentChange | null> {
     if (!plan.payment) return null;
     const productsNet = this.orders.productsNet(order);
-    return this.payments.record(tx, {
+    return this.payments.record({
       locationId: booking.locationId,
       orderId: order.id,
       bookingId: booking.id,
@@ -368,15 +355,15 @@ export class BookingPaymentService {
 
   /** Locks a booking that is not deleted and reads it again under the lock. */
   private async lockBooking(
-    tx: Prisma.TransactionClient,
     locationId: string,
     bookingId: string,
   ): Promise<BookingWithItems> {
-    const rows = await tx.$queryRaw<
+    requireTransaction();
+    const rows = await this.db.$queryRaw<
       Array<{ id: string }>
     >`SELECT "id" FROM "Booking" WHERE "id" = ${bookingId} AND "locationId" = ${locationId} AND "deletedAt" IS NULL FOR UPDATE`;
     if (rows.length === 0) throw new NotFoundException('Booking not found');
-    return tx.booking.findUniqueOrThrow({
+    return this.db.booking.findUniqueOrThrow({
       where: { id: bookingId },
       include: bookingWithItemsInclude,
     });

@@ -10,7 +10,6 @@ import {
   Prisma,
   ProductUnit,
 } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -54,7 +53,6 @@ const PREVIEW_ACTOR = { name: 'Preview', role: AuditActorRole.SYSTEM };
 @Injectable()
 export class OrderPricingPreviewService {
   constructor(
-    private readonly db: DatabaseService,
     private readonly locations: LocationService,
     private readonly persistence: OrderPersistenceService,
     private readonly drafts: OrderDraftService,
@@ -105,7 +103,6 @@ export class OrderPricingPreviewService {
       dto.items,
       PREVIEW_ACTOR,
       existing,
-      undefined,
       canOverridePrice,
     );
     const storedByProduct = new Map(
@@ -212,13 +209,11 @@ export class OrderPricingPreviewService {
       items,
       PREVIEW_ACTOR,
       undefined,
-      undefined,
       true,
     );
     const order = visit.bookingId
-      ? await this.persistence.inTransaction((tx) =>
+      ? await this.persistence.inTransaction(() =>
           this.persistence.findForBookingInTransaction(
-            tx,
             locationId,
             visit.bookingId!,
           ),
@@ -265,7 +260,10 @@ export class OrderPricingPreviewService {
    */
   async lineViews(
     locationId: string,
-    lines: readonly (Omit<ProductPricingLineView, 'promotion' | 'lastPurchaseUnitCost' | 'belowCost' | 'price'> & {
+    lines: readonly (Omit<
+      ProductPricingLineView,
+      'promotion' | 'lastPurchaseUnitCost' | 'belowCost' | 'price'
+    > & {
       price: ProductLinePrice;
       choice: LineDiscountChoice | null;
     })[],
@@ -318,12 +316,8 @@ export class OrderPricingPreviewService {
       return order;
     }
     if (!dto.bookingId) return null;
-    return this.persistence.inTransaction((tx) =>
-      this.persistence.findForBookingInTransaction(
-        tx,
-        locationId,
-        dto.bookingId!,
-      ),
+    return this.persistence.inTransaction(() =>
+      this.persistence.findForBookingInTransaction(locationId, dto.bookingId!),
     );
   }
 
@@ -334,11 +328,7 @@ export class OrderPricingPreviewService {
     dto: OrderPricingRequestDto,
   ): Promise<ProductPricingScope> {
     if (bookingId) {
-      const facts = await this.visits.pricingFacts(
-        this.db,
-        location.id,
-        bookingId,
-      );
+      const facts = await this.visits.pricingFacts(location.id, bookingId);
       if (!facts) throw new NotFoundException('Booking not found');
       return {
         locationId: location.id,
@@ -365,9 +355,7 @@ export class OrderPricingPreviewService {
       sale: {
         at: order ? new Date() : (occurredAt ?? new Date()),
         clientId:
-          dto.clientId === undefined
-            ? (order?.clientId ?? null)
-            : dto.clientId,
+          dto.clientId === undefined ? (order?.clientId ?? null) : dto.clientId,
         promoCode:
           dto.promoCode === undefined
             ? (order?.promoCode ?? null)

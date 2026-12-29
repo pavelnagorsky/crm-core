@@ -8,7 +8,6 @@ import {
   payment,
   rejection,
   subscription,
-  TX,
 } from '../../testing/owner-billing.fixtures.js';
 import { ownerBillingHarness } from '../../testing/owner-billing.harness.js';
 import { BrandAiPurchaseService } from './brand-ai-purchase.service.js';
@@ -52,13 +51,11 @@ describe('BrandAiPurchaseService', () => {
     expect(addons.termsOf).toHaveBeenCalledWith(
       expect.objectContaining({ brandId: 'brand-1' }),
       AiFeature.CLIENT_BOOKING,
-      TX,
       NOW,
     );
-    const [, { quote, actor }, tx] = requests.createForAi.mock.calls[0];
+    const [, { quote, actor }] = requests.createForAi.mock.calls[0];
     expect(quote.price.amount.toFixed(2)).toBe('29.00');
     expect(actor.id).toBe('user-1');
-    expect(tx).toBe(TX);
   });
 
   it.each([

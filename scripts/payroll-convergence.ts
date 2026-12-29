@@ -55,10 +55,10 @@ async function main(): Promise<void> {
       {} as never,
     ),
     new CommissionTargetCalculator(new EarningCalculator()),
-    new EarningPlacementPolicy(),
+    new EarningPlacementPolicy(db as never),
     new StaffEarningWriterService(db as never),
+    db as never,
   );
-  const tx = db as unknown as Prisma.TransactionClient;
   try {
     const locations = new Map(
       (
@@ -70,7 +70,7 @@ async function main(): Promise<void> {
     );
     const differences: CommissionSyncDifference[] = [];
     const check = async (source: CommissionSyncSource) =>
-      differences.push(...(await sync.differences(tx, source)));
+      differences.push(...(await sync.differences(source)));
 
     const bookingIds = (
       await db.booking.findMany({

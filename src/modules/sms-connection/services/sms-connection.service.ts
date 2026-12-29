@@ -5,7 +5,6 @@ import {
   Logger,
 } from '@nestjs/common';
 import {
-  Prisma,
   SmsConnection,
   SmsConnectionStatus,
   SmsProviderKind,
@@ -17,7 +16,6 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { createSmsGateway } from '../../../shared/sms/create-sms-gateway.js';
 import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
 import { SmsBalance } from '../../../shared/sms/interfaces/sms-balance.interface.js';
-import { SmsCredentials } from '../../../shared/sms/interfaces/sms-credentials.interface.js';
 import { SmsGateway } from '../../../shared/sms/interfaces/sms-gateway.interface.js';
 import { SmsSender } from '../../../shared/sms/interfaces/sms-sender.interface.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -121,11 +119,8 @@ export class SmsConnectionService {
     await this.db.smsConnection.deleteMany({ where: { locationId } });
   }
 
-  async active(
-    locationId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<ActiveSmsConnection | null> {
-    const connection = await db.smsConnection.findUnique({
+  async active(locationId: string): Promise<ActiveSmsConnection | null> {
+    const connection = await this.db.smsConnection.findUnique({
       where: { locationId },
     });
     if (!connection) return null;
@@ -157,11 +152,8 @@ export class SmsConnectionService {
   }
 
   /** The service refused the login while sending: sending stops until the credentials are entered again. */
-  async markAuthFailed(
-    locationId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<void> {
-    await tx.smsConnection.updateMany({
+  async markAuthFailed(locationId: string): Promise<void> {
+    await this.db.smsConnection.updateMany({
       where: { locationId, status: SmsConnectionStatus.ACTIVE },
       data: { status: SmsConnectionStatus.AUTH_FAILED },
     });
@@ -178,15 +170,15 @@ export class SmsConnectionService {
     error: SmsServiceError,
     now = new Date(),
   ): Promise<void> {
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       if (error === SmsServiceError.AUTH_FAILED)
-        await this.markAuthFailed(locationId, tx);
-      const { count } = await tx.smsConnection.updateMany({
+        await this.markAuthFailed(locationId);
+      const { count } = await this.db.smsConnection.updateMany({
         where: { locationId, provider, failureNotifiedAt: null },
         data: { failureNotifiedAt: now },
       });
       if (count)
-        await this.publisher.publish(tx, SmsServiceFailed, {
+        await this.publisher.publish(SmsServiceFailed, {
           locationId,
           actor: SYSTEM_ACTOR,
           data: { provider, error },
@@ -289,13 +281,13 @@ export class SmsConnectionService {
     data: DomainEventData<typeof SmsBalanceLow>,
     now = new Date(),
   ): Promise<boolean> {
-    return this.db.$transaction(async (tx) => {
-      const { count } = await tx.smsConnection.updateMany({
+    return this.db.$transaction(async () => {
+      const { count } = await this.db.smsConnection.updateMany({
         where: { id: connection.id, lowBalanceNotifiedAt: null },
         data: { lowBalanceNotifiedAt: now },
       });
       if (!count) return false;
-      await this.publisher.publish(tx, SmsBalanceLow, {
+      await this.publisher.publish(SmsBalanceLow, {
         locationId: connection.locationId,
         actor: SYSTEM_ACTOR,
         data,

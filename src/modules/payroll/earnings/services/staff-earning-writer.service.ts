@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma, StaffEarning, StaffEarningType } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AdvisoryLock } from '../../../../shared/database/transactions/advisory-lock.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
@@ -33,17 +34,16 @@ export class StaffEarningWriterService {
    * 409 when the day is in an approved or paid period. The covering periods are held FOR SHARE until
    * the caller's transaction ends: an approval waits for the new row and moves it out (B8).
    */
-  async assertDateUnlocked(
-    locationId: string,
-    earnedOn: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
+  async assertDateUnlocked(locationId: string, earnedOn: Date): Promise<void> {
+    requireTransaction();
     const date = TimeUtils.dateOnlyStr(earnedOn);
-    const periods = await tx.$queryRaw<CoveringPayrollPeriod[]>`
+    const periods = await this.db.$queryRaw<CoveringPayrollPeriod[]>`
       SELECT "status", "endDate" FROM "PayrollPeriod"
       WHERE "locationId" = ${locationId} AND "startDate" <= ${date}::date AND "endDate" >= ${date}::date
       FOR SHARE`;
-    if (periods.some((period) => LOCKED_PAYROLL_STATUSES.includes(period.status))) {
+    if (
+      periods.some((period) => LOCKED_PAYROLL_STATUSES.includes(period.status))
+    ) {
       throw new AppException(
         ErrorCode.STAFF_EARNING_DATE_LOCKED,
         HttpStatus.CONFLICT,
@@ -74,13 +74,12 @@ export class StaffEarningWriterService {
    * `requestHash`) is 409 STAFF_EARNING_IDEMPOTENCY_CONFLICT.
    */
   async keyed(
-    tx: Prisma.TransactionClient,
     locationId: string,
     idempotencyKey: string,
     requestHash: string,
   ): Promise<StaffEarning | null> {
-    await AdvisoryLock.xact(tx, 'staff-earning', locationId, idempotencyKey);
-    const stored = await tx.staffEarning.findUnique({
+    await AdvisoryLock.xact('staff-earning', locationId, idempotencyKey);
+    const stored = await this.db.staffEarning.findUnique({
       where: { locationId_idempotencyKey: { locationId, idempotencyKey } },
     });
     if (stored && stored.requestHash !== requestHash)
@@ -93,12 +92,10 @@ export class StaffEarningWriterService {
 
   async insert(
     data: Prisma.StaffEarningUncheckedCreateInput,
-    tx?: Prisma.TransactionClient,
   ): Promise<StaffEarning> {
-    const db = this.store(tx);
     // A caught uniqueness error still aborts a PostgreSQL transaction. A non-empty,
     // identity update lets Prisma use ON CONFLICT without changing the original earning.
-    return db.staffEarning.upsert({
+    return this.db.staffEarning.upsert({
       where: {
         locationId_idempotencyKey: {
           locationId: data.locationId,
@@ -108,9 +105,5 @@ export class StaffEarningWriterService {
       create: data,
       update: { idempotencyKey: data.idempotencyKey },
     });
-  }
-
-  private store(tx?: Prisma.TransactionClient) {
-    return tx ?? this.db;
   }
 }

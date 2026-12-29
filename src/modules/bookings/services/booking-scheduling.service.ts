@@ -55,32 +55,30 @@ export class BookingSchedulingService {
 
   /**
    * In the booking transaction, under the staff-day locks of every candidate: the "any staff"
-   * items picked again by the same rule among the staff free now, read in `tx`. Named staff
+   * items picked again by the same rule among the staff free now. Named staff
    * stay. Null when nobody is free for an item.
    */
   scheduleUnderLock(
     request: BookingScheduleRequest,
-    tx: Prisma.TransactionClient,
   ): Promise<ScheduledBooking | null> {
-    return this.scheduleTeam(request, tx);
+    return this.scheduleTeam(request);
   }
 
   private async scheduleTeam(
     request: BookingScheduleRequest,
-    tx?: Prisma.TransactionClient,
   ): Promise<ScheduledBooking | null> {
     if (request.session) return this.scheduleSession(request, request.session);
-    const { book, intervals, visit, staffIds, anyStaff } = await this.team(
-      request,
-      tx,
-    );
+    const { book, intervals, visit, staffIds, anyStaff } =
+      await this.team(request);
     if (!staffIds || !intervals || !visit) return null;
-    const placed = await this.placedLines(request, intervals, staffIds, tx);
-    return this.pricedTeam(
-      request,
-      { book, visit, staffIds, anyStaff, placed },
-      tx,
-    );
+    const placed = await this.placedLines(request, intervals, staffIds);
+    return this.pricedTeam(request, {
+      book,
+      visit,
+      staffIds,
+      anyStaff,
+      placed,
+    });
   }
 
   /** The seats of a group session at its time and staff member. */
@@ -124,14 +122,13 @@ export class BookingSchedulingService {
       anyStaff: (string[] | null)[];
       placed: { startAt: Date; endAt: Date; serviceDuration: number }[];
     },
-    tx?: Prisma.TransactionClient,
   ): Promise<ScheduledBooking> {
     const { services, manualItems } = request;
     const context = request.pricingContext ?? null;
     const performers = new Map(
       await Promise.all(
         [...new Set(staffIds)].map(async (id) => {
-          const staff = await this.staffService.findById(id, tx);
+          const staff = await this.staffService.findById(id);
           return [id, staff] as const;
         }),
       ),
@@ -212,10 +209,7 @@ export class BookingSchedulingService {
    * allowConflicts, busy ranked last), ranked by the location rule with prices from one
    * snapshot, then a complete team. Without a start everyone counts as free, with no day load.
    */
-  private async team(
-    request: BookingTeamRequest,
-    tx?: Prisma.TransactionClient,
-  ): Promise<{
+  private async team(request: BookingTeamRequest): Promise<{
     book: PriceBook;
     intervals: { startAt: Date; endAt: Date }[] | null;
     visit: VisitTime | null;
@@ -242,14 +236,7 @@ export class BookingSchedulingService {
     const [candidates, book] = await Promise.all([
       Promise.all(
         services.map((_, index) =>
-          this.itemCandidates(
-            request,
-            requested,
-            index,
-            intervals,
-            anyStaff,
-            tx,
-          ),
+          this.itemCandidates(request, requested, index, intervals, anyStaff),
         ),
       ),
       request.pricing.book(),
@@ -258,7 +245,7 @@ export class BookingSchedulingService {
       ...new Set(candidates.flatMap((group) => group.map((staff) => staff.id))),
     ];
     const countByStaff = startAt
-      ? await this.dayCounts(locationId, staffIds, startAt, timezone, tx)
+      ? await this.dayCounts(locationId, staffIds, startAt, timezone)
       : new Map<string, number>();
     this.pricing.assertPriceable(
       book,
@@ -289,7 +276,6 @@ export class BookingSchedulingService {
       intervals,
       staffIds,
       countByStaff,
-      tx,
     );
     return {
       book,
@@ -312,7 +298,6 @@ export class BookingSchedulingService {
     index: number,
     intervals: { startAt: Date; endAt: Date }[] | null,
     anyStaff: (string[] | null)[],
-    tx: Prisma.TransactionClient | undefined,
   ): Promise<Pick<StaffRankCandidate, 'id' | 'busy'>[]> {
     const { locationId, timezone } = request;
     const service = request.services[index];
@@ -321,7 +306,6 @@ export class BookingSchedulingService {
       locationId,
       service.id,
       requestedId,
-      tx,
       request.onlineOnly,
     );
     if (requestedId && qualified.length === 0) {
@@ -340,7 +324,6 @@ export class BookingSchedulingService {
       interval.startAt,
       this.timing(request, index, interval),
       timezone,
-      tx,
     );
     if (!request.allowConflicts)
       return free.map((staff) => ({ id: staff.id, busy: false }));
@@ -358,12 +341,11 @@ export class BookingSchedulingService {
     intervals: { startAt: Date; endAt: Date }[] | null,
     staffIds: string[],
     countByStaff: ReadonlyMap<string, number>,
-    tx: Prisma.TransactionClient | undefined,
   ): Promise<BookingStaffRanking> {
     const context = request.pricingContext ?? null;
     const lastAssigned =
       request.staffRule === AnyStaffRule.ROUND_ROBIN
-        ? await this.staffLoad.lastAssignedAt(request.locationId, staffIds, tx)
+        ? await this.staffLoad.lastAssignedAt(request.locationId, staffIds)
         : new Map<string, number>();
     return {
       price: (index, staffId) =>
@@ -453,7 +435,6 @@ export class BookingSchedulingService {
     staffIds: string[],
     startAt: Date,
     timezone: string,
-    tx: Prisma.TransactionClient | undefined,
   ): Promise<Map<string, number>> {
     const date = TimeUtils.zonedDateStr(startAt, timezone);
     const loads = await this.staffLoad.dayLoads(
@@ -462,7 +443,6 @@ export class BookingSchedulingService {
       date,
       date,
       timezone,
-      tx,
     );
     return new Map(
       [...loads].map(([staffId, byDate]) => [staffId, byDate.get(date) ?? 0]),
@@ -517,7 +497,6 @@ export class BookingSchedulingService {
     request: BookingScheduleRequest,
     intervals: { startAt: Date; endAt: Date }[],
     staffIds: string[],
-    tx: Prisma.TransactionClient | undefined,
   ): Promise<{ startAt: Date; endAt: Date; serviceDuration: number }[]> {
     const { services } = request;
     if (request.customEndAt)
@@ -540,7 +519,6 @@ export class BookingSchedulingService {
         bufferMinutes: service.bufferMinutes,
       })),
       request.timezone,
-      tx,
     );
     return services.map((service, index) => ({
       startAt: intervals[index].startAt,

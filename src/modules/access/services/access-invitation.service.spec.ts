@@ -1,6 +1,10 @@
 import { ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BusinessRole } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { tokenPayload } from '../../auth/testing/factories/token-payload.factory.js';
 import { PermissionCalculator } from '../calculators/permission.calculator.js';
 import { AccessScope } from '../enums/access-scope.enum.js';
@@ -21,7 +25,7 @@ describe('Invitation creation and stable links', () => {
   };
   const access = { recordChange: vi.fn() };
   const service = new AccessAdministrationService(
-    db as never,
+    testDb(db),
     access as never,
     new PermissionCalculator(),
     tokens,
@@ -50,9 +54,11 @@ describe('Invitation creation and stable links', () => {
   });
 
   const create = () =>
-    service.createInvitation(actor, 'brand-1', grants, db as never);
+    inTransaction(db, () => service.createInvitation(actor, 'brand-1', grants));
   const getLink = () =>
-    service.invitationLink(actor, 'brand-1', 'invitation-1', db as never);
+    inTransaction(db, () =>
+      service.invitationLink(actor, 'brand-1', 'invitation-1'),
+    );
 
   it('persists an encrypted token and retrieves exactly the link created originally', async () => {
     const created = await create();
@@ -106,9 +112,9 @@ describe('Invitation creation and stable links', () => {
   it('continues to resolve the original token by its hash', async () => {
     const created = await create();
     db.accessInvitation.findUnique.mockResolvedValue(created.invitation);
-    expect(await service.invitationByToken(created.token, db as never)).toEqual(
-      created.invitation,
-    );
+    expect(
+      await inTransaction(db, () => service.invitationByToken(created.token)),
+    ).toEqual(created.invitation);
     expect(db.accessInvitation.findUnique).toHaveBeenCalledWith({
       where: { tokenHash: tokens.hash(created.token) },
       include: { grants: true },
@@ -123,11 +129,8 @@ describe('Invitation creation and stable links', () => {
       revokedAt: new Date('2020-01-01T00:00:00Z'),
     });
 
-    await service.revokeInvitation(
-      actor,
-      'brand-1',
-      'invitation-1',
-      db as never,
+    await inTransaction(db, () =>
+      service.revokeInvitation(actor, 'brand-1', 'invitation-1'),
     );
 
     expect(db.accessInvitation.update).not.toHaveBeenCalled();
@@ -139,11 +142,8 @@ describe('Invitation creation and stable links', () => {
     access.recordChange.mockClear();
     db.accessInvitation.findFirst.mockResolvedValue(invitation);
 
-    await service.revokeInvitation(
-      actor,
-      'brand-1',
-      'invitation-1',
-      db as never,
+    await inTransaction(db, () =>
+      service.revokeInvitation(actor, 'brand-1', 'invitation-1'),
     );
 
     expect(db.accessInvitation.update).toHaveBeenCalledExactlyOnceWith({
@@ -162,7 +162,9 @@ describe('Invitation creation and stable links', () => {
     });
 
     await expect(
-      service.revokeInvitation(actor, 'brand-1', 'invitation-1', db as never),
+      inTransaction(db, () =>
+        service.revokeInvitation(actor, 'brand-1', 'invitation-1'),
+      ),
     ).rejects.toMatchObject({ status: 409 });
     expect(db.accessInvitation.update).not.toHaveBeenCalled();
     expect(access.recordChange).not.toHaveBeenCalled();

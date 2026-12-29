@@ -1,4 +1,5 @@
 import { CalendarEventRepeatType } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { CalendarCalculator } from '../../calculators/calendar.calculator.js';
 import { BlockConflictsRequestDto } from '../../dto/block-conflicts-request.dto.js';
 import { BlockIntervalService } from './block-interval.service.js';
@@ -17,7 +18,7 @@ function setup(cancelled: Date[] = []) {
     getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
   };
   const service = new BlockIntervalService(
-    db as never,
+    testDb(db),
     locations as never,
     new CalendarCalculator(),
   );

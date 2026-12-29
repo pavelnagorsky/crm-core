@@ -36,17 +36,16 @@ export class BookingCardsSubscriber {
     const { bookingId } = event.data;
     const actorUserId = event.actor.id;
     const clientId = await this.reader.clientIdOf(bookingId);
-    await this.rows.transaction(async (tx) => {
+    await this.rows.transaction(async () => {
       if (actorUserId)
         await this.rows.markBookingRead(
           actorUserId,
           bookingId,
           new Date(event.occurredAt),
-          tx,
         );
-      await this.cards.refreshBooking(bookingId, tx);
+      await this.cards.refreshBooking(bookingId);
       if (clientId)
-        await this.cards.refreshSource(TelegramCardKind.CLIENT, clientId, tx);
+        await this.cards.refreshSource(TelegramCardKind.CLIENT, clientId);
     });
   }
 }

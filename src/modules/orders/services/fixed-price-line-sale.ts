@@ -17,10 +17,7 @@ import { ResolvedFixedPriceLine } from '../interfaces/resolved-fixed-price-line.
  * pricing core. It is confirmed with the sale and issues its account in the same
  * transaction; the seller's commission comes from the payroll subscriber.
  */
-export class FixedPriceLineSale<
-  TRequest extends FixedPriceLineRequest,
-  TTerms,
-> {
+export class FixedPriceLineSale<TRequest extends FixedPriceLineRequest, TTerms> {
   constructor(
     private readonly staff: StaffService,
     private readonly policy: FixedPriceLinePolicy<TRequest, TTerms>,
@@ -30,7 +27,6 @@ export class FixedPriceLineSale<
   async resolve(
     locationId: string,
     items: readonly TRequest[],
-    tx?: Prisma.TransactionClient,
   ): Promise<ResolvedFixedPriceLine<TTerms>[]> {
     if (!items.length) return [];
     const sellerIds = [
@@ -43,7 +39,6 @@ export class FixedPriceLineSale<
     const sellers = await this.staff.resolveForProductSale(
       locationId,
       sellerIds,
-      tx,
     );
     if (sellers.length !== sellerIds.length)
       throw new AppException(
@@ -57,7 +52,7 @@ export class FixedPriceLineSale<
         ? sellerById.get(item.sellerStaffId)!
         : null;
       lines.push({
-        terms: await this.policy.resolveTerms(locationId, item, tx),
+        terms: await this.policy.resolveTerms(locationId, item),
         sellerStaffId: seller?.id ?? null,
         sellerName: seller?.name ?? null,
       });
@@ -110,7 +105,6 @@ export class FixedPriceLineSale<
    * interchangeable).
    */
   async issue(
-    tx: Prisma.TransactionClient,
     order: OrderWithItems,
     location: FixedPriceLineIssue<TTerms>['location'],
     lines: readonly ResolvedFixedPriceLine<TTerms>[],
@@ -128,9 +122,11 @@ export class FixedPriceLineSale<
           line.sellerStaffId === item.sellerStaffId,
       );
       if (index < 0)
-        throw new Error(`No ${this.policy.type} terms for order item ${item.id}`);
+        throw new Error(
+          `No ${this.policy.type} terms for order item ${item.id}`,
+        );
       const [line] = unused.splice(index, 1);
-      await this.policy.issue(tx, {
+      await this.policy.issue({
         order,
         location,
         terms: line.terms,

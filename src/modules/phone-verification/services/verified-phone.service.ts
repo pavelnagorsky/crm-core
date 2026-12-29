@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { subMonths } from 'date-fns';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PHONE_VALID_MONTHS } from '../constants/phone-verification.constants.js';
 
@@ -9,34 +9,24 @@ import { PHONE_VALID_MONTHS } from '../constants/phone-verification.constants.js
 export class VerifiedPhoneService {
   constructor(private readonly db: DatabaseService) {}
 
-  async isVerified(
-    phone: string,
-    tx: Prisma.TransactionClient,
-    now = new Date(),
-  ): Promise<boolean> {
-    const found = await tx.verifiedPhone.findUnique({ where: { phone } });
+  async isVerified(phone: string, now = new Date()): Promise<boolean> {
+    const found = await this.db.verifiedPhone.findUnique({ where: { phone } });
     return found !== null && found.lastUsedAt >= this.validSince(now);
   }
 
   /** An online booking prolongs a valid phone; false when it is not verified. */
-  async touch(
-    phone: string,
-    tx: Prisma.TransactionClient,
-    now = new Date(),
-  ): Promise<boolean> {
-    const { count } = await tx.verifiedPhone.updateMany({
+  async touch(phone: string, now = new Date()): Promise<boolean> {
+    requireTransaction();
+    const { count } = await this.db.verifiedPhone.updateMany({
       where: { phone, lastUsedAt: { gte: this.validSince(now) } },
       data: { lastUsedAt: now },
     });
     return count > 0;
   }
 
-  async markVerified(
-    phone: string,
-    tx: Prisma.TransactionClient,
-    now = new Date(),
-  ): Promise<void> {
-    await tx.verifiedPhone.upsert({
+  async markVerified(phone: string, now = new Date()): Promise<void> {
+    requireTransaction();
+    await this.db.verifiedPhone.upsert({
       where: { phone },
       create: { phone, verifiedAt: now, lastUsedAt: now },
       update: { verifiedAt: now, lastUsedAt: now },

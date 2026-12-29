@@ -77,9 +77,9 @@ export class PayrollPeriodService {
         HttpStatus.BAD_REQUEST,
       );
     const { currency } = await this.locationService.getLocale(locationId);
-    const period = await this.db.$transaction(async (tx) => {
-      await this.locks.lockLocation(locationId, tx);
-      const overlap = await tx.payrollPeriod.findFirst({
+    const period = await this.db.$transaction(async () => {
+      await this.locks.lockLocation(locationId);
+      const overlap = await this.db.payrollPeriod.findFirst({
         where: {
           location: ACTIVE_LOCATION_WHERE,
           locationId,
@@ -92,7 +92,7 @@ export class PayrollPeriodService {
           ErrorCode.PAYROLL_PERIOD_OVERLAP,
           HttpStatus.CONFLICT,
         );
-      const created = await tx.payrollPeriod.create({
+      const created = await this.db.payrollPeriod.create({
         data: {
           locationId,
           name: dto.name ?? null,
@@ -103,7 +103,6 @@ export class PayrollPeriodService {
         },
       });
       await this.publishPayrollAudit(
-        tx,
         PayrollPeriodCreated,
         { periodId: created.id },
         locationId,
@@ -280,19 +279,17 @@ export class PayrollPeriodService {
         HttpStatus.CONFLICT,
       );
     }
-    await this.db.$transaction(async (tx) => {
-      await this.locks.lockUnchangedPeriod(period, tx);
-      await this.earnings.detachPeriodEarnings(periodId, tx);
+    await this.db.$transaction(async () => {
+      await this.locks.lockUnchangedPeriod(period);
+      await this.earnings.detachPeriodEarnings(periodId);
       await this.earnings.deleteDraftPeriodComponents(
         period.locationId,
         periodId,
         period.startDate,
         period.endDate,
-        tx,
       );
-      await tx.payrollPeriod.delete({ where: { id: periodId } });
+      await this.db.payrollPeriod.delete({ where: { id: periodId } });
       await this.publishPayrollAudit(
-        tx,
         PayrollPeriodDeleted,
         { periodId },
         period.locationId,
@@ -316,9 +313,8 @@ export class PayrollPeriodService {
         HttpStatus.CONFLICT,
       );
     await this.syncStatus.assertSynced(period.locationId);
-    return this.calculations.calculate(period, (tx, updated) =>
+    return this.calculations.calculate(period, (updated) =>
       this.publishPayrollAudit(
-        tx,
         PayrollPeriodCalculated,
         { periodId, staffCount: updated.results.length },
         period.locationId,
@@ -340,10 +336,12 @@ export class PayrollPeriodService {
       );
     }
     await this.syncStatus.assertSynced(period.locationId);
-    const { timezone } = await this.locationService.getLocale(period.locationId);
-    const updated = await this.db.$transaction(async (tx) => {
-      await this.locks.lockUnchangedPeriod(period, tx);
-      const saved = await tx.payrollPeriod.update({
+    const { timezone } = await this.locationService.getLocale(
+      period.locationId,
+    );
+    const updated = await this.db.$transaction(async () => {
+      await this.locks.lockUnchangedPeriod(period);
+      const saved = await this.db.payrollPeriod.update({
         where: { id: periodId },
         data: {
           status: PayrollPeriodStatus.APPROVED,
@@ -354,9 +352,8 @@ export class PayrollPeriodService {
       });
       // Approve what was calculated: rows written since go to the next open period (decided
       // 2026-12-06), also those a sync wrote between the pending check and this transaction.
-      await this.earnings.moveUncounted(tx, saved, timezone);
+      await this.earnings.moveUncounted(saved, timezone);
       await this.publishPayrollAudit(
-        tx,
         PayrollPeriodApproved,
         { periodId },
         period.locationId,
@@ -379,9 +376,9 @@ export class PayrollPeriodService {
         HttpStatus.CONFLICT,
       );
     }
-    const updated = await this.db.$transaction(async (tx) => {
-      await this.locks.lockUnchangedPeriod(period, tx);
-      const saved = await tx.payrollPeriod.update({
+    const updated = await this.db.$transaction(async () => {
+      await this.locks.lockUnchangedPeriod(period);
+      const saved = await this.db.payrollPeriod.update({
         where: { id: periodId },
         data: {
           status: PayrollPeriodStatus.PAID,
@@ -391,7 +388,6 @@ export class PayrollPeriodService {
         },
       });
       await this.publishPayrollAudit(
-        tx,
         PayrollPeriodPaid,
         { periodId },
         period.locationId,
@@ -485,7 +481,6 @@ export class PayrollPeriodService {
   }
 
   private async publishPayrollAudit<TData>(
-    tx: Prisma.TransactionClient,
     type: DomainEventType<TData>,
     data: TData,
     locationId: string,
@@ -495,7 +490,7 @@ export class PayrollPeriodService {
     actor: AuditActor,
     payload: AuditPayload,
   ): Promise<void> {
-    await this.publisher.publish(tx, type, {
+    await this.publisher.publish(type, {
       locationId,
       actor,
       subject: { type: AuditEntity.PAYROLL, id: entityId },

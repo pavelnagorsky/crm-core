@@ -10,6 +10,10 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../src/modules/audit/enums/audit-entity.enum.js';
 import {
@@ -79,13 +83,13 @@ describe.skipIf(!url)('Pending client emails on a booking change', () => {
           ? (run: (client: Prisma.TransactionClient) => unknown) => run(tx)
           : (target as unknown as Record<PropertyKey, unknown>)[key],
     }) as never;
-    const publisher = new DomainEventPublisher({} as never);
+    const publisher = new DomainEventPublisher({} as never, testDb(db));
     const subscriber = new BookingPendingEmailsSubscriber(
-      inTx,
+      testDb(inTx),
       new NotificationsService(
         {} as never,
         {} as never,
-        new EmailLogService(inTx),
+        new EmailLogService(testDb(inTx)),
       ),
     );
     const bus = new DomainEventTestBus(tx, [subscriber]);
@@ -134,24 +138,26 @@ describe.skipIf(!url)('Pending client emails on a booking change', () => {
       occurredAt: string,
       data: Record<string, unknown>,
     ) =>
-      publisher.publish(tx, type, {
-        brandId: brand.id,
-        locationId: location.id,
-        actor,
-        subject: { type: AuditEntity.BOOKING, id: booking.id },
-        data: {
-          bookingId: booking.id,
-          before,
-          after: {
-            ...before,
-            status: BookingStatus.CANCELLED,
-            servicesTotal: '0.00',
+      inTransaction(tx, () =>
+        publisher.publish(type, {
+          brandId: brand.id,
+          locationId: location.id,
+          actor,
+          subject: { type: AuditEntity.BOOKING, id: booking.id },
+          data: {
+            bookingId: booking.id,
+            before,
+            after: {
+              ...before,
+              status: BookingStatus.CANCELLED,
+              servicesTotal: '0.00',
+            },
+            reason: null,
+            ...data,
           },
-          reason: null,
-          ...data,
-        },
-        occurredAt: new Date(occurredAt),
-      });
+          occurredAt: new Date(occurredAt),
+        }),
+      );
     const statusOf = async (id: string) =>
       tx.emailMessage.findUniqueOrThrow({
         where: { id },

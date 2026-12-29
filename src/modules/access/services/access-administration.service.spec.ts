@@ -1,5 +1,9 @@
 import { ForbiddenException } from '@nestjs/common';
 import { BusinessRole, UserRole } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { Claim } from '../enums/claim.enum.js';
 import { Read, Write } from '../utils/permission.js';
 import {
@@ -41,7 +45,7 @@ describe('Access administration', () => {
   };
   const access = { recordChange: vi.fn() };
   const service = new AccessAdministrationService(
-    db as never,
+    testDb(db),
     access as never,
     new PermissionCalculator(),
     {} as never,
@@ -63,13 +67,8 @@ describe('Access administration', () => {
     changes: Parameters<AccessAdministrationService['changePolicy']>[4],
     locationId: string | undefined = 'location-1',
   ) =>
-    service.changePolicy(
-      tokenPayload(),
-      'brand-1',
-      locationId,
-      3,
-      changes,
-      db as never,
+    inTransaction(db, () =>
+      service.changePolicy(tokenPayload(), 'brand-1', locationId, 3, changes),
     );
 
   it.each([
@@ -209,12 +208,8 @@ describe('Access administration', () => {
         ...tokenPayload(),
         brandMemberships: [{ brandId: 'brand-1', role: BusinessRole.OWNER }],
       });
-      await service.changePolicy(
-        owner,
-        'brand-1',
-        locationId,
-        3,
-        [
+      await inTransaction(db, () =>
+        service.changePolicy(owner, 'brand-1', locationId, 3, [
           {
             role: BusinessRole.MANAGER,
             ...Read(Claim.INVENTORY),
@@ -225,8 +220,7 @@ describe('Access administration', () => {
             ...Write(Claim.INVENTORY),
             effect: PermissionEffect.INHERIT,
           },
-        ],
-        db as never,
+        ]),
       );
       const storage = locationId
         ? db.locationPermissionOverride
@@ -259,12 +253,8 @@ describe('Access administration', () => {
         brandMemberships: [{ brandId: 'brand-1', role: BusinessRole.OWNER }],
       });
       await expect(
-        service.changePolicy(
-          owner,
-          'brand-1',
-          locationId,
-          3,
-          [
+        inTransaction(db, () =>
+          service.changePolicy(owner, 'brand-1', locationId, 3, [
             {
               role: BusinessRole.MANAGER,
               ...Write(Claim.ACCESS_STAFF),
@@ -275,8 +265,7 @@ describe('Access administration', () => {
               ...Read(Claim.STAFF),
               effect: PermissionEffect.DENY,
             },
-          ],
-          db as never,
+          ]),
         ),
       ).rejects.toMatchObject({ status: 400 });
       expect(db.brandPermissionOverride.upsert).not.toHaveBeenCalled();
@@ -304,19 +293,14 @@ describe('Access administration', () => {
       ...tokenPayload(),
       brandMemberships: [{ brandId: 'brand-1', role: BusinessRole.OWNER }],
     });
-    await service.changePolicy(
-      owner,
-      'brand-1',
-      undefined,
-      3,
-      [
+    await inTransaction(db, () =>
+      service.changePolicy(owner, 'brand-1', undefined, 3, [
         {
           role: BusinessRole.MANAGER,
           ...Read(Claim.SUPPLIER),
           effect: PermissionEffect.DENY,
         },
-      ],
-      db as never,
+      ]),
     );
 
     expect(db.brandPermissionOverride.upsert).toHaveBeenCalledOnce();
@@ -337,14 +321,15 @@ describe('Access administration', () => {
         locationId: 'location-1',
       });
       await expect(
-        service.changeMembership(
-          tokenPayload(BusinessRole.MANAGER),
-          'brand-1',
-          'location-1',
-          'membership',
-          next,
-          3,
-          db as never,
+        inTransaction(db, () =>
+          service.changeMembership(
+            tokenPayload(BusinessRole.MANAGER),
+            'brand-1',
+            'location-1',
+            'membership',
+            next,
+            3,
+          ),
         ),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(db.locationMembership.update).not.toHaveBeenCalled();
@@ -367,14 +352,15 @@ describe('Access administration', () => {
       db.brandMembership.count.mockResolvedValue(1);
 
       await expect(
-        service.changeMembership(
-          owner,
-          'brand-1',
-          undefined,
-          'membership',
-          role,
-          3,
-          db as never,
+        inTransaction(db, () =>
+          service.changeMembership(
+            owner,
+            'brand-1',
+            undefined,
+            'membership',
+            role,
+            3,
+          ),
         ),
       ).rejects.toMatchObject({ status: 409 });
       expect(db.brandMembership.update).not.toHaveBeenCalled();
@@ -397,14 +383,15 @@ describe('Access administration', () => {
         ? db.locationMembership
         : db.brandMembership;
       const change = (actor: typeof owner, role: BusinessRole | null) =>
-        service.changeMembership(
-          actor,
-          'brand-1',
-          locationId,
-          'membership',
-          role,
-          3,
-          db as never,
+        inTransaction(db, () =>
+          service.changeMembership(
+            actor,
+            'brand-1',
+            locationId,
+            'membership',
+            role,
+            3,
+          ),
         );
 
       beforeEach(() => {
@@ -490,14 +477,15 @@ describe('Access administration', () => {
       });
       db.brandMembership.count.mockResolvedValue(1);
       await expect(
-        service.changeMembership(
-          admin,
-          'brand-1',
-          undefined,
-          'membership',
-          role,
-          3,
-          db as never,
+        inTransaction(db, () =>
+          service.changeMembership(
+            admin,
+            'brand-1',
+            undefined,
+            'membership',
+            role,
+            3,
+          ),
         ),
       ).rejects.toMatchObject({ status: 409, errorCode: 'ACCESS_LAST_OWNER' });
       expect(db.brandMembership.update).not.toHaveBeenCalled();

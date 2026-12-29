@@ -82,12 +82,13 @@ export class MailingScenariosService {
     const text = storedScenarioText(type, dto.text ?? null);
     const locationIds = [...new Set(dto.locationIds)];
     const promotions = dto.promotions.map(({ locationId, priceRuleId }) => ({ locationId, priceRuleId }));
-    const { row, changed } = await this.db.$transaction(async (tx) => {
-      await AdvisoryLock.xact(tx, MAILING_SETTINGS_LOCK, brandId);
-      const before = await tx.mailingScenario.findUnique({
+    const { row, changed } = await this.db.$transaction(async () => {
+      await AdvisoryLock.xact(MAILING_SETTINGS_LOCK, brandId);
+      const before = await this.db.mailingScenario.findUnique({
         where: { brandId_type: { brandId, type } },
       });
-      const enabledAt = dto.enabled && !before?.enabled ? now : (before?.enabledAt ?? null);
+      const enabledAt =
+        dto.enabled && !before?.enabled ? now : (before?.enabledAt ?? null);
       const data = {
         enabled: dto.enabled,
         enabledAt,
@@ -96,7 +97,7 @@ export class MailingScenariosService {
         locationIds,
         promotions: promotions as unknown as Prisma.InputJsonValue,
       };
-      const saved = await tx.mailingScenario.upsert({
+      const saved = await this.db.mailingScenario.upsert({
         where: { brandId_type: { brandId, type } },
         create: { brandId, type, ...data },
         update: data,
@@ -107,7 +108,7 @@ export class MailingScenariosService {
         MAILING_SCENARIO_AUDIT_FIELDS,
       );
       if (changes.length)
-        await this.publisher.publish(tx, MailingScenarioChanged, {
+        await this.publisher.publish(MailingScenarioChanged, {
           brandId,
           actor,
           subject: { type: AuditEntity.MAILING_SCENARIO, id: saved.id },

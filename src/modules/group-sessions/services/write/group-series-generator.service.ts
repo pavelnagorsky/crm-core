@@ -6,7 +6,6 @@ import {
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { LocationHoursService } from '../../../location/hours/services/location-hours.service.js';
@@ -82,81 +81,78 @@ export class GroupSeriesGenerator {
       TimeUtils.zonedDateStr(now, timezone),
       GROUP_SERIES_HORIZON_DAYS,
     );
-    return withTransactionRetry('group-series-extend', () =>
-      this.db.$transaction(
-        async (tx) => {
-          await this.locations.lockActive(tx, locationId);
-          await tx.$queryRaw`SELECT "id" FROM "GroupSeries" WHERE "id" = ${seriesId} FOR UPDATE`;
-          const series = await tx.groupSeries.findUnique({
-            where: { id: seriesId },
-            include: {
-              members: {
-                where: { status: GroupSeriesMemberStatus.ACTIVE },
-                select: { id: true },
-                take: 1,
-              },
+    return this.db.$transaction(
+      async () => {
+        await this.locations.lockActive(locationId);
+        await this.db
+          .$queryRaw`SELECT "id" FROM "GroupSeries" WHERE "id" = ${seriesId} FOR UPDATE`;
+        const series = await this.db.groupSeries.findUnique({
+          where: { id: seriesId },
+          include: {
+            members: {
+              where: { status: GroupSeriesMemberStatus.ACTIVE },
+              select: { id: true },
+              take: 1,
             },
-          });
-          if (!series || series.status !== GroupSeriesStatus.ACTIVE) return 0;
-          const from = TimeUtils.addDaysStr(
-            TimeUtils.dateOnlyStr(series.generatedUntil),
-            1,
+          },
+        });
+        if (!series || series.status !== GroupSeriesStatus.ACTIVE) return 0;
+        const from = TimeUtils.addDaysStr(
+          TimeUtils.dateOnlyStr(series.generatedUntil),
+          1,
+        );
+        const endsOn = series.endsOn
+          ? TimeUtils.dateOnlyStr(series.endsOn)
+          : null;
+        const to = endsOn !== null && endsOn < horizon ? endsOn : horizon;
+        if (from > to) return 0;
+        const closed = new Set(
+          await this.hours.closedDates(locationId, from, to),
+        );
+        const dates = seriesDates(
+          {
+            weekdays: series.weekdays,
+            startsOn: TimeUtils.dateOnlyStr(series.startsOn),
+            endsOn,
+          },
+          from,
+          to,
+        ).filter((date) => !closed.has(date));
+        const sessions = await this.store.insert(
+          {
+            locationId,
+            serviceId: series.serviceId,
+            seriesId,
+            createdByUserId: null,
+            openedAt: series.members.length > 0 ? null : now,
+          },
+          dates.map((date) => ({
+            staffId: series.staffId,
+            seats: series.seats,
+            seriesDate: date,
+            ...sessionInterval(
+              date,
+              series.startMinute,
+              series.durationMinutes,
+              timezone,
+            ),
+          })),
+        );
+        await this.db.groupSeries.update({
+          where: { id: seriesId },
+          data: { generatedUntil: TimeUtils.dateOnly(to) },
+        });
+        for (const session of sessions)
+          await this.events.created(session, SYSTEM_ACTOR, null);
+        if (sessions.length > 0)
+          await this.events.seriesExtended(
+            locationId,
+            seriesId,
+            sessions.map((session) => session.id),
           );
-          const endsOn = series.endsOn
-            ? TimeUtils.dateOnlyStr(series.endsOn)
-            : null;
-          const to = endsOn !== null && endsOn < horizon ? endsOn : horizon;
-          if (from > to) return 0;
-          const closed = new Set(
-            await this.hours.closedDates(locationId, from, to, tx),
-          );
-          const dates = seriesDates(
-            {
-              weekdays: series.weekdays,
-              startsOn: TimeUtils.dateOnlyStr(series.startsOn),
-              endsOn,
-            },
-            from,
-            to,
-          ).filter((date) => !closed.has(date));
-          const sessions = await this.store.insert(
-            tx,
-            {
-              locationId,
-              serviceId: series.serviceId,
-              seriesId,
-              createdByUserId: null,
-              openedAt: series.members.length > 0 ? null : now,
-            },
-            dates.map((date) => ({
-              staffId: series.staffId,
-              seats: series.seats,
-              seriesDate: date,
-              ...sessionInterval(
-                date,
-                series.startMinute,
-                series.durationMinutes,
-                timezone,
-              ),
-            })),
-          );
-          await tx.groupSeries.update({
-            where: { id: seriesId },
-            data: { generatedUntil: TimeUtils.dateOnly(to) },
-          });
-          for (const session of sessions)
-            await this.events.created(tx, session, SYSTEM_ACTOR, null);
-          if (sessions.length > 0)
-            await this.events.seriesExtended(
-              tx,
-              locationId,
-              seriesId,
-              sessions.map((session) => session.id),
-            );
-          return sessions.length;
-        },
-        { timeout: 30_000 },
-      ),
+        return sessions.length;
+      },
+      { retryLabel: 'group-series-extend', timeout: 30_000 },
     );
   }
 }

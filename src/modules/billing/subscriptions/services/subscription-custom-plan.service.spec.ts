@@ -1,4 +1,5 @@
 import { SubscriptionEventType } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { RecordingPublisher } from '../../../domain-events/testing/recording-publisher.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
@@ -34,9 +35,10 @@ describe('SubscriptionCustomPlanService', () => {
     events = new RecordingPublisher();
     cache = { invalidate: vi.fn().mockResolvedValue(undefined) };
     service = new SubscriptionCustomPlanService(
-      new SubscriptionService(clients.db as never, cache as never),
-      new SubscriptionEventService(clients.db as never),
+      new SubscriptionService(testDb(clients.db), cache as never),
+      new SubscriptionEventService(testDb(clients.db)),
       events.publisher,
+      testDb(),
     );
   });
 

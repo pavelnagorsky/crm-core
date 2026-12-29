@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { Location, LocationFeature, Prisma, StaffKind } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -81,15 +82,14 @@ export class LocationService {
   ): Promise<Location> {
     const locale = resolveLocationLocale(dto);
     await this.brandService.findById(brandId);
-    const location = await this.db.$transaction(async (tx) => {
+    const location = await this.db.$transaction(async () => {
       await this.billing.assertUsageIncreaseAllowed(
         brandId,
         UsageResource.LOCATION,
-        () => this.countActive(brandId, tx),
-        tx,
+        () => this.countActive(brandId),
       );
-      const bookingSlug = await this.freeBookingSlug(tx, brandId, dto.name);
-      const created = await tx.location.create({
+      const bookingSlug = await this.freeBookingSlug(brandId, dto.name);
+      const created = await this.db.location.create({
         data: {
           ...dto,
           ...locale,
@@ -98,8 +98,8 @@ export class LocationService {
           bookingSlug,
         },
       });
-      await this.claimBookingSlug(tx, created, null);
-      await this.publisher.publish(tx, LocationCreated, {
+      await this.claimBookingSlug(created, null);
+      await this.publisher.publish(LocationCreated, {
         brandId,
         locationId: created.id,
         actor,
@@ -131,12 +131,11 @@ export class LocationService {
    * addresses still while the branch is written; deleted branches keep theirs.
    */
   private async freeBookingSlug(
-    tx: Prisma.TransactionClient,
     brandId: string,
     name: string,
   ): Promise<string> {
-    await AdvisoryLock.xact(tx, 'location-booking-slug', brandId);
-    const rows = await tx.location.findMany({
+    await AdvisoryLock.xact('location-booking-slug', brandId);
+    const rows = await this.db.location.findMany({
       where: {
         brandId,
         bookingSlug: { in: locationBookingSlugCandidates(name) },
@@ -171,16 +170,16 @@ export class LocationService {
    * and the address it left leads to it. Rows point at the location, so renames never chain.
    */
   private async claimBookingSlug(
-    tx: Prisma.TransactionClient,
     location: Pick<Location, 'id' | 'brandId' | 'bookingSlug'>,
     left: string | null,
   ): Promise<void> {
+    requireTransaction();
     const { id, brandId, bookingSlug } = location;
-    await tx.locationBookingSlugRedirect.deleteMany({
+    await this.db.locationBookingSlugRedirect.deleteMany({
       where: { brandId, oldSlug: bookingSlug },
     });
     if (left === null || left === bookingSlug) return;
-    await tx.locationBookingSlugRedirect.upsert({
+    await this.db.locationBookingSlugRedirect.upsert({
       where: { brandId_oldSlug: { brandId, oldSlug: left } },
       create: { brandId, oldSlug: left, locationId: id },
       update: { locationId: id, createdAt: new Date() },
@@ -188,11 +187,10 @@ export class LocationService {
   }
 
   /** Billing usage: non-deleted locations of the brand. */
-  countActive(
-    brandId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<number> {
-    return tx.location.count({ where: { brandId, ...ACTIVE_LOCATION_WHERE } });
+  countActive(brandId: string): Promise<number> {
+    return this.db.location.count({
+      where: { brandId, ...ACTIVE_LOCATION_WHERE },
+    });
   }
 
   async countActiveByBrands(brandIds: string[]): Promise<Map<string, number>> {
@@ -273,10 +271,9 @@ export class LocationService {
   /** Features of the active locations among `locationIds`; unknown and deleted ones are absent. */
   async findFeatures(
     locationIds: readonly string[],
-    db: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, LocationFeature[]>> {
     if (locationIds.length === 0) return new Map();
-    const rows = await db.location.findMany({
+    const rows = await this.db.location.findMany({
       where: {
         id: { in: [...new Set(locationIds)] },
         ...ACTIVE_LOCATION_WHERE,
@@ -290,9 +287,8 @@ export class LocationService {
   async assertFeature(
     locationId: string,
     feature: LocationFeature,
-    tx?: Prisma.TransactionClient,
   ): Promise<void> {
-    const features = await this.findFeatures([locationId], tx);
+    const features = await this.findFeatures([locationId]);
     if (!features.get(locationId)?.includes(feature))
       throw new AppException(
         ErrorCode.LOCATION_FEATURE_DISABLED,
@@ -300,11 +296,8 @@ export class LocationService {
       );
   }
 
-  async listByBrand(
-    brandId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<Location[]> {
-    return db.location.findMany({
+  async listByBrand(brandId: string): Promise<Location[]> {
+    return this.db.location.findMany({
       where: { brandId, ...ACTIVE_LOCATION_WHERE },
       orderBy: { createdAt: 'asc' },
     });
@@ -333,10 +326,9 @@ export class LocationService {
   /** Currency of the active locations used to reconcile a client's money documents. */
   async currenciesFor(
     locationIds: readonly string[],
-    tx: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, string>> {
     if (locationIds.length === 0) return new Map();
-    const rows = await tx.location.findMany({
+    const rows = await this.db.location.findMany({
       where: {
         id: { in: [...new Set(locationIds)] },
         ...ACTIVE_LOCATION_WHERE,
@@ -346,11 +338,8 @@ export class LocationService {
     return new Map(rows.map((row) => [row.id, row.currency]));
   }
 
-  async findById(
-    locationId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<Location> {
-    const location = await (tx ?? this.db).location.findUnique({
+  async findById(locationId: string): Promise<Location> {
+    const location = await this.db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
     });
     if (!location) throw new NotFoundException('Location not found');
@@ -371,22 +360,15 @@ export class LocationService {
     return { ...location, hours };
   }
 
-  /** The settings of the location with the public profile of its brand; `tx` as in getBookingSettings. */
-  async findWithBrand(locationId: string, tx?: Prisma.TransactionClient) {
-    const location = await this.getBookingSettings(locationId, tx);
-    const brand = await this.brandService.findPublicProfile(
-      location.brandId,
-      tx,
-    );
+  /** The settings of the location with the public profile of its brand. */
+  async findWithBrand(locationId: string) {
+    const location = await this.getBookingSettings(locationId);
+    const brand = await this.brandService.findPublicProfile(location.brandId);
     return { ...location, brand };
   }
 
-  /**
-   * Cached. Inside a transaction pass `tx`: it reads the row in it, so a write never waits for a
-   * second connection of the pool when the cache is empty (docs/companies-groups-tech.md, 10).
-   */
-  getBookingSettings(locationId: string, tx?: Prisma.TransactionClient) {
-    if (tx) return this.loadBookingSettings(locationId, tx);
+  /** Cached; inside a transaction read in it (AppCacheService). */
+  getBookingSettings(locationId: string) {
     return this.cache.getOrLoad(LOCATION_SETTINGS_CACHE, { locationId }, () =>
       this.loadBookingSettings(locationId),
     );
@@ -396,11 +378,8 @@ export class LocationService {
    * Payment tracking of an active location, read from the database: it gates payment writes,
    * so a stale cache of another replica must not decide. 404 for an unknown location.
    */
-  async getPaymentTracking(
-    locationId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<PaymentTracking> {
-    const location = await db.location.findUnique({
+  async getPaymentTracking(locationId: string): Promise<PaymentTracking> {
+    const location = await this.db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { paymentTrackingMode: true, paymentTrackingSince: true },
     });
@@ -411,12 +390,9 @@ export class LocationService {
     };
   }
 
-  /**
-   * The booking window and the waitlist cutoff read in the caller's transaction: a write holding
-   * row locks never waits for a second connection of the pool (docs/companies-groups-tech.md, 10).
-   */
-  bookingWindowIn(tx: Prisma.TransactionClient, locationId: string) {
-    return tx.location.findUniqueOrThrow({
+  /** The booking window and the waitlist cutoff for a write: also of a location closed meanwhile. */
+  bookingWindowIn(locationId: string) {
+    return this.db.location.findUniqueOrThrow({
       where: { id: locationId },
       select: {
         timezone: true,
@@ -427,11 +403,8 @@ export class LocationService {
     });
   }
 
-  private async loadBookingSettings(
-    locationId: string,
-    db: Prisma.TransactionClient = this.db,
-  ) {
-    const location = await db.location.findUnique({
+  private async loadBookingSettings(locationId: string) {
+    const location = await this.db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: LOCATION_SETTINGS_SELECT,
     });
@@ -477,11 +450,11 @@ export class LocationService {
     actor: AuditActor,
   ): Promise<Location> {
     try {
-      return await this.db.$transaction(async (tx) => {
+      return await this.db.$transaction(async () => {
         const before = features
-          ? await this.lockFeatures(tx, locationId, features)
+          ? await this.lockFeatures(locationId, features)
           : null;
-        const saved = await tx.location.update({
+        const saved = await this.db.location.update({
           where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
           data: {
             ...fields,
@@ -493,9 +466,9 @@ export class LocationService {
             ),
           },
         });
-        await this.claimBookingSlug(tx, saved, old.bookingSlug);
-        await this.publishUpdated(tx, locationId, old, saved, actor);
-        if (before) await this.publishFeatureChanges(tx, saved, before, actor);
+        await this.claimBookingSlug(saved, old.bookingSlug);
+        await this.publishUpdated(locationId, old, saved, actor);
+        if (before) await this.publishFeatureChanges(saved, before, actor);
         return saved;
       });
     } catch (error) {
@@ -520,11 +493,11 @@ export class LocationService {
    * off still has upcoming bookings or group sessions. Returns the features before the change.
    */
   private async lockFeatures(
-    tx: Prisma.TransactionClient,
     locationId: string,
     next: readonly LocationFeature[],
   ): Promise<LocationFeature[]> {
-    const rows = await tx.$queryRaw<Pick<Location, 'features'>[]>`
+    requireTransaction();
+    const rows = await this.db.$queryRaw<Pick<Location, 'features'>[]>`
       SELECT "features" FROM "Location"
       WHERE "id" = ${locationId} AND "deletedAt" IS NULL
       FOR UPDATE
@@ -537,9 +510,8 @@ export class LocationService {
         ? await this.bookingDeletionPolicy.countUpcomingBookings(
             locationId,
             staffKind,
-            tx,
           )
-        : await this.groupSessions.countUpcoming(locationId, tx);
+        : await this.groupSessions.countUpcoming(locationId);
       if (count > 0)
         throw new AppException(
           ErrorCode.LOCATION_FEATURE_IN_USE,
@@ -552,7 +524,6 @@ export class LocationService {
 
   /** «Возможность включена / выключена»: one audit event per switched feature. */
   private async publishFeatureChanges(
-    tx: Prisma.TransactionClient,
     saved: Location,
     before: readonly LocationFeature[],
     actor: AuditActor,
@@ -563,7 +534,7 @@ export class LocationService {
       ...disabled.map((feature) => ({ feature, on: false })),
     ];
     for (const { feature, on } of switched)
-      await this.publisher.publish(tx, LocationUpdated, {
+      await this.publisher.publish(LocationUpdated, {
         brandId: saved.brandId,
         locationId: saved.id,
         actor,
@@ -585,11 +556,8 @@ export class LocationService {
    * Step the surcharged prices of the location round to, read from the database: the price
    * snapshot is built from it, so a stale cache of another replica must not decide.
    */
-  async findPriceRoundingStep(
-    locationId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<Prisma.Decimal> {
-    const location = await db.location.findUnique({
+  async findPriceRoundingStep(locationId: string): Promise<Prisma.Decimal> {
+    const location = await this.db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { priceRoundingStep: true },
     });
@@ -604,14 +572,14 @@ export class LocationService {
     actor: AuditActor,
   ): Promise<Location> {
     const old = await this.findById(locationId);
-    const updated = await this.db.$transaction(async (tx) => {
-      const saved = await tx.location.update({
+    const updated = await this.db.$transaction(async () => {
+      const saved = await this.db.location.update({
         where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
         data: { priceRoundingStep },
       });
       const changes = diffFields(old, saved, LOCATION_AUDIT_FIELDS);
       if (changes.length > 0)
-        await this.publisher.publish(tx, LocationPriceRoundingUpdated, {
+        await this.publisher.publish(LocationPriceRoundingUpdated, {
           brandId: saved.brandId,
           locationId,
           actor,
@@ -646,7 +614,6 @@ export class LocationService {
 
   /** LOCATION_UPDATED with the changed audited fields, in the transaction of the change; nothing when none changed. */
   private async publishUpdated(
-    tx: Prisma.TransactionClient,
     locationId: string,
     old: Location,
     updated: Location,
@@ -654,7 +621,7 @@ export class LocationService {
   ): Promise<void> {
     const changes = diffFields(old, updated, LOCATION_AUDIT_FIELDS);
     if (changes.length === 0) return;
-    await this.publisher.publish(tx, LocationUpdated, {
+    await this.publisher.publish(LocationUpdated, {
       brandId: updated.brandId,
       locationId,
       actor,
@@ -671,20 +638,19 @@ export class LocationService {
   }
 
   async delete(locationId: string, actor: AuditActor): Promise<void> {
-    await this.db.$transaction(async (tx) => {
-      const { count } = await tx.location.updateMany({
+    await this.db.$transaction(async () => {
+      const { count } = await this.db.location.updateMany({
         where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
         data: { deletedAt: new Date() },
       });
       if (count === 0) throw new NotFoundException('Location not found');
       await this.bookingDeletionPolicy.assertLocationDeletionAllowed(
         locationId,
-        tx,
       );
-      const location = await tx.location.findUniqueOrThrow({
+      const location = await this.db.location.findUniqueOrThrow({
         where: { id: locationId },
       });
-      await this.publisher.publish(tx, LocationDeleted, {
+      await this.publisher.publish(LocationDeleted, {
         brandId: location.brandId,
         locationId,
         actor,
@@ -702,24 +668,19 @@ export class LocationService {
     await this.cache.invalidate(CacheDependency.locationLifecycle(locationId));
   }
 
-  async acquireActiveOperationLock(
-    locationId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    const location = await tx.location.findUnique({
+  async acquireActiveOperationLock(locationId: string): Promise<boolean> {
+    requireTransaction();
+    const location = await this.db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { brandId: true },
     });
     if (
       !location ||
-      !(await this.brandService.acquireActiveOperationLock(
-        location.brandId,
-        tx,
-      ))
+      !(await this.brandService.acquireActiveOperationLock(location.brandId))
     ) {
       return false;
     }
-    const rows = await tx.$queryRaw<Pick<Location, 'id'>[]>`
+    const rows = await this.db.$queryRaw<Pick<Location, 'id'>[]>`
       SELECT "id" FROM "Location"
       WHERE "id" = ${locationId} AND "deletedAt" IS NULL
       FOR SHARE
@@ -731,11 +692,8 @@ export class LocationService {
    * The active location (FOR SHARE) for a booking write: only an edit of the location waits
    * for it. 404 BOOKING_BUSINESS_NOT_FOUND when the location or its brand is closed.
    */
-  async lockActive(
-    tx: Prisma.TransactionClient,
-    locationId: string,
-  ): Promise<void> {
-    if (!(await this.acquireActiveOperationLock(locationId, tx)))
+  async lockActive(locationId: string): Promise<void> {
+    if (!(await this.acquireActiveOperationLock(locationId)))
       throw new AppException(
         ErrorCode.BOOKING_BUSINESS_NOT_FOUND,
         HttpStatus.NOT_FOUND,
@@ -771,9 +729,8 @@ export class LocationService {
 
   async getLocale(
     locationId: string,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<{ timezone: string; currency: string }> {
-    const location = await db.location.findUnique({
+    const location = await this.db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { timezone: true, currency: true },
     });
@@ -782,11 +739,8 @@ export class LocationService {
   }
 
   /** Words for the people and the resources of the location. */
-  async getTerms(
-    locationId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<LocationTerms> {
-    const location = await db.location.findUnique({
+  async getTerms(locationId: string): Promise<LocationTerms> {
+    const location = await this.db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { businessType: true, personTerm: true, resourceTerm: true },
     });
@@ -806,10 +760,9 @@ export class LocationService {
 
   async getLocalesByIds(
     locationIds: string[],
-    db: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, { timezone: string; currency: string }>> {
     if (locationIds.length === 0) return new Map();
-    const rows = await db.location.findMany({
+    const rows = await this.db.location.findMany({
       where: { id: { in: locationIds }, ...ACTIVE_LOCATION_WHERE },
       select: { id: true, timezone: true, currency: true },
     });

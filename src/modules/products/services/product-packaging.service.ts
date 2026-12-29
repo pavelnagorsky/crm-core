@@ -34,11 +34,10 @@ export class ProductPackagingService {
     actor: AuditActor,
   ): Promise<ProductPackaging> {
     try {
-      const packaging = await this.db.$transaction(async (tx) => {
+      const packaging = await this.db.$transaction(async () => {
         const product = await this.products.resolveForPackagingCreation(
           brandId,
           productId,
-          tx,
         );
         const factor = new Prisma.Decimal(dto.quantityInBaseUnit);
         if (
@@ -51,7 +50,7 @@ export class ProductPackagingService {
             HttpStatus.BAD_REQUEST,
           );
         }
-        const created = await tx.productPackaging.create({
+        const created = await this.db.productPackaging.create({
           data: {
             productId,
             name: dto.name.trim(),
@@ -59,7 +58,6 @@ export class ProductPackagingService {
           },
         });
         await this.publish(
-          tx,
           ProductPackagingCreated,
           { productId, packagingId: created.id },
           brandId,
@@ -101,13 +99,12 @@ export class ProductPackagingService {
     });
     if (!packaging) throw new NotFoundException('Product packaging not found');
     if (packaging.isActive === isActive) return packaging;
-    return this.db.$transaction(async (tx) => {
-      const updated = await tx.productPackaging.update({
+    return this.db.$transaction(async () => {
+      const updated = await this.db.productPackaging.update({
         where: { id: packagingId },
         data: { isActive },
       });
       await this.publish(
-        tx,
         ProductPackagingStatusChanged,
         { productId, packagingId, isActive },
         brandId,
@@ -123,9 +120,8 @@ export class ProductPackagingService {
   resolveForReceipt(
     brandId: string,
     packagingIds: string[],
-    tx?: Prisma.TransactionClient,
   ): Promise<ProductPackaging[]> {
-    return (tx ?? this.db).productPackaging.findMany({
+    return this.db.productPackaging.findMany({
       where: {
         id: { in: [...new Set(packagingIds)] },
         isActive: true,
@@ -135,7 +131,6 @@ export class ProductPackagingService {
   }
 
   private async publish<TData>(
-    tx: Prisma.TransactionClient,
     event: DomainEventType<TData>,
     data: TData,
     brandId: string,
@@ -144,7 +139,7 @@ export class ProductPackagingService {
     actor: AuditActor,
     eventType: AuditEvent,
   ): Promise<void> {
-    await this.publisher.publish(tx, event, {
+    await this.publisher.publish(event, {
       brandId,
       locationId: null,
       actor,

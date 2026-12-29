@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { GroupSeriesStatus, Prisma } from '@prisma/client';
+import { GroupSeriesStatus } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -20,7 +20,6 @@ export class GroupSessionEditPlanner {
     change: SessionChange,
     timezone: string,
     now: Date,
-    tx?: Prisma.TransactionClient,
   ): Promise<SessionEditPlan> {
     const { session, series } = rows;
     const ruleChange =
@@ -28,10 +27,7 @@ export class GroupSessionEditPlanner {
     if (ruleChange && change.scope === GroupSessionScope.THIS)
       throw new AppException(ErrorCode.GROUP_SERIES_RULE_INVALID);
     if (series && series.status !== GroupSeriesStatus.ACTIVE)
-      throw new AppException(
-        ErrorCode.GROUP_SERIES_ENDED,
-        HttpStatus.CONFLICT,
-      );
+      throw new AppException(ErrorCode.GROUP_SERIES_ENDED, HttpStatus.CONFLICT);
     const from = TimeUtils.zonedDateStr(session.startAt, timezone);
     const closed =
       series && change.weekdays !== undefined
@@ -39,14 +35,10 @@ export class GroupSessionEditPlanner {
             session.locationId,
             from,
             TimeUtils.dateOnlyStr(series.generatedUntil),
-            tx,
           )
         : [];
     const plan = planSessionEdit(rows, change, timezone, now, new Set(closed));
-    if (
-      rows.sessions.length === plan.dropped.length &&
-      plan.added.length === 0
-    )
+    if (rows.sessions.length === plan.dropped.length && plan.added.length === 0)
       throw new AppException(ErrorCode.GROUP_SERIES_RULE_INVALID);
     // A start moved into the past: nobody can come to it any more.
     if (

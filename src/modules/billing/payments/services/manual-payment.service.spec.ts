@@ -9,6 +9,7 @@ import {
   SubscriptionPaymentProvider,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
@@ -37,6 +38,7 @@ describe('ManualPaymentService', () => {
       m.plans as never,
       {} as never,
       m.payments,
+      testDb(m.db),
     );
   });
 
@@ -76,14 +78,14 @@ describe('ManualPaymentService', () => {
       });
       expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
       expect(m.periods.applyPayment).toHaveBeenCalledTimes(1);
-      expect(m.periods.applyPayment.mock.calls[0][5]).toBeUndefined();
+      expect(m.periods.applyPayment.mock.calls[0][4]).toBeUndefined();
       expect(result).toMatchObject({
         periodStart: APPLIED_PERIOD.periodStart,
         periodEnd: APPLIED_PERIOD.periodEnd,
       });
       expect(m.subscriptions.invalidate).toHaveBeenCalledWith('brand-1');
       expect(m.publishedTypes()).toEqual(['billing.payment-received']);
-      expect(m.publisher.publish.mock.calls[0][2]).toMatchObject({
+      expect(m.publisher.publish.mock.calls[0][1]).toMatchObject({
         brandId: 'brand-1',
         data: { complimentary: false },
       });

@@ -1,5 +1,9 @@
 import { ForbiddenException } from '@nestjs/common';
 import { PaymentMethod, PaymentType, Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyLedgerFacade } from '../../loyalty/loyalty-ledger.facade.js';
@@ -49,7 +53,7 @@ function account(
 function fakeLoyalty(accounts: LoyaltyAccountWithLocations[]) {
   const byId = new Map(accounts.map((item) => [item.id, item]));
   return {
-    lockAccounts: vi.fn(async (_tx: unknown, ids: readonly string[]) => {
+    lockAccounts: vi.fn(async (ids: readonly string[]) => {
       return new Map(
         [...new Set(ids)].flatMap((id) => {
           const found = byId.get(id);
@@ -59,7 +63,7 @@ function fakeLoyalty(accounts: LoyaltyAccountWithLocations[]) {
     }),
     assertCanRedeem: vi.fn(),
     redeem: vi.fn(),
-    reverseRedeem: vi.fn(async (_tx: unknown, _type: unknown, input: { accountId: string }) =>
+    reverseRedeem: vi.fn(async (_type: unknown, input: { accountId: string }) =>
       byId.get(input.accountId),
     ),
     refund: vi.fn(),
@@ -104,7 +108,10 @@ function setup(
   return {
     tx,
     loyalty,
-    ledger: new PaymentLedgerService(loyalty as unknown as LoyaltyLedgerFacade),
+    ledger: new PaymentLedgerService(
+      loyalty as unknown as LoyaltyLedgerFacade,
+      testDb(),
+    ),
   };
 }
 
@@ -160,7 +167,9 @@ describe('PaymentLedgerService.record check order', () => {
   it('answers 409 PAYMENT_ALREADY_RECORDED before the 403 of a replacement', async () => {
     const { tx, ledger } = setup([paid]);
     await expect(
-      ledger.record(tx as never, expecting({ expectNoPayment: true }), context),
+      inTransaction(tx, () =>
+        ledger.record(expecting({ expectNoPayment: true }), context),
+      ),
     ).rejects.toMatchObject({
       errorCode: 'PAYMENT_ALREADY_RECORDED',
       status: 409,
@@ -172,7 +181,7 @@ describe('PaymentLedgerService.record check order', () => {
   it('still refuses a replacement without order:write: 403', async () => {
     const { tx, ledger } = setup([paid]);
     await expect(
-      ledger.record(tx as never, command(), context),
+      inTransaction(tx, () => ledger.record(command(), context)),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
@@ -180,10 +189,11 @@ describe('PaymentLedgerService.record check order', () => {
     const refund = record(PaymentType.REFUND, '500', 'op-refund');
     const { tx, ledger } = setup([paid, refund]);
     await expect(
-      ledger.record(
-        tx as never,
-        expecting({ expectedAmount: d('1500') }, { canReplace: true }),
-        context,
+      inTransaction(tx, () =>
+        ledger.record(
+          expecting({ expectedAmount: d('1500') }, { canReplace: true }),
+          context,
+        ),
       ),
     ).rejects.toMatchObject({
       errorCode: 'PAYMENT_AMOUNT_MISMATCH',
@@ -191,10 +201,11 @@ describe('PaymentLedgerService.record check order', () => {
     });
     expect(tx.payment.updateMany).not.toHaveBeenCalled();
     await expect(
-      ledger.record(
-        tx as never,
-        expecting({ expectedAmount: d('2000') }, { canReplace: true }),
-        context,
+      inTransaction(tx, () =>
+        ledger.record(
+          expecting({ expectedAmount: d('2000') }, { canReplace: true }),
+          context,
+        ),
       ),
     ).resolves.toMatchObject({ operation: { id: 'op-new' } });
   });
@@ -202,20 +213,22 @@ describe('PaymentLedgerService.record check order', () => {
   it('answers PAYMENT_NOTHING_DUE before checking the shown amount', async () => {
     const { tx, ledger } = setup([]);
     await expect(
-      ledger.record(
-        tx as never,
-        expecting({ expectedAmount: d('100') }, { amountDue: d('0') }),
-        context,
+      inTransaction(tx, () =>
+        ledger.record(
+          expecting({ expectedAmount: d('100') }, { amountDue: d('0') }),
+          context,
+        ),
       ),
     ).rejects.toMatchObject({ errorCode: 'PAYMENT_NOTHING_DUE' });
   });
 
   it('records a first one-click payment with the shown amount', async () => {
     const { tx, ledger } = setup([]);
-    const change = await ledger.record(
-      tx as never,
-      expecting({ expectedAmount: d('1500'), expectNoPayment: true }),
-      context,
+    const change = await inTransaction(tx, () =>
+      ledger.record(
+        expecting({ expectedAmount: d('1500'), expectNoPayment: true }),
+        context,
+      ),
     );
     expect(change.operation.id).toBe('op-new');
     expect(tx.paymentOperation.create).toHaveBeenCalledOnce();
@@ -241,20 +254,25 @@ describe('PaymentLedgerService.record with certificates', () => {
 
   it('writes certificates first, the remainder by the method, and redeems each certificate', async () => {
     const { tx, ledger, loyalty } = setup([], [account('acc-a')]);
-    const change = await ledger.record(
-      tx as never,
-      withCertificates([{ accountId: 'acc-a', amount: '400' }], PaymentInputMethod.CARD, {
-        bookingId: 'booking-1',
-      }),
-      context,
+    const change = await inTransaction(tx, () =>
+      ledger.record(
+        withCertificates(
+          [{ accountId: 'acc-a', amount: '400' }],
+          PaymentInputMethod.CARD,
+          {
+            bookingId: 'booking-1',
+          },
+        ),
+        context,
+      ),
     );
     expect(createdParts(tx)).toEqual([
       { method: PaymentMethod.CERTIFICATE, amount: '400.00', accountId: 'acc-a' },
       { method: PaymentMethod.CARD, amount: '1100.00', accountId: null },
     ]);
     expect(loyalty.redeem).toHaveBeenCalledOnce();
-    expect(loyalty.redeem.mock.calls[0][1]).toBe('CERTIFICATE');
-    expect(loyalty.redeem.mock.calls[0][2]).toMatchObject({
+    expect(loyalty.redeem.mock.calls[0][0]).toBe('CERTIFICATE');
+    expect(loyalty.redeem.mock.calls[0][1]).toMatchObject({
       brandId: 'brand-1',
       accountId: 'acc-a',
       paymentId: 'new-0',
@@ -269,16 +287,17 @@ describe('PaymentLedgerService.record with certificates', () => {
 
   it('pays the whole amount by certificates without a method', async () => {
     const { tx, ledger } = setup([], [account('acc-a'), account('acc-b')]);
-    await ledger.record(
-      tx as never,
-      withCertificates(
-        [
-          { accountId: 'acc-a', amount: '1000' },
-          { accountId: 'acc-b', amount: '500' },
-        ],
-        null,
+    await inTransaction(tx, () =>
+      ledger.record(
+        withCertificates(
+          [
+            { accountId: 'acc-a', amount: '1000' },
+            { accountId: 'acc-b', amount: '500' },
+          ],
+          null,
+        ),
+        context,
       ),
-      context,
     );
     expect(createdParts(tx).map((part) => part.method)).toEqual([
       PaymentMethod.CERTIFICATE,
@@ -289,10 +308,11 @@ describe('PaymentLedgerService.record with certificates', () => {
   it('refuses certificates over the amount due: 409 CERTIFICATE_AMOUNT_EXCEEDS_DUE', async () => {
     const { tx, ledger, loyalty } = setup([], [account('acc-a')]);
     await expect(
-      ledger.record(
-        tx as never,
-        withCertificates([{ accountId: 'acc-a', amount: '1600' }], null),
-        context,
+      inTransaction(tx, () =>
+        ledger.record(
+          withCertificates([{ accountId: 'acc-a', amount: '1600' }], null),
+          context,
+        ),
       ),
     ).rejects.toMatchObject({
       errorCode: 'CERTIFICATE_AMOUNT_EXCEEDS_DUE',
@@ -303,10 +323,11 @@ describe('PaymentLedgerService.record with certificates', () => {
 
   it('writes only the certificates and leaves the remainder unmarked without a method', async () => {
     const { tx, ledger } = setup([], [account('acc-a')]);
-    await ledger.record(
-      tx as never,
-      withCertificates([{ accountId: 'acc-a', amount: '400' }], null),
-      context,
+    await inTransaction(tx, () =>
+      ledger.record(
+        withCertificates([{ accountId: 'acc-a', amount: '400' }], null),
+        context,
+      ),
     );
     expect(createdParts(tx)).toEqual([
       { method: PaymentMethod.CERTIFICATE, amount: '400.00', accountId: 'acc-a' },
@@ -316,10 +337,14 @@ describe('PaymentLedgerService.record with certificates', () => {
   it('answers 404 CERTIFICATE_NOT_FOUND for an unknown account', async () => {
     const { tx, ledger } = setup([]);
     await expect(
-      ledger.record(
-        tx as never,
-        withCertificates([{ accountId: 'acc-x', amount: '400' }], PaymentInputMethod.CASH),
-        context,
+      inTransaction(tx, () =>
+        ledger.record(
+          withCertificates(
+            [{ accountId: 'acc-x', amount: '400' }],
+            PaymentInputMethod.CASH,
+          ),
+          context,
+        ),
       ),
     ).rejects.toMatchObject({
       errorCode: 'CERTIFICATE_NOT_FOUND',
@@ -330,10 +355,14 @@ describe('PaymentLedgerService.record with certificates', () => {
 
   it('passes the brand, location and payment day to the certificate checks', async () => {
     const { tx, ledger, loyalty } = setup([], [account('acc-a')]);
-    await ledger.record(
-      tx as never,
-      withCertificates([{ accountId: 'acc-a', amount: '400' }], PaymentInputMethod.CASH),
-      context,
+    await inTransaction(tx, () =>
+      ledger.record(
+        withCertificates(
+          [{ accountId: 'acc-a', amount: '400' }],
+          PaymentInputMethod.CASH,
+        ),
+        context,
+      ),
     );
     expect(loyalty.assertCanRedeem.mock.calls[0][0]).toBe('CERTIFICATE');
     expect(loyalty.assertCanRedeem.mock.calls[0][2]).toMatchObject({
@@ -346,10 +375,14 @@ describe('PaymentLedgerService.record with certificates', () => {
   it('refuses a products-only certificate over the products: 409 CERTIFICATE_SCOPE_EXCEEDED', async () => {
     const { tx, ledger } = setup([], [account('acc-a', { forServices: false })]);
     await expect(
-      ledger.record(
-        tx as never,
-        withCertificates([{ accountId: 'acc-a', amount: '600' }], PaymentInputMethod.CASH),
-        context,
+      inTransaction(tx, () =>
+        ledger.record(
+          withCertificates(
+            [{ accountId: 'acc-a', amount: '600' }],
+            PaymentInputMethod.CASH,
+          ),
+          context,
+        ),
       ),
     ).rejects.toMatchObject({
       errorCode: 'CERTIFICATE_SCOPE_EXCEEDED',
@@ -367,16 +400,21 @@ describe('PaymentLedgerService.record with certificates', () => {
       'acc-a',
     );
     const { tx, ledger, loyalty } = setup([paidByCertificate], [account('acc-a')]);
-    const change = await ledger.record(
-      tx as never,
-      withCertificates([{ accountId: 'acc-a', amount: '1000' }], PaymentInputMethod.CASH, {
-        canReplace: true,
-      }),
-      context,
+    const change = await inTransaction(tx, () =>
+      ledger.record(
+        withCertificates(
+          [{ accountId: 'acc-a', amount: '1000' }],
+          PaymentInputMethod.CASH,
+          {
+            canReplace: true,
+          },
+        ),
+        context,
+      ),
     );
     expect(change.kind).toBe('REPLACED');
-    expect(loyalty.lockAccounts.mock.calls[0][1]).toEqual(['acc-a', 'acc-a']);
-    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
+    expect(loyalty.lockAccounts.mock.calls[0][0]).toEqual(['acc-a', 'acc-a']);
+    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
       accountId: 'acc-a',
       amount: d('1500'),
       paymentId: paidByCertificate.id,
@@ -387,7 +425,7 @@ describe('PaymentLedgerService.record with certificates', () => {
       loyalty.redeem.mock.invocationCallOrder[0],
     );
     // The ledger compares it with the new amount to tell the client only of a change.
-    expect(loyalty.redeem.mock.calls[0][2].replacedAmount).toEqual(d('1500'));
+    expect(loyalty.redeem.mock.calls[0][1].replacedAmount).toEqual(d('1500'));
   });
 
   it('replacing with another certificate unlinks the client of the first one', async () => {
@@ -402,18 +440,19 @@ describe('PaymentLedgerService.record with certificates', () => {
       [paidByCertificate],
       [account('acc-a'), account('acc-b')],
     );
-    await ledger.record(
-      tx as never,
-      withCertificates([{ accountId: 'acc-b', amount: '1500' }], null, {
-        canReplace: true,
-      }),
-      context,
+    await inTransaction(tx, () =>
+      ledger.record(
+        withCertificates([{ accountId: 'acc-b', amount: '1500' }], null, {
+          canReplace: true,
+        }),
+        context,
+      ),
     );
-    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
       accountId: 'acc-a',
       keepClientLink: false,
     });
-    expect(loyalty.redeem.mock.calls[0][2]).toMatchObject({
+    expect(loyalty.redeem.mock.calls[0][1]).toMatchObject({
       accountId: 'acc-b',
       replacedAmount: null,
     });
@@ -442,11 +481,11 @@ describe('PaymentLedgerService.refund', () => {
 
   it('gives the certificate part back to the certificate first', async () => {
     const { tx, ledger, loyalty } = setup(paid, [account('acc-a')]);
-    await ledger.refund(tx as never, refund());
+    await inTransaction(tx, () => ledger.refund(refund()));
     expect(createdParts(tx)).toEqual([
       { method: PaymentMethod.CERTIFICATE, amount: '300.00', accountId: 'acc-a' },
     ]);
-    expect(loyalty.refund.mock.calls[0][2]).toMatchObject({
+    expect(loyalty.refund.mock.calls[0][1]).toMatchObject({
       accountId: 'acc-a',
       amount: d('300'),
       paymentId: 'new-0',
@@ -455,7 +494,7 @@ describe('PaymentLedgerService.refund', () => {
 
   it('splits the rest to card after the certificate', async () => {
     const { tx, ledger, loyalty } = setup(paid, [account('acc-a')]);
-    await ledger.refund(tx as never, refund({ amount: d('700') }));
+    await inTransaction(tx, () => ledger.refund(refund({ amount: d('700') })));
     expect(createdParts(tx)).toEqual([
       { method: PaymentMethod.CERTIFICATE, amount: '500.00', accountId: 'acc-a' },
       { method: PaymentMethod.CARD, amount: '200.00', accountId: null },
@@ -466,7 +505,7 @@ describe('PaymentLedgerService.refund', () => {
   it('refuses more than was paid: 409 with the paid amount', async () => {
     const { tx, ledger, loyalty } = setup(paid, [account('acc-a')]);
     await expect(
-      ledger.refund(tx as never, refund({ amount: d('1500.01') })),
+      inTransaction(tx, () => ledger.refund(refund({ amount: d('1500.01') }))),
     ).rejects.toMatchObject({
       errorCode: 'PAYMENT_REFUND_EXCEEDS_PAID',
       payload: { paidAmount: '1500.00' },
@@ -492,7 +531,9 @@ describe('PaymentLedgerService.refundMarked', () => {
 
   it('records only the marked part: 30 card of 60, refund 50 - 30 to the card, 20 unmarked', async () => {
     const { tx, ledger } = setup([record(PaymentType.PAYMENT, '30', 'op-paid', PaymentMethod.CARD)]);
-    const change = await ledger.refundMarked(tx as never, refund('50'));
+    const change = await inTransaction(tx, () =>
+      ledger.refundMarked(refund('50')),
+    );
     expect(change).not.toBeNull();
     expect(createdParts(tx)).toEqual([
       { method: PaymentMethod.CARD, amount: '30.00', accountId: null },
@@ -501,7 +542,9 @@ describe('PaymentLedgerService.refundMarked', () => {
 
   it('writes nothing when no mark covers any of it, never 409', async () => {
     const { tx, ledger } = setup([]);
-    await expect(ledger.refundMarked(tx as never, refund('50'))).resolves.toBeNull();
+    await expect(
+      inTransaction(tx, () => ledger.refundMarked(refund('50'))),
+    ).resolves.toBeNull();
     expect(tx.paymentOperation.create).not.toHaveBeenCalled();
   });
 });
@@ -528,9 +571,11 @@ describe('PaymentLedgerService.void with certificates', () => {
       ],
     });
     tx.payment.count.mockResolvedValue(0);
-    const change = await ledger.void(tx as never, voidCommand, 'BYN');
+    const change = await inTransaction(tx, () =>
+      ledger.void(voidCommand, 'BYN'),
+    );
     expect(loyalty.reverseRedeem).toHaveBeenCalledOnce();
-    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
       accountId: 'acc-a',
       amount: d('400'),
       bookingId: 'booking-1',
@@ -551,7 +596,7 @@ describe('PaymentLedgerService.void with certificates', () => {
       ],
     });
     await expect(
-      ledger.void(tx as never, voidCommand, 'BYN'),
+      inTransaction(tx, () => ledger.void(voidCommand, 'BYN')),
     ).rejects.toMatchObject({ errorCode: 'CERTIFICATE_REFUND_NOT_VOIDABLE' });
     expect(tx.payment.updateMany).not.toHaveBeenCalled();
     expect(loyalty.reverseRedeem).not.toHaveBeenCalled();
@@ -587,19 +632,20 @@ describe('PaymentLedgerService.void after a replacement', () => {
       }),
     );
     tx.payment.count.mockResolvedValue(0);
-    await ledger.void(
-      tx as never,
-      {
-        locationId: 'location-1',
-        orderId: 'order-1',
-        bookingId: null,
-        operationId: 'op-3',
-        reason: 'Ошибка',
-        actor,
-      },
-      'BYN',
+    await inTransaction(tx, () =>
+      ledger.void(
+        {
+          locationId: 'location-1',
+          orderId: 'order-1',
+          bookingId: null,
+          operationId: 'op-3',
+          reason: 'Ошибка',
+          actor,
+        },
+        'BYN',
+      ),
     );
-    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
       paymentId: 'op-3-acc-a',
       keepClientLink: false,
       replacedPaymentIds: ['op-2-acc-a', 'op-1-acc-a'],
@@ -619,19 +665,20 @@ describe('PaymentLedgerService.void after a replacement', () => {
     });
     tx.payment.findFirst.mockResolvedValue(null);
     tx.payment.count.mockResolvedValue(0);
-    await ledger.void(
-      tx as never,
-      {
-        locationId: 'location-1',
-        orderId: 'order-1',
-        bookingId: null,
-        operationId: 'op-2',
-        reason: 'Ошибка',
-        actor,
-      },
-      'BYN',
+    await inTransaction(tx, () =>
+      ledger.void(
+        {
+          locationId: 'location-1',
+          orderId: 'order-1',
+          bookingId: null,
+          operationId: 'op-2',
+          reason: 'Ошибка',
+          actor,
+        },
+        'BYN',
+      ),
     );
-    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
       replacedPaymentIds: [],
     });
   });
@@ -664,14 +711,16 @@ describe('PaymentLedgerService.undo', () => {
     const { tx, ledger } = setup([]);
     tx.paymentOperation.findFirst.mockResolvedValue(null);
     await expect(
-      ledger.undo(tx as never, undo, 'BYN'),
+      inTransaction(tx, () => ledger.undo(undo, 'BYN')),
     ).rejects.toMatchObject({ errorCode: 'PAYMENT_OPERATION_NOT_FOUND' });
   });
 
   it('changes nothing for an operation voided already', async () => {
     const { tx, ledger } = setup([]);
     tx.paymentOperation.findFirst.mockResolvedValue(operation(new Date()));
-    await expect(ledger.undo(tx as never, undo, 'BYN')).resolves.toBeNull();
+    await expect(
+      inTransaction(tx, () => ledger.undo(undo, 'BYN')),
+    ).resolves.toBeNull();
     expect(tx.payment.updateMany).not.toHaveBeenCalled();
   });
 
@@ -679,7 +728,7 @@ describe('PaymentLedgerService.undo', () => {
     const { tx, ledger } = setup([]);
     tx.paymentOperation.findFirst.mockResolvedValue(operation(null));
     tx.payment.count.mockResolvedValue(0);
-    const change = await ledger.undo(tx as never, undo, 'BYN');
+    const change = await inTransaction(tx, () => ledger.undo(undo, 'BYN'));
     expect(change).toMatchObject({
       kind: 'VOIDED',
       reason: 'Отменено сразу после записи',
@@ -699,8 +748,8 @@ describe('PaymentLedgerService.undo', () => {
       ]),
     );
     tx.payment.count.mockResolvedValue(0);
-    await ledger.undo(tx as never, undo, 'BYN');
-    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
+    await inTransaction(tx, () => ledger.undo(undo, 'BYN'));
+    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
       accountId: 'acc-a',
       reason: 'Отменено сразу после записи',
       keepClientLink: false,

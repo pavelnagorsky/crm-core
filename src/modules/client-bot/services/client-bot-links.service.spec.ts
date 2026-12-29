@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientBotLinks } from './client-bot-links.service.js';
 
 const NOW = new Date('2026-12-30T09:00:00Z');
@@ -13,7 +14,7 @@ describe('ClientBotLinks', () => {
     clientBotBookingAccess: accesses,
     $transaction: vi.fn(),
   };
-  const links = new ClientBotLinks(db as never);
+  const links = new ClientBotLinks(testDb(db));
   const chat = { id: 'chat', brandId: 'brand' };
 
   beforeEach(() => {

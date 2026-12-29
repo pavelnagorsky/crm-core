@@ -1,10 +1,16 @@
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { ServiceBundleReadService } from './service-bundle-read.service.js';
 
 describe('ServiceBundleReadService', () => {
   const findMany = vi.fn();
-  const service = new ServiceBundleReadService({
-    serviceBundle: { findMany },
-  } as never);
+  const service = new ServiceBundleReadService(
+    testDb({
+      serviceBundle: { findMany },
+    }),
+  );
 
   beforeEach(() => {
     findMany.mockReset();
@@ -12,9 +18,12 @@ describe('ServiceBundleReadService', () => {
   });
 
   it('catalog search loads only selected catalog entries in the caller transaction', async () => {
-    await service.resolveCatalogEntries('business-1', ['selected'], {
-      serviceBundle: { findMany },
-    } as never);
+    await inTransaction(
+      {
+        serviceBundle: { findMany },
+      },
+      () => service.resolveCatalogEntries('business-1', ['selected']),
+    );
 
     expect(findMany.mock.calls[0][0].where).toEqual({
       location: { deletedAt: null, brand: { deletedAt: null } },

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientBotCheckStatus } from '../enums/client-bot-check-status.enum.js';
 import { ClientBotWorkStatus } from '../enums/client-bot-work-status.enum.js';
 import { ClientBotSetupService } from './client-bot-setup.service.js';
@@ -6,11 +7,11 @@ import { ClientBotSetupService } from './client-bot-setup.service.js';
 function setUp(checked: ClientBotCheckStatus, checkedAt: Date | null = null) {
   const health = { markBroken: vi.fn(), markWorking: vi.fn() };
   const service = new ClientBotSetupService(
-    {
+    testDb({
       clientBot: {
         findUnique: async () => ({ id: 'bot', status: 'ACTIVE', checkedAt }),
       },
-    } as never,
+    }),
     {} as never,
     { of: async () => ({}) } as never,
     { of: () => ({ id: 'bot' }) } as never,

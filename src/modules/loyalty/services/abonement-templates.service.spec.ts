@@ -1,4 +1,5 @@
 import { DurationMode, Prisma, ServiceStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -160,7 +161,7 @@ function setup() {
   };
   const publisher = { publish: vi.fn() };
   const service = new AbonementTemplatesService(
-    db as never,
+    testDb(db),
     locations as never,
     brands as never,
     publisher as never,
@@ -215,7 +216,7 @@ describe('AbonementTemplatesService', () => {
       }),
     );
     expect(db.abonementTemplateLevel.upsert).toHaveBeenCalledTimes(1);
-    expect(publisher.publish.mock.calls[0][2].audit.eventType).toBe(
+    expect(publisher.publish.mock.calls[0][1].audit.eventType).toBe(
       AuditEvent.ABONEMENT_TEMPLATE_CREATED,
     );
     expect(view.visitPrices.get('line1')?.toFixed(2)).toBe('40.00');
@@ -372,11 +373,10 @@ describe('AbonementTemplatesService', () => {
     expect(publisher.publish).not.toHaveBeenCalled();
     await service.setNoShowWritesOff('b1', true, actor);
     expect(brands.setAbonementNoShowWritesOff).toHaveBeenLastCalledWith(
-      expect.anything(),
       'b1',
       true,
     );
-    expect(publisher.publish.mock.calls[0][2]).toMatchObject({
+    expect(publisher.publish.mock.calls[0][1]).toMatchObject({
       data: { noShowWritesOff: true },
       audit: { eventType: AuditEvent.ABONEMENT_SETTINGS_UPDATED },
     });

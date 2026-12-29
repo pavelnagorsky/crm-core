@@ -1,4 +1,4 @@
-import { DatabaseService } from '../../../../database/database.service.js';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { BookingVisitsService } from './booking-visits.service.js';
 
 describe('BookingVisitsService.findByBookingIds', () => {
@@ -6,7 +6,7 @@ describe('BookingVisitsService.findByBookingIds', () => {
     const db = { booking: { findMany: vi.fn().mockResolvedValue(rows) } };
     return {
       db,
-      service: new BookingVisitsService(db as unknown as DatabaseService),
+      service: new BookingVisitsService(testDb(db)),
     };
   };
 
@@ -68,7 +68,7 @@ describe('BookingVisitsService.startAtByBookingIds', () => {
         findMany: vi.fn().mockResolvedValue([{ id: 'b1', startAt }]),
       },
     };
-    const service = new BookingVisitsService(db as unknown as DatabaseService);
+    const service = new BookingVisitsService(testDb(db));
     const result = await service.startAtByBookingIds('loc', ['b1', 'b1', 'b2']);
     expect(db.booking.findMany).toHaveBeenCalledWith({
       where: { id: { in: ['b1', 'b2'] }, locationId: 'loc' },
@@ -79,7 +79,7 @@ describe('BookingVisitsService.startAtByBookingIds', () => {
 
   it('skips the query without ids', async () => {
     const db = { booking: { findMany: vi.fn() } };
-    const service = new BookingVisitsService(db as unknown as DatabaseService);
+    const service = new BookingVisitsService(testDb(db));
     await expect(service.startAtByBookingIds('loc', [])).resolves.toEqual(
       new Map(),
     );

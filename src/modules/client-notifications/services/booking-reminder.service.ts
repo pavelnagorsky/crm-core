@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, SmsReminderKind } from '@prisma/client';
+import { SmsReminderKind } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
@@ -23,8 +24,6 @@ import { SmsBookingReader } from './sms-booking-reader.service.js';
 import { SmsLocationService } from './sms-location.service.js';
 import { SmsMessageService } from './sms-message.service.js';
 
-type Db = Prisma.TransactionClient;
-
 const RESYNC_BATCH = 200;
 
 /**
@@ -46,37 +45,37 @@ export class BookingReminderService {
     private readonly bot: ClientBotMessages,
   ) {}
 
-  find(bookingId: string, db: Db = this.db) {
-    return db.bookingReminder.findUnique({ where: { bookingId } });
+  find(bookingId: string) {
+    return this.db.bookingReminder.findUnique({ where: { bookingId } });
   }
 
   /**
-   * Under the booking's lock, in `tx`: the row follows the booking now. `skip` holds keys given up
+   * Under the booking's lock: the row follows the booking now. `skip` holds keys given up
    * in this run (their SMS is not in the log).
    */
   async sync(
-    tx: Db,
     bookingId: string,
     now = new Date(),
     skip: ReadonlySet<string> = new Set(),
   ): Promise<void> {
+    requireTransaction();
     const [current, booking] = await Promise.all([
-      this.find(bookingId, tx),
-      this.bookings.findForReminder(bookingId, tx),
+      this.find(bookingId),
+      this.bookings.findForReminder(bookingId),
     ]);
     // Its turn has come: its event is on the way, or it waits for the SMS connection.
     if (
       current &&
       booking &&
-      (await this.dueNow(booking, current.reminderKey, now, tx)).some(
+      (await this.dueNow(booking, current.reminderKey, now)).some(
         ({ reminderKey }) => !skip.has(reminderKey),
       )
     )
       return;
-    const next = booking ? await this.next(booking, now, skip, tx) : null;
+    const next = booking ? await this.next(booking, now, skip) : null;
     if (!next) {
       if (current)
-        await tx.bookingReminder.deleteMany({ where: { bookingId } });
+        await this.db.bookingReminder.deleteMany({ where: { bookingId } });
       return;
     }
     if (
@@ -84,30 +83,29 @@ export class BookingReminderService {
       current.sendAt.getTime() === next.sendAt.getTime()
     )
       return;
-    await this.schedule(tx, booking!.locationId, bookingId, next);
+    await this.schedule(booking!.locationId, bookingId, next);
   }
 
   /** Tries the planned reminder again at `planned.sendAt`: the row moves there and a delayed event follows. */
   async retryAt(
-    tx: Db,
     booking: { id: string; locationId: string },
     planned: SmsReminderDue,
   ): Promise<void> {
-    await this.schedule(tx, booking.locationId, booking.id, planned);
+    await this.schedule(booking.locationId, booking.id, planned);
   }
 
   private async schedule(
-    tx: Db,
     locationId: string,
     bookingId: string,
     { sendAt, reminderKey }: SmsReminderDue,
   ): Promise<void> {
-    await tx.bookingReminder.upsert({
+    requireTransaction();
+    await this.db.bookingReminder.upsert({
       where: { bookingId },
       create: { bookingId, sendAt, reminderKey },
       update: { sendAt, reminderKey },
     });
-    await this.events.publish(tx, BookingReminderDue, {
+    await this.events.publish(BookingReminderDue, {
       locationId,
       actor: SYSTEM_ACTOR,
       subject: { type: AuditEntity.BOOKING, id: bookingId },
@@ -121,13 +119,12 @@ export class BookingReminderService {
     booking: SmsBooking,
     plannedKey: string,
     now: Date,
-    db: Db,
   ): Promise<BookingReminderMoment[]> {
     if (!this.reminded(booking)) return [];
     const [rules, { timezone }, used] = await Promise.all([
-      this.settings.enabledRules(booking.locationId, db),
-      this.locations.profile(booking.locationId, db),
-      this.usedKeys(booking.id, db),
+      this.settings.enabledRules(booking.locationId),
+      this.locations.profile(booking.locationId),
+      this.usedKeys(booking.id),
     ]);
     return fromPlanned(dueReminders(booking, rules, timezone, now), plannedKey)
       .filter((reminder) => !used.has(reminder.reminderKey))
@@ -151,9 +148,9 @@ export class BookingReminderService {
   }
 
   private syncLocked(bookingId: string, now: Date): Promise<void> {
-    return this.db.$transaction(async (tx) => {
-      await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
-      await this.sync(tx, bookingId, now);
+    return this.db.$transaction(async () => {
+      await withSubjectLock({ type: AuditEntity.BOOKING, id: bookingId });
+      await this.sync(bookingId, now);
     });
   }
 
@@ -170,7 +167,7 @@ export class BookingReminderService {
     const [rules, { timezone }, used] = await Promise.all([
       this.settings.enabledRules(booking.locationId),
       this.locations.profile(booking.locationId),
-      this.usedKeys(booking.id, this.db),
+      this.usedKeys(booking.id),
     ]);
     const reaching = rules.filter(
       (rule) =>
@@ -181,14 +178,10 @@ export class BookingReminderService {
   }
 
   /** The reminder with this key is on for SMS. */
-  async goesBySms(
-    booking: SmsBooking,
-    reminderKey: string,
-    db: Db,
-  ): Promise<boolean> {
+  async goesBySms(booking: SmsBooking, reminderKey: string): Promise<boolean> {
     const [rules, { timezone }] = await Promise.all([
-      this.settings.enabledRules(booking.locationId, db),
-      this.locations.profile(booking.locationId, db),
+      this.settings.enabledRules(booking.locationId),
+      this.locations.profile(booking.locationId),
     ]);
     return reminderSchedule(
       booking,
@@ -203,7 +196,7 @@ export class BookingReminderService {
     const [rules, { timezone }, used] = await Promise.all([
       this.settings.enabledRules(booking.locationId),
       this.locations.profile(booking.locationId),
-      this.usedKeys(booking.id, this.db),
+      this.usedKeys(booking.id),
     ]);
     const dayBefore = rules.filter(
       ({ telegram, kind, days }) =>
@@ -216,13 +209,12 @@ export class BookingReminderService {
     booking: SmsBooking,
     now: Date,
     skip: ReadonlySet<string>,
-    db: Db,
   ): Promise<SmsReminderDue | null> {
     if (!this.reminded(booking)) return null;
     const [rules, { timezone }, used] = await Promise.all([
-      this.settings.enabledRules(booking.locationId, db),
-      this.locations.profile(booking.locationId, db),
-      this.usedKeys(booking.id, db),
+      this.settings.enabledRules(booking.locationId),
+      this.locations.profile(booking.locationId),
+      this.usedKeys(booking.id),
     ]);
     if (!rules.length) return null;
     return nextReminder(
@@ -240,11 +232,11 @@ export class BookingReminderService {
   }
 
   /** Reminders already made, by SMS or by the bot. */
-  private async usedKeys(bookingId: string, db: Db): Promise<Set<string>> {
+  private async usedKeys(bookingId: string): Promise<Set<string>> {
     const prefix = `${bookingId}|`;
     const [bySms, byBot] = await Promise.all([
-      this.messages.reminderKeys([bookingId], db),
-      this.bot.reminderKeys(bookingId, db),
+      this.messages.reminderKeys([bookingId]),
+      this.bot.reminderKeys(bookingId),
     ]);
     return new Set([
       ...byBot,

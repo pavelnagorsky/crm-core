@@ -5,6 +5,7 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { AnalyticsDataSinceService } from '../src/modules/dashboard/services/analytics-data-since.service.js';
 
 /**
@@ -57,7 +58,7 @@ describe.skipIf(!url)('analytics data since on PostgreSQL', () => {
       getLocale: () => Promise.resolve({ timezone: 'Europe/Minsk' }),
     };
     const service = new AnalyticsDataSinceService(
-      tx as never,
+      testDb(tx),
       locations as never,
     );
 

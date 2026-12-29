@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { PriceRulesFacade } from '../../../pricing/price-rules.facade.js';
 
@@ -15,14 +14,12 @@ export class StarterEveningRuleWriter {
   constructor(private readonly priceRules: PriceRulesFacade) {}
 
   async createDisabled(
-    tx: Prisma.TransactionClient,
     locationId: string,
     actor: AuditActor,
     hourlyServiceIds: readonly string[],
   ): Promise<void> {
     if (hourlyServiceIds.length === 0) return;
     await this.priceRules.createStarterSurcharge(
-      tx,
       locationId,
       {
         name: 'Вечер',

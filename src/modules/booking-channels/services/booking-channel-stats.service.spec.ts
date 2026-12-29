@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { BookingChannelEvent } from '../enums/booking-channel-event.enum.js';
@@ -41,7 +42,7 @@ function fixture(network = false) {
     pages,
     widgets,
     service: new BookingChannelStatsService(
-      db as never,
+      testDb(db),
       bookings as never,
       pages as never,
       widgets as never,

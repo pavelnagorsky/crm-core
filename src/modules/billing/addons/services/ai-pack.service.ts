@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AiFeature, Prisma, SubscriptionPaymentStatus } from '@prisma/client';
+import { AiFeature, SubscriptionPaymentStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -8,8 +8,6 @@ import { UpdateAiPacksDto } from '../../dto/update-ai-packs.dto.js';
 import { AiPackInUse } from '../../interfaces/ai-pack-in-use.interface.js';
 import { AiPackWithPrices } from '../../interfaces/ai-pack-with-prices.interface.js';
 import { AiAddonService } from './ai-addon.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 const FEATURE = AiFeature.CLIENT_BOOKING;
 
@@ -22,8 +20,8 @@ export class AiPackService {
   ) {}
 
   /** From the smallest, the ones off sale too. */
-  findAll(tx: Tx = this.db): Promise<AiPackWithPrices[]> {
-    return tx.aiPack.findMany({
+  findAll(): Promise<AiPackWithPrices[]> {
+    return this.db.aiPack.findMany({
       include: {
         prices: { orderBy: [{ countryCode: 'asc' }, { billingPeriod: 'asc' }] },
       },
@@ -46,17 +44,17 @@ export class AiPackService {
   async replace({ packs }: UpdateAiPacksDto): Promise<AiPackInUse[]> {
     this.assertOneCurrency(packs);
     const sizes = packs.map(({ dialogs }) => dialogs);
-    await this.db.$transaction(async (tx) => {
-      await this.assertRemovable(sizes, tx);
-      await tx.aiPack.deleteMany({ where: { dialogs: { notIn: sizes } } });
+    await this.db.$transaction(async () => {
+      await this.assertRemovable(sizes);
+      await this.db.aiPack.deleteMany({ where: { dialogs: { notIn: sizes } } });
       for (const { dialogs, active } of packs)
-        await tx.aiPack.upsert({
+        await this.db.aiPack.upsert({
           where: { dialogs },
           create: { dialogs, active },
           update: { active },
         });
-      await tx.aiPackPrice.deleteMany({});
-      await tx.aiPackPrice.createMany({
+      await this.db.aiPackPrice.deleteMany({});
+      await this.db.aiPackPrice.createMany({
         data: packs.flatMap(({ dialogs, prices }) =>
           prices.map((price) => ({ ...price, dialogs })),
         ),
@@ -66,14 +64,14 @@ export class AiPackService {
   }
 
   /** Regular income is counted by the price of a paid pack, and an open request buys the pack. */
-  private async assertRemovable(keep: number[], tx: Tx): Promise<void> {
-    const removed = await tx.aiPack.findMany({
+  private async assertRemovable(keep: number[]): Promise<void> {
+    const removed = await this.db.aiPack.findMany({
       where: { dialogs: { notIn: keep } },
       select: { dialogs: true },
     });
     if (!removed.length) return;
-    const counts = await this.addons.countByPack(FEATURE, new Date(), tx);
-    const requested = await tx.subscriptionPayment.findMany({
+    const counts = await this.addons.countByPack(FEATURE, new Date());
+    const requested = await this.db.subscriptionPayment.findMany({
       where: {
         purpose: AI_FEATURES[FEATURE].purpose,
         status: SubscriptionPaymentStatus.PENDING,

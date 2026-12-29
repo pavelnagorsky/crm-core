@@ -1,7 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { actionNow } from '../../../../shared/time/action-clock.js';
@@ -160,29 +159,26 @@ export class BookingHistoryImportService {
         HttpStatus.BAD_REQUEST,
       );
     const plan = await this.paymentPlan(booking, visit);
-    return withTransactionRetry('booking.history-finish', () =>
-      this.db.$transaction(
-        async (tx) => {
-          if (plan)
-            await this.bookingPayment.lockForBooking(tx, booking, plan);
-          await this.write.lockUnchangedBooking(tx, booking);
-          const completedNow = booking.status !== BookingStatus.COMPLETED;
-          // Its order is there since the CRM completed the visit; a payment or goods on it mean the step was done.
-          if (!completedNow && (!plan || (await this.isSettled(booking, tx))))
-            return false;
-          const completed = completedNow
-            ? await this.lifecycle.completeInTransaction(booking, actor, tx)
-            : booking;
-          if (plan) await this.sellAndPay(tx, completed, visit, plan, actor);
-          // Filled visits are old news: no review request goes out for them.
-          await tx.booking.update({
-            where: { id: booking.id },
-            data: { reviewRequestSentAt: actionNow() },
-          });
-          return true;
-        },
-        { maxWait: 5_000, timeout: 30_000 },
-      ),
+    return this.db.$transaction(
+      async () => {
+        if (plan) await this.bookingPayment.lockForBooking(booking, plan);
+        await this.write.lockUnchangedBooking(booking);
+        const completedNow = booking.status !== BookingStatus.COMPLETED;
+        // Its order is there since the CRM completed the visit; a payment or goods on it mean the step was done.
+        if (!completedNow && (!plan || (await this.isSettled(booking))))
+          return false;
+        const completed = completedNow
+          ? await this.lifecycle.completeInTransaction(booking, actor)
+          : booking;
+        if (plan) await this.sellAndPay(completed, visit, plan, actor);
+        // Filled visits are old news: no review request goes out for them.
+        await this.db.booking.update({
+          where: { id: booking.id },
+          data: { reviewRequestSentAt: actionNow() },
+        });
+        return true;
+      },
+      { retryLabel: 'booking.history-finish', maxWait: 5_000, timeout: 30_000 },
     );
   }
 
@@ -210,7 +206,6 @@ export class BookingHistoryImportService {
   }
 
   private async sellAndPay(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     visit: HistoryFinishedVisit,
     plan: VisitPaymentPlan,
@@ -222,14 +217,12 @@ export class BookingHistoryImportService {
         booking,
         visit.products,
         actor,
-        tx,
       );
-      await this.orders.publishDraftProductsAdded(tx, added, actor);
+      await this.orders.publishDraftProductsAdded(added, actor);
       // Whatever they cost at that moment: the import sells at the price of the salon.
       expectedProductTotal = draftProductsTotal(added.order);
     }
     await this.bookingPayment.applyLocked(
-      tx,
       booking,
       { ...plan, expectedProductTotal },
       actor,
@@ -237,15 +230,12 @@ export class BookingHistoryImportService {
   }
 
   /** The order of the visit has a payment or goods: more than the CRM adds when it completes a visit itself. */
-  private async isSettled(
-    booking: BookingWithItems,
-    tx: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    const order = await this.orders.findBookingOrder(booking, tx);
+  private async isSettled(booking: BookingWithItems): Promise<boolean> {
+    const order = await this.orders.findBookingOrder(booking);
     if (!order) return false;
     return (
       order.items.some((item) => item.type === OrderItemType.PRODUCT) ||
-      (await this.payments.paidAmount(tx, order.id)).gt(0)
+      (await this.payments.paidAmount(order.id)).gt(0)
     );
   }
 

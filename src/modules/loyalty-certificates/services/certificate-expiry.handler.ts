@@ -19,8 +19,6 @@ import { CertificatesExpiring } from '../events/loyalty-certificates.events.js';
 import { expiredPayload } from '../rules/certificate-audit.rules.js';
 import { expiringSummary } from '../rules/certificate-notice.rules.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * Certificates in the expiry job: the balance burns at the start of the day after the last day
  * (`loyalty.certificate-expired`), a used up one only closes. The client of a certificate with a
@@ -30,7 +28,9 @@ type Tx = Prisma.TransactionClient;
 @Injectable()
 export class CertificateExpiryHandler implements LoyaltyExpiryHandler {
   readonly type = LoyaltyAccountType.CERTIFICATE;
-  readonly expiringWhere: Prisma.LoyaltyAccountWhereInput = { clientId: { not: null } };
+  readonly expiringWhere: Prisma.LoyaltyAccountWhereInput = {
+    clientId: { not: null },
+  };
 
   constructor(
     private readonly ledger: LoyaltyLedgerFacade,
@@ -39,15 +39,17 @@ export class CertificateExpiryHandler implements LoyaltyExpiryHandler {
   ) {}
 
   async expire(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
   ): Promise<LoyaltyExpiryOutcome | null> {
     const sold = soldAccount(account);
     const occurredAt = TimeUtils.zonedDateStart(
-      TimeUtils.addDaysStr(TimeUtils.dateOnlyStr(certificateValidUntilOf(account)), 1),
+      TimeUtils.addDaysStr(
+        TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
+        1,
+      ),
       sold.timezone,
     );
-    const change = await this.ledger.expire(tx, this.type, account.id, {
+    const change = await this.ledger.expire(this.type, account.id, {
       occurredAt,
       actor: LOYALTY_SYSTEM_ACTOR,
     });
@@ -55,31 +57,37 @@ export class CertificateExpiryHandler implements LoyaltyExpiryHandler {
     if (account.balance.lte(0)) return LoyaltyExpiryOutcome.USED;
     // A balance that burns is a fact for the journal; a used up one only closes.
     await this.events.publish(
-      tx,
       account,
       LOYALTY_SYSTEM_ACTOR,
       accountPublication(
         CertificateExpired,
         { accountId: account.id },
-        { eventType: AuditEvent.CERTIFICATE_EXPIRED, payload: expiredPayload(sold) },
+        {
+          eventType: AuditEvent.CERTIFICATE_EXPIRED,
+          payload: expiredPayload(sold),
+        },
       ),
     );
     return LoyaltyExpiryOutcome.EXPIRED;
   }
 
-  expiringGroupKey(row: { soldLocationId: string | null; currency: string }): string {
+  expiringGroupKey(row: {
+    soldLocationId: string | null;
+    currency: string;
+  }): string {
     return `${row.soldLocationId}|${row.currency}`;
   }
 
   async tellExpiring(
-    tx: Tx,
     accounts: readonly LoyaltyAccountWithLocations[],
   ): Promise<number> {
-    const told = accounts.filter((account) => account.clientId && account.balance.gt(0));
+    const told = accounts.filter(
+      (account) => account.clientId && account.balance.gt(0),
+    );
     for (const account of told) {
       const validUntil = certificateValidUntilOf(account);
-      await this.ledger.markExpiringNotice(tx, account.id, validUntil);
-      await this.publisher.publish(tx, CertificateExpiring, {
+      await this.ledger.markExpiringNotice(account.id, validUntil);
+      await this.publisher.publish(CertificateExpiring, {
         brandId: account.brandId,
         locationId: soldAccount(account).soldLocationId,
         actor: LOYALTY_SYSTEM_ACTOR,
@@ -92,7 +100,7 @@ export class CertificateExpiryHandler implements LoyaltyExpiryHandler {
       });
     }
     if (told.length)
-      await this.publisher.publish(tx, CertificatesExpiring, {
+      await this.publisher.publish(CertificatesExpiring, {
         locationId: soldAccount(told[0]).soldLocationId,
         actor: LOYALTY_SYSTEM_ACTOR,
         data: expiringSummary(told),
@@ -101,12 +109,11 @@ export class CertificateExpiryHandler implements LoyaltyExpiryHandler {
   }
 
   async remind(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     actor: AuditActor,
   ): Promise<boolean> {
     if (!account.clientId || account.balance.lte(0)) return false;
-    await this.publisher.publish(tx, CertificateExpiring, {
+    await this.publisher.publish(CertificateExpiring, {
       brandId: account.brandId,
       locationId: soldAccount(account).soldLocationId,
       actor,

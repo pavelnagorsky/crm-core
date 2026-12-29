@@ -8,6 +8,8 @@ import {
   Prisma,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { InventoryDocumentItemCalculator } from '../calculators/inventory-document-item.calculator.js';
@@ -28,6 +30,7 @@ export class InventoryReceiptImportService {
     private readonly valuation: InventoryValuationCalculator,
     private readonly documents: InventoryPostedDocumentPublisher,
     private readonly counters: BrandCounterService,
+    private readonly db: DatabaseService,
   ) {}
 
   async post(
@@ -36,7 +39,6 @@ export class InventoryReceiptImportService {
     note: string,
     actor: AuditActor,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<InventoryDocumentWithItems[]> {
     const received = lines.filter((line) => line.quantity !== null);
     const documents: InventoryDocumentWithItems[] = [];
@@ -48,7 +50,6 @@ export class InventoryReceiptImportService {
           note,
           actor,
           now,
-          tx,
         ),
       );
     return documents;
@@ -60,10 +61,9 @@ export class InventoryReceiptImportService {
     note: string,
     actor: AuditActor,
     now: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<InventoryDocumentWithItems> {
+    requireTransaction();
     const number = await this.counters.nextForLocation(
-      tx,
       locationId,
       BrandCounterKind.INVENTORY_DOCUMENT,
     );
@@ -87,7 +87,7 @@ export class InventoryReceiptImportService {
       );
       return { id: randomUUID(), line, position, values, unitCost, state };
     });
-    await tx.inventoryDocument.create({
+    await this.db.inventoryDocument.create({
       data: {
         id,
         locationId,
@@ -103,7 +103,7 @@ export class InventoryReceiptImportService {
         postedByName: actor.name,
       },
     });
-    await tx.inventoryDocumentItem.createMany({
+    await this.db.inventoryDocumentItem.createMany({
       data: items.map(({ id: itemId, line, position, values }) => ({
         id: itemId,
         documentId: id,
@@ -116,7 +116,7 @@ export class InventoryReceiptImportService {
         ...values,
       })),
     });
-    await tx.inventoryBalance.createMany({
+    await this.db.inventoryBalance.createMany({
       data: items.map(({ line, state }) => ({
         productLocationId: line.productLocationId,
         quantityOnHand: state.quantity,
@@ -124,7 +124,7 @@ export class InventoryReceiptImportService {
         stockValue: state.stockValue,
       })),
     });
-    await tx.inventoryMovement.createMany({
+    await this.db.inventoryMovement.createMany({
       data: items.map(({ id: itemId, line, unitCost, state }) => ({
         locationId,
         productLocationId: line.productLocationId,
@@ -150,11 +150,11 @@ export class InventoryReceiptImportService {
         idempotencyKey: `${id}:post:${itemId}:${line.productLocationId}`,
       })),
     });
-    const document = await tx.inventoryDocument.findUniqueOrThrow({
+    const document = await this.db.inventoryDocument.findUniqueOrThrow({
       where: { id },
       include: documentInclude,
     });
-    await this.documents.publish(tx, document, actor);
+    await this.documents.publish(document, actor);
     return document;
   }
 }

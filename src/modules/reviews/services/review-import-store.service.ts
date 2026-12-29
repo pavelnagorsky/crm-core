@@ -34,11 +34,11 @@ export class ReviewImportStoreService {
       if (!byKey.has(review.importKey)) byKey.set(review.importKey, review);
     if (byKey.size === 0) return 0;
 
-    return this.db.$transaction(async (tx) => {
-      if (!(await this.locations.acquireActiveOperationLock(locationId, tx)))
+    return this.db.$transaction(async () => {
+      if (!(await this.locations.acquireActiveOperationLock(locationId)))
         throw new NotFoundException('Location not found');
 
-      const created = await tx.review.createManyAndReturn({
+      const created = await this.db.review.createManyAndReturn({
         data: [...byKey.values()].map((review) => ({
           id: randomUUID(),
           locationId,
@@ -65,7 +65,10 @@ export class ReviewImportStoreService {
             ?.staff.map((member) => ({ reviewId: id, ...member })) ?? [],
       );
       if (staff.length > 0)
-        await tx.reviewStaff.createMany({ data: staff, skipDuplicates: true });
+        await this.db.reviewStaff.createMany({
+          data: staff,
+          skipDuplicates: true,
+        });
       return created.length;
     });
   }
@@ -78,9 +81,8 @@ export class ReviewImportStoreService {
   ): Promise<void> {
     if (completion.importedCount === 0) return;
     await this.aggregates.invalidateLocation(locationId);
-    await this.db.$transaction((tx) =>
+    await this.db.$transaction(() =>
       this.publisher.publish(
-        tx,
         ReviewsImported,
         reviewImportEvent(locationId, completion, actor),
       ),

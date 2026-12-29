@@ -9,7 +9,6 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LeadReplyNotification } from '../../notifications/messages/lead-reply.notification.js';
@@ -46,18 +45,17 @@ export class RequestRepliesService {
     idempotencyKey: string,
     now = new Date(),
   ): Promise<void> {
-    await withTransactionRetry('platform-request.reply', () =>
-      this.db.$transaction(async (tx) => {
-        const request = await lockRequest(tx, requestId);
-        const sent = await tx.platformRequestMessage.findUnique({
+    await this.db.$transaction(
+      async () => {
+        const request = await lockRequest(requestId);
+        const sent = await this.db.platformRequestMessage.findUnique({
           where: { requestId_idempotencyKey: { requestId, idempotencyKey } },
         });
         if (sent) return;
         const letter = await this.notifications.enqueue(
           this.letter(request, text),
-          tx,
         );
-        await tx.platformRequestMessage.create({
+        await this.db.platformRequestMessage.create({
           data: {
             requestId,
             author: PlatformRequestAuthor.ADMIN,
@@ -68,11 +66,12 @@ export class RequestRepliesService {
             createdAt: now,
           },
         });
-        await tx.platformRequest.update({
+        await this.db.platformRequest.update({
           where: { id: requestId },
           data: stateAfterReply(),
         });
-      }),
+      },
+      { retryLabel: 'platform-request.reply' },
     );
   }
 
@@ -83,11 +82,11 @@ export class RequestRepliesService {
     text: string,
     now = new Date(),
   ): Promise<void> {
-    await withTransactionRetry('platform-request.client-message', () =>
-      this.db.$transaction(async (tx) => {
-        const request = await lockRequest(tx, requestId);
+    await this.db.$transaction(
+      async () => {
+        const request = await lockRequest(requestId);
         this.assertNotTelegram(request);
-        await tx.platformRequestMessage.create({
+        await this.db.platformRequestMessage.create({
           data: {
             requestId,
             author: PlatformRequestAuthor.CLIENT,
@@ -96,11 +95,12 @@ export class RequestRepliesService {
             createdAt: now,
           },
         });
-        await tx.platformRequest.update({
+        await this.db.platformRequest.update({
           where: { id: requestId },
           data: stateAfterClient(request, now),
         });
-      }),
+      },
+      { retryLabel: 'platform-request.client-message' },
     );
   }
 

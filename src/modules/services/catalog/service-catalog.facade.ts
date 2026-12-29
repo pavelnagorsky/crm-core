@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, ServiceStatus } from '@prisma/client';
+import { ServiceStatus } from '@prisma/client';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -82,10 +82,9 @@ export class ServiceCatalogFacade {
   async loadCatalogSnapshot(
     locationId: string,
     consistency: ReadConsistency,
-    tx?: Prisma.TransactionClient,
   ): Promise<BookingCatalogSnapshot> {
     if (consistency === ReadConsistency.FRESH)
-      return this.loadSnapshot(locationId, tx);
+      return this.loadSnapshot(locationId);
     const { brandId } = await this.locations.getBookingSettings(locationId);
     return this.cache.getOrLoad(
       SERVICE_CATALOG_CACHE,
@@ -96,12 +95,11 @@ export class ServiceCatalogFacade {
 
   private async loadSnapshot(
     locationId: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<BookingCatalogSnapshot> {
     const [categories, services, bundles] = await Promise.all([
-      this.categories.listForBooking(locationId, tx),
-      this.services.listActiveForBooking(locationId, tx),
-      this.bundles.listActiveForBooking(locationId, tx),
+      this.categories.listForBooking(locationId),
+      this.services.listActiveForBooking(locationId),
+      this.bundles.listActiveForBooking(locationId),
     ]);
     const byId = new Map(services.map((service) => [service.id, service]));
     for (const bundle of bundles)
@@ -238,11 +236,8 @@ export class ServiceCatalogFacade {
   }
 
   /** Categories, services and bundles in any status with their prices: the price file lists them. */
-  loadPriceCatalog(
-    locationId: string,
-    db?: Prisma.TransactionClient,
-  ): Promise<ServicePriceCatalog> {
-    return this.priceCatalog.load(locationId, db);
+  loadPriceCatalog(locationId: string): Promise<ServicePriceCatalog> {
+    return this.priceCatalog.load(locationId);
   }
 
   mediaCounts(locationId: string): Promise<ServiceMediaCounts> {

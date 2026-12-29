@@ -14,9 +14,10 @@ import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
  * price; each issues an ACTIVE abonement of the sale client. The revenue does not wait for a
  * payment mark.
  */
-export class AbonementLinePolicy
-  implements FixedPriceLinePolicy<OrderAbonementItemDto, AbonementSaleTerms>
-{
+export class AbonementLinePolicy implements FixedPriceLinePolicy<
+  OrderAbonementItemDto,
+  AbonementSaleTerms
+> {
   readonly type = OrderItemType.ABONEMENT;
 
   constructor(private readonly loyalty: LoyaltyFacade) {}
@@ -25,12 +26,10 @@ export class AbonementLinePolicy
   resolveTerms(
     locationId: string,
     item: OrderAbonementItemDto,
-    tx?: Prisma.TransactionClient,
   ): Promise<AbonementSaleTerms> {
     return this.loyalty.resolveAbonementTemplateForSale(
       locationId,
       item.templateId,
-      tx,
     );
   }
 
@@ -55,11 +54,8 @@ export class AbonementLinePolicy
       );
   }
 
-  async issue(
-    tx: Prisma.TransactionClient,
-    line: FixedPriceLineIssue<AbonementSaleTerms>,
-  ): Promise<void> {
-    await this.loyalty.issueAbonement(tx, {
+  async issue(line: FixedPriceLineIssue<AbonementSaleTerms>): Promise<void> {
+    await this.loyalty.issueAbonement({
       brandId: line.location.brandId,
       clientId: line.order.clientId!,
       terms: line.terms,

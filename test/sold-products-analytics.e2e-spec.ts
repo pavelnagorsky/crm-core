@@ -13,6 +13,7 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { BookingsAggregatesService } from '../src/modules/bookings/aggregates/services/bookings-aggregates.service.js';
 import { ClientRevenueAggregatesService } from '../src/modules/bookings/aggregates/services/client-revenue-aggregates.service.js';
 import { SeriesGranularity } from '../src/modules/dashboard/enums/series-granularity.enum.js';
@@ -410,21 +411,21 @@ describe.skipIf(!url)(
         at('03-16T10:00'),
       );
 
-      const bookings = new BookingsAggregatesService(tx as never);
-      const payments = new PaymentsAggregatesService(tx as never);
+      const bookings = new BookingsAggregatesService(testDb(tx));
+      const payments = new PaymentsAggregatesService(testDb(tx));
       return {
         location,
         staff,
         client,
         orders: new OrdersAggregatesService(
-          tx as never,
+          testDb(tx),
           bookings,
-          new ClientRevenueAggregatesService(tx as never),
-          new PaymentsAggregatesService(tx as never),
+          new ClientRevenueAggregatesService(testDb(tx)),
+          new PaymentsAggregatesService(testDb(tx)),
         ),
-        loyalty: new LoyaltyAnalyticsService(tx as never),
+        loyalty: new LoyaltyAnalyticsService(testDb(tx)),
         payments,
-        priceAnalytics: new OrderPriceAnalyticsService(tx as never),
+        priceAnalytics: new OrderPriceAnalyticsService(testDb(tx)),
       };
     }
 

@@ -3,8 +3,8 @@ import {
   AuditEvent,
   LoyaltyAccountStatus,
   LoyaltyAccountType,
-  Prisma,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
@@ -33,6 +33,7 @@ export class AbonementTermService {
     private readonly ledger: LoyaltyLedgerFacade,
     private readonly abonements: AbonementLedgerService,
     private readonly events: LoyaltyAccountEventsService,
+    private readonly db: DatabaseService,
   ) {}
 
   /**
@@ -40,7 +41,6 @@ export class AbonementTermService {
    * day after the deadline, the line is dated the start of that day. True when it started.
    */
   async startIfDue(
-    tx: Prisma.TransactionClient,
     account: LoyaltyAccountWithLocations,
     now: Date,
   ): Promise<boolean> {
@@ -50,7 +50,7 @@ export class AbonementTermService {
       account.validUntil
     )
       return false;
-    const details = await tx.abonementDetails.findUnique({
+    const details = await this.db.abonementDetails.findUnique({
       where: { accountId: account.id },
       select: { validFrom: true, startDeadline: true },
     });
@@ -59,7 +59,7 @@ export class AbonementTermService {
     const deadline = TimeUtils.dateOnlyStr(details.startDeadline);
     if (deadline >= certificateToday(now, timezone)) return false;
     const startDay = TimeUtils.addDaysStr(deadline, 1);
-    const change = await this.abonements.start(tx, {
+    const change = await this.abonements.start({
       accountId: account.id,
       startDay,
       occurredAt: TimeUtils.zonedDateStart(startDay, timezone),
@@ -67,7 +67,6 @@ export class AbonementTermService {
     });
     if (!change.changed || !change.account.validUntil) return false;
     await this.events.publish(
-      tx,
       account,
       LOYALTY_SYSTEM_ACTOR,
       accountPublication(
@@ -91,7 +90,6 @@ export class AbonementTermService {
    * the last day. Returns the account after, or null when nothing changed.
    */
   async expireIfDue(
-    tx: Prisma.TransactionClient,
     account: LoyaltyAccountWithLocations,
     now: Date,
   ): Promise<LoyaltyAccountWithLocations | null> {
@@ -106,9 +104,11 @@ export class AbonementTermService {
       TimeUtils.addDaysStr(TimeUtils.dateOnlyStr(account.validUntil), 1),
       soldAccount(account).timezone,
     );
-    const { byCounter: reserved } = await this.loyalty.abonementReserve([account.id], { tx });
+    const { byCounter: reserved } = await this.loyalty.abonementReserve(
+      [account.id],
+      {},
+    );
     const change = await this.ledger.expire(
-      tx,
       LoyaltyAccountType.ABONEMENT,
       account.id,
       { occurredAt, actor: LOYALTY_SYSTEM_ACTOR },
@@ -118,7 +118,6 @@ export class AbonementTermService {
     const burnt = account.balance.minus(change.account.balance).toNumber();
     if (burnt > 0)
       await this.events.publish(
-        tx,
         account,
         LOYALTY_SYSTEM_ACTOR,
         accountPublication(

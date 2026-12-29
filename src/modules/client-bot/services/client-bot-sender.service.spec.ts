@@ -1,6 +1,7 @@
 import { ClientBotMessageStatus } from '@prisma/client';
 import { addMinutes, addSeconds, subMinutes, subSeconds } from 'date-fns';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientBotMessageKind } from '../enums/client-bot-message-kind.enum.js';
 import { ClientBotSendStatus } from '../enums/client-bot-send-status.enum.js';
 import { ClientBotMessageFailed } from '../events/client-bot.events.js';
@@ -65,7 +66,7 @@ describe('ClientBotSender', () => {
   const health = { renewToken: vi.fn() };
   const publisher = { publish: vi.fn() };
   const sender = new ClientBotSender(
-    db as never,
+    testDb(db),
     {
       builderOf: (kind: string) => ({
         isNotice: kind === 'BOOKED',
@@ -81,7 +82,7 @@ describe('ClientBotSender', () => {
   );
   const failures = () =>
     publisher.publish.mock.calls.filter(
-      ([, event]) => event === ClientBotMessageFailed,
+      ([event]) => event === ClientBotMessageFailed,
     ).length;
 
   beforeEach(() => {

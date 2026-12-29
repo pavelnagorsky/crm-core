@@ -9,13 +9,13 @@ import {
   EmailStatus,
   Prisma,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import { emailHealth } from '../calculators/email-health.calculator.js';
 import { EmailSearchRequestDto } from '../dto/email-search-request.dto.js';
 import { EmailMessageOrderBy } from '../enums/email-message-order-by.enum.js';
-import { EmailTemplate } from '../enums/email-template.enum.js';
 import { EmailAttemptFailure } from '../interfaces/email-attempt-failure.interface.js';
 import { EmailDeliveryResult } from '../interfaces/email-delivery-result.interface.js';
 import { EmailFilter } from '../interfaces/email-filter.interface.js';
@@ -27,8 +27,6 @@ import {
   TERMINAL_STATUSES,
 } from '../rules/email-actions.rules.js';
 import { emailFilterWhere } from '../utils/email-filter-where.js';
-
-type Db = Prisma.TransactionClient;
 
 const HEALTH_SAMPLE = 20;
 
@@ -45,11 +43,10 @@ export class EmailLogService {
 
   async create(
     input: NewEmailMessage,
-    tx: Db = this.db,
     storePayload = true,
   ): Promise<EmailMessage> {
     const { content, reference } = input;
-    return tx.emailMessage.create({
+    return this.db.emailMessage.create({
       data: {
         template: content.template,
         audience: input.audience,
@@ -194,13 +191,9 @@ export class EmailLogService {
   }
 
   /** Hands the email to a new job with a fresh set of attempts. */
-  async requeue(
-    id: string,
-    jobId: string,
-    actorId: string,
-    tx: Db,
-  ): Promise<void> {
-    await tx.emailMessage.update({
+  async requeue(id: string, jobId: string, actorId: string): Promise<void> {
+    requireTransaction();
+    await this.db.emailMessage.update({
       where: { id },
       data: {
         status: EmailStatus.QUEUED,
@@ -214,7 +207,7 @@ export class EmailLogService {
         cancelledById: null,
       },
     });
-    await tx.emailMessageEvent.create({
+    await this.db.emailMessageEvent.create({
       data: { messageId: id, type: EmailEventType.RETRY_REQUESTED, actorId },
     });
   }
@@ -224,16 +217,15 @@ export class EmailLogService {
     ids: string[],
     reason: EmailCancelReason,
     actorId: string | null,
-    tx?: Db,
   ): Promise<number> {
-    const run = async (db: Db) => {
-      const rows = await db.emailMessage.findMany({
+    const run = async () => {
+      const rows = await this.db.emailMessage.findMany({
         where: { id: { in: ids }, status: { in: CANCELLABLE_STATUSES } },
         select: { id: true },
       });
       if (!rows.length) return 0;
       const cancelled = rows.map((row) => row.id);
-      await db.emailMessage.updateMany({
+      await this.db.emailMessage.updateMany({
         where: { id: { in: cancelled }, status: { in: CANCELLABLE_STATUSES } },
         data: {
           status: EmailStatus.CANCELLED,
@@ -243,7 +235,7 @@ export class EmailLogService {
           nextAttemptAt: null,
         },
       });
-      await db.emailMessageEvent.createMany({
+      await this.db.emailMessageEvent.createMany({
         data: cancelled.map((messageId) => ({
           messageId,
           type: EmailEventType.CANCELLED,
@@ -252,7 +244,7 @@ export class EmailLogService {
       });
       return cancelled.length;
     };
-    return tx ? run(tx) : this.db.$transaction(run);
+    return this.db.$transaction(run);
   }
 
   /** The newest email of this template about the booking. */
@@ -270,9 +262,8 @@ export class EmailLogService {
   async findPendingClientIds(
     bookingId: string,
     queuedBefore: Date,
-    tx: Db,
   ): Promise<string[]> {
-    const rows = await tx.emailMessage.findMany({
+    const rows = await this.db.emailMessage.findMany({
       where: {
         bookingId,
         audience: EmailAudience.CLIENT,

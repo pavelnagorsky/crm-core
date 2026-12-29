@@ -12,6 +12,7 @@ import {
   SmsMessageKind,
   ValidityUnit,
 } from '@prisma/client';
+import { inTransaction } from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../src/modules/audit/enums/audit-event.enum.js';
 import { ClientActivityService } from '../src/modules/clients/services/client-activity.service.js';
@@ -176,10 +177,11 @@ describe.skipIf(!url)('one-off mailings on PostgreSQL', () => {
       await visit(client.id, '2030-02-10');
     await visit(c.atNoSms.id, '2030-02-10', { location: noSms });
     await visit(c.atNoPage.id, '2030-02-10', { location: noPage });
-    await h.get(ClientActivityService).sync(
-      tx,
-      Object.values(c).map((client) => client.id),
-      NOW,
+    await inTransaction(tx, () =>
+      h.get(ClientActivityService).sync(
+        Object.values(c).map((client) => client.id),
+        NOW,
+      ),
     );
     // A scenario message went to «Недавно» yesterday.
     const sms = await tx.smsMessage.create({
@@ -579,13 +581,11 @@ describe.skipIf(!url)('one-off mailings on PostgreSQL', () => {
       const original = dispatcher.dispatch.bind(dispatcher);
       let calls = 0;
       // The process dies at the first client of the third batch: two batches (4 clients) are done.
-      vi.spyOn(dispatcher, 'dispatch').mockImplementation(
-        async (client, input) => {
-          calls += 1;
-          if (calls === 5) throw new Error('process lost');
-          return original(client, input);
-        },
-      );
+      vi.spyOn(dispatcher, 'dispatch').mockImplementation(async (input) => {
+        calls += 1;
+        if (calls === 5) throw new Error('process lost');
+        return original(input);
+      });
       await expect(w.create('key-crash')).rejects.toThrow('process lost');
       const lost = await tx.mailingCampaign.findFirstOrThrow({
         where: { brandId: w.brand.id },

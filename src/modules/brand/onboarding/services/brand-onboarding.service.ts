@@ -1,10 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  DurationMode,
-  Location,
-  Prisma,
-  StaffKind,
-} from '@prisma/client';
+import { DurationMode, Location, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { CountryCurrency } from '../../../../shared/geo/country-defaults.js';
 import { AccessService } from '../../../access/services/access.service.js';
@@ -52,22 +47,16 @@ export class BrandOnboardingService {
     dto: CreateBrandDto,
     actor: AuditActor,
   ): Promise<BrandWithLocations> {
-    const brand = await this.db.$transaction(async (tx) => {
+    const brand = await this.db.$transaction(async () => {
       const brand = await this.brands.create(
         userId,
         dto,
-        tx,
         this.locations.firstBookingSlug(dto.location.name),
       );
-      const starter = await this.createStarterData(
-        brand.locations[0],
-        userId,
-        tx,
-      );
-      await this.brands.publishCreated(tx, brand, actor);
-      await this.publishStarterData(tx, starter, actor);
+      const starter = await this.createStarterData(brand.locations[0], userId);
+      await this.brands.publishCreated(brand, actor);
+      await this.publishStarterData(starter, actor);
       await this.eveningRules.createDisabled(
-        tx,
         starter.location.id,
         actor,
         starter.services
@@ -83,7 +72,6 @@ export class BrandOnboardingService {
   private async createStarterData(
     location: Location,
     userId: string,
-    tx: Prisma.TransactionClient,
   ): Promise<BrandStarterData> {
     const template =
       businessTypeEntry(location.businessType)?.starterCatalog ?? [];
@@ -93,7 +81,6 @@ export class BrandOnboardingService {
       ? await this.categories.createStarterCategories(
           location.id,
           template.map((category) => category.name),
-          tx,
         )
       : [];
     const categoryIds = new Map(
@@ -121,7 +108,6 @@ export class BrandOnboardingService {
               sortOrder,
             })),
           ),
-          tx,
         )
       : [];
     // The owner is a person: resources are added later and get the resource services.
@@ -131,13 +117,11 @@ export class BrandOnboardingService {
       services
         .filter((service) => service.performerKind === StaffKind.PERSON)
         .map((service) => service.id),
-      tx,
     );
     return { location, categories, services, staff };
   }
 
   private async publishStarterData(
-    tx: Prisma.TransactionClient,
     { location, categories, services, staff }: BrandStarterData,
     actor: AuditActor,
   ): Promise<void> {
@@ -146,7 +130,7 @@ export class BrandOnboardingService {
       locationId: location.id,
       actor,
     };
-    await this.publisher.publish(tx, StaffCreated, {
+    await this.publisher.publish(StaffCreated, {
       ...base,
       subject: { type: AuditEntity.STAFF, id: staff.id },
       data: { staffId: staff.id },
@@ -159,7 +143,7 @@ export class BrandOnboardingService {
       },
     });
     for (const category of categories) {
-      await this.publisher.publish(tx, ServiceCategoryCreated, {
+      await this.publisher.publish(ServiceCategoryCreated, {
         ...base,
         subject: { type: AuditEntity.SERVICE, id: category.id },
         data: { categoryId: category.id },
@@ -173,7 +157,7 @@ export class BrandOnboardingService {
       });
     }
     for (const service of services) {
-      await this.publisher.publish(tx, ServiceCreated, {
+      await this.publisher.publish(ServiceCreated, {
         ...base,
         subject: { type: AuditEntity.SERVICE, id: service.id },
         data: { serviceId: service.id },

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { LevelChangeReason } from '../../../loyalty-bonuses/enums/level-change-reason.enum.js';
 import { BonusNoticesService } from './bonus-notices.service.js';
 
@@ -10,7 +11,7 @@ function setup(locales: Map<string, { timezone: string; currency: string }>) {
   const locations = { getLocalesByIds: vi.fn(async () => locales) };
   const config = { get: () => ({ domain: 'https://klendo.test' }) };
   const service = new BonusNoticesService(
-    db as never,
+    testDb(db),
     ledger as never,
     {} as never,
     {} as never,

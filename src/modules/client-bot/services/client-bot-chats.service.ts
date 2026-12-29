@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Client, ClientBotChat, Prisma } from '@prisma/client';
 import { subMonths } from 'date-fns';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import {
   PERSON_NAME_LENGTH,
@@ -35,11 +36,8 @@ export class ClientBotChats {
     });
   }
 
-  findById(
-    id: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<ClientBotChatWithBot | null> {
-    return db.clientBotChat.findUnique({
+  findById(id: string): Promise<ClientBotChatWithBot | null> {
+    return this.db.clientBotChat.findUnique({
       where: { id },
       include: { bot: true },
     });
@@ -94,12 +92,9 @@ export class ClientBotChats {
   }
 
   /** «Не отвечать этому человеку», null - answer again. False: it is so already. */
-  async setMuted(
-    chatId: string,
-    mutedAt: Date | null,
-    tx: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    const { count } = await tx.clientBotChat.updateMany({
+  async setMuted(chatId: string, mutedAt: Date | null): Promise<boolean> {
+    requireTransaction();
+    const { count } = await this.db.clientBotChat.updateMany({
       where: { id: chatId, mutedAt: mutedAt ? null : { not: null } },
       data: mutedAt ? { mutedAt, asksAdminAt: null } : { mutedAt },
     });
@@ -147,7 +142,6 @@ export class ClientBotChats {
   async findForNews(
     brandId: string,
     to: { phone: string | null; clientId: string | null; bookingId?: string },
-    db: Prisma.TransactionClient = this.db,
     now = new Date(),
   ): Promise<ClientBotChat | null> {
     const lastUsedAt = { gt: subMonths(now, PHONE_TTL_MONTHS) };
@@ -158,7 +152,7 @@ export class ClientBotChats {
     if (to.bookingId)
       ways.push({ accesses: { some: { bookingId: to.bookingId } } });
     for (const way of ways) {
-      const chat = await db.clientBotChat.findFirst({
+      const chat = await this.db.clientBotChat.findFirst({
         where: {
           bot: { brandId, ...SENDS_NEWS_WHERE },
           blockedAt: null,

@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { subDays } from 'date-fns';
 import { randomUUID } from 'node:crypto';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { MESSAGE_RETENTION_DAYS } from '../constants/client-bot.constants.js';
 import {
@@ -41,21 +42,20 @@ export class ClientBotMessages {
   /** Null: a message with this `dedupeKey` exists. */
   async queue(
     draft: ClientBotMessageDraft,
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<string | null> {
-    const [created] = await this.queueMany([draft], tx, now);
+    const [created] = await this.queueMany([draft], now);
     return created ?? null;
   }
 
   /** Ids of the new ones. */
   async queueMany(
     drafts: ClientBotMessageDraft[],
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<string[]> {
+    requireTransaction();
     if (!drafts.length) return [];
-    const created = await tx.clientBotMessage.createManyAndReturn({
+    const created = await this.db.clientBotMessage.createManyAndReturn({
       data: drafts.map(({ staffUserId, payload, sendAt, ...draft }) => ({
         ...draft,
         author: staffUserId ? ClientBotAuthor.STAFF : ClientBotAuthor.BOT,
@@ -73,14 +73,13 @@ export class ClientBotMessages {
         messageId: id,
         startAfter: sendAt > grace ? sendAt : grace,
       })),
-      tx,
     );
     return created.map(({ id }) => id);
   }
 
   /** One message on its own. */
   async send(draft: ClientBotMessageDraft): Promise<string | null> {
-    const id = await this.db.$transaction((tx) => this.queue(draft, tx));
+    const id = await this.db.$transaction(() => this.queue(draft));
     if (id) await this.deliver(id);
     return id;
   }
@@ -151,8 +150,8 @@ export class ClientBotMessages {
     messageId: string,
     draft: ClientBotMessageDraft,
   ): Promise<string | null> {
-    const id = await this.db.$transaction((tx) =>
-      this.queueReplace(messageId, draft, tx),
+    const id = await this.db.$transaction(() =>
+      this.queueReplace(messageId, draft),
     );
     if (id) await this.deliver(id);
     return id;
@@ -177,9 +176,9 @@ export class ClientBotMessages {
   async queueReplace(
     messageId: string,
     { chatId, kind, payload, bookingId }: ClientBotMessageDraft,
-    tx: Prisma.TransactionClient,
   ): Promise<string | null> {
-    const { count } = await tx.clientBotMessage.updateMany({
+    requireTransaction();
+    const { count } = await this.db.clientBotMessage.updateMany({
       where: {
         id: messageId,
         chatId,
@@ -194,7 +193,7 @@ export class ClientBotMessages {
       },
     });
     if (!count) return null;
-    await this.refresh([messageId], tx);
+    await this.refresh([messageId]);
     return messageId;
   }
 
@@ -210,15 +209,12 @@ export class ClientBotMessages {
   }
 
   /** The facts behind messages already in the chat have changed: their words follow. */
-  async refresh(
-    messageIds: string[],
-    tx: Prisma.TransactionClient,
-    now = new Date(),
-  ): Promise<void> {
+  async refresh(messageIds: string[], now = new Date()): Promise<void> {
+    requireTransaction();
     if (!messageIds.length) return;
     const later = new Date(now.getTime() + INLINE_GRACE_SECONDS * 1000);
     // On its way for the first time with the old words: it is changed when it has arrived.
-    await tx.clientBotMessage.updateMany({
+    await this.db.clientBotMessage.updateMany({
       where: {
         id: { in: messageIds },
         telegramMessageId: null,
@@ -230,7 +226,7 @@ export class ClientBotMessages {
         sendAt: later,
       },
     });
-    await tx.clientBotMessage.updateMany({
+    await this.db.clientBotMessage.updateMany({
       where: {
         id: { in: messageIds },
         telegramMessageId: { not: null },
@@ -247,15 +243,11 @@ export class ClientBotMessages {
         messageId,
         startAfter: later,
       })),
-      tx,
     );
   }
 
-  find(
-    id: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<ClientBotMessage | null> {
-    return tx.clientBotMessage.findUnique({ where: { id } });
+  find(id: string): Promise<ClientBotMessage | null> {
+    return this.db.clientBotMessage.findUnique({ where: { id } });
   }
 
   /** `queue` with this key would give null. */
@@ -362,11 +354,8 @@ export class ClientBotMessages {
   }
 
   /** Reminders of a booking already made, whatever became of them. */
-  async reminderKeys(
-    bookingId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<string[]> {
-    const rows = await tx.clientBotMessage.findMany({
+  async reminderKeys(bookingId: string): Promise<string[]> {
+    const rows = await this.db.clientBotMessage.findMany({
       where: { bookingId, reminderKey: { not: null } },
       select: { reminderKey: true },
     });

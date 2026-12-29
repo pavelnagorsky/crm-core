@@ -6,6 +6,7 @@ import {
   Prisma,
   ServiceStatus,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -47,8 +48,6 @@ import {
   planComposition,
   templateSaleCounters,
 } from '../rules/abonement-template.rules.js';
-
-type Tx = Prisma.TransactionClient;
 
 const AUDIT_FIELDS = [
   'name',
@@ -122,21 +121,19 @@ export class AbonementTemplatesService {
         HttpStatus.CONFLICT,
       );
     const plan = planComposition(null, data, new Set(), false);
-    const template = await this.db.$transaction(async (tx) => {
+    const template = await this.db.$transaction(async () => {
       const serviceLocations = await this.checkComposition(
-        tx,
         brandId,
         data,
         plan,
         null,
       );
-      const created = await tx.abonementTemplate.create({
+      const created = await this.db.abonementTemplate.create({
         data: { brandId, ...this.columns(data) },
       });
-      await this.applyPlan(tx, created.id, plan, serviceLocations);
-      const saved = await this.load(tx, created.id);
+      await this.applyPlan(created.id, plan, serviceLocations);
+      const saved = await this.load(created.id);
       await this.publish(
-        tx,
         AbonementTemplateCreated,
         AuditEvent.ABONEMENT_TEMPLATE_CREATED,
         null,
@@ -159,25 +156,24 @@ export class AbonementTemplatesService {
     actor: AuditActor,
   ): Promise<AbonementTemplateView> {
     const data = abonementTemplateData(input);
-    const template = await this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "AbonementTemplate" WHERE id = ${templateId} FOR UPDATE`;
-      const old = await this.findInBrand(brandId, templateId, tx);
-      const plan = await this.plan(tx, old, data);
+    const template = await this.db.$transaction(async () => {
+      await this.db
+        .$queryRaw`SELECT id FROM "AbonementTemplate" WHERE id = ${templateId} FOR UPDATE`;
+      const old = await this.findInBrand(brandId, templateId);
+      const plan = await this.plan(old, data);
       const serviceLocations = await this.checkComposition(
-        tx,
         brandId,
         data,
         plan,
         old,
       );
-      await tx.abonementTemplate.update({
+      await this.db.abonementTemplate.update({
         where: { id: templateId },
         data: this.columns(data),
       });
-      await this.applyPlan(tx, templateId, plan, serviceLocations);
-      const saved = await this.load(tx, templateId);
+      await this.applyPlan(templateId, plan, serviceLocations);
+      const saved = await this.load(templateId);
       await this.publish(
-        tx,
         AbonementTemplateUpdated,
         AuditEvent.ABONEMENT_TEMPLATE_UPDATED,
         old,
@@ -200,7 +196,7 @@ export class AbonementTemplatesService {
   ): Promise<number> {
     const data = abonementTemplateData(input);
     const old = await this.findInBrand(brandId, templateId);
-    const marks = compositionMarks(await this.plan(this.db, old, data));
+    const marks = compositionMarks(await this.plan(old, data));
     if (!marks.servicesOrLevels && !marks.lineIds.length) return 0;
     return this.db.loyaltyAccount.count({
       where: {
@@ -225,9 +221,9 @@ export class AbonementTemplatesService {
         ErrorCode.ABONEMENT_TEMPLATE_IN_USE,
         HttpStatus.CONFLICT,
       );
-    await this.db.$transaction(async (tx) => {
-      await tx.abonementTemplate.delete({ where: { id: templateId } });
-      await this.publisher.publish(tx, AbonementTemplateDeleted, {
+    await this.db.$transaction(async () => {
+      await this.db.abonementTemplate.delete({ where: { id: templateId } });
+      await this.publisher.publish(AbonementTemplateDeleted, {
         brandId,
         actor,
         subject: { type: AuditEntity.ABONEMENT_TEMPLATE, id: templateId },
@@ -295,16 +291,14 @@ export class AbonementTemplatesService {
   async resolveForSale(
     locationId: string,
     templateId: string,
-    tx?: Tx,
   ): Promise<AbonementSaleTerms> {
-    const db = tx ?? this.db;
-    const location = await this.locations.findById(locationId, tx);
-    const template = await db.abonementTemplate.findFirst({
+    const location = await this.locations.findById(locationId);
+    const template = await this.db.abonementTemplate.findFirst({
       where: { id: templateId, brandId: location.brandId },
       include: ABONEMENT_TEMPLATE_INCLUDE,
     });
     if (!template) throw new NotFoundException('Abonement template not found');
-    const sellable = await db.abonementTemplateLine.count({
+    const sellable = await this.db.abonementTemplateLine.count({
       where: { templateId, ...this.sellableLineWhere() },
     });
     if (!template.onSale || !sellable)
@@ -334,16 +328,16 @@ export class AbonementTemplatesService {
    * keep its masters (docs/loyalty-stage3-api.md, «Состав»).
    */
   async replaceDeletedLevel(
-    tx: Tx,
     priceLevelId: string,
     defaultLevelId: string,
   ): Promise<void> {
-    const rows = await tx.abonementTemplateLevel.findMany({
+    requireTransaction();
+    const rows = await this.db.abonementTemplateLevel.findMany({
       where: { priceLevelId },
       select: { templateId: true },
     });
     for (const { templateId } of rows)
-      await tx.abonementTemplateLevel.upsert({
+      await this.db.abonementTemplateLevel.upsert({
         where: {
           templateId_priceLevelId: { templateId, priceLevelId: defaultLevelId },
         },
@@ -362,14 +356,13 @@ export class AbonementTemplatesService {
     noShowWritesOff: boolean,
     actor: AuditActor,
   ): Promise<boolean> {
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async () => {
       const before = await this.brands.setAbonementNoShowWritesOff(
-        tx,
         brandId,
         noShowWritesOff,
       );
       if (before === noShowWritesOff) return;
-      await this.publisher.publish(tx, AbonementSettingsUpdated, {
+      await this.publisher.publish(AbonementSettingsUpdated, {
         brandId,
         actor,
         subject: { type: AuditEntity.BRAND, id: brandId },
@@ -411,11 +404,10 @@ export class AbonementTemplatesService {
   }
 
   private async plan(
-    db: Tx,
     old: AbonementTemplateWithComposition,
     data: AbonementTemplateData,
   ): Promise<AbonementCompositionPlan> {
-    const sales = await db.abonementDetails.count({
+    const sales = await this.db.abonementDetails.count({
       where: { templateId: old.id },
     });
     if (sales && old.counterMode !== data.counterMode)
@@ -424,7 +416,7 @@ export class AbonementTemplatesService {
         HttpStatus.CONFLICT,
       );
     const soldLines = sales
-      ? await db.abonementCounter.findMany({
+      ? await this.db.abonementCounter.findMany({
           where: { templateLine: { templateId: old.id } },
           distinct: ['templateLineId'],
           select: { templateLineId: true },
@@ -444,14 +436,13 @@ export class AbonementTemplatesService {
    * Returns the location of each service.
    */
   private async checkComposition(
-    tx: Tx,
     brandId: string,
     data: AbonementTemplateData,
     plan: AbonementCompositionPlan,
     old: AbonementTemplateWithComposition | null,
   ): Promise<Map<string, string>> {
     const serviceIds = data.lines.flatMap((line) => line.serviceIds);
-    const services = await tx.service.findMany({
+    const services = await this.db.service.findMany({
       where: {
         id: { in: serviceIds },
         location: { brandId, ...ACTIVE_LOCATION_WHERE },
@@ -495,7 +486,7 @@ export class AbonementTemplatesService {
             ],
           );
       }
-    const levels = await tx.priceLevel.findMany({
+    const levels = await this.db.priceLevel.findMany({
       where: {
         id: { in: data.priceLevelIds },
         location: { brandId, ...ACTIVE_LOCATION_WHERE },
@@ -516,7 +507,7 @@ export class AbonementTemplatesService {
     const serviceLocationIds = new Set(
       services.map((service) => service.locationId),
     );
-    const withLevels = await tx.priceLevel.findMany({
+    const withLevels = await this.db.priceLevel.findMany({
       where: { locationId: { in: [...serviceLocationIds] } },
       select: { locationId: true },
       distinct: ['locationId'],
@@ -530,27 +521,28 @@ export class AbonementTemplatesService {
   }
 
   private async applyPlan(
-    tx: Tx,
     templateId: string,
     plan: AbonementCompositionPlan,
     serviceLocations: ReadonlyMap<string, string>,
   ): Promise<void> {
+    requireTransaction();
     const now = new Date();
     for (const line of plan.removedLines)
       if (line.mark)
-        await tx.abonementTemplateLine.update({
+        await this.db.abonementTemplateLine.update({
           where: { id: line.id },
           data: { removedAt: now },
         });
-      else await tx.abonementTemplateLine.delete({ where: { id: line.id } });
+      else
+        await this.db.abonementTemplateLine.delete({ where: { id: line.id } });
     for (const row of plan.removedServices) {
       const where = { lineId: row.lineId, serviceId: row.serviceId };
       if (row.mark)
-        await tx.abonementTemplateLineService.updateMany({
+        await this.db.abonementTemplateLineService.updateMany({
           where,
           data: { removedAt: now },
         });
-      else await tx.abonementTemplateLineService.deleteMany({ where });
+      else await this.db.abonementTemplateLineService.deleteMany({ where });
     }
     for (const line of plan.lines) {
       const fields = {
@@ -561,18 +553,18 @@ export class AbonementTemplatesService {
       };
       const lineId = line.id
         ? (
-            await tx.abonementTemplateLine.update({
+            await this.db.abonementTemplateLine.update({
               where: { id: line.id },
               data: fields,
             })
           ).id
         : (
-            await tx.abonementTemplateLine.create({
+            await this.db.abonementTemplateLine.create({
               data: { templateId, ...fields },
             })
           ).id;
       for (const serviceId of line.serviceIds)
-        await tx.abonementTemplateLineService.upsert({
+        await this.db.abonementTemplateLineService.upsert({
           where: { lineId_serviceId: { lineId, serviceId } },
           create: {
             lineId,
@@ -584,7 +576,7 @@ export class AbonementTemplatesService {
     }
     for (const level of plan.removedLevels)
       if (level.mark)
-        await tx.abonementTemplateLevel.update({
+        await this.db.abonementTemplateLevel.update({
           where: {
             templateId_priceLevelId: {
               templateId,
@@ -594,7 +586,7 @@ export class AbonementTemplatesService {
           data: { removedAt: now },
         });
       else
-        await tx.abonementTemplateLevel.delete({
+        await this.db.abonementTemplateLevel.delete({
           where: {
             templateId_priceLevelId: {
               templateId,
@@ -603,7 +595,7 @@ export class AbonementTemplatesService {
           },
         });
     for (const priceLevelId of plan.levelIds)
-      await tx.abonementTemplateLevel.upsert({
+      await this.db.abonementTemplateLevel.upsert({
         where: { templateId_priceLevelId: { templateId, priceLevelId } },
         create: { templateId, priceLevelId },
         update: { removedAt: null },
@@ -627,10 +619,9 @@ export class AbonementTemplatesService {
   }
 
   private async load(
-    db: Tx,
     templateId: string,
   ): Promise<AbonementTemplateWithComposition> {
-    return db.abonementTemplate.findUniqueOrThrow({
+    return this.db.abonementTemplate.findUniqueOrThrow({
       where: { id: templateId },
       include: ABONEMENT_TEMPLATE_INCLUDE,
     });
@@ -639,9 +630,8 @@ export class AbonementTemplatesService {
   private async findInBrand(
     brandId: string,
     templateId: string,
-    tx?: Tx,
   ): Promise<AbonementTemplateWithComposition> {
-    const template = await (tx ?? this.db).abonementTemplate.findFirst({
+    const template = await this.db.abonementTemplate.findFirst({
       where: { id: templateId, brandId },
       include: ABONEMENT_TEMPLATE_INCLUDE,
     });
@@ -729,7 +719,6 @@ export class AbonementTemplatesService {
 
   /** The event of a created or changed template; an update that changed nothing publishes none. */
   private async publish(
-    tx: Tx,
     type: DomainEventType<{ templateId: string }>,
     eventType: AuditEvent,
     before: AbonementTemplateWithComposition | null,
@@ -763,7 +752,7 @@ export class AbonementTemplatesService {
       ? auditSnapshotChanges(snapshot(before), snapshot(after))
       : undefined;
     if (before && changes?.length === 0) return;
-    await this.publisher.publish(tx, type, {
+    await this.publisher.publish(type, {
       brandId: after.brandId,
       actor,
       subject: { type: AuditEntity.ABONEMENT_TEMPLATE, id: after.id },

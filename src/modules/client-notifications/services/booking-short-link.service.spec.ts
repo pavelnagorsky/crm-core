@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { DatabaseService } from '../../../database/database.service.js';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { shortLinkCode, shortLinkHost } from '../rules/sms-link.rules.js';
 import { BookingShortLinkService } from './booking-short-link.service.js';
 
@@ -16,7 +16,7 @@ function setup(found: ({ code: string } | null)[]) {
     get: vi.fn().mockReturnValue({ domain: 'https://klendo.by' }),
   };
   const service = new BookingShortLinkService(
-    db as unknown as DatabaseService,
+    testDb(db),
     config as unknown as ConfigService,
   );
   return { service, db };

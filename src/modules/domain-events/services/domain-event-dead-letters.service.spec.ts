@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { DomainEventsFacade } from '../domain-events.facade.js';
 import { DomainEventDeadLetters } from './domain-event-dead-letters.service.js';
 
@@ -41,14 +42,11 @@ function setup(jobs: ReturnType<typeof job>[], kept: string[]) {
       ),
     },
   };
-  const deadLetters = new DomainEventDeadLetters(
-    db as never,
-    {
-      ready: true,
-      boss,
-      replayDeadLetters: vi.fn().mockResolvedValue(0),
-    } as never,
-  );
+  const deadLetters = new DomainEventDeadLetters(testDb(db), {
+    ready: true,
+    boss,
+    replayDeadLetters: vi.fn().mockResolvedValue(0),
+  } as never);
   deadLetters.watch('payroll.earnings');
   return { boss, deadLetters };
 }
@@ -116,10 +114,9 @@ describe('DomainEventDeadLetters', () => {
   });
 
   it('does nothing while the queue is down', async () => {
-    const deadLetters = new DomainEventDeadLetters(
-      {} as never,
-      { ready: false } as never,
-    );
+    const deadLetters = new DomainEventDeadLetters(testDb(), {
+      ready: false,
+    } as never);
     deadLetters.watch('payroll.earnings');
     await expect(deadLetters.replayAll()).resolves.toBe(0);
   });
@@ -134,7 +131,7 @@ describe('DomainEventsFacade', () => {
       domainEvent: { findFirst: vi.fn().mockResolvedValue(event) },
       $queryRaw: vi.fn().mockResolvedValue(rows),
     };
-    return { db, facade: new DomainEventsFacade(db as never, {} as never) };
+    return { db, facade: new DomainEventsFacade(testDb(db), {} as never) };
   }
 
   it('is pending while an event of the location or its brand waits for the relay', async () => {
@@ -183,10 +180,9 @@ describe('DomainEventsFacade', () => {
 describe('DomainEventsFacade.brandBacklog', () => {
   it('waits only for queues that still have a subscriber', async () => {
     const queryRaw = vi.fn().mockResolvedValue([{ pending: 0, failed: 0 }]);
-    const facade = new DomainEventsFacade(
-      { $queryRaw: queryRaw } as never,
-      { queues: () => ['live.events'] } as never,
-    );
+    const facade = new DomainEventsFacade(testDb({ $queryRaw: queryRaw }), {
+      queues: () => ['live.events'],
+    } as never);
     await facade.brandBacklog('brand-1');
     const values = queryRaw.mock.calls[0].slice(1);
     expect(values).toContainEqual(['live.events', 'live.events.dead-letter']);

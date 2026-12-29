@@ -1,4 +1,5 @@
 import { MailingCampaignStatus, MailingScenarioType, MailingSendStatus } from '@prisma/client';
+import { inTransaction } from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { ClientActivityService } from '../src/modules/clients/services/client-activity.service.js';
 import { MAILING_NO_FILTERS } from '../src/modules/mailings/rules/mailing-campaign-filters.rules.js';
@@ -68,7 +69,9 @@ describe.skipIf(!url)('mailings run twice at once on PostgreSQL', () => {
             enabledAt: new Date('2030-03-01T09:00:00.000Z'),
           },
         });
-        await h.get(ClientActivityService).sync(tx, clientIds, NOW);
+        await inTransaction(tx, () =>
+          h.get(ClientActivityService).sync(clientIds, NOW),
+        );
       },
       { timeout: 60_000 },
     );

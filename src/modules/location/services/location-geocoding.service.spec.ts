@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { GeocoderStatus } from '../enums/geocoder-status.enum.js';
 import { LocationGeocodeResult } from '../enums/location-geocode-result.enum.js';
 import { LocationGeocodingService } from './location-geocoding.service.js';
@@ -21,7 +22,7 @@ describe('LocationGeocodingService', () => {
   const cache = { invalidate: vi.fn() };
   const client = { geocode: vi.fn() };
   const service = new LocationGeocodingService(
-    db as never,
+    testDb(db),
     config as never,
     cache as never,
     client as never,

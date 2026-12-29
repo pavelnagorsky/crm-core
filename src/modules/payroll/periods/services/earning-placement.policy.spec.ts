@@ -1,4 +1,8 @@
 import { PayrollPeriodStatus } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { EarningPlacementPolicy } from './earning-placement.policy.js';
 
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
@@ -20,7 +24,7 @@ function txWith(periods: Period[]) {
 }
 
 describe('EarningPlacementPolicy', () => {
-  const policy = new EarningPlacementPolicy();
+  const policy = new EarningPlacementPolicy(testDb());
   const changedAt = new Date('2026-12-03T09:00:00.000Z');
 
   it('keeps a row of an open day on it', async () => {
@@ -28,7 +32,14 @@ describe('EarningPlacementPolicy', () => {
       { start: '2026-11-01', end: '2026-11-30', status: PayrollPeriodStatus.CALCULATED },
     ]);
     await expect(
-      policy.place(tx as never, 'location-1', 'Europe/Minsk', day('2026-11-28'), changedAt),
+      inTransaction(tx, () =>
+        policy.place(
+          'location-1',
+          'Europe/Minsk',
+          day('2026-11-28'),
+          changedAt,
+        ),
+      ),
     ).resolves.toEqual({ earnedOn: day('2026-11-28'), correctsEarnedOn: null });
   });
 
@@ -37,7 +48,14 @@ describe('EarningPlacementPolicy', () => {
       { start: '2026-11-01', end: '2026-11-30', status: PayrollPeriodStatus.APPROVED },
     ]);
     await expect(
-      policy.place(tx as never, 'location-1', 'Europe/Minsk', day('2026-11-28'), changedAt),
+      inTransaction(tx, () =>
+        policy.place(
+          'location-1',
+          'Europe/Minsk',
+          day('2026-11-28'),
+          changedAt,
+        ),
+      ),
     ).resolves.toEqual({
       earnedOn: day('2026-12-03'),
       correctsEarnedOn: day('2026-11-28'),
@@ -50,7 +68,14 @@ describe('EarningPlacementPolicy', () => {
       { start: '2026-12-01', end: '2026-12-15', status: PayrollPeriodStatus.APPROVED },
     ]);
     await expect(
-      policy.place(tx as never, 'location-1', 'Europe/Minsk', day('2026-11-28'), changedAt),
+      inTransaction(tx, () =>
+        policy.place(
+          'location-1',
+          'Europe/Minsk',
+          day('2026-11-28'),
+          changedAt,
+        ),
+      ),
     ).resolves.toEqual({
       earnedOn: day('2026-12-16'),
       correctsEarnedOn: day('2026-11-28'),
@@ -63,12 +88,13 @@ describe('EarningPlacementPolicy', () => {
     ]);
     // 23:30 UTC on 30 November is 1 December in Minsk.
     await expect(
-      policy.place(
-        tx as never,
-        'location-1',
-        'Europe/Minsk',
-        day('2026-11-28'),
-        new Date('2026-11-30T23:30:00.000Z'),
+      inTransaction(tx, () =>
+        policy.place(
+          'location-1',
+          'Europe/Minsk',
+          day('2026-11-28'),
+          new Date('2026-11-30T23:30:00.000Z'),
+        ),
       ),
     ).resolves.toEqual({
       earnedOn: day('2026-12-01'),

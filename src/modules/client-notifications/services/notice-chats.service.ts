@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ClientBotChat, Prisma } from '@prisma/client';
+import { ClientBotChat } from '@prisma/client';
 import { canonicalPhone } from '../../../shared/phone/canonical-phone.js';
 import { ClientBotChats } from '../../client-bot/services/client-bot-chats.service.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -19,41 +19,29 @@ export class NoticeChats {
       MessageBooking,
       'id' | 'locationId' | 'clientId' | 'clientPhone'
     >,
-    tx?: Prisma.TransactionClient,
   ): Promise<ClientBotChat | null> {
-    return this.find(
-      booking.locationId,
-      {
-        phone: booking.clientPhone,
-        clientId: booking.clientId,
-        bookingId: booking.id ?? undefined,
-      },
-      tx,
-    );
+    return this.find(booking.locationId, {
+      phone: booking.clientPhone,
+      clientId: booking.clientId,
+      bookingId: booking.id ?? undefined,
+    });
   }
 
   ofClient(
     locationId: string,
     client: Pick<SeriesNoticeClient, 'id' | 'phone'>,
-    tx?: Prisma.TransactionClient,
   ): Promise<ClientBotChat | null> {
-    return this.find(
-      locationId,
-      { phone: client.phone, clientId: client.id },
-      tx,
-    );
+    return this.find(locationId, { phone: client.phone, clientId: client.id });
   }
 
   private async find(
     locationId: string,
     to: { phone: string | null; clientId: string | null; bookingId?: string },
-    tx?: Prisma.TransactionClient,
   ): Promise<ClientBotChat | null> {
-    const { brandId } = await this.locations.getBookingSettings(locationId, tx);
-    return this.chats.findForNews(
-      brandId,
-      { ...to, phone: to.phone && canonicalPhone(to.phone) },
-      tx,
-    );
+    const { brandId } = await this.locations.getBookingSettings(locationId);
+    return this.chats.findForNews(brandId, {
+      ...to,
+      phone: to.phone && canonicalPhone(to.phone),
+    });
   }
 }

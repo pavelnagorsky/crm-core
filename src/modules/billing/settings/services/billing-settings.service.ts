@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BillingSettings, Prisma } from '@prisma/client';
+import { BillingSettings } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -21,8 +21,10 @@ export class BillingSettingsService {
   }
 
   /** Uncached; inside a transaction when a decision must see the committed row. */
-  read(tx: Prisma.TransactionClient = this.db): Promise<BillingSettings> {
-    return tx.billingSettings.findUniqueOrThrow({ where: { id: SETTINGS_ID } });
+  read(): Promise<BillingSettings> {
+    return this.db.billingSettings.findUniqueOrThrow({
+      where: { id: SETTINGS_ID },
+    });
   }
 
   async update(

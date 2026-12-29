@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { BookingReminderMoment } from '../interfaces/booking-reminder-moment.interface.js';
 import { BookingMessageKind } from '../telegram/enums/booking-message-kind.enum.js';
 import { noticeBooking } from '../testing/notice-booking.fixture.js';
@@ -40,10 +41,10 @@ function setup({
     deliver: vi.fn(),
   };
   const sender = new BookingReminderSender(
-    {
+    testDb({
       $transaction: (run: (tx: unknown) => unknown) =>
         run({ $executeRaw: vi.fn(), $queryRaw: vi.fn() }),
-    } as never,
+    }),
     { claim: async () => true } as never,
     reminders as never,
     {
@@ -55,7 +56,7 @@ function setup({
     bot as never,
   );
   const smsKeys = () =>
-    sms.queue.mock.calls.flatMap(([, , moments]) =>
+    sms.queue.mock.calls.flatMap(([, moments]) =>
       moments.map((one: BookingReminderMoment) => one.reminderKey),
     );
   return { sender, reminders, sms, bot, smsKeys };
@@ -104,11 +105,10 @@ describe('BookingReminderSender', () => {
       due: [moment('k1', true, false), moment('k2', false, true)],
     });
     await sender.onDue(event, AT);
-    expect(reminders.retryAt).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      { sendAt: new Date('2026-12-05T09:15:00Z'), reminderKey: 'k1' },
-    );
+    expect(reminders.retryAt).toHaveBeenCalledWith(expect.anything(), {
+      sendAt: new Date('2026-12-05T09:15:00Z'),
+      reminderKey: 'k1',
+    });
     expect(reminders.sync).not.toHaveBeenCalled();
     expect(bot.deliver).toHaveBeenCalledWith('m-k2');
   });

@@ -5,6 +5,10 @@ import {
   PaymentVoided,
 } from '../../payments/events/payment.events.js';
 import { CancelledBy } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -54,6 +58,7 @@ function setup() {
   const bookingEvents = new BookingEventsService(
     events.publisher,
     locations as never,
+    testDb(),
   );
   const orderAudits = new OrderEvents(events.publisher);
   /** Hands every recorded event to the subscriber, as the relay would. */
@@ -115,24 +120,32 @@ describe('Every path publishes an event payroll listens to', () => {
       items: old.items.map((item) => ({ ...item, customPrice: item.listPrice.minus(10) })),
     };
 
-    await bookingEvents.edited(tx, old, moved, actor, NOTE);
-    await bookingEvents.edited(tx, old, repriced, actor, NOTE);
-    await bookingEvents.statusChanged(
-      tx,
-      old,
-      BookingStatus.CONFIRMED,
-      actor,
-      null,
-      NOTE,
+    await inTransaction(tx, () =>
+      bookingEvents.edited(old, moved, actor, NOTE),
     );
-    await bookingEvents.cancelled(tx, old, actor, CancelledBy.STAFF, null, [], NOTE);
-    await bookingEvents.deleted(tx, old, actor, [], NOTE);
-    await bookingEvents.statusChanged(
-      tx,
-      { ...old, status: BookingStatus.CONFIRMED },
-      BookingStatus.COMPLETED,
-      actor,
-      null,
+    await inTransaction(tx, () =>
+      bookingEvents.edited(old, repriced, actor, NOTE),
+    );
+    await inTransaction(tx, () =>
+      bookingEvents.statusChanged(
+        old,
+        BookingStatus.CONFIRMED,
+        actor,
+        null,
+        NOTE,
+      ),
+    );
+    await inTransaction(tx, () =>
+      bookingEvents.cancelled(old, actor, CancelledBy.STAFF, null, [], NOTE),
+    );
+    await inTransaction(tx, () => bookingEvents.deleted(old, actor, [], NOTE));
+    await inTransaction(tx, () =>
+      bookingEvents.statusChanged(
+        { ...old, status: BookingStatus.CONFIRMED },
+        BookingStatus.COMPLETED,
+        actor,
+        null,
+      ),
     );
     await deliver();
 
@@ -157,13 +170,17 @@ describe('Every path publishes an event payroll listens to', () => {
       booking: { findUniqueOrThrow: vi.fn().mockResolvedValue(moved) },
     } as never;
 
-    await bookingEvents.edited(tx, old, moved, actor, NOTE);
-    await events.publisher.publish({} as never, GroupSessionCancelled, {
-      locationId: null,
-      actor,
-      subject: null,
-      data: { sessionId: 'session-3', after: {} as never, reason: null },
-    });
+    await inTransaction(tx, () =>
+      bookingEvents.edited(old, moved, actor, NOTE),
+    );
+    await inTransaction({}, () =>
+      events.publisher.publish(GroupSessionCancelled, {
+        locationId: null,
+        actor,
+        subject: null,
+        data: { sessionId: 'session-3', after: {} as never, reason: null },
+      }),
+    );
     await deliver();
 
     expect(
@@ -178,18 +195,22 @@ describe('Every path publishes an event payroll listens to', () => {
     const { sync, orderAudits, deliver } = setup();
     const order = { id: 'order-1', locationId: 'location-1', clientId: null };
     const record = (type: typeof OrderVoided, data = {}) =>
-      orderAudits.publish({} as never, type, {
-        order,
-        actor,
-        data,
-        audit: {
-          eventType: AuditEvent.ORDER_UPDATED,
-          actionType: AuditActionType.ACTION,
-          payload: {},
-        },
-      });
+      inTransaction({}, () =>
+        orderAudits.publish(type, {
+          order,
+          actor,
+          data,
+          audit: {
+            eventType: AuditEvent.ORDER_UPDATED,
+            actionType: AuditActionType.ACTION,
+            payload: {},
+          },
+        }),
+      );
 
-    await orderAudits.publish({} as never, OrderItemsConfirmed, { order, actor });
+    await inTransaction({}, () =>
+      orderAudits.publish(OrderItemsConfirmed, { order, actor }),
+    );
     await record(OrderItemsReturned, { payrollNote: NOTE });
     await record(OrderVoided, { payrollNote: NOTE });
     await deliver();
@@ -208,18 +229,22 @@ describe('Every path publishes an event payroll listens to', () => {
   it('a voided certificate and a refunded abonement reach the sync of their sale', async () => {
     const { sync, events, deliver } = setup();
 
-    await events.publisher.publish({} as never, CertificateVoided, {
-      locationId: null,
-      actor,
-      subject: null,
-      data: { accountId: 'certificate-1' },
-    });
-    await events.publisher.publish({} as never, AbonementRefunded, {
-      locationId: null,
-      actor,
-      subject: null,
-      data: { accountId: 'abonement-1', refundAmount: '50.00' },
-    });
+    await inTransaction({}, () =>
+      events.publisher.publish(CertificateVoided, {
+        locationId: null,
+        actor,
+        subject: null,
+        data: { accountId: 'certificate-1' },
+      }),
+    );
+    await inTransaction({}, () =>
+      events.publisher.publish(AbonementRefunded, {
+        locationId: null,
+        actor,
+        subject: null,
+        data: { accountId: 'abonement-1', refundAmount: '50.00' },
+      }),
+    );
     await deliver();
 
     expect(sync.syncLoyaltyAccount.mock.calls.map(([accountId]) => accountId)).toEqual([

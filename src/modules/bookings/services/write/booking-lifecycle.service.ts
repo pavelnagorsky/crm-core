@@ -1,12 +1,12 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Booking, CancelledBy, Prisma } from '@prisma/client';
+import { Booking, CancelledBy } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { actionNow } from '../../../../shared/time/action-clock.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import {
   AUTOMATIC_LOCATION_WHERE,
   automaticProcessingLocationWhere,
 } from '../../../../shared/database/fragments/active-business.where.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
@@ -74,29 +74,28 @@ export class BookingLifecycleService {
     const reversalReason = reversesCommission
       ? this.optionalReason(dto.reason)
       : null;
-    const updated = await withTransactionRetry('booking.status', () =>
-      this.db.$transaction(async (tx) => {
+    const updated = await this.db.$transaction(
+      async () => {
         const active = ACTIVE_BOOKING_STATUSES.includes(dto.status);
         // Lock order: the location (0), the session (3a), the booking (4).
-        if (active) await this.locationService.lockActive(tx, locationId);
+        if (active) await this.locationService.lockActive(locationId);
         // A restored participant takes the seats again, at the time the session has now.
         const session =
           old.status === BookingStatus.CANCELLED && isSessionParticipant(old)
-            ? await this.seats.holdRestored(tx, old, dto.allowOverbook === true)
+            ? await this.seats.holdRestored(old, dto.allowOverbook === true)
             : null;
-        await this.write.lockUnchangedBooking(tx, old);
+        await this.write.lockUnchangedBooking(old);
         // A restored visit takes its time again: it must still be free.
         if (active && old.status === BookingStatus.CANCELLED && !session)
-          await this.reschedule.assertRestorable(old, tx);
+          await this.reschedule.assertRestorable(old);
         const schedule = session
           ? await this.seats.placeLine(
-              tx,
               old.id,
-              await this.seats.lineAt(old.items, session, tx),
+              await this.seats.lineAt(old.items, session),
               session,
             )
           : {};
-        const result = await tx.booking.update({
+        const result = await this.db.booking.update({
           where: { id: bookingId },
           data: {
             ...schedule,
@@ -112,9 +111,8 @@ export class BookingLifecycleService {
           },
           include: bookingWithItemsInclude,
         });
-        await this.statusSteps.write(tx, bookingId, dto.status, actor);
+        await this.statusSteps.write(bookingId, dto.status, actor);
         await this.events.statusChanged(
-          tx,
           old,
           dto.status,
           actor,
@@ -123,9 +121,10 @@ export class BookingLifecycleService {
         );
         // The visit order goes last: a new one takes the brand's order number, whose counter row
         // stays locked until commit and holds back every other sale of the brand.
-        await this.orders.syncForBooking(tx, result, actor);
+        await this.orders.syncForBooking(result, actor);
         return result;
-      }),
+      },
+      { retryLabel: 'booking.status' },
     );
     this.logger.log(
       `booking status: id=${bookingId} locationId=${old.locationId} from=${old.status} to=${dto.status}`,
@@ -141,29 +140,23 @@ export class BookingLifecycleService {
   async completeInTransaction(
     booking: BookingWithItems,
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
   ): Promise<BookingWithItems> {
-    const result = await tx.booking.update({
+    requireTransaction();
+    const result = await this.db.booking.update({
       where: { id: booking.id },
       data: {
         status: BookingStatus.COMPLETED,
       },
       include: bookingWithItemsInclude,
     });
-    await this.statusSteps.write(
-      tx,
-      booking.id,
-      BookingStatus.COMPLETED,
-      actor,
-    );
+    await this.statusSteps.write(booking.id, BookingStatus.COMPLETED, actor);
     await this.events.completed(
-      tx,
       booking,
       booking.status as BookingStatus,
       actor,
     );
     // The visit order after the history: a new one locks the brand's order counter until commit.
-    await this.orders.syncForBooking(tx, result, actor);
+    await this.orders.syncForBooking(result, actor);
     this.logger.log(
       `booking status: id=${booking.id} locationId=${booking.locationId} from=${booking.status} to=${BookingStatus.COMPLETED} (payment)`,
     );
@@ -219,16 +212,15 @@ export class BookingLifecycleService {
   ): Promise<boolean> {
     const actor = SYSTEM_ACTOR;
     try {
-      return await this.db.$transaction(async (tx) => {
+      return await this.db.$transaction(async () => {
         // A location closed since the select is skipped, not an error.
         if (
           !(await this.locationService.acquireActiveOperationLock(
             booking.locationId,
-            tx,
           ))
         )
           return false;
-        const { count } = await tx.booking.updateMany({
+        const { count } = await this.db.booking.updateMany({
           where: {
             id: booking.id,
             status: { in: [...AUTO_COMPLETABLE_STATUSES] },
@@ -240,24 +232,22 @@ export class BookingLifecycleService {
           data: { status: BookingStatus.COMPLETED },
         });
         if (count === 0) return false;
-        const updated = await tx.booking.findUniqueOrThrow({
+        const updated = await this.db.booking.findUniqueOrThrow({
           where: { id: booking.id },
           include: bookingWithItemsInclude,
         });
         await this.statusSteps.write(
-          tx,
           booking.id,
           BookingStatus.COMPLETED,
           actor,
         );
         await this.events.completed(
-          tx,
           booking,
           booking.status as BookingStatus,
           actor,
         );
         // The visit order after the history: a new one locks the brand's order counter until commit.
-        await this.orders.syncForBooking(tx, updated, actor);
+        await this.orders.syncForBooking(updated, actor);
         return true;
       });
     } catch (error) {
@@ -341,18 +331,18 @@ export class BookingLifecycleService {
     actor: AuditActor,
     payrollNote: string | null = null,
   ): Promise<void> {
-    await withTransactionRetry('booking.delete', () =>
-      this.db.$transaction(async (tx) => {
-        await this.write.lockUnchangedBooking(tx, booking);
+    await this.db.$transaction(
+      async () => {
+        await this.write.lockUnchangedBooking(booking);
         // Deleting fixes a mistake; money on record is voided or refunded first. Only writes
         // that lock the booking raise the paid amount, so it cannot grow before commit.
-        const order = await this.orders.findBookingOrder(booking, tx);
-        if (order && (await this.payments.paidAmount(tx, order.id)).gt(0))
+        const order = await this.orders.findBookingOrder(booking);
+        if (order && (await this.payments.paidAmount(order.id)).gt(0))
           throw new AppException(
             ErrorCode.BOOKING_HAS_PAYMENTS,
             HttpStatus.CONFLICT,
           );
-        const deleted = await tx.booking.update({
+        const deleted = await this.db.booking.update({
           where: { id: booking.id },
           data: {
             deletedAt: actionNow(),
@@ -360,18 +350,17 @@ export class BookingLifecycleService {
           include: bookingWithItemsInclude,
         });
         const removedDraftProductItems = await this.orders.syncForBooking(
-          tx,
           deleted,
           actor,
         );
         await this.events.deleted(
-          tx,
           booking,
           actor,
           removedDraftProductItems,
           this.optionalReason(payrollNote),
         );
-      }),
+      },
+      { retryLabel: 'booking.delete' },
     );
     this.logger.log(
       `booking deleted: id=${booking.id} locationId=${booking.locationId}`,
@@ -399,19 +388,16 @@ export class BookingLifecycleService {
       );
     }
     const storedReason = this.optionalReason(reason);
-    const updated = await withTransactionRetry('booking.cancel', () =>
-      this.db.$transaction(async (tx) => {
-        await this.write.lockUnchangedBooking(tx, booking);
+    const updated = await this.db.$transaction(
+      async () => {
+        await this.write.lockUnchangedBooking(booking);
         // Checked under the booking lock: the deadline may pass while the request waits.
         if (cancelledBy === CancelledBy.CLIENT)
           assertClientCanManageBooking(
             booking,
-            await this.locationService.getBookingSettings(
-              booking.locationId,
-              tx,
-            ),
+            await this.locationService.getBookingSettings(booking.locationId),
           );
-        const result = await tx.booking.update({
+        const result = await this.db.booking.update({
           where: { id: booking.id },
           data: {
             status: BookingStatus.CANCELLED,
@@ -423,18 +409,15 @@ export class BookingLifecycleService {
           include: bookingWithItemsInclude,
         });
         const removedDraftProductItems = await this.orders.syncForBooking(
-          tx,
           result,
           actor,
         );
         await this.statusSteps.write(
-          tx,
           booking.id,
           BookingStatus.CANCELLED,
           actor,
         );
         await this.events.cancelled(
-          tx,
           booking,
           actor,
           cancelledBy,
@@ -445,7 +428,8 @@ export class BookingLifecycleService {
           origin,
         );
         return result;
-      }),
+      },
+      { retryLabel: 'booking.cancel' },
     );
     this.logger.log(
       `booking cancelled: id=${booking.id} locationId=${booking.locationId} cancelledBy=${cancelledBy} initiator=${initiator}`,

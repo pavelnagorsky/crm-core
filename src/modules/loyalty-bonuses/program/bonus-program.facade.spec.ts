@@ -1,11 +1,13 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { BonusProgramFacade } from './bonus-program.facade.js';
-import { DatabaseService } from '../../../database/database.service.js';
 
 describe('BonusProgramFacade.isEnabled', () => {
   const findUnique = vi.fn();
-  const facade = new BonusProgramFacade({
-    loyaltyBonusProgram: { findUnique },
-  } as unknown as DatabaseService);
+  const facade = new BonusProgramFacade(
+    testDb({
+      loyaltyBonusProgram: { findUnique },
+    }),
+  );
 
   beforeEach(() => findUnique.mockReset());
 

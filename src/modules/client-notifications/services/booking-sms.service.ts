@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { BookingStatus, Prisma, SmsMessageKind } from '@prisma/client';
+import { BookingStatus, SmsMessageKind } from '@prisma/client';
 import { SMS_DEFAULT_TEXTS } from '../constants/sms-default-texts.js';
 import { smsEventSetting } from '../constants/sms-event-settings.constants.js';
 import { BookingEventSmsKind } from '../interfaces/booking-event-sms-kind.type.js';
@@ -39,15 +39,14 @@ export class BookingSmsService {
    * are connected. At night it waits for 9:00; a visit before then gets nothing. True when queued.
    */
   async queueEvent(
-    tx: Prisma.TransactionClient,
     booking: SmsBooking,
     kind: BookingEventSmsKind,
   ): Promise<boolean> {
-    const way = await this.wayOut(booking, kind, new Date(), tx);
+    const way = await this.wayOut(booking, kind, new Date());
     if (!way) return false;
     const { row, connection, profile, sendAt } = way;
     // A message still waiting for the morning tells an older state.
-    await this.messages.deleteWaitingEvents(booking.id, tx);
+    await this.messages.deleteWaitingEvents(booking.id);
     // A night message for a visit before 9:00 is not sent.
     if (sendAt >= booking.startAt) {
       this.logger.log(
@@ -62,16 +61,13 @@ export class BookingSmsService {
         booking,
         kind,
         template,
-        link: usesLink(template)
-          ? await this.shortLinks.url(booking.id, tx)
-          : '',
+        link: usesLink(template) ? await this.shortLinks.url(booking.id) : '',
         profile,
         provider: connection.provider,
         sender: connection.sender,
         sendAt,
         reminderKey: null,
       }),
-      tx,
     );
     return true;
   }
@@ -81,9 +77,8 @@ export class BookingSmsService {
     booking: MessageBooking,
     kind: BookingEventSmsKind,
     at: Date,
-    tx?: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const way = await this.wayOut(booking, kind, at, tx);
+    const way = await this.wayOut(booking, kind, at);
     return way !== null && way.sendAt < booking.startAt;
   }
 
@@ -91,18 +86,17 @@ export class BookingSmsService {
     booking: MessageBooking,
     kind: BookingEventSmsKind,
     now: Date,
-    tx?: Prisma.TransactionClient,
   ) {
     if (
       !isStillTrue(booking, smsStatuses(kind), now) ||
       !booking.clientPhone?.trim()
     )
       return null;
-    const row = await this.settings.get(booking.locationId, tx);
+    const row = await this.settings.get(booking.locationId);
     if (!row[smsEventSetting(kind).toggle]) return null;
-    const connection = await this.connections.find(booking.locationId, tx);
+    const connection = await this.connections.find(booking.locationId);
     if (!connection) return null;
-    const profile = await this.locations.profile(booking.locationId, tx);
+    const profile = await this.locations.profile(booking.locationId);
     return {
       row,
       connection,
@@ -116,37 +110,31 @@ export class BookingSmsService {
    * are connected and the client has a phone; at night it waits for 9:00. The caller checks
    * that reviews are on and the visit is not reviewed.
    */
-  async queueReviewRequest(
-    tx: Prisma.TransactionClient,
-    booking: SmsBooking,
-  ): Promise<void> {
+  async queueReviewRequest(booking: SmsBooking): Promise<void> {
     if (
       booking.status !== BookingStatus.COMPLETED ||
       !booking.clientPhone?.trim()
     )
       return;
     const setting = smsEventSetting(SmsMessageKind.REVIEW_REQUEST);
-    const row = await this.settings.get(booking.locationId, tx);
+    const row = await this.settings.get(booking.locationId);
     if (!row[setting.toggle]) return;
-    const connection = await this.connections.find(booking.locationId, tx);
+    const connection = await this.connections.find(booking.locationId);
     if (!connection) return;
-    const profile = await this.locations.profile(booking.locationId, tx);
+    const profile = await this.locations.profile(booking.locationId);
     const template = row[setting.text] ?? SMS_DEFAULT_TEXTS[setting.kind];
     await this.outbox.enqueue(
       composeBookingSms({
         booking,
         kind: setting.kind,
         template,
-        link: usesLink(template)
-          ? await this.shortLinks.url(booking.id, tx)
-          : '',
+        link: usesLink(template) ? await this.shortLinks.url(booking.id) : '',
         profile,
         provider: connection.provider,
         sender: connection.sender,
         sendAt: eventSendAt(new Date(), profile.timezone),
         reminderKey: null,
       }),
-      tx,
     );
   }
 }

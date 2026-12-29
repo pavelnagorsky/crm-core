@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { LoyaltyAccountStatus, Prisma, SmsMessage } from '@prisma/client';
+import { LoyaltyAccountStatus, SmsMessage } from '@prisma/client';
 import { IFrontendConfig } from '../../../../config/interfaces/frontend-config.interface.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
@@ -67,10 +67,10 @@ export class AbonementNoticesService {
   /** `AbonementExpiring`: the client learns that the term ends with visits left. */
   @OnDomainEvent(AbonementExpiring)
   async onExpiring(message: DomainEventMessage<Expiring>): Promise<void> {
-    const sent = await this.db.$transaction(async (tx) => {
-      if (!(await this.inbox.claim(tx, message, ABONEMENT_NOTICES_QUEUE)))
+    const sent = await this.db.$transaction(async () => {
+      if (!(await this.inbox.claim(message, ABONEMENT_NOTICES_QUEUE)))
         return null;
-      return this.notify(message.data, tx);
+      return this.notify(message.data);
     });
     if (!sent) {
       this.logger.log(
@@ -88,12 +88,9 @@ export class AbonementNoticesService {
    * abonement is no longer ACTIVE or its last day moved since the event (a freeze or an
    * extension): the job tells about the new day in its time.
    */
-  async notify(
-    event: Expiring,
-    tx: Prisma.TransactionClient,
-  ): Promise<{ sms: boolean; email: boolean }> {
+  async notify(event: Expiring): Promise<{ sms: boolean; email: boolean }> {
     const none = { sms: false, email: false };
-    const row = await this.abonements.forNotice(event.accountId, tx);
+    const row = await this.abonements.forNotice(event.accountId);
     if (
       !row?.client ||
       row.status !== LoyaltyAccountStatus.ACTIVE ||
@@ -103,28 +100,27 @@ export class AbonementNoticesService {
       return none;
     const { client } = row;
     const locationId = row.soldLocationId;
-    const path = (await this.bookingLinks.pathsByLocation([locationId], tx)).get(locationId)?.path;
+    const path = (await this.bookingLinks.pathsByLocation([locationId])).get(
+      locationId,
+    )?.path;
     const sms: SmsMessage | null = client.phone
-      ? await this.clientNotifications.queueAbonementSms(
-          {
-            accountId: row.id,
-            locationId,
-            phone: client.phone,
-            clientName: `${client.firstName} ${client.lastName}`.trim(),
-            values: {
-              name: row.name,
-              visits: abonementVisitsLabel(event.visits),
-              validUntil: certificateDayLabel(event.validUntil),
-              link: bookingPageLink(this.host, BOOKING_PAGE_PATH, path) ?? '',
-            },
+      ? await this.clientNotifications.queueAbonementSms({
+          accountId: row.id,
+          locationId,
+          phone: client.phone,
+          clientName: `${client.firstName} ${client.lastName}`.trim(),
+          values: {
+            name: row.name,
+            visits: abonementVisitsLabel(event.visits),
+            validUntil: certificateDayLabel(event.validUntil),
+            link: bookingPageLink(this.host, BOOKING_PAGE_PATH, path) ?? '',
           },
-          tx,
-        )
+        })
       : null;
     let email = false;
     if (
       client.email &&
-      (await this.clientNotifications.abonementEmailEnabled(locationId, tx))
+      (await this.clientNotifications.abonementEmailEnabled(locationId))
     ) {
       await this.notifications.enqueue(
         new AbonementNotification(client.email, {
@@ -137,7 +133,6 @@ export class AbonementNoticesService {
           validAtLocations: await this.locationNames(row),
           link: bookingPageLink(this.origin, BOOKING_PAGE_PATH, path),
         }),
-        tx,
       );
       email = true;
     }

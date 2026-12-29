@@ -57,12 +57,11 @@ export class AiSpendingService {
   async isOver(
     feature: AiFeature,
     { hasPaid, settings }: { hasPaid: boolean; settings?: BillingSettings },
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<boolean> {
     const { limitField, unpaidShare, paidShare } = AI_CEILINGS[feature];
     const limit = (settings ?? (await this.settings.get()))[limitField];
-    const cost = await this.costOf(feature, spendingDay(now), tx);
+    const cost = await this.costOf(feature, spendingDay(now));
     return cost.gte(limit * (hasPaid ? paidShare : unpaidShare));
   }
 
@@ -85,7 +84,7 @@ export class AiSpendingService {
     return Promise.all(
       Object.values(AiFeature).map(async (feature) => {
         const { limitField, unpaidShare, paidShare } = AI_CEILINGS[feature];
-        const cost = await this.costOf(feature, spendingDay(now), this.db);
+        const cost = await this.costOf(feature, spendingDay(now));
         return {
           feature,
           cost: cost.toNumber(),
@@ -97,12 +96,8 @@ export class AiSpendingService {
     );
   }
 
-  private async costOf(
-    feature: AiFeature,
-    day: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<Prisma.Decimal> {
-    const { _sum } = await tx.aiSpendingDaily.aggregate({
+  private async costOf(feature: AiFeature, day: Date): Promise<Prisma.Decimal> {
+    const { _sum } = await this.db.aiSpendingDaily.aggregate({
       where: { day, feature },
       _sum: { cost: true },
     });
@@ -115,7 +110,7 @@ export class AiSpendingService {
     const { [limitField]: limit } = await this.settings.get();
     // Turned off by an administrator, there is nothing to tell.
     if (!limit) return;
-    const cost = await this.costOf(feature, day, this.db);
+    const cost = await this.costOf(feature, day);
     const date = day.toISOString().slice(0, 10);
     for (const { share, step } of steps) {
       const reached = limit * share;
@@ -123,8 +118,8 @@ export class AiSpendingService {
       // By the sum: a raised limit is told about again.
       const key = `ai-paused:${feature}:${date}:${reached}`;
       if (!(await this.limits.tryAcquire(key, 1, DAY_MS))) continue;
-      await this.db.$transaction((tx) =>
-        this.publisher.publish(tx, AiPaused, {
+      await this.db.$transaction(() =>
+        this.publisher.publish(AiPaused, {
           actor: SYSTEM_ACTOR,
           data: { feature, step, day: date, limit },
         }),

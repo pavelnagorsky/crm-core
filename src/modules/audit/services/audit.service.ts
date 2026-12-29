@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AuditLog, Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import {
   activeBrandSql,
@@ -20,10 +21,10 @@ import { auditSnapshot } from '../utils/audit-snapshot.js';
 export class AuditService {
   /** An audit entry of a domain event, in the transaction of the change it describes. */
   record(
-    tx: Prisma.TransactionClient,
     entry: Omit<AuditLogEvent, 'brandId'> & { brandId: string },
   ): Promise<AuditLog> {
-    return tx.auditLog.create({
+    requireTransaction();
+    return this.db.auditLog.create({
       data: {
         brandId: entry.brandId,
         locationId: entry.locationId ?? null,
@@ -43,8 +44,8 @@ export class AuditService {
   async recordAccessChange(
     change: AccessChangeAuditInput,
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
   ): Promise<AuditLog> {
+    requireTransaction();
     const details =
       change.payload &&
       typeof change.payload === 'object' &&
@@ -55,7 +56,7 @@ export class AuditService {
       targetId: change.targetId,
       ...details,
     };
-    const log = await tx.auditLog.create({
+    const log = await this.db.auditLog.create({
       data: {
         id: change.id,
         brandId: change.brandId,

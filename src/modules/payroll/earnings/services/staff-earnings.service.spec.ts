@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
@@ -37,7 +38,7 @@ describe('StaffEarningsService', () => {
         StaffEarningsService,
         EarningCalculator,
         StaffEarningWriterService,
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: EarningPlacementPolicy, useValue: {} },
         { provide: StaffService, useValue: {} },
         { provide: LocationService, useValue: location },

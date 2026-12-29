@@ -46,8 +46,6 @@ import { BonusNoticeLocationService } from './bonus-notice-location.service.js';
 import { BONUS_PROGRAM_LOCK, BonusProgramService } from './bonus-program.service.js';
 import { LoyaltyPurchasesService } from './loyalty-purchases.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 type Candidate = {
   id: string;
   clientId: string | null;
@@ -125,7 +123,10 @@ export class BonusDailyService {
     };
   }
 
-  private async brand(brandId: string, now: Date): Promise<BonusDailyBrand | null> {
+  private async brand(
+    brandId: string,
+    now: Date,
+  ): Promise<BonusDailyBrand | null> {
     const [program, locale] = await Promise.all([
       this.programs.find(brandId),
       this.programService.locale(brandId),
@@ -147,23 +148,29 @@ export class BonusDailyService {
   private async expire(brand: BonusDailyBrand): Promise<number> {
     const where = this.burnWhere(brand, brand.expiryDay);
     if (!where) return 0;
-    return this.forEach(brand, where, (account) => this.expireOne(brand, account.id));
+    return this.forEach(brand, where, (account) =>
+      this.expireOne(brand, account.id),
+    );
   }
 
-  private expireOne(brand: BonusDailyBrand, accountId: string): Promise<boolean> {
-    return this.locked(brand, accountId, async (tx, program, account) => {
+  private expireOne(
+    brand: BonusDailyBrand,
+    accountId: string,
+  ): Promise<boolean> {
+    return this.locked(brand, accountId, async (program, account) => {
       const burnOn = bonusBurnDay(account, program, brand.locale.timezone);
-      if (!burnOn || burnOn > brand.expiryDay || program.expiryDays === null) return false;
+      if (!burnOn || burnOn > brand.expiryDay || program.expiryDays === null)
+        return false;
       const reason = bonusExpiryReason(program.expiryDays);
       const before = account.balance;
-      await this.ledger.writeBonusLines(tx, {
+      await this.ledger.writeBonusLines({
         brandId: brand.brandId,
         clientId: account.clientId,
         currency: brand.locale.currency,
         lines: [{ kind: LoyaltyEntryKind.EXPIRE, amount: -before }],
         meta: { occurredAt: brand.now, actor: BONUS_SYSTEM_ACTOR, reason },
       });
-      await this.publisher.publish(tx, BonusesExpired, {
+      await this.publisher.publish(BonusesExpired, {
         brandId: brand.brandId,
         actor: BONUS_SYSTEM_ACTOR,
         subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
@@ -194,8 +201,11 @@ export class BonusDailyService {
     );
   }
 
-  private reviewOne(brand: BonusDailyBrand, accountId: string): Promise<boolean> {
-    return this.locked(brand, accountId, async (tx, program, account) => {
+  private reviewOne(
+    brand: BonusDailyBrand,
+    accountId: string,
+  ): Promise<boolean> {
+    return this.locked(brand, accountId, async (program, account) => {
       const day = brand.expiryDay;
       if (
         !account.levelId ||
@@ -205,7 +215,6 @@ export class BonusDailyService {
         return false;
       const timezone = brand.locale.timezone;
       const spend = await this.purchases.spendOf(
-        tx,
         brand.brandId,
         account.clientId,
         levelWindow(day, program.countPurchasesFrom, timezone),
@@ -213,8 +222,9 @@ export class BonusDailyService {
       const target = levelForSpend(program.levels, spend);
       const first = target.sortOrder === 0;
       const currentRank =
-        program.levels.find((level) => level.id === account.levelId)?.sortOrder ?? 0;
-      await this.loyalty.setBonusLevel(tx, {
+        program.levels.find((level) => level.id === account.levelId)
+          ?.sortOrder ?? 0;
+      await this.loyalty.setBonusLevel({
         brandId: brand.brandId,
         clientId: account.clientId,
         currency: brand.locale.currency,
@@ -224,9 +234,9 @@ export class BonusDailyService {
       });
       const toLevelId = first ? null : target.id;
       if (toLevelId !== account.levelId)
-        await this.publisher.publish(tx, LevelChanged, {
+        await this.publisher.publish(LevelChanged, {
           brandId: brand.brandId,
-          locationId: await this.noticeLocation(tx, brand, account.clientId),
+          locationId: await this.noticeLocation(brand, account.clientId),
           actor: BONUS_SYSTEM_ACTOR,
           subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
           data: {
@@ -251,24 +261,36 @@ export class BonusDailyService {
     if (!where) return 0;
     return this.forEach(brand, where, (candidate) => {
       const burnOn = this.burnOf(brand, brand.program, candidate);
-      if (!burnOn || burnOn <= brand.noticeDay || burnOn > last) return Promise.resolve(false);
-      if (candidate.expiringNoticeFor && TimeUtils.dateOnlyStr(candidate.expiringNoticeFor) === burnOn)
+      if (!burnOn || burnOn <= brand.noticeDay || burnOn > last)
+        return Promise.resolve(false);
+      if (
+        candidate.expiringNoticeFor &&
+        TimeUtils.dateOnlyStr(candidate.expiringNoticeFor) === burnOn
+      )
         return Promise.resolve(false);
       return this.tellExpiringOne(brand, candidate.id);
     });
   }
 
-  private tellExpiringOne(brand: BonusDailyBrand, accountId: string): Promise<boolean> {
-    return this.locked(brand, accountId, async (tx, program, account) => {
+  private tellExpiringOne(
+    brand: BonusDailyBrand,
+    accountId: string,
+  ): Promise<boolean> {
+    return this.locked(brand, accountId, async (program, account) => {
       const burnOn = bonusBurnDay(account, program, brand.locale.timezone);
       const last = TimeUtils.addDaysStr(brand.noticeDay, BONUS_NOTICE_DAYS);
       if (!burnOn || burnOn <= brand.noticeDay || burnOn > last) return false;
-      if (account.expiringNoticeFor && TimeUtils.dateOnlyStr(account.expiringNoticeFor) === burnOn)
+      if (
+        account.expiringNoticeFor &&
+        TimeUtils.dateOnlyStr(account.expiringNoticeFor) === burnOn
+      )
         return false;
-      await this.ledger.markBonusNotices(tx, account.id, { expiringNoticeFor: burnOn });
-      await this.publisher.publish(tx, BonusesExpiring, {
+      await this.ledger.markBonusNotices(account.id, {
+        expiringNoticeFor: burnOn,
+      });
+      await this.publisher.publish(BonusesExpiring, {
         brandId: brand.brandId,
-        locationId: await this.noticeLocation(tx, brand, account.clientId),
+        locationId: await this.noticeLocation(brand, account.clientId),
         actor: BONUS_SYSTEM_ACTOR,
         subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
         data: { accountId: account.id, balance: account.balance, burnOn },
@@ -301,27 +323,41 @@ export class BonusDailyService {
     );
   }
 
-  private tellLevelExpiringOne(brand: BonusDailyBrand, accountId: string): Promise<boolean> {
-    return this.locked(brand, accountId, async (tx, program, account) => {
-      const level = program.levels.find((candidate) => candidate.id === account.levelId);
+  private tellLevelExpiringOne(
+    brand: BonusDailyBrand,
+    accountId: string,
+  ): Promise<boolean> {
+    return this.locked(brand, accountId, async (program, account) => {
+      const level = program.levels.find(
+        (candidate) => candidate.id === account.levelId,
+      );
       if (!level || !account.levelReviewOn) return false;
       const reviewOn = TimeUtils.dateOnlyStr(account.levelReviewOn);
       const last = TimeUtils.addDaysStr(brand.noticeDay, BONUS_NOTICE_DAYS);
       if (reviewOn <= brand.noticeDay || reviewOn > last) return false;
-      if (account.levelNoticeFor && TimeUtils.dateOnlyStr(account.levelNoticeFor) === reviewOn)
+      if (
+        account.levelNoticeFor &&
+        TimeUtils.dateOnlyStr(account.levelNoticeFor) === reviewOn
+      )
         return false;
       const spend = await this.purchases.spendOf(
-        tx,
         brand.brandId,
         account.clientId,
-        keepWindow(reviewOn, brand.noticeDay, program.countPurchasesFrom, brand.locale.timezone),
+        keepWindow(
+          reviewOn,
+          brand.noticeDay,
+          program.countPurchasesFrom,
+          brand.locale.timezone,
+        ),
       );
       const remaining = keepRemaining(level.threshold, spend);
       if (remaining.lte(0)) return false;
-      await this.ledger.markBonusNotices(tx, account.id, { levelNoticeFor: reviewOn });
-      await this.publisher.publish(tx, LevelExpiring, {
+      await this.ledger.markBonusNotices(account.id, {
+        levelNoticeFor: reviewOn,
+      });
+      await this.publisher.publish(LevelExpiring, {
         brandId: brand.brandId,
-        locationId: await this.noticeLocation(tx, brand, account.clientId),
+        locationId: await this.noticeLocation(brand, account.clientId),
         actor: BONUS_SYSTEM_ACTOR,
         subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
         data: {
@@ -360,8 +396,15 @@ export class BonusDailyService {
     );
   }
 
-  private noticeLocation(tx: Tx, brand: BonusDailyBrand, clientId: string): Promise<string | null> {
-    return this.noticeLocations.locationFor(tx, brand.brandId, clientId, brand.locale);
+  private noticeLocation(
+    brand: BonusDailyBrand,
+    clientId: string,
+  ): Promise<string | null> {
+    return this.noticeLocations.locationFor(
+      brand.brandId,
+      clientId,
+      brand.locale,
+    );
   }
 
   /**
@@ -409,17 +452,20 @@ export class BonusDailyService {
   private locked(
     brand: BonusDailyBrand,
     accountId: string,
-    work: (tx: Tx, program: BonusProgramWithLevels, account: BonusNoticeAccount) => Promise<boolean>,
+    work: (
+      program: BonusProgramWithLevels,
+      account: BonusNoticeAccount,
+    ) => Promise<boolean>,
   ): Promise<boolean> {
-    return this.db.$transaction(async (tx) => {
-      await AdvisoryLock.xactShared(tx, BONUS_PROGRAM_LOCK, brand.brandId);
-      const program = await this.programs.find(brand.brandId, tx);
+    return this.db.$transaction(async () => {
+      await AdvisoryLock.xactShared(BONUS_PROGRAM_LOCK, brand.brandId);
+      const program = await this.programs.find(brand.brandId);
       if (!program?.enabled) return false;
-      const unlocked = await this.ledger.bonusNoticeAccount(accountId, tx);
+      const unlocked = await this.ledger.bonusNoticeAccount(accountId);
       if (!unlocked) return false;
-      await this.ledger.lockBonusAccounts(tx, brand.brandId, [unlocked.clientId]);
-      const account = await this.ledger.bonusNoticeAccount(accountId, tx);
-      return account ? work(tx, program, account) : false;
+      await this.ledger.lockBonusAccounts(brand.brandId, [unlocked.clientId]);
+      const account = await this.ledger.bonusNoticeAccount(accountId);
+      return account ? work(program, account) : false;
     });
   }
 }

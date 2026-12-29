@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { DatabaseService } from '../../src/database/database.service.js';
+import { testDb } from '../../src/shared/database/transactions/testing/test-database.js';
 import { SmsQueueService } from '../../src/modules/client-notifications/services/sms-queue.service.js';
 import { SmsConnectionFacade } from '../../src/modules/sms-connection/sms-connection.facade.js';
 
@@ -51,7 +52,7 @@ export async function bootMailings(url: string): Promise<MailingsHarness> {
     {},
     {
       get(_target, key) {
-        if (!current) return undefined;
+        if (!current) return Reflect.get(_target, key);
         if (key === '$transaction' && inTx)
           return (arg: unknown) =>
             typeof arg === 'function'
@@ -80,7 +81,7 @@ export async function bootMailings(url: string): Promise<MailingsHarness> {
   const { AppModule } = await import('../../src/app.module.js');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(DatabaseService)
-    .useValue(database)
+    .useValue(testDb(database))
     .overrideProvider(SmsQueueService)
     .useValue(queue)
     .overrideProvider(SmsConnectionFacade)

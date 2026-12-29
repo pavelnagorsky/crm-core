@@ -1,3 +1,7 @@
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import {
@@ -17,15 +21,15 @@ describe('SubscriptionService', () => {
     vi.clearAllMocks();
     const { db, tx: clientTx } = subscriptionClients();
     tx = clientTx;
-    service = new SubscriptionService(db as never, cache as never);
+    service = new SubscriptionService(testDb(db), cache as never);
   });
 
   describe('locks', () => {
     it('lockOrThrow without a row is SUBSCRIPTION_NOT_STARTED', async () => {
       tx.$queryRaw.mockResolvedValue([]);
-      const error = await service
-        .lockOrThrow('brand-1', tx as never)
-        .catch((e) => e);
+      const error = await inTransaction(tx, () =>
+        service.lockOrThrow('brand-1'),
+      ).catch((e) => e);
       expect(error).toBeInstanceOf(AppException);
       expect(error.errorCode).toBe(ErrorCode.SUBSCRIPTION_NOT_STARTED.code);
       expect(tx.subscription.findUnique).not.toHaveBeenCalled();
@@ -34,9 +38,9 @@ describe('SubscriptionService', () => {
     it('lock reads the row after FOR NO KEY UPDATE in the same transaction', async () => {
       tx.$queryRaw.mockResolvedValue([{ id: 'sub-1' }]);
       tx.subscription.findUnique.mockResolvedValue(subscription());
-      await expect(service.lock('brand-1', tx as never)).resolves.toMatchObject(
-        { id: 'sub-1' },
-      );
+      await expect(
+        inTransaction(tx, () => service.lock('brand-1')),
+      ).resolves.toMatchObject({ id: 'sub-1' });
       expect(tx.$queryRaw.mock.calls[0][0].join('?')).toContain(
         'FOR NO KEY UPDATE',
       );
@@ -75,7 +79,7 @@ describe('SubscriptionService', () => {
         count: async (args: Args) => matching(args).length,
       },
     };
-    const paged = new SubscriptionService(db as never, cache as never);
+    const paged = new SubscriptionService(testDb(db), cache as never);
     const ids = async (skip?: number, take?: number) => {
       const page = await paged.searchByUrgency({}, now, { skip, take });
       expect(page.totalItems).toBe(4);

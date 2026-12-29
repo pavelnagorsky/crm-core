@@ -1,6 +1,7 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, SubscriptionEventType } from '@prisma/client';
+import { SubscriptionEventType } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
@@ -13,8 +14,6 @@ import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.in
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
 import { SubscriptionService } from './subscription.service.js';
-
-type Tx = Prisma.TransactionClient;
 
 /** Creates subscriptions: a new brand and a pilot brand (plan section 4.1). */
 @Injectable()
@@ -31,10 +30,10 @@ export class SubscriptionStartService {
     brandId: string,
     ownerUserId: string,
     origin: SubscriptionOrigin,
-    tx: Tx,
     now = new Date(),
   ): Promise<void> {
-    const settings = await this.settings.read(tx);
+    requireTransaction();
+    const settings = await this.settings.read();
     const tz = origin.timezone;
     const dayStart = BillingPeriodCalculator.dayStart(now, tz);
     const trialEndsAt = TimeUtils.addDaysInTz(dayStart, settings.trialDays, tz);
@@ -47,7 +46,7 @@ export class SubscriptionStartService {
     const actor = BillingActors.owner(ownerUserId);
 
     // The partial unique index on trialUserId settles a race of two first brands.
-    const [withTrial] = await tx.subscription.createManyAndReturn({
+    const [withTrial] = await this.db.subscription.createManyAndReturn({
       data: [
         {
           ...base,
@@ -65,15 +64,12 @@ export class SubscriptionStartService {
         SubscriptionEventType.TRIAL_STARTED,
         actor,
         { trialEndsAt },
-        tx,
       );
       return;
     }
-    const usedInBrandId = await this.subscriptions.findTrialBrandId(
-      ownerUserId,
-      tx,
-    );
-    const withoutTrial = await tx.subscription.create({
+    const usedInBrandId =
+      await this.subscriptions.findTrialBrandId(ownerUserId);
+    const withoutTrial = await this.db.subscription.create({
       data: { ...base, trialEndsAt: dayStart, accessEndsAt: dayStart },
     });
     await this.events.record(
@@ -81,7 +77,6 @@ export class SubscriptionStartService {
       SubscriptionEventType.TRIAL_SKIPPED,
       actor,
       { trialUsedInBrandId: usedInBrandId },
-      tx,
     );
   }
 
@@ -96,14 +91,16 @@ export class SubscriptionStartService {
     const trialEndsAt = TimeUtils.zonedDateStart(trialEndsOn, origin.timezone);
     if (trialEndsAt <= now)
       throw new BadRequestException('trialEndsOn must be in the future');
-    await this.db.$transaction(async (tx) => {
-      const existing = await tx.subscription.findUnique({ where: { brandId } });
+    await this.db.$transaction(async () => {
+      const existing = await this.db.subscription.findUnique({
+        where: { brandId },
+      });
       if (existing)
         throw new AppException(
           ErrorCode.SUBSCRIPTION_ALREADY_EXISTS,
           HttpStatus.CONFLICT,
         );
-      const created = await tx.subscription.create({
+      const created = await this.db.subscription.create({
         data: {
           brandId,
           countryCode: origin.countryCode,
@@ -118,7 +115,6 @@ export class SubscriptionStartService {
         SubscriptionEventType.TRIAL_STARTED,
         actor,
         { trialEndsAt, source: 'pilot' },
-        tx,
       );
     });
     await this.subscriptions.invalidate(brandId);

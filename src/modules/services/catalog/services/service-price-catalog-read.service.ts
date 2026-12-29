@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
@@ -9,18 +8,15 @@ export class ServicePriceCatalogReadService {
   constructor(private readonly db: DatabaseService) {}
 
   /** Categories, services and bundles of the location in any status, in display order. */
-  async load(
-    locationId: string,
-    db: Prisma.TransactionClient = this.db,
-  ): Promise<ServicePriceCatalog> {
+  async load(locationId: string): Promise<ServicePriceCatalog> {
     const where = { location: ACTIVE_LOCATION_WHERE, locationId };
     const [categories, services, bundles] = await Promise.all([
-      db.serviceCategory.findMany({
+      this.db.serviceCategory.findMany({
         where,
         select: { id: true, name: true, sortOrder: true },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
       }),
-      db.service.findMany({
+      this.db.service.findMany({
         where,
         select: {
           id: true,
@@ -38,7 +34,7 @@ export class ServicePriceCatalogReadService {
         },
         orderBy: [{ sortOrder: 'asc' }, { title: 'asc' }, { id: 'asc' }],
       }),
-      db.serviceBundle.findMany({
+      this.db.serviceBundle.findMany({
         where,
         select: {
           id: true,

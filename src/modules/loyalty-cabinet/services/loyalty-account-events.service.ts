@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { LoyaltyAccount, Prisma } from '@prisma/client';
+import { LoyaltyAccount } from '@prisma/client';
 import { actionNow } from '../../../shared/time/action-clock.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
@@ -27,14 +27,13 @@ export class LoyaltyAccountEventsService {
   constructor(private readonly publisher: DomainEventPublisher) {}
 
   async publish(
-    tx: Prisma.TransactionClient,
     account: Pick<LoyaltyAccount, 'id' | 'brandId'>,
     actor: AuditActor,
     publication: AccountPublication,
     options: { occurredAt?: Date; locationId?: string | null } = {},
   ): Promise<void> {
     const { audit } = publication;
-    await this.publisher.publish(tx, publication.type, {
+    await this.publisher.publish(publication.type, {
       brandId: account.brandId,
       locationId: options.locationId ?? null,
       actor,

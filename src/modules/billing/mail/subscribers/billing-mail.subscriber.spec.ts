@@ -3,6 +3,8 @@ import {
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
+import { activeTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import type { DomainEventMessage } from '../../../domain-events/interfaces/domain-event-message.interface.js';
 import { BILLING_MAIL_QUEUE } from '../../constants/billing-mail.constants.js';
@@ -34,7 +36,13 @@ function setup(claimed = true) {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(TX)),
   };
   const inbox = { claim: vi.fn().mockResolvedValue(claimed) };
-  const notifications = { enqueue: vi.fn().mockResolvedValue({}) };
+  const queuedIn: unknown[] = [];
+  const notifications = {
+    enqueue: vi.fn(async (_mail: unknown) => {
+      queuedIn.push(activeTransaction()?.client);
+      return {};
+    }),
+  };
   const subscription = { id: 'sub-1', brandId: 'brand-1' };
   const subscriptions = {
     findByBrand: vi.fn().mockResolvedValue(subscription),
@@ -51,7 +59,7 @@ function setup(claimed = true) {
     requested: vi.fn().mockResolvedValue(['custom-plan']),
   };
   const subscriber = new BillingMailSubscriber(
-    db as never,
+    testDb(db),
     inbox as never,
     notifications as never,
     subscriptions as never,
@@ -64,6 +72,7 @@ function setup(claimed = true) {
     subscriber,
     inbox,
     notifications,
+    queuedIn,
     subscription,
     noticeMail,
     paymentMail,
@@ -94,14 +103,14 @@ describe('BillingMailSubscriber', () => {
       new Date('2026-11-28T08:00:00.000Z'),
     );
     expect(ctx.inbox.claim).toHaveBeenCalledWith(
-      TX,
       expect.objectContaining({ id: 'event-1' }),
       BILLING_MAIL_QUEUE,
     );
     expect(ctx.notifications.enqueue.mock.calls).toEqual([
-      ['notice-a', TX],
-      ['notice-b', TX],
+      ['notice-a'],
+      ['notice-b'],
     ]);
+    expect(ctx.queuedIn).toEqual([TX, TX]);
   });
 
   it('a redelivered event queues nothing', async () => {
@@ -135,7 +144,7 @@ describe('BillingMailSubscriber', () => {
     );
 
     expect(ctx.paymentMail.requested).toHaveBeenCalledWith(PAYMENT, 'user-1');
-    expect(ctx.notifications.enqueue).toHaveBeenCalledWith('requested', TX);
+    expect(ctx.notifications.enqueue).toHaveBeenCalledWith('requested');
   });
 
   it('sends a «Сеть» request to the admin address with the requesting owner', async () => {
@@ -154,7 +163,7 @@ describe('BillingMailSubscriber', () => {
       'user-1',
       '12 мастеров',
     );
-    expect(ctx.notifications.enqueue.mock.calls).toEqual([['custom-plan', TX]]);
+    expect(ctx.notifications.enqueue.mock.calls).toEqual([['custom-plan']]);
   });
 
   it('a redelivered «Сеть» request queues nothing', async () => {

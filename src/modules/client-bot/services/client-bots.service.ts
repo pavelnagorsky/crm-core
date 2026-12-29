@@ -1,9 +1,9 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { ClientBot, ClientBotStatus, Prisma } from '@prisma/client';
+import { ClientBot, ClientBotStatus } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -104,13 +104,13 @@ export class ClientBots {
     const { brandId, userId } = creation;
     const id = randomUUID();
     const actor = await this.creatorOf(userId);
-    const isCreated = await this.locked(brandId, async (tx) => {
-      if (!(await this.creations.use(creation.id, tx))) return false;
-      const previous = await tx.clientBot.findFirst({
+    const isCreated = await this.locked(brandId, async () => {
+      if (!(await this.creations.use(creation.id))) return false;
+      const previous = await this.db.clientBot.findFirst({
         where: { brandId, status: ClientBotStatus.TESTING },
       });
-      if (previous) await this.retire(previous, null, tx);
-      await tx.clientBot.create({
+      if (previous) await this.retire(previous, null);
+      await this.db.clientBot.create({
         data: {
           id,
           brandId,
@@ -121,7 +121,6 @@ export class ClientBots {
         },
       });
       await this.publish(
-        tx,
         ClientBotCreated,
         AuditEvent.CLIENT_BOT_CREATED,
         {
@@ -132,7 +131,7 @@ export class ClientBots {
         actor,
         AuditActionType.CREATE,
       );
-      await this.setup.send({ botId: id, task: 'setup' }, tx);
+      await this.setup.send({ botId: id, task: 'setup' });
       return true;
     });
     // Telegram told twice, and the first call has just created it.
@@ -161,8 +160,8 @@ export class ClientBots {
         HttpStatus.CONFLICT,
         { missing },
       );
-    await this.locked(brandId, async (tx) => {
-      const bots = await tx.clientBot.findMany({
+    await this.locked(brandId, async () => {
+      const bots = await this.db.clientBot.findMany({
         where: { brandId, status: { not: ClientBotStatus.REPLACED } },
       });
       const next =
@@ -189,8 +188,8 @@ export class ClientBots {
           ErrorCode.CLIENT_BOT_STOPPED,
           HttpStatus.CONFLICT,
         );
-      if (working) await this.retire(working, ClientBotMessageKind.MOVED, tx);
-      await tx.clientBot.update({
+      if (working) await this.retire(working, ClientBotMessageKind.MOVED);
+      await this.db.clientBot.update({
         where: { id: next.id },
         data: {
           status: ClientBotStatus.ACTIVE,
@@ -198,7 +197,6 @@ export class ClientBots {
         },
       });
       await this.publish(
-        tx,
         ClientBotActivated,
         AuditEvent.CLIENT_BOT_ACTIVATED,
         next,
@@ -209,17 +207,16 @@ export class ClientBots {
 
   /** «Отключить»: the news of the salon goes by SMS, the bot says it does not work. */
   async pause(brandId: string, actor: AuditActor): Promise<void> {
-    await this.locked(brandId, async (tx) => {
-      const bot = await tx.clientBot.findFirst({
+    await this.locked(brandId, async () => {
+      const bot = await this.db.clientBot.findFirst({
         where: { brandId, status: ClientBotStatus.ACTIVE },
       });
       if (!bot) return;
-      await tx.clientBot.update({
+      await this.db.clientBot.update({
         where: { id: bot.id },
         data: { status: ClientBotStatus.PAUSED },
       });
       await this.publish(
-        tx,
         ClientBotPaused,
         AuditEvent.CLIENT_BOT_PAUSED,
         bot,
@@ -243,10 +240,9 @@ export class ClientBots {
   ): Promise<void> {
     const bot = await this.owned(brandId, botId);
     const token = this.tokenOf(await this.managed.replace(bot.telegramBotId));
-    await this.db.$transaction(async (tx) => {
-      await this.health.saveToken(bot.id, token, {}, tx);
+    await this.db.$transaction(async () => {
+      await this.health.saveToken(bot.id, token, {});
       await this.publish(
-        tx,
         ClientBotTokenRotated,
         AuditEvent.CLIENT_BOT_TOKEN_ROTATED,
         bot,
@@ -261,14 +257,14 @@ export class ClientBots {
       where: { id: botId },
       select: { brandId: true },
     });
-    await this.locked(brandId, async (tx) => {
-      const bot = await tx.clientBot.findUnique({ where: { id: botId } });
+    await this.locked(brandId, async () => {
+      const bot = await this.db.clientBot.findUnique({ where: { id: botId } });
       if (!bot?.ownerLostAt || bot.status === ClientBotStatus.REPLACED) return;
       const farewell =
         bot.status === ClientBotStatus.TESTING
           ? null
           : ClientBotMessageKind.FAREWELL;
-      await this.retire(bot, farewell, tx);
+      await this.retire(bot, farewell);
     });
     this.logger.log(`client bot without its owner is retired: botId=${botId}`);
   }
@@ -277,21 +273,21 @@ export class ClientBots {
   private async retire(
     bot: ClientBot,
     lastWords: ClientBotMessageKind | null,
-    tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<void> {
-    await tx.clientBot.update({
+    requireTransaction();
+    await this.db.clientBot.update({
       where: { id: bot.id },
       data: { status: ClientBotStatus.REPLACED, replacedAt: now },
     });
-    await this.publisher.publish(tx, ClientBotRetired, {
+    await this.publisher.publish(ClientBotRetired, {
       brandId: bot.brandId,
       actor: SYSTEM_ACTOR,
       subject: { type: AuditEntity.CLIENT_BOT, id: bot.id },
       data: { botId: bot.id },
     });
     const chats = lastWords
-      ? await tx.clientBotChat.findMany({
+      ? await this.db.clientBotChat.findMany({
           where: { botId: bot.id, blockedAt: null },
           select: { id: true },
           orderBy: { lastMessageAt: 'desc' },
@@ -309,12 +305,10 @@ export class ClientBots {
             silent: true,
             sendAt: at(start + index),
           })),
-          tx,
           now,
         );
     await this.setup.send(
       { botId: bot.id, task: 'teardown' },
-      tx,
       new Date(at(chats.length).getTime() + TEARDOWN_PAUSE_MS),
     );
   }
@@ -343,27 +337,24 @@ export class ClientBots {
         );
   }
 
-  private locked<T>(
-    brandId: string,
-    run: (tx: Prisma.TransactionClient) => Promise<T>,
-  ): Promise<T> {
-    return withTransactionRetry('client-bot.change', () =>
-      this.db.$transaction(async (tx) => {
-        await AdvisoryLock.xact(tx, 'client-bot', brandId);
-        return run(tx);
-      }, CHANGE_TIMEOUT),
+  private locked<T>(brandId: string, run: () => Promise<T>): Promise<T> {
+    return this.db.$transaction(
+      async () => {
+        await AdvisoryLock.xact('client-bot', brandId);
+        return run();
+      },
+      { ...CHANGE_TIMEOUT, retryLabel: 'client-bot.change' },
     );
   }
 
   private async publish(
-    tx: Prisma.TransactionClient,
     type: DomainEventType<{ botId: string }>,
     eventType: AuditEvent,
     bot: Pick<ClientBot, 'id' | 'brandId' | 'username'>,
     actor: AuditActor,
     actionType = AuditActionType.ACTION,
   ): Promise<void> {
-    await this.publisher.publish(tx, type, {
+    await this.publisher.publish(type, {
       brandId: bot.brandId,
       actor,
       subject: { type: AuditEntity.CLIENT_BOT, id: bot.id },

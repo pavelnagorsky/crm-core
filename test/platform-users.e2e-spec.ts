@@ -3,6 +3,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { BusinessRole, UserRole } from '@prisma/client';
 import request from 'supertest';
+import { testDb } from '../src/shared/database/transactions/testing/test-database.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { AccessDirectoryService } from '../src/modules/access/directory/services/access-directory.service.js';
 import { AuthService } from '../src/modules/auth/services/auth.service.js';
@@ -327,9 +328,9 @@ describe('platform users and notes', () => {
         .findIdsByContact(`${mark}-lonely@example`),
     ).toEqual([ids.lonely]);
     expect(
-      (await new StaffDirectoryService(db).countsByBrands([brandId])).get(
-        brandId,
-      ),
+      (
+        await new StaffDirectoryService(testDb(db)).countsByBrands([brandId])
+      ).get(brandId),
     ).toEqual({ people: 2, devices: 1 });
     const access = app.get(AccessDirectoryService);
     expect(await access.membersOf(brandId)).toHaveLength(2);

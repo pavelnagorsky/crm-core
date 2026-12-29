@@ -1,3 +1,4 @@
+import { requireTransaction } from '../../shared/database/transactions/transaction-context.js';
 import { customTimeTimingsStub } from './testing/custom-time-timings.stub.js';
 import { locationTerms } from '../location/terms/rules/location-terms.rules.js';
 import { BookingCompositionService } from './services/booking-composition.service.js';
@@ -12,6 +13,7 @@ import {
   Prisma,
   UserRole,
 } from '@prisma/client';
+import { testDb } from '../../shared/database/transactions/testing/test-database.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { OrderDirection } from '../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
@@ -142,10 +144,7 @@ describe('Booking mutations during business deletion', () => {
         ),
       ).rejects.toMatchObject({ errorCode: 'BOOKING_BUSINESS_NOT_FOUND' });
       expect(tx.booking.update).not.toHaveBeenCalled();
-      expect(lifecycle.acquireActiveOperationLock).toHaveBeenCalledWith(
-        'biz',
-        tx,
-      );
+      expect(lifecycle.acquireActiveOperationLock).toHaveBeenCalledWith('biz');
     },
   );
 
@@ -281,7 +280,7 @@ describe('BookingLifecycleService.completeElapsed', () => {
         { provide: BookingSelectionService, useValue: {} },
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
@@ -309,12 +308,10 @@ describe('BookingLifecycleService.completeElapsed', () => {
       service.completeElapsed(new Date('2026-09-24T12:00:00.000Z')),
     ).resolves.toBe(1);
     expect(orders.syncForBooking).toHaveBeenCalledWith(
-      db,
       { ...row, status: BookingStatus.COMPLETED },
       SYSTEM_ACTOR,
     );
     expect(publisher.publish).toHaveBeenCalledWith(
-      db,
       BookingCompleted,
       expect.objectContaining({ actor: SYSTEM_ACTOR }),
     );
@@ -398,8 +395,8 @@ describe('BookingsFacade.updateStatus transactionality', () => {
       committed.eventWritten = tx.eventWritten;
       return result;
     });
-    publish.mockImplementation(async (tx) => {
-      tx.eventWritten = true;
+    publish.mockImplementation(async () => {
+      Object.assign(requireTransaction(), { eventWritten: true });
       return 'event-1';
     });
     orders.syncForBooking.mockRejectedValue(new Error('order write failed'));
@@ -487,7 +484,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: BookingSelectionService, useValue: {} },
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
@@ -619,7 +616,7 @@ describe('BookingsFacade.search', () => {
         { provide: BookingSelectionService, useValue: {} },
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
@@ -904,7 +901,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
           },
         },
         BookingCalendarReadService,
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
@@ -1315,7 +1312,7 @@ describe('BookingsFacade catalog selection', () => {
         { provide: BookingSelectionService, useValue: {} },
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: staff },
         {
@@ -1641,7 +1638,7 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: BookingSelectionService, useValue: {} },
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
@@ -1865,7 +1862,6 @@ describe('BookingsFacade.update details and item prices', () => {
     );
 
     expect(pricingContext.assertLimitsHeld).toHaveBeenCalledWith(
-      expect.anything(),
       current.locationId,
       ['autumn'],
       current.clientId,
@@ -1941,7 +1937,6 @@ describe('BookingsFacade.update details and item prices', () => {
       });
       expect(orders.syncBookingClient).toHaveBeenCalledWith(
         expect.objectContaining({ clientId: 'client-2' }),
-        expect.anything(),
       );
     });
 
@@ -2003,8 +1998,6 @@ describe('BookingsFacade.update details and item prices', () => {
         'Мария',
         'Петрова',
         undefined,
-        // In the update transaction: a failed update leaves no client.
-        expect.anything(),
       );
       expect(update.mock.calls[0][0].data).toMatchObject({
         client: { connect: { id: 'client-2' } },
@@ -2049,7 +2042,6 @@ describe('BookingsFacade.update details and item prices', () => {
 
       // The clients.acquisition subscriber syncs both clients from the event.
       expect(publisher.publish).toHaveBeenCalledWith(
-        expect.anything(),
         BookingUpdated,
         expect.objectContaining({
           data: expect.objectContaining({
@@ -2084,7 +2076,6 @@ describe('BookingsFacade.update details and item prices', () => {
         trafficSourceDetail: null,
       });
       expect(publisher.publish).toHaveBeenCalledWith(
-        expect.anything(),
         BookingUpdated,
         expect.objectContaining({
           data: expect.objectContaining({
@@ -2274,7 +2265,7 @@ describe('BookingsFacade.update manual interval', () => {
         { provide: BookingSelectionService, useValue: {} },
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: CalendarFacade, useValue: calendar },
         { provide: StaffService, useValue: {} },
         {
@@ -2439,7 +2430,7 @@ describe('BookingsFacade.update manual interval', () => {
         data: expect.objectContaining({ client: { disconnect: true } }),
       }),
     );
-    expect(orders.syncBookingClient).toHaveBeenCalledWith(updated, db);
+    expect(orders.syncBookingClient).toHaveBeenCalledWith(updated);
   });
 
   it('rejects manual intervals whose end is not after start', async () => {
@@ -2639,7 +2630,7 @@ describe('BookingsFacade.addProduct', () => {
         { provide: BookingSelectionService, useValue: {} },
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
@@ -2670,7 +2661,6 @@ describe('BookingsFacade.addProduct', () => {
       bookingRow,
       [dto],
       expect.objectContaining({ name: expect.any(String) }),
-      db,
       true,
     );
   });
@@ -2801,7 +2791,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: BookingSelectionService, useValue: {} },
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
-        { provide: DatabaseService, useValue: db },
+        { provide: DatabaseService, useValue: testDb(db) },
         { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
@@ -2828,12 +2818,10 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
     );
 
     expect(orders.syncForBooking).toHaveBeenCalledWith(
-      db,
       cancelledBooking,
       expect.anything(),
     );
     expect(publisher.publish).toHaveBeenCalledWith(
-      db,
       BookingCancelled,
       expect.objectContaining({
         audit: expect.objectContaining({
@@ -2862,8 +2850,8 @@ function createMutationService(
   publisher: ConstructorParameters<typeof BookingEventsService>[0],
   read: ConstructorParameters<typeof BookingMutationService>[2],
 ): { mutation: BookingMutationService; lifecycle: BookingLifecycleService } {
-  const write = new BookingWriteLockService();
-  const events = new BookingEventsService(publisher, location);
+  const write = new BookingWriteLockService(testDb(db));
+  const events = new BookingEventsService(publisher, location, testDb(db));
   const slots = new BookingSlotLockService(calendar);
   const repricing = bookingRepricingStub();
   const clientLink = new BookingClientLinkService(
@@ -2871,7 +2859,7 @@ function createMutationService(
     location,
   );
   const reschedule = new BookingRescheduleService(
-    db,
+    testDb(db),
     staff,
     location,
     orders,
@@ -2885,7 +2873,7 @@ function createMutationService(
     calendar as never,
   );
   const lifecycle = new BookingLifecycleService(
-    db,
+    testDb(db),
     location,
     orders,
     write,
@@ -2896,7 +2884,7 @@ function createMutationService(
     {} as never,
   );
   const mutation = new BookingMutationService(
-    db,
+    testDb(db),
     orders,
     read,
     write,

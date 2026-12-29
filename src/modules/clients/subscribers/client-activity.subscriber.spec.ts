@@ -1,4 +1,5 @@
 import { Reflector } from '@nestjs/core';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import {
   BOOKING_STATE_EVENTS,
@@ -30,7 +31,7 @@ function setup(current: { booking?: string | null; order?: string | null }) {
   const orders = { clientOf: vi.fn().mockResolvedValue(current.order ?? null) };
   const activity = { sync: vi.fn().mockResolvedValue([]) };
   const subscriber = new ClientActivitySubscriber(
-    db as never,
+    testDb(db),
     bookings as never,
     orders as never,
     activity as never,
@@ -67,7 +68,7 @@ describe('ClientActivitySubscriber', () => {
   });
 
   it('recounts the client a visit left and the client it moved to', async () => {
-    const { subscriber, activity, tx } = setup({ booking: 'client-new' });
+    const { subscriber, activity } = setup({ booking: 'client-new' });
     await subscriber.onBooking(
       message(BookingUpdated, {
         bookingId: 'b1',
@@ -75,20 +76,17 @@ describe('ClientActivitySubscriber', () => {
         changed: [],
       } as never),
     );
-    expect(activity.sync).toHaveBeenCalledExactlyOnceWith(tx, [
+    expect(activity.sync).toHaveBeenCalledExactlyOnceWith([
       'client-old',
       'client-new',
     ]);
   });
 
   it('recounts the client of a deleted draft sale from the event', async () => {
-    const { subscriber, activity, tx } = setup({ order: null });
+    const { subscriber, activity } = setup({ order: null });
     await subscriber.onOrder(
       message(OrderDeleted, { orderId: 'o1', clientId: 'client-1' }),
     );
-    expect(activity.sync).toHaveBeenCalledExactlyOnceWith(tx, [
-      'client-1',
-      null,
-    ]);
+    expect(activity.sync).toHaveBeenCalledExactlyOnceWith(['client-1', null]);
   });
 });

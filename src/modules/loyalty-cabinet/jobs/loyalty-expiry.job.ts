@@ -26,8 +26,6 @@ import { LoyaltyExpiryHandler } from '../interfaces/loyalty-expiry-handler.inter
 import { LoyaltyExpiryResult } from '../interfaces/loyalty-expiry-result.interface.js';
 import { isExpiringNoticeTime } from '../rules/loyalty-expiring-notice.rules.js';
 
-type Tx = Prisma.TransactionClient;
-
 const CRON_SCOPE = { brand: AUTOMATIC_BRAND_WHERE } satisfies Prisma.LoyaltyAccountWhereInput;
 
 /**
@@ -51,7 +49,8 @@ export class LoyaltyExpiryJob {
   constructor(
     private readonly db: DatabaseService,
     private readonly ledger: LoyaltyLedgerFacade,
-    @Inject(LOYALTY_EXPIRY_HANDLERS) private readonly handlers: readonly LoyaltyExpiryHandler[],
+    @Inject(LOYALTY_EXPIRY_HANDLERS)
+    private readonly handlers: readonly LoyaltyExpiryHandler[],
   ) {}
 
   @ExclusiveCron(CronExpression.EVERY_HOUR)
@@ -92,7 +91,12 @@ export class LoyaltyExpiryJob {
     now: Date,
     scope: Prisma.LoyaltyAccountWhereInput,
   ): Promise<LoyaltyExpiryResult> {
-    const result: LoyaltyExpiryResult = { started: 0, expired: 0, used: 0, notified: 0 };
+    const result: LoyaltyExpiryResult = {
+      started: 0,
+      expired: 0,
+      used: 0,
+      notified: 0,
+    };
     const timezones = await this.activeTimezones(handler.type, scope);
     if (!timezones.length) return result;
     const { start } = handler;
@@ -105,7 +109,9 @@ export class LoyaltyExpiryJob {
           AND: [scope],
         },
         async (id) => {
-          if (await this.inTransaction(id, (tx, account) => start.run(tx, account, now)))
+          if (
+            await this.inTransaction(id, (account) => start.run(account, now))
+          )
             result.started += 1;
         },
       );
@@ -115,14 +121,17 @@ export class LoyaltyExpiryJob {
         status: LoyaltyAccountStatus.ACTIVE,
         OR: timezones.map((timezone) => ({
           timezone,
-          validUntil: { lt: TimeUtils.dateOnly(certificateToday(now, timezone)) },
+          validUntil: {
+            lt: TimeUtils.dateOnly(certificateToday(now, timezone)),
+          },
         })),
         AND: [scope],
       },
       async (id) => {
-        const outcome = await this.inTransaction(id, (tx, account) =>
-          account.status === LoyaltyAccountStatus.ACTIVE && isPastValidityAt(account, now)
-            ? handler.expire(tx, account, now)
+        const outcome = await this.inTransaction(id, (account) =>
+          account.status === LoyaltyAccountStatus.ACTIVE &&
+          isPastValidityAt(account, now)
+            ? handler.expire(account, now)
             : Promise.resolve(null),
         );
         if (outcome === LoyaltyExpiryOutcome.EXPIRED) result.expired += 1;
@@ -151,7 +160,10 @@ export class LoyaltyExpiryJob {
       balance: { gt: 0 },
       ...handler.expiringWhere,
       ...expiringWhere(timezones, now),
-      AND: [notToldExpiringWhere(this.db.loyaltyAccount.fields.validUntil), scope],
+      AND: [
+        notToldExpiringWhere(this.db.loyaltyAccount.fields.validUntil),
+        scope,
+      ],
     };
     const groups = new Map<string, string[]>();
     let cursor: string | undefined;
@@ -172,7 +184,11 @@ export class LoyaltyExpiryJob {
     let told = 0;
     for (const ids of groups.values())
       for (let i = 0; i < ids.length; i += LOYALTY_EXPIRY_BATCH_SIZE)
-        told += await this.tellGroup(handler, ids.slice(i, i + LOYALTY_EXPIRY_BATCH_SIZE), now);
+        told += await this.tellGroup(
+          handler,
+          ids.slice(i, i + LOYALTY_EXPIRY_BATCH_SIZE),
+          now,
+        );
     return told;
   }
 
@@ -183,8 +199,8 @@ export class LoyaltyExpiryJob {
     now: Date,
   ): Promise<number> {
     try {
-      return await this.db.$transaction(async (tx) => {
-        const locked = await this.ledger.lockAccounts(tx, ids);
+      return await this.db.$transaction(async () => {
+        const locked = await this.ledger.lockAccounts(ids);
         const due = ids
           .map((id) => locked.get(id))
           .filter(
@@ -194,7 +210,7 @@ export class LoyaltyExpiryJob {
               !isPastValidityAt(account, now) &&
               !toldExpiring(account),
           );
-        return due.length ? handler.tellExpiring(tx, due, now) : 0;
+        return due.length ? handler.tellExpiring(due, now) : 0;
       }, LOYALTY_CABINET_TRANSACTION);
     } catch (error) {
       this.logger.error(
@@ -211,11 +227,13 @@ export class LoyaltyExpiryJob {
   /** Runs `work` on the locked account in its own transaction; null when it is gone. */
   private inTransaction<T>(
     accountId: string,
-    work: (tx: Tx, account: LoyaltyAccountWithLocations) => Promise<T>,
+    work: (account: LoyaltyAccountWithLocations) => Promise<T>,
   ): Promise<T | null> {
-    return this.db.$transaction(async (tx) => {
-      const account = (await this.ledger.lockAccounts(tx, [accountId])).get(accountId);
-      return account ? work(tx, account) : null;
+    return this.db.$transaction(async () => {
+      const account = (await this.ledger.lockAccounts([accountId])).get(
+        accountId,
+      );
+      return account ? work(account) : null;
     }, LOYALTY_CABINET_TRANSACTION);
   }
 
@@ -254,7 +272,12 @@ export class LoyaltyExpiryJob {
   ): Promise<string[]> {
     const rows = await this.db.loyaltyAccount.groupBy({
       by: ['timezone'],
-      where: { type, status: LoyaltyAccountStatus.ACTIVE, timezone: { not: null }, ...scope },
+      where: {
+        type,
+        status: LoyaltyAccountStatus.ACTIVE,
+        timezone: { not: null },
+        ...scope,
+      },
     });
     return rows.flatMap((row) => (row.timezone ? [row.timezone] : []));
   }

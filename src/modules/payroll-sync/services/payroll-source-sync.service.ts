@@ -46,8 +46,8 @@ export class PayrollSourceSyncService {
     event: DomainEventMessage<PayrollNoteData>,
     changeReason?: EarningChangeReason,
   ): Promise<void> {
-    return this.inSourceLock(bookingId, async (tx) => {
-      await this.syncBookingIn(tx, bookingId, triggerOf(event, changeReason));
+    return this.inSourceLock(bookingId, async () => {
+      await this.syncBookingIn(bookingId, triggerOf(event, changeReason));
     });
   }
 
@@ -56,8 +56,8 @@ export class PayrollSourceSyncService {
     sessionId: string,
     event: DomainEventMessage<PayrollNoteData>,
   ): Promise<void> {
-    return this.inSourceLock(sessionId, async (tx) => {
-      await this.syncGroupSessionIn(tx, sessionId, triggerOf(event));
+    return this.inSourceLock(sessionId, async () => {
+      await this.syncGroupSessionIn(sessionId, triggerOf(event));
     });
   }
 
@@ -67,16 +67,16 @@ export class PayrollSourceSyncService {
     event: DomainEventMessage<PayrollNoteData>,
     changeReason?: EarningChangeReason,
   ): Promise<void> {
-    const order = await this.db.$transaction((tx) =>
-      this.orders.soldLines(tx, { orderId }),
+    const order = await this.db.$transaction(() =>
+      this.orders.soldLines({ orderId }),
     );
     if (!order) return;
     if (order.bookingId)
       return this.syncBooking(order.bookingId, event, changeReason);
-    return this.inSourceLock(orderId, async (tx) => {
-      const current = await this.orders.soldLines(tx, { orderId });
+    return this.inSourceLock(orderId, async () => {
+      const current = await this.orders.soldLines({ orderId });
       if (current)
-        await this.syncOrderIn(tx, current, triggerOf(event, changeReason));
+        await this.syncOrderIn(current, triggerOf(event, changeReason));
     });
   }
 
@@ -89,9 +89,7 @@ export class PayrollSourceSyncService {
     orderId: string,
     event: DomainEventMessage<PayrollNoteData & PaymentEventData>,
   ): Promise<void> {
-    const bonus = await this.db.$transaction((tx) =>
-      this.touchesBonus(tx, event),
-    );
+    const bonus = await this.db.$transaction(() => this.touchesBonus(event));
     return this.syncOrder(
       orderId,
       event,
@@ -100,21 +98,18 @@ export class PayrollSourceSyncService {
   }
 
   private async touchesBonus(
-    tx: Prisma.TransactionClient,
     event: DomainEventMessage<PaymentEventData>,
   ): Promise<boolean> {
     const { locationId } = event;
     const { orderId, operationId } = event.data;
     if (!locationId) return false;
     const operation = await this.payments.findOperation(
-      tx,
       locationId,
       orderId,
       operationId,
     );
     const replaced = operation?.replacesOperationId
       ? await this.payments.findOperation(
-          tx,
           locationId,
           orderId,
           operation.replacesOperationId,
@@ -137,20 +132,16 @@ export class PayrollSourceSyncService {
   }
 
   /** Dry run for the convergence check: what a sync of the visit would write now. */
-  differencesOfBooking(
-    tx: Prisma.TransactionClient,
-    bookingId: string,
-  ): Promise<CommissionSyncDifference[]> {
-    return this.syncBookingIn(tx, bookingId, null);
+  differencesOfBooking(bookingId: string): Promise<CommissionSyncDifference[]> {
+    return this.syncBookingIn(bookingId, null);
   }
 
   /** Dry run for the convergence check: what a sync of a sale would write now. */
   async differencesOfOrder(
-    tx: Prisma.TransactionClient,
     orderId: string,
   ): Promise<CommissionSyncDifference[]> {
-    const order = await this.orders.soldLines(tx, { orderId });
-    return order ? this.syncOrderIn(tx, order, null) : [];
+    const order = await this.orders.soldLines({ orderId });
+    return order ? this.syncOrderIn(order, null) : [];
   }
 
   /**
@@ -159,30 +150,28 @@ export class PayrollSourceSyncService {
    * would be with the draft.
    */
   async differencesOfDraft(
-    tx: Prisma.TransactionClient,
     draft: BookingWithItems,
   ): Promise<CommissionSyncDifference[]> {
-    const visit = await this.syncVisit(tx, draft, null);
+    const visit = await this.syncVisit(draft, null);
     if (!draft.groupSessionId) return visit;
     return [
       ...visit,
-      ...(await this.syncGroupSessionIn(tx, draft.groupSessionId, null, draft)),
+      ...(await this.syncGroupSessionIn(draft.groupSessionId, null, draft)),
     ];
   }
 
   /** `draft`: a participant as an action would leave it, counted instead of its stored state. */
   private async syncGroupSessionIn(
-    tx: Prisma.TransactionClient,
     sessionId: string,
     trigger: CommissionSyncTrigger | null,
     draft?: BookingWithItems,
   ): Promise<CommissionSyncDifference[]> {
-    const session = await this.groupSessions.findForPayroll(tx, sessionId);
+    const session = await this.groupSessions.findForPayroll(sessionId);
     if (!session) return [];
-    const locale = await this.localeOf(session.locationId, tx);
+    const locale = await this.localeOf(session.locationId);
     if (!locale) return [];
     const attendance = (
-      await this.bookings.sessionAttendance(tx, sessionId)
+      await this.bookings.sessionAttendance(sessionId)
     ).filter((booking) => booking.bookingId !== draft?.id);
     if (draft?.status === BookingStatus.COMPLETED && !draft.deletedAt)
       attendance.push({ bookingId: draft.id, people: draft.partySize });
@@ -198,33 +187,27 @@ export class PayrollSourceSyncService {
       ),
     };
     return trigger
-      ? this.payroll.syncSource(tx, source, trigger)
-      : this.payroll.syncDifferences(tx, source);
+      ? this.payroll.syncSource(source, trigger)
+      : this.payroll.syncDifferences(source);
   }
 
   private async syncBookingIn(
-    tx: Prisma.TransactionClient,
     bookingId: string,
     trigger: CommissionSyncTrigger | null,
   ): Promise<CommissionSyncDifference[]> {
-    const booking = await this.bookings.findIncludingDeleted(tx, bookingId);
-    return booking ? this.syncVisit(tx, booking, trigger) : [];
+    const booking = await this.bookings.findIncludingDeleted(bookingId);
+    return booking ? this.syncVisit(booking, trigger) : [];
   }
 
   private async syncVisit(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     trigger: CommissionSyncTrigger | null,
   ): Promise<CommissionSyncDifference[]> {
     const bookingId = booking.id;
-    const locale = await this.localeOf(booking.locationId, tx);
+    const locale = await this.localeOf(booking.locationId);
     if (!locale) return [];
-    const order = await this.orders.soldLines(tx, { bookingId });
-    const bonusParts = await this.bonusParts(
-      tx,
-      booking,
-      order?.orderId ?? null,
-    );
+    const order = await this.orders.soldLines({ bookingId });
+    const bonusParts = await this.bonusParts(booking, order?.orderId ?? null);
     const source = {
       locationId: booking.locationId,
       currency: locale.currency,
@@ -238,28 +221,26 @@ export class PayrollSourceSyncService {
       ),
     };
     const visit = trigger
-      ? await this.payroll.syncSource(tx, source, trigger)
-      : await this.payroll.syncDifferences(tx, source);
+      ? await this.payroll.syncSource(source, trigger)
+      : await this.payroll.syncDifferences(source);
     const sold = order
-      ? await this.syncOrderIn(tx, order, trigger, bonusParts)
+      ? await this.syncOrderIn(order, trigger, bonusParts)
       : [];
     return [...visit, ...sold];
   }
 
   private async syncOrderIn(
-    tx: Prisma.TransactionClient,
     order: OrderSoldLines,
     trigger: CommissionSyncTrigger | null,
     visitBonusParts?: ReadonlyMap<string, Prisma.Decimal>,
   ): Promise<CommissionSyncDifference[]> {
-    const locale = await this.localeOf(order.locationId, tx);
+    const locale = await this.localeOf(order.locationId);
     if (!locale) return [];
     const refunded = await this.loyalty.refundedByOrderItems(
       order.lines.map((line) => line.orderItemId),
-      tx,
     );
     const bonusParts =
-      visitBonusParts ?? (await this.bonusParts(tx, null, order.orderId));
+      visitBonusParts ?? (await this.bonusParts(null, order.orderId));
     const source = {
       locationId: order.locationId,
       currency: locale.currency,
@@ -268,8 +249,8 @@ export class PayrollSourceSyncService {
       lines: orderCommissionLines(order, locale.timezone, refunded, bonusParts),
     };
     return trigger
-      ? this.payroll.syncSource(tx, source, trigger)
-      : this.payroll.syncDifferences(tx, source);
+      ? this.payroll.syncSource(source, trigger)
+      : this.payroll.syncDifferences(source);
   }
 
   /**
@@ -279,14 +260,11 @@ export class PayrollSourceSyncService {
    * payment moves it and a later change of the program does not. Empty without bonuses.
    */
   private async bonusParts(
-    tx: Prisma.TransactionClient,
     booking: BookingWithItems | null,
     orderId: string | null,
   ): Promise<Map<string, Prisma.Decimal>> {
     if (!orderId) return new Map();
-    const totals = (await this.payments.totalsByOrders([orderId], tx)).get(
-      orderId,
-    );
+    const totals = (await this.payments.totalsByOrders([orderId])).get(orderId);
     if (!totals || totals.bonusAmount.lte(0)) return new Map();
     // The scope the payment was made with, not the program now: master pay does not move.
     const spendScope = totals.payment?.payments.find(
@@ -295,7 +273,7 @@ export class PayrollSourceSyncService {
     if (!spendScope) return new Map();
     const lines = bonusShareLines(
       booking,
-      await this.orders.purchaseLines(tx, { orderId }),
+      await this.orders.purchaseLines({ orderId }),
     );
     return this.loyalty.bonusLineShares(lines, totals.bonusAmount, {
       spendScope,
@@ -305,10 +283,9 @@ export class PayrollSourceSyncService {
   /** null: the location is deleted or blocked; its commissions stay as they are. */
   private async localeOf(
     locationId: string,
-    tx: Prisma.TransactionClient,
   ): Promise<{ timezone: string; currency: string } | null> {
     return (
-      (await this.locations.getLocalesByIds([locationId], tx)).get(locationId) ??
+      (await this.locations.getLocalesByIds([locationId])).get(locationId) ??
       null
     );
   }
@@ -316,12 +293,12 @@ export class PayrollSourceSyncService {
   /** One sync of a source at a time: two events of a visit handled together would both write. */
   private inSourceLock<T>(
     sourceId: string,
-    operation: (tx: Prisma.TransactionClient) => Promise<T>,
+    operation: () => Promise<T>,
   ): Promise<T> {
     return this.db.$transaction(
-      async (tx) => {
-        await AdvisoryLock.xact(tx, 'payroll-sync', sourceId);
-        return operation(tx);
+      async () => {
+        await AdvisoryLock.xact('payroll-sync', sourceId);
+        return operation();
       },
       { maxWait: 5_000, timeout: 30_000 },
     );

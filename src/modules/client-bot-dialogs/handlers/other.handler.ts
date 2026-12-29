@@ -27,7 +27,7 @@ export class OtherHandler implements ClientBotHandler {
     if (chat.mutedAt) return null;
     const talk = isTest ? null : await this.conversations.addWords(chat, now);
     if (talk?.status === ClientBotConversationStatus.HUMAN) return null;
-    const guest = await this.phones.guestOf(chat.id, undefined, now);
+    const guest = await this.phones.guestOf(chat.id, now);
     const hasDialogs = await this.registry.acceptsDialogs(chat.bot.brandId, {
       isGuest: !guest,
       isTest,

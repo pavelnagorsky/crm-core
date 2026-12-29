@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { TelegramCard, TelegramCardStatus } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { TelegramCardKind } from '../enums/telegram-card-kind.enum.js';
 import { TelegramOutboxStatus } from '../enums/telegram-outbox-status.enum.js';
 import { TelegramCardBuilder } from '../interfaces/telegram-card-builder.interface.js';
@@ -69,7 +70,7 @@ function setup(
   const builders = new TelegramCardBuilders();
   builders.register(TelegramCardKind.NOTICE, builder);
   const sender = new TelegramCardSender(
-    { telegramCard } as never,
+    testDb({ telegramCard }),
     links as never,
     { isBrandBlocked: async () => options.blocked ?? false } as never,
     builders,

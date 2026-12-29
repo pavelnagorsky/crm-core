@@ -1,4 +1,8 @@
 import { CancelledBy, Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -35,10 +39,10 @@ function setup() {
   const service = new BookingEventsService(
     publisher as never,
     locations as never,
+    testDb(),
   );
   const published = () =>
-    publisher.publish.mock.calls.map(([client, type, input]) => ({
-      client,
+    publisher.publish.mock.calls.map(([type, input]) => ({
       type,
       input,
     }));
@@ -48,7 +52,9 @@ function setup() {
 describe('Booking events', () => {
   it('raises the version and carries it, with the booking after the change, in a state event', async () => {
     const { service, published } = setup();
-    await service.cancelled(tx, booking(), actor, CancelledBy.STAFF, null, []);
+    await inTransaction(tx, () =>
+      service.cancelled(booking(), actor, CancelledBy.STAFF, null, []),
+    );
     const [event] = published();
     expect(event.input.subject).toMatchObject({
       type: AuditEntity.BOOKING,
@@ -64,7 +70,7 @@ describe('Booking events', () => {
 
   it('raises the version of a payment, which carries no after', async () => {
     const { service, published } = setup();
-    await service.paid(tx, booking(), actor);
+    await inTransaction(tx, () => service.paid(booking(), actor));
     const [event] = published();
     expect(event.type).toBe(BookingPaid);
     expect(event.input.subject.version).toBe(7);
@@ -73,7 +79,7 @@ describe('Booking events', () => {
 
   it('a review request leaves the booking and its version alone, and carries no after', async () => {
     const { service, published } = setup();
-    await service.reviewRequestDue(tx, booking());
+    await inTransaction(tx, () => service.reviewRequestDue(booking()));
     const [event] = published();
     expect(event.type).toBe(BookingReviewRequestDue);
     expect(event.input.subject.version).toBeUndefined();
@@ -83,18 +89,17 @@ describe('Booking events', () => {
   it('fails when the booking is gone, publishing nothing', async () => {
     const { service, published } = setup();
     const gone = { $queryRaw: vi.fn().mockResolvedValue([]) } as never;
-    await expect(service.paid(gone, booking(), actor)).rejects.toThrow(
-      'not found',
-    );
+    await expect(
+      inTransaction(gone, () => service.paid(booking(), actor)),
+    ).rejects.toThrow('not found');
     expect(published()).toHaveLength(0);
   });
 
-  it('publishes the creation with its journal entry, in the given transaction', async () => {
+  it('publishes the creation with its journal entry', async () => {
     const { service, published } = setup();
     const created = booking({ status: BookingStatus.PENDING });
-    await service.created(tx, created, actor, 'BYN', null);
+    await inTransaction(tx, () => service.created(created, actor, 'BYN', null));
     const [event] = published();
-    expect(event.client).toBe(tx);
     expect(event.type).toBe(BookingCreated);
     expect(event.input).toMatchObject({
       locationId: created.locationId,
@@ -119,7 +124,7 @@ describe('Booking events', () => {
       startAt: new Date('2026-09-25T10:00:00Z'),
       endAt: new Date('2026-09-25T11:00:00Z'),
     });
-    await service.edited(tx, old, moved, actor);
+    await inTransaction(tx, () => service.edited(old, moved, actor));
     expect(published()).toHaveLength(1);
     const [event] = published();
     expect(event.type).toBe(BookingRescheduled);
@@ -145,13 +150,14 @@ describe('Booking events', () => {
   it('publishes an edit without a move as updated, and nothing when nothing changed', async () => {
     const { service, published } = setup();
     const old = booking();
-    await service.edited(tx, old, booking(), actor);
+    await inTransaction(tx, () => service.edited(old, booking(), actor));
     expect(published()).toHaveLength(0);
-    await service.edited(
-      tx,
-      old,
-      booking({ item: { customPrice: new Prisma.Decimal('40.00') } }),
-      actor,
+    await inTransaction(tx, () =>
+      service.edited(
+        old,
+        booking({ item: { customPrice: new Prisma.Decimal('40.00') } }),
+        actor,
+      ),
     );
     const [event] = published();
     expect(event.type).toBe(BookingUpdated);
@@ -163,11 +169,12 @@ describe('Booking events', () => {
 
   it('journals a new line length in hours and minutes', async () => {
     const { service, published } = setup();
-    await service.edited(
-      tx,
-      booking({ item: { serviceDuration: 120 } }),
-      booking({ item: { serviceDuration: 150 } }),
-      actor,
+    await inTransaction(tx, () =>
+      service.edited(
+        booking({ item: { serviceDuration: 120 } }),
+        booking({ item: { serviceDuration: 150 } }),
+        actor,
+      ),
     );
     const [event] = published();
     expect(event.input.data.changed).toEqual([BookingChange.DURATION]);
@@ -178,11 +185,12 @@ describe('Booking events', () => {
 
   it('names new guests of a resource line in the journal', async () => {
     const { service, published } = setup();
-    await service.edited(
-      tx,
-      booking({ item: { people: 4 } }),
-      booking({ item: { people: 6 } }),
-      actor,
+    await inTransaction(tx, () =>
+      service.edited(
+        booking({ item: { people: 4 } }),
+        booking({ item: { people: 6 } }),
+        actor,
+      ),
     );
     const [event] = published();
     expect(event.input.data.changed).toEqual([BookingChange.PEOPLE]);
@@ -200,7 +208,9 @@ describe('Booking events', () => {
     [BookingStatus.NO_SHOW, BookingStatus.CONFIRMED, BookingStatusChanged],
   ])('publishes exactly one event for %s -> %s', async (from, to, type) => {
     const { service, published } = setup();
-    await service.statusChanged(tx, booking({ status: from }), to, actor, null);
+    await inTransaction(tx, () =>
+      service.statusChanged(booking({ status: from }), to, actor, null),
+    );
     expect(published()).toHaveLength(1);
     const [event] = published();
     expect(event.type).toBe(type);
@@ -213,7 +223,9 @@ describe('Booking events', () => {
   it('publishes a cancellation with the reason and the state before', async () => {
     const { service, published } = setup();
     const old = booking();
-    await service.cancelled(tx, old, actor, CancelledBy.STAFF, 'Болеет', []);
+    await inTransaction(tx, () =>
+      service.cancelled(old, actor, CancelledBy.STAFF, 'Болеет', []),
+    );
     const [event] = published();
     expect(event.type).toBe(BookingCancelled);
     expect(event.input.data).toMatchObject({

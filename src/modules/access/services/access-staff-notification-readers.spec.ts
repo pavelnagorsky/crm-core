@@ -1,4 +1,5 @@
 import { BusinessRole } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { Claim } from '../enums/claim.enum.js';
 import { PermissionScope } from '../enums/permission-scope.enum.js';
 import { PermissionAccess } from '../enums/permission-access.enum.js';
@@ -12,7 +13,7 @@ describe('AccessService staff notification access', () => {
     staff: { findFirst: vi.fn() },
   };
   const service = new AccessService(
-    db as never,
+    testDb(db),
     {} as never,
     {} as never,
     {} as never,

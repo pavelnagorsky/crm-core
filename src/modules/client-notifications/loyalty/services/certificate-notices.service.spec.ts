@@ -1,4 +1,9 @@
+import { activeTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { LoyaltyAccountStatus, SmsMessageKind } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../../shared/database/transactions/testing/test-database.js';
 import { certificateRow, d } from '../../../loyalty-certificates/testing/certificate.factory.js';
 import { EmailTemplate } from '../../../notifications/enums/email-template.enum.js';
 import { CERTIFICATE_NOTICES_QUEUE } from '../constants/loyalty-notices.constants.js';
@@ -22,17 +27,15 @@ function setup(row: ReturnType<typeof certificateRow> | null = certificateRow())
   const locations = { findNames: vi.fn().mockResolvedValue(new Map()) };
   const handled = new Set<string>();
   const inbox = {
-    claim: vi.fn(
-      async (_tx: unknown, message: { id: string }, consumer: string) => {
-        const key = `${message.id}:${consumer}`;
-        if (handled.has(key)) return false;
-        handled.add(key);
-        return true;
-      },
-    ),
+    claim: vi.fn(async (message: { id: string }, consumer: string) => {
+      const key = `${message.id}:${consumer}`;
+      if (handled.has(key)) return false;
+      handled.add(key);
+      return true;
+    }),
   };
   const service = new CertificateNoticesService(
-    db as never,
+    testDb(db),
     loyalty as never,
     clientNotifications as never,
     notifications as never,
@@ -89,27 +92,23 @@ describe('redeemed', () => {
   it('goes to the client of the certificate by SMS and email, from the location of the payment', async () => {
     const { service, clientNotifications, notifications } = setup();
     expect(await service.redeemed(redeemed)).toEqual({ sms: true, email: true });
-    expect(clientNotifications.queueCertificateSms).toHaveBeenCalledWith(
-      {
-        kind: SmsMessageKind.CERTIFICATE_REDEEMED,
-        accountId: 'a1',
-        locationId: 'l2',
-        phone: '+375291112233',
-        clientName: 'Анна Смирнова',
-        values: {
-          amount: '15 BYN',
-          balance: '35 BYN',
-          validUntil: '10.12.2026',
-          code: 'K7M-4QX2',
-          link: 'https://klendo.by/c/Ab3dE7kQ9z',
-        },
+    expect(clientNotifications.queueCertificateSms).toHaveBeenCalledWith({
+      kind: SmsMessageKind.CERTIFICATE_REDEEMED,
+      accountId: 'a1',
+      locationId: 'l2',
+      phone: '+375291112233',
+      clientName: 'Анна Смирнова',
+      values: {
+        amount: '15 BYN',
+        balance: '35 BYN',
+        validUntil: '10.12.2026',
+        code: 'K7M-4QX2',
+        link: 'https://klendo.by/c/Ab3dE7kQ9z',
       },
-      undefined,
-    );
+    });
     expect(clientNotifications.certificateEmailEnabled).toHaveBeenCalledWith(
       'l2',
       SmsMessageKind.CERTIFICATE_REDEEMED,
-      undefined,
     );
     const notification = notifications.enqueue.mock.calls[0][0];
     expect(notification.emailTemplate).toBe(EmailTemplate.CERTIFICATE_REDEEMED);
@@ -174,20 +173,32 @@ describe('redeemed', () => {
 
   it('the subscriber reads and queues in one transaction at the payment location', async () => {
     const { service, tx, loyalty, clientNotifications } = setup();
+    const clients: unknown[] = [];
+    loyalty.certificateForNotice.mockImplementation(async () => {
+      clients.push(activeTransaction()?.client);
+      return certificateRow();
+    });
+    clientNotifications.queueCertificateSms.mockImplementation(async () => {
+      clients.push(activeTransaction()?.client);
+      return { id: 'sms1' };
+    });
     await service.onRedeemed(redeemedMessage());
-    expect(loyalty.certificateForNotice).toHaveBeenCalledWith('a1', tx);
+    expect(loyalty.certificateForNotice).toHaveBeenCalledWith('a1');
     expect(clientNotifications.queueCertificateSms).toHaveBeenCalledWith(
       expect.objectContaining({ locationId: 'l2' }),
-      tx,
     );
+    expect(clients).toEqual([tx, tx]);
   });
 
   it('a redelivered event sends nothing twice', async () => {
-    const { service, tx, clientNotifications, notifications, inbox } = setup();
+    const { service, clientNotifications, notifications, inbox } = setup();
     const message = redeemedMessage();
     await service.onRedeemed(message);
     await service.onRedeemed(message);
-    expect(inbox.claim).toHaveBeenCalledWith(tx, message, CERTIFICATE_NOTICES_QUEUE);
+    expect(inbox.claim).toHaveBeenCalledWith(
+      message,
+      CERTIFICATE_NOTICES_QUEUE,
+    );
     expect(clientNotifications.queueCertificateSms).toHaveBeenCalledTimes(1);
     expect(notifications.enqueue).toHaveBeenCalledTimes(1);
   });
@@ -203,6 +214,11 @@ describe('expiring', () => {
   it('goes from the sale location with the balance, inside the transaction of the mark', async () => {
     const row = certificateRow({ balance: d('35.00'), soldLocationId: 'l1' });
     const { service, tx, clientNotifications, notifications } = setup(row);
+    let queuedIn: unknown;
+    notifications.enqueue.mockImplementation(async () => {
+      queuedIn = activeTransaction()?.client;
+      return { id: 'mail1' };
+    });
     await service.onExpiring(expiringMessage());
     expect(clientNotifications.queueCertificateSms).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -213,12 +229,11 @@ describe('expiring', () => {
           balance: '35 BYN',
         }),
       }),
-      tx,
     );
     expect(notifications.enqueue.mock.calls[0][0].emailTemplate).toBe(
       EmailTemplate.CERTIFICATE_EXPIRING,
     );
-    expect(notifications.enqueue.mock.calls[0][1]).toBe(tx);
+    expect(queuedIn).toBe(tx);
   });
 
   it('a redelivered event sends nothing twice', async () => {
@@ -239,9 +254,12 @@ describe('expiring', () => {
     for (const row of cases) {
       const { service, tx, clientNotifications, notifications } = setup(row);
       expect(
-        await service.expiring(
-          { accountId: 'a1', balance: '35.00', validUntil: '2026-12-10' },
-          tx as never,
+        await inTransaction(tx, () =>
+          service.expiring({
+            accountId: 'a1',
+            balance: '35.00',
+            validUntil: '2026-12-10',
+          }),
         ),
       ).toEqual({ sms: false, email: false });
       expect(clientNotifications.queueCertificateSms).not.toHaveBeenCalled();

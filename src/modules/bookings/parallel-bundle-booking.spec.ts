@@ -8,6 +8,7 @@ import {
   Prisma,
   StaffKind,
 } from '@prisma/client';
+import { testDb } from '../../shared/database/transactions/testing/test-database.js';
 import { CalendarEventWithCancellations } from '../calendar/interfaces/calendar-types.interface.js';
 import { availabilityServiceOf } from '../calendar/testing/availability-service.testing.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
@@ -265,12 +266,9 @@ function setup() {
     staff as never,
     calendar as never,
     pricing,
-    new BookingStaffLoadService(
-      db as never,
-      {
-        listHeld: vi.fn(async () => []),
-      } as never,
-    ),
+    new BookingStaffLoadService(testDb(db), {
+      listHeld: vi.fn(async () => []),
+    } as never),
   );
   const selection = new BookingSelectionService(
     locations as never,
@@ -502,7 +500,7 @@ describe('Parallel bundle booking', () => {
     ]);
     // The booking stores its prices: they are read fresh, every layer is the bundle share.
     expect(catalog.loadCatalogSnapshot.mock.calls).toEqual([
-      ['location', ReadConsistency.FRESH, undefined],
+      ['location', ReadConsistency.FRESH],
     ]);
     const createdItems = db.booking.create.mock.calls[0][0].data.items
       .create as {
@@ -539,7 +537,7 @@ describe('Parallel bundle booking', () => {
     expect(result.endAt.toISOString()).toBe('2026-11-10T11:30:00.000Z');
     expect(db.calendarEvent.create).not.toHaveBeenCalled();
     const read = new BookingCalendarReadService(
-      {
+      testDb({
         bookingItem: {
           findMany: vi.fn(async () =>
             result.items.map((item, index) => ({
@@ -551,7 +549,7 @@ describe('Parallel bundle booking', () => {
           ),
         },
         booking: { findMany: vi.fn(async () => []) },
-      } as never,
+      }),
       { summaries: vi.fn(async () => new Map()) } as never,
       clientNotificationsStub() as never,
       { getTerms: vi.fn(async () => locationTerms(TERMS_SOURCE)) } as never,
@@ -879,7 +877,7 @@ describe('Parallel bundle booking', () => {
         new Prisma.Decimal(fixedPrice).toFixed(2),
       );
       expect(catalog.loadCatalogSnapshot.mock.calls).toEqual([
-        ['location', ReadConsistency.FRESH, undefined],
+        ['location', ReadConsistency.FRESH],
       ]);
     },
   );

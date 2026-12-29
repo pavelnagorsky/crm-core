@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
@@ -23,7 +24,7 @@ describe('LocationService price rounding step', () => {
   const cache = { invalidate: vi.fn() };
   const events = { publish: vi.fn() };
   const service = new LocationService(
-    db as never,
+    testDb(db),
     {} as never,
     {} as never,
     cache as never,
@@ -60,11 +61,10 @@ describe('LocationService price rounding step', () => {
         CacheDependency.pricing('location-1'),
       );
       expect(events.publish).toHaveBeenCalledTimes(1);
-      expect(events.publish.mock.calls[0][0]).toBe(db);
-      expect(events.publish.mock.calls[0][1]).toMatchObject({
+      expect(events.publish.mock.calls[0][0]).toMatchObject({
         type: 'location.price-rounding-updated',
       });
-      expect(events.publish.mock.calls[0][2]).toMatchObject({
+      expect(events.publish.mock.calls[0][1]).toMatchObject({
         brandId: 'brand-1',
         locationId: 'location-1',
         actor,

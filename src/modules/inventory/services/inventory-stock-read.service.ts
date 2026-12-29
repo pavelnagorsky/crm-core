@@ -87,11 +87,11 @@ export class InventoryStockReadService {
   ): Promise<PaginatedResult<InventoryBalanceView>> {
     const where = Prisma.join(this.listConditions(locationId, dto), ' AND ');
     return this.db.$transaction(
-      async (tx) => {
-        const [count] = await tx.$queryRaw<
+      async () => {
+        const [count] = await this.db.$queryRaw<
           CountRow[]
         >`SELECT COUNT(*) AS "totalItems" FROM ${this.source(dto.purpose)} WHERE ${where}`;
-        const items = await tx.$queryRaw<InventoryBalanceView[]>`
+        const items = await this.db.$queryRaw<InventoryBalanceView[]>`
         SELECT ${STOCK_COLUMNS}
         FROM ${this.source(dto.purpose)} WHERE ${where}
         ORDER BY ${this.orderBy(dto)} ${paginationSql(dto)}`;

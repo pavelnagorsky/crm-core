@@ -124,6 +124,6 @@ describe('BookingCardsSubscriber', () => {
       event('booking.cancelled', '2026-12-04T10:00:00.000Z', client),
     );
     expect(rows.markBookingRead).not.toHaveBeenCalled();
-    expect(cards.refreshBooking).toHaveBeenCalledWith('b1', expect.anything());
+    expect(cards.refreshBooking).toHaveBeenCalledWith('b1');
   });
 });

@@ -1,5 +1,6 @@
 import { BillingPeriod, Prisma, Subscription } from '@prisma/client';
 import { vi } from 'vitest';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AiAddonService } from '../addons/services/ai-addon.service.js';
 import { BillingActors } from '../constants/billing-actors.js';
 import { ComplimentaryPaymentProvider } from '../payments/complimentary/complimentary-payment.provider.js';
@@ -42,14 +43,19 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     new OfflinePaymentProvider(),
     new ComplimentaryPaymentProvider(),
   ]);
-  const subscriptions = new SubscriptionService(db, {
+  const subscriptions = new SubscriptionService(testDb(db), {
     invalidate: vi.fn(),
   } as never);
-  const payments = new SubscriptionPaymentService(db);
-  const events = new SubscriptionEventService(db);
-  const periods = new SubscriptionPeriodService(events, settings, plans);
+  const payments = new SubscriptionPaymentService(testDb(db));
+  const events = new SubscriptionEventService(testDb(db));
+  const periods = new SubscriptionPeriodService(
+    events,
+    settings,
+    plans,
+    testDb(db),
+  );
   const requests = new PaymentRequestService(
-    db,
+    testDb(db),
     payments,
     subscriptions,
     events,
@@ -64,13 +70,14 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     publisher as never,
   );
   const aiApplication = new AiPaymentApplicationService(
-    new AiAddonService(db, subscriptions, events, settings),
+    new AiAddonService(testDb(db), subscriptions, events, settings),
     requests,
     events,
     publisher as never,
+    testDb(db),
   );
   const confirmation = new PaymentConfirmationService(
-    db,
+    testDb(db),
     payments,
     subscriptions,
     events,
@@ -79,7 +86,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     aiApplication,
   );
   const request = () =>
-    subscriptions.withLock(subscription.brandId, (locked, tx) =>
+    subscriptions.withLock(subscription.brandId, (locked) =>
       requests.create(
         locked,
         {
@@ -93,7 +100,6 @@ export function memoryBilling(subscription: Subscription, now: Date) {
           comment: null,
           actor: BillingActors.owner('owner-1'),
         },
-        tx,
         clock.now,
       ),
     );
@@ -107,7 +113,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     confirmation,
     /** The owner asks to pay for a month of START. */
     request,
-    plans: new SubscriptionPlanService(events, settings, plans),
+    plans: new SubscriptionPlanService(events, settings, plans, testDb(db)),
     money: new SubscriptionMoneyService(events),
     manual: new ManualPaymentService(
       subscriptions,
@@ -116,9 +122,9 @@ export function memoryBilling(subscription: Subscription, now: Date) {
       plans,
       aiApplication,
       payments,
+      testDb(db),
     ),
     previews: new PaymentPreviewService(
-      store.db as never,
       payments,
       subscriptions,
       periods,
@@ -126,10 +132,10 @@ export function memoryBilling(subscription: Subscription, now: Date) {
       confirmation,
     ),
     prolongs: new SubscriptionProlongService(
-      db,
+      testDb(db),
       subscriptions,
       new SubscriptionTermsService(
-        db,
+        testDb(db),
         subscriptions,
         events,
         publisher as never,

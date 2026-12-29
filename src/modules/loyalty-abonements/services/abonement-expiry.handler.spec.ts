@@ -1,5 +1,6 @@
 /** The abonement handler in the expiry job (`LoyaltyExpiryJob`): the reminders of a term that ends soon. */
 import { LoyaltyAccountStatus, LoyaltyAccountType } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 import {
   AbonementExpiring,
@@ -64,8 +65,9 @@ function setup(told: Record<string, string> = {}) {
     loyalty as never,
     term as never,
     events.publisher,
+    testDb(db),
   );
-  const job = new LoyaltyExpiryJob(db as never, loyalty as never, [handler]);
+  const job = new LoyaltyExpiryJob(testDb(db), loyalty as never, [handler]);
   // The abonement part of one run of the expiry job.
   const service = {
     runOnce: async (now: Date) => {
@@ -97,8 +99,8 @@ describe('AbonementExpiryHandler reminders', () => {
       subject: { type: 'LOYALTY_ACCOUNT', id: 'a1' },
     });
     expect(t.loyalty.markExpiringNotice.mock.calls).toEqual([
-      [t.tx, 'a1', new Date('2026-12-15T00:00:00Z')],
-      [t.tx, 'a3', new Date('2026-12-18T00:00:00Z')],
+      ['a1', new Date('2026-12-15T00:00:00Z')],
+      ['a3', new Date('2026-12-18T00:00:00Z')],
     ]);
     t.events.expectPublished(AbonementsExpiring, { count: 2, visits: 5, until: '2026-12-18' });
   });
@@ -177,6 +179,9 @@ describe('AbonementExpiryHandler start and expiry', () => {
       status: LoyaltyAccountStatus.ACTIVE,
       OR: [{ timezone: 'Europe/Minsk', validUntil: { lt: new Date('2026-12-04T00:00:00Z') } }],
     });
-    expect(t.term.expireIfDue).toHaveBeenCalledWith(t.tx, t.accounts[0], expect.any(Date));
+    expect(t.term.expireIfDue).toHaveBeenCalledWith(
+      t.accounts[0],
+      expect.any(Date),
+    );
   });
 });

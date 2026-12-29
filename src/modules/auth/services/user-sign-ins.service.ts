@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, SignInMethod, UserSignIn } from '@prisma/client';
+import { SignInMethod, UserSignIn } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import {
@@ -19,16 +19,15 @@ export class UserSignInsService {
     userId: string,
     method: SignInMethod,
     userAgent: string | null,
-    tx: Prisma.TransactionClient = this.db,
   ): Promise<void> {
-    await tx.userSignIn.create({
+    await this.db.userSignIn.create({
       data: {
         userId,
         method,
         userAgent: userAgent?.slice(0, SIGN_IN_USER_AGENT_MAX_LENGTH) ?? null,
       },
     });
-    await this.users.markSeen(userId, new Date(), tx);
+    await this.users.markSeen(userId, new Date());
   }
 
   /** Sign-ins of the person within the retention time, the newest first. */

@@ -85,8 +85,8 @@ export class StaffScheduleEndingCron {
     let published = 0;
     for (const [locationId, ending] of byLocation) {
       try {
-        await this.db.$transaction((tx) =>
-          this.publisher.publish(tx, StaffScheduleEnding, {
+        await this.db.$transaction(() =>
+          this.publisher.publish(StaffScheduleEnding, {
             locationId,
             actor: SYSTEM_ACTOR,
             data: { staff: ending },

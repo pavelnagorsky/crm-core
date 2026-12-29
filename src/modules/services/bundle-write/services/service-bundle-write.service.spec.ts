@@ -1,4 +1,5 @@
 import { DurationMode, ServiceKind } from '@prisma/client';
+import { testDb } from '../../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { CreateServiceBundleDto } from '../dto/create-service-bundle.dto.js';
@@ -26,7 +27,7 @@ function setup(
       ),
   };
   const service = new ServiceBundleWriteService(
-    db as never,
+    testDb(db),
     {} as never,
     catalog as never,
     {} as never,

@@ -1,4 +1,8 @@
 import { AiFeature, AiNoticeKind } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AiAddonTerms } from '../../billing/interfaces/ai-addon-terms.interface.js';
 import {
   aiAddon,
@@ -95,29 +99,26 @@ function setup(
   const billing = {
     addonTerms: vi.fn(async () => terms),
     lockAddonTerms: vi.fn(async () => terms),
-    endAddonTrial: vi.fn(
-      async (_: unknown, __: unknown, ___: unknown, now: Date) => {
-        terms = { ...terms, addon: { ...terms.addon!, trialEndsAt: now } };
-      },
-    ),
+    endAddonTrial: vi.fn(async (_: unknown, __: unknown, now: Date) => {
+      terms = { ...terms, addon: { ...terms.addon!, trialEndsAt: now } };
+    }),
   };
   const isOver = vi.fn(async () => over);
   const publish = vi.fn();
   const allowance = new AiAllowanceService(
-    db as never,
+    testDb(db),
     billing as never,
     {} as never,
     {} as never,
     {} as never,
   );
   const service = new ClientAiAllowanceService(
-    db as never,
     billing as never,
     { enabled } as never,
     allowance,
-    new ClientGuestUseService(db as never),
+    new ClientGuestUseService(testDb(db)),
     { isOver } as never,
-    new AiNoticesService({ publish } as never),
+    new AiNoticesService({ publish } as never, testDb(db)),
   );
   return {
     db,
@@ -127,14 +128,12 @@ function setup(
     billing,
     isOver,
     take: (person = known) =>
-      service.takeDialog('brand-1', person, db as never, NOW),
+      inTransaction(db, () => service.takeDialog('brand-1', person, NOW)),
     giveBack: (period: string, isGuest: boolean) =>
-      service.returnDialog(
-        'brand-1',
-        { period, isGuest, startedAt: NOW },
-        db as never,
+      inTransaction(db, () =>
+        service.returnDialog('brand-1', { period, isGuest, startedAt: NOW }),
       ),
-    notices: () => publish.mock.calls.map(([, , { data }]) => data),
+    notices: () => publish.mock.calls.map(([, { data }]) => data),
   };
 }
 
@@ -151,7 +150,6 @@ describe('ClientAiAllowanceService', () => {
     expect(isOver).toHaveBeenCalledWith(
       AiFeature.CLIENT_BOOKING,
       expect.objectContaining({ hasPaid: true }),
-      expect.anything(),
       NOW,
     );
   });
@@ -222,7 +220,6 @@ describe('ClientAiAllowanceService', () => {
       expect(isOver).toHaveBeenCalledWith(
         AiFeature.CLIENT_BOOKING,
         expect.objectContaining({ hasPaid: false }),
-        expect.anything(),
         NOW,
       );
     });
@@ -310,8 +307,8 @@ describe('ClientAiAllowanceService', () => {
       used: { [month.id]: 150 },
       ...options,
     });
-    await expect(service.dialogStop('brand-1', db as never, NOW)).resolves.toBe(
-      stop,
-    );
+    await expect(
+      inTransaction(db, () => service.dialogStop('brand-1', NOW)),
+    ).resolves.toBe(stop);
   });
 });

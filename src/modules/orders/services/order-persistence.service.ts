@@ -6,10 +6,10 @@ import {
   OrderStatus,
   Prisma,
 } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { stableOrderBy } from '../../../shared/database/pagination/stable-order-by.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -126,39 +126,35 @@ export class OrderPersistenceService {
    * A write of the orders module, run again as a whole on a deadlock (withTransactionRetry):
    * `operation` writes only to the database.
    */
-  inTransaction<T>(
-    operation: (tx: Prisma.TransactionClient) => Promise<T>,
-  ): Promise<T> {
-    return withTransactionRetry('orders.write', () =>
-      this.db.$transaction(operation, {
-        maxWait: 5_000,
-        timeout: 30_000,
-      }),
-    );
+  inTransaction<T>(operation: () => Promise<T>): Promise<T> {
+    return this.db.$transaction(operation, {
+      retryLabel: 'orders.write',
+      maxWait: 5_000,
+      timeout: 30_000,
+    });
   }
 
-  lockOrder(tx: Prisma.TransactionClient, orderId: string): Promise<unknown> {
-    return tx.$queryRaw(Prisma.sql`
+  lockOrder(orderId: string): Promise<unknown> {
+    requireTransaction();
+    return this.db.$queryRaw(Prisma.sql`
       SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE
     `);
   }
 
   /** Locks the visit order of a booking, if it has one, before it is read. */
-  lockBookingOrder(
-    tx: Prisma.TransactionClient,
-    bookingId: string,
-  ): Promise<unknown> {
-    return tx.$queryRaw(Prisma.sql`
+  lockBookingOrder(bookingId: string): Promise<unknown> {
+    requireTransaction();
+    return this.db.$queryRaw(Prisma.sql`
       SELECT "id" FROM "Order" WHERE "bookingId" = ${bookingId} FOR UPDATE
     `);
   }
 
   async incrementVersionIfCurrent(
-    tx: Prisma.TransactionClient,
     orderId: string,
     version: number,
   ): Promise<boolean> {
-    const result = await tx.order.updateMany({
+    requireTransaction();
+    const result = await this.db.order.updateMany({
       where: { id: orderId, version },
       data: { version: { increment: 1 } },
     });
@@ -166,11 +162,10 @@ export class OrderPersistenceService {
   }
 
   async findInTransaction(
-    tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
   ): Promise<OrderWithItems> {
-    const order = await tx.order.findFirst({
+    const order = await this.db.order.findFirst({
       where: { location: ACTIVE_LOCATION_WHERE, id: orderId, locationId },
       include: orderInclude,
     });
@@ -179,11 +174,10 @@ export class OrderPersistenceService {
   }
 
   async findByBookingInTransaction(
-    tx: Prisma.TransactionClient,
     locationId: string,
     bookingId: string,
   ): Promise<OrderWithItems> {
-    const order = await tx.order.findUnique({
+    const order = await this.db.order.findUnique({
       where: { location: ACTIVE_LOCATION_WHERE, bookingId },
       include: orderInclude,
     });
@@ -195,11 +189,10 @@ export class OrderPersistenceService {
 
   /** The visit order of a booking, or null when the booking has none yet. */
   async findForBookingInTransaction(
-    tx: Prisma.TransactionClient,
     locationId: string,
     bookingId: string,
   ): Promise<OrderWithItems | null> {
-    const order = await tx.order.findUnique({
+    const order = await this.db.order.findUnique({
       where: { location: ACTIVE_LOCATION_WHERE, bookingId },
       include: orderInclude,
     });
@@ -208,22 +201,21 @@ export class OrderPersistenceService {
 
   /** An order of any status, a visit order by its booking; null when unknown. */
   findAnyInTransaction(
-    tx: Prisma.TransactionClient,
     ref: { orderId: string } | { bookingId: string },
   ): Promise<OrderWithItems | null> {
-    return tx.order.findUnique({
-      where: 'orderId' in ref ? { id: ref.orderId } : { bookingId: ref.bookingId },
+    return this.db.order.findUnique({
+      where:
+        'orderId' in ref ? { id: ref.orderId } : { bookingId: ref.bookingId },
       include: orderInclude,
     });
   }
 
   /** The booking of an order in the location (null for a sale). 404 for an unknown order. */
   async findBookingIdInTransaction(
-    tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
   ): Promise<string | null> {
-    const order = await tx.order.findFirst({
+    const order = await this.db.order.findFirst({
       where: { location: ACTIVE_LOCATION_WHERE, id: orderId, locationId },
       select: { bookingId: true },
     });
@@ -234,11 +226,10 @@ export class OrderPersistenceService {
   /** Visit order id, sold products and draft product count of each booking that has an order. */
   async productTotalsByBookings(
     bookingIds: readonly string[],
-    client: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, BookingOrderProducts>> {
     const ids = [...new Set(bookingIds)];
     if (ids.length === 0) return new Map();
-    const orders = await client.order.findMany({
+    const orders = await this.db.order.findMany({
       where: { location: ACTIVE_LOCATION_WHERE, bookingId: { in: ids } },
       select: {
         id: true,
@@ -278,14 +269,14 @@ export class OrderPersistenceService {
    * as the caller already has it after its writes, so its lines are not read again.
    */
   async refreshTotals(
-    tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
     options: { incrementVersion?: boolean; order?: OrderWithItems } = {},
   ): Promise<OrderWithItems> {
+    requireTransaction();
     const lines =
-      options.order?.items ?? (await this.totalsLines(tx, locationId, orderId));
-    return tx.order.update({
+      options.order?.items ?? (await this.totalsLines(locationId, orderId));
+    return this.db.order.update({
       where: { id: orderId },
       data: this.totalsData(lines, options.incrementVersion),
       include: orderInclude,
@@ -296,25 +287,21 @@ export class OrderPersistenceService {
    * Stores the totals of the order lines when the caller does not need the order back: only the
    * money of the lines is read, and nothing after the write.
    */
-  async storeTotals(
-    tx: Prisma.TransactionClient,
-    locationId: string,
-    orderId: string,
-  ): Promise<void> {
-    await tx.order.update({
+  async storeTotals(locationId: string, orderId: string): Promise<void> {
+    requireTransaction();
+    await this.db.order.update({
       where: { id: orderId },
-      data: this.totalsData(await this.totalsLines(tx, locationId, orderId)),
+      data: this.totalsData(await this.totalsLines(locationId, orderId)),
       select: { id: true },
     });
   }
 
   /** The money of the order lines and their posted returns, what the totals are made of. */
   private async totalsLines(
-    tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
   ): Promise<OrderTotalsLine[]> {
-    const order = await tx.order.findFirst({
+    const order = await this.db.order.findFirst({
       where: { location: ACTIVE_LOCATION_WHERE, id: orderId, locationId },
       select: {
         items: {
@@ -379,16 +366,14 @@ export class OrderPersistenceService {
   }
 
   /** Cost snapshots of confirmed product lines, in one statement. */
-  async writeCostSnapshots(
-    tx: Prisma.TransactionClient,
-    costs: readonly InventorySaleCost[],
-  ): Promise<void> {
+  async writeCostSnapshots(costs: readonly InventorySaleCost[]): Promise<void> {
+    requireTransaction();
     if (costs.length === 0) return;
     const rows = costs.map(
       (cost) =>
         Prisma.sql`(${cost.orderItemId}, ${cost.unitCost}::numeric, ${cost.lineCost}::numeric)`,
     );
-    await tx.$executeRaw(Prisma.sql`
+    await this.db.$executeRaw(Prisma.sql`
       UPDATE "OrderItem" AS item
       SET "unitCostSnapshot" = cost."unitCost", "lineCostSnapshot" = cost."lineCost"
       FROM (VALUES ${Prisma.join(rows)}) AS cost("id", "unitCost", "lineCost")
@@ -475,11 +460,14 @@ export class OrderPersistenceService {
   async lineTitles(refs: OrderLineTitlesRefs): Promise<OrderLineTitles> {
     const byBooking = new Map<string, string[]>();
     const byOrder = new Map<string, string[]>();
-    if (!refs.bookingIds.length && !refs.orderIds.length) return { byBooking, byOrder };
+    if (!refs.bookingIds.length && !refs.orderIds.length)
+      return { byBooking, byOrder };
     const orders = await this.db.order.findMany({
       where: {
         OR: [
-          ...(refs.bookingIds.length ? [{ bookingId: { in: [...refs.bookingIds] } }] : []),
+          ...(refs.bookingIds.length
+            ? [{ bookingId: { in: [...refs.bookingIds] } }]
+            : []),
           ...(refs.orderIds.length ? [{ id: { in: [...refs.orderIds] } }] : []),
         ],
       },

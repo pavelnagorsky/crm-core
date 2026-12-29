@@ -92,7 +92,6 @@ describe('ConversationTimers', () => {
       expect.objectContaining({ status: 'WAITING' }),
       expect.anything(),
       false,
-      expect.anything(),
     );
     expect(registry.resumeDialog).toHaveBeenCalledWith('chat');
   });

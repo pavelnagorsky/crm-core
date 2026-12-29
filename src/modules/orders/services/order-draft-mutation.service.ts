@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { OrderItemStatus, OrderItemType, Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -29,6 +30,7 @@ export class OrderDraftMutationService {
     private readonly events: OrderEvents,
     private readonly payments: PaymentsFacade,
     private readonly productPricing: OrderProductPricingService,
+    private readonly db: DatabaseService,
   ) {}
   async update(
     locationId: string,
@@ -37,9 +39,8 @@ export class OrderDraftMutationService {
     actor: AuditActor,
     canOverridePrice = false,
   ): Promise<OrderWithItems> {
-    const result = await this.persistence.inTransaction(async (tx) => {
+    const result = await this.persistence.inTransaction(async () => {
       const locked = await this.persistence.findInTransaction(
-        tx,
         locationId,
         orderId,
       );
@@ -52,22 +53,17 @@ export class OrderDraftMutationService {
         );
       this.assertEditableUpdateItems(locked, dto.items);
       this.stateAssertions.assertVersionClaimed(
-        await this.persistence.incrementVersionIfCurrent(
-          tx,
-          orderId,
-          dto.version,
-        ),
+        await this.persistence.incrementVersionIfCurrent(orderId, dto.version),
       );
       const draft = await this.drafts.resolveDraft(
         locationId,
         dto,
         actor,
         this.editableDraftOrder(locked),
-        tx,
         { allowEmptyItems: true },
         canOverridePrice,
       );
-      await tx.order.update({
+      await this.db.order.update({
         where: { id: orderId },
         data: this.updateOrderData(locked, draft),
       });
@@ -79,7 +75,7 @@ export class OrderDraftMutationService {
         .filter((item) => !incomingIds.has(item.id))
         .map((item) => item.id);
       if (deleteIds.length > 0) {
-        await tx.orderItem.deleteMany({
+        await this.db.orderItem.deleteMany({
           where: {
             orderId,
             id: { in: deleteIds },
@@ -91,13 +87,13 @@ export class OrderDraftMutationService {
       for (const [index, item] of dto.items.entries()) {
         const data = draft.items[index];
         if (item.id) {
-          await tx.orderItem.update({
+          await this.db.orderItem.update({
             where: { id: item.id },
             data,
           });
           continue;
         }
-        await tx.orderItem.create({
+        await this.db.orderItem.create({
           data: {
             orderId,
             ...data,
@@ -105,20 +101,15 @@ export class OrderDraftMutationService {
         });
       }
       await this.productPricing.repriceDrafts(
-        tx,
         locationId,
         orderId,
         this.drafts.requestChoices(dto.items),
       );
-      const order = await this.persistence.refreshTotals(
-        tx,
-        locationId,
-        orderId,
-        { incrementVersion: false },
-      );
+      const order = await this.persistence.refreshTotals(locationId, orderId, {
+        incrementVersion: false,
+      });
       const itemChanges = this.buildUpdateItemChanges(locked, dto.items, order);
       await this.recordUpdated(
-        tx,
         draft.location.brandId,
         order,
         actor,
@@ -141,10 +132,9 @@ export class OrderDraftMutationService {
     canOverridePrice = false,
   ): Promise<OrderWithItems> {
     const location = await this.locations.findById(locationId);
-    const result = await this.persistence.inTransaction(async (tx) => {
-      await this.persistence.lockOrder(tx, orderId);
+    const result = await this.persistence.inTransaction(async () => {
+      await this.persistence.lockOrder(orderId);
       const order = await this.persistence.findInTransaction(
-        tx,
         locationId,
         orderId,
       );
@@ -154,17 +144,16 @@ export class OrderDraftMutationService {
         order,
         dto.items,
         actor,
-        tx,
         canOverridePrice,
       );
       for (const item of resolved.updated) {
-        await tx.orderItem.update({
+        await this.db.orderItem.update({
           where: { id: item.id },
           data: item.after,
         });
       }
       if (resolved.created.length > 0) {
-        await tx.orderItem.createMany({
+        await this.db.orderItem.createMany({
           data: resolved.created.map((item) => ({
             orderId,
             ...item,
@@ -172,18 +161,12 @@ export class OrderDraftMutationService {
         });
       }
       await this.productPricing.repriceDrafts(
-        tx,
         locationId,
         orderId,
         this.drafts.requestChoices(dto.items),
       );
-      const updated = await this.persistence.refreshTotals(
-        tx,
-        locationId,
-        orderId,
-      );
+      const updated = await this.persistence.refreshTotals(locationId, orderId);
       await this.recordUpdated(
-        tx,
         location.brandId,
         updated,
         actor,
@@ -195,7 +178,6 @@ export class OrderDraftMutationService {
   }
 
   private async recordUpdated(
-    tx: Prisma.TransactionClient,
     brandId: string,
     order: OrderWithItems,
     actor: AuditActor,
@@ -204,7 +186,7 @@ export class OrderDraftMutationService {
     /** The client before an edit of a sale, which may move it to another client. */
     clientBefore: string | null = order.clientId,
   ): Promise<void> {
-    await this.events.publish(tx, OrderUpdated, {
+    await this.events.publish(OrderUpdated, {
       order,
       brandId,
       actor,
@@ -228,23 +210,22 @@ export class OrderDraftMutationService {
     actor: AuditActor,
   ): Promise<void> {
     const location = await this.locations.findById(locationId);
-    await this.persistence.inTransaction(async (tx) => {
-      await this.persistence.lockOrder(tx, orderId);
+    await this.persistence.inTransaction(async () => {
+      await this.persistence.lockOrder(orderId);
       const order = await this.persistence.findInTransaction(
-        tx,
         locationId,
         orderId,
       );
       this.stateAssertions.assertActive(order.status);
       this.stateAssertions.assertAllItemsDraft(order);
       // The journal keeps its records, voided ones too: such an order stays.
-      if (await this.payments.hasOperations(tx, orderId))
+      if (await this.payments.hasOperations(orderId))
         throw new AppException(
           ErrorCode.ORDER_HAS_PAYMENTS,
           HttpStatus.CONFLICT,
         );
-      await tx.order.delete({ where: { id: orderId } });
-      await this.events.publish(tx, OrderDeleted, {
+      await this.db.order.delete({ where: { id: orderId } });
+      await this.events.publish(OrderDeleted, {
         order,
         brandId: location.brandId,
         actor,

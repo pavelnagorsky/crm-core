@@ -72,13 +72,11 @@ describe('SmsStatusCron', () => {
       '2',
       SmsMessageStatus.NOT_DELIVERED,
       now,
-      tx,
     );
     expect(messages.markFinal).toHaveBeenCalledTimes(3);
     // Not delivered: the failure is published in the transaction of the final status.
     expect(failures.publish).toHaveBeenCalledTimes(1);
     expect(failures.publish).toHaveBeenCalledWith(
-      tx,
       expect.objectContaining({ id: '2' }),
     );
   });

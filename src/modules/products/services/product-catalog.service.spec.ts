@@ -1,4 +1,5 @@
 import { ProductStatus, ProductUnit } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { createTestCache } from '../../../shared/cache/testing/create-test-cache.js';
 import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -51,11 +52,11 @@ function setup() {
   const cache = createTestCache(false);
   const audit = new ProductAuditService(publisher as never);
   const service = new ProductCatalogService(
-    db as never,
+    testDb(db),
     locations as unknown as LocationService,
     cache,
     audit,
-    new ProductCategoriesService(db as never, cache, audit),
+    new ProductCategoriesService(testDb(db), cache, audit),
   );
   return { db, locations, publisher, service };
 }
@@ -173,7 +174,6 @@ describe('ProductCatalogService', () => {
     await service.update('brand-1', 'product-1', { name: 'New' }, actor);
 
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-      db,
       expect.objectContaining({ type: 'product.updated' }),
       expect.objectContaining({
         brandId: 'brand-1',

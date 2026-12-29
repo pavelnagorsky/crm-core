@@ -4,6 +4,7 @@ import {
   SmsMessageKind,
   SmsReminderKind,
 } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { ClientBotMessageFailed } from '../../client-bot/events/client-bot.events.js';
 import { expectOrderIndependent } from '../../domain-events/testing/expect-order-independent.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
@@ -66,7 +67,7 @@ function setup({
   const locations = { profile: async () => ({ timezone: 'Europe/Minsk' }) };
   const queued: string[] = [];
   const smsService = {
-    queueEvent: vi.fn(async (_tx: unknown, _booking: unknown, kind: string) => {
+    queueEvent: vi.fn(async (_booking: unknown, kind: string) => {
       if (sms) queued.push(kind);
       return sms;
     }),
@@ -75,7 +76,7 @@ function setup({
   const reach = { markNotReached: vi.fn() };
   const emails = { queueStatus: vi.fn() };
   const reminders = new BookingReminderService(
-    db as never,
+    testDb(db),
     {} as never,
     {} as never,
     { enabledRules: async () => [rule] } as never,
@@ -85,9 +86,9 @@ function setup({
   );
   const reader = { ofMessage: vi.fn().mockResolvedValue(null) };
   const subscriber = new BotMessageFailedSubscriber(
-    db as never,
+    testDb(db),
     {
-      claim: async (_tx: unknown, { id }: { id: string }) => {
+      claim: async ({ id }: { id: string }) => {
         if (claimed.has(id)) return false;
         claimed.add(id);
         return true;
@@ -139,11 +140,7 @@ describe('BotMessageFailedSubscriber', () => {
   it('an SMS that cannot go leaves a mark: the client is not reached', async () => {
     const { subscriber, reach } = setup({ sms: false });
     await subscriber.onFailed(failed(), NOW);
-    expect(reach.markNotReached).toHaveBeenCalledWith(
-      'b1',
-      expect.anything(),
-      NOW,
-    );
+    expect(reach.markNotReached).toHaveBeenCalledWith('b1', NOW);
   });
 
   it.each([
@@ -187,7 +184,6 @@ describe('BotMessageFailedSubscriber', () => {
     const noSms = setup({ messages, sms: false });
     await noSms.subscriber.onFailed(failed(), NOW);
     expect(noSms.emails.queueStatus).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
       expect.objectContaining({ id: 'b1' }),
       'WAITLIST_ENROLLED',
     );
@@ -201,7 +197,7 @@ describe('BotMessageFailedSubscriber', () => {
       const { subscriber, reminderSms } = setup({ messages: [reminder] });
       const now = new Date('2026-12-05T09:01:00Z');
       await subscriber.onFailed(failed(), now);
-      expect(reminderSms.queue.mock.calls[0][2]).toEqual([
+      expect(reminderSms.queue.mock.calls[0][1]).toEqual([
         { sendAt: now, reminderKey },
       ]);
     });
@@ -219,7 +215,7 @@ describe('BotMessageFailedSubscriber', () => {
     it('at night waits for the morning, and not past the visit', async () => {
       const late = setup({ messages: [reminder] });
       await late.subscriber.onFailed(failed(), NIGHT);
-      expect(late.reminderSms.queue.mock.calls[0][2]).toEqual([
+      expect(late.reminderSms.queue.mock.calls[0][1]).toEqual([
         { sendAt: new Date('2026-12-05T06:00:00Z'), reminderKey },
       ]);
 

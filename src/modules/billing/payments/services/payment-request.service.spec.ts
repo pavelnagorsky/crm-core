@@ -7,6 +7,7 @@ import {
   SubscriptionPaymentProvider,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { inTransaction } from '../../../../shared/database/transactions/testing/test-database.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { PaymentNextActionType } from '../../enums/payment-next-action-type.enum.js';
@@ -52,11 +53,8 @@ describe('PaymentRequestService', () => {
         pendingPayment({ id: 'pay-old' }),
       );
 
-      const created = await service.create(
-        paidSubscription(),
-        input,
-        m.tx as never,
-        now,
+      const created = await inTransaction(m.tx, () =>
+        service.create(paidSubscription(), input, now),
       );
 
       expect(m.tx.subscriptionPayment.update).toHaveBeenCalledWith({
@@ -72,7 +70,7 @@ describe('PaymentRequestService', () => {
       ]);
       expect(created.id).toBe('pay-new');
       expect(m.publishedTypes()).toEqual(['billing.payment-requested']);
-      expect(m.publisher.publish.mock.calls[0][2]).toMatchObject({
+      expect(m.publisher.publish.mock.calls[0][1]).toMatchObject({
         brandId: 'brand-1',
         data: { paymentId: 'pay-new' },
       });
@@ -81,7 +79,9 @@ describe('PaymentRequestService', () => {
     it('snapshots plan and price and expires at local midnight TTL days later', async () => {
       m.tx.subscriptionPayment.findFirst.mockResolvedValue(null);
 
-      await service.create(paidSubscription(), input, m.tx as never, now);
+      await inTransaction(m.tx, () =>
+        service.create(paidSubscription(), input, now),
+      );
 
       expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
       const { data } = m.tx.subscriptionPayment.create.mock.calls[0][0];
@@ -105,11 +105,10 @@ describe('PaymentRequestService', () => {
     it('an admin-confirmable provider grants the request grace', async () => {
       m.tx.subscriptionPayment.findFirst.mockResolvedValue(null);
       const sub = paidSubscription();
-      await service.create(sub, input, m.tx as never, now);
+      await inTransaction(m.tx, () => service.create(sub, input, now));
       expect(m.periods.extendGraceForRequest).toHaveBeenCalledWith(
         sub,
         owner,
-        m.tx,
         now,
       );
     });
@@ -286,14 +285,14 @@ describe('PaymentRequestService', () => {
   describe('cancelOpenPayments', () => {
     it('does nothing in FREE', async () => {
       m.subscriptions.lock.mockResolvedValue(null);
-      await service.cancelOpenPayments('brand-1', m.tx as never);
+      await inTransaction(m.tx, () => service.cancelOpenPayments('brand-1'));
       expect(m.tx.subscriptionPayment.findFirst).not.toHaveBeenCalled();
     });
 
     it('cancels the open request when the brand is deleted', async () => {
       m.subscriptions.lock.mockResolvedValue(paidSubscription());
       m.tx.subscriptionPayment.findFirst.mockResolvedValue(pendingPayment());
-      await service.cancelOpenPayments('brand-1', m.tx as never);
+      await inTransaction(m.tx, () => service.cancelOpenPayments('brand-1'));
       expect(m.tx.subscriptionPayment.update.mock.calls[0][0].data).toEqual({
         status: SubscriptionPaymentStatus.CANCELED,
         failureReason: 'brand_deleted',

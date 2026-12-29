@@ -122,10 +122,10 @@ export class ProductImportService {
     const { brandId, locationId, canReceive } = scope;
     try {
       return await this.db.$transaction(
-        async (tx) => {
-          await this.store.lock(brandId, locationId, tx);
+        async () => {
+          await this.store.lock(brandId, locationId);
           // Checked under the lock: the user confirmed this plan, nothing else may be written.
-          const plan = await this.plan(scope, sheet, tx);
+          const plan = await this.plan(scope, sheet);
           if (planHash !== productImportHash(locationId, canReceive, plan))
             throw this.changed();
           const accepted = this.accepted(plan, createRows);
@@ -137,7 +137,6 @@ export class ProductImportService {
               id: productId ?? randomUUID(),
               isNew: productId === null,
             })),
-            tx,
           );
           const receipts = await this.inventory.postReceipts(
             locationId,
@@ -145,10 +144,9 @@ export class ProductImportService {
             `Импорт товаров: ${fileName}`,
             actor,
             now,
-            tx,
           );
           const connected = countAction(accepted, ProductImportAction.CONNECT);
-          await this.publisher.publish(tx, ProductsImported, {
+          await this.publisher.publish(ProductsImported, {
             brandId,
             locationId,
             actor,
@@ -214,10 +212,9 @@ export class ProductImportService {
   private async plan(
     { brandId, locationId, canReceive }: ProductImportScope,
     sheet: ProductImportSheet,
-    tx?: Prisma.TransactionClient,
   ): Promise<ProductImportPlan> {
-    const products = await this.store.listProducts(brandId, locationId, tx);
-    const categories = await this.store.listCategories(brandId, tx);
+    const products = await this.store.listProducts(brandId, locationId);
+    const categories = await this.store.listCategories(brandId);
     return planProductImport(sheet, { products, categories }, canReceive);
   }
 

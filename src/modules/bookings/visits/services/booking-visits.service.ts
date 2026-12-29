@@ -4,6 +4,7 @@ import {
   BookingItemPriceAdjustment,
   Prisma,
 } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { visitServicesDue } from '../../rules/visit-payment-due.rules.js';
 import { BookingVisit } from '../interfaces/booking-visit.interface.js';
@@ -20,12 +21,11 @@ export class BookingVisitsService {
    * transaction: a booking created as completed syncs its order before it commits.
    */
   async priceAdjustmentsByItem(
-    tx: Prisma.TransactionClient,
     bookingItemIds: readonly string[],
   ): Promise<Map<string, BookingItemPriceAdjustment[]>> {
     const byItem = new Map<string, BookingItemPriceAdjustment[]>();
     if (bookingItemIds.length === 0) return byItem;
-    const rows = await tx.bookingItemPriceAdjustment.findMany({
+    const rows = await this.db.bookingItemPriceAdjustment.findMany({
       where: { bookingItemId: { in: [...bookingItemIds] } },
       orderBy: [{ bookingItemId: 'asc' }, { sortOrder: 'asc' }],
     });
@@ -45,15 +45,15 @@ export class BookingVisitsService {
    * bookings are included. Null when the booking is gone.
    */
   async lockForOrder(
-    tx: Prisma.TransactionClient,
     locationId: string,
     bookingId: string,
   ): Promise<VisitPaymentFacts | null> {
-    const rows = await tx.$queryRaw<
+    requireTransaction();
+    const rows = await this.db.$queryRaw<
       Array<{ id: string }>
     >`SELECT "id" FROM "Booking" WHERE "id" = ${bookingId} AND "locationId" = ${locationId} FOR SHARE`;
     if (rows.length === 0) return null;
-    const booking = await tx.booking.findUniqueOrThrow({
+    const booking = await this.db.booking.findUniqueOrThrow({
       where: { id: bookingId },
       select: {
         status: true,
@@ -92,11 +92,10 @@ export class BookingVisitsService {
    * order keeps its lines). Null when the booking is gone.
    */
   async pricingFacts(
-    client: Prisma.TransactionClient,
     locationId: string,
     bookingId: string,
   ): Promise<VisitPricingFacts | null> {
-    const booking = await client.booking.findFirst({
+    const booking = await this.db.booking.findFirst({
       where: { id: bookingId, locationId },
       select: {
         id: true,

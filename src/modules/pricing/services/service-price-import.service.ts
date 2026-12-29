@@ -1,10 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import {
-  BookingStatus,
-  Prisma,
-  PriceChangeCatalog,
-  PriceChangeSource,
-} from '@prisma/client';
+import { PriceChangeCatalog, PriceChangeSource } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -105,7 +100,7 @@ export class ServicePriceImportService {
           }),
       effectiveDate === null
         ? Promise.resolve([])
-        : this.writer.findConflicts(this.db, locationId, effectiveDate, {
+        : this.writer.findConflicts(locationId, effectiveDate, {
             serviceIds: change.serviceIds,
             bundleIds: change.bundleIds,
           }),
@@ -151,21 +146,19 @@ export class ServicePriceImportService {
       .toString('utf8')
       .slice(0, 255);
     const done = await this.db.$transaction(
-      async (tx) => {
-        await this.lock.lock(tx, locationId);
-        await this.applier.applyDue(tx, locationId, now);
+      async () => {
+        await this.lock.lock(locationId);
+        await this.applier.applyDue(locationId, now);
         // The same check again under the lock: another change may have landed meanwhile.
         const { plan, change } = await this.load(
           locationId,
           book,
           effectiveDate,
           now,
-          tx,
         );
         this.assertImportable(plan);
 
         const creation = await this.serviceImport.create(
-          tx,
           locationId,
           plan.newServices.map((item) => ({
             title: item.title,
@@ -179,12 +172,7 @@ export class ServicePriceImportService {
             categoryName: item.categoryName,
           })),
         );
-        await this.serviceImport.publishCreated(
-          tx,
-          locationId,
-          creation,
-          actor,
-        );
+        await this.serviceImport.publishCreated(locationId, creation, actor);
         const levelRows = creation.services.flatMap(({ service }, index) =>
           plan.newServices[index].levelPrices.map((level) => ({
             serviceId: service.id,
@@ -193,9 +181,9 @@ export class ServicePriceImportService {
           })),
         );
         if (levelRows.length > 0)
-          await tx.serviceLevelPrice.createMany({ data: levelRows });
+          await this.db.serviceLevelPrice.createMany({ data: levelRows });
 
-        const written = await this.writer.write(tx, {
+        const written = await this.writer.write({
           locationId,
           catalog: PriceChangeCatalog.SERVICES,
           source: PriceChangeSource.IMPORT,
@@ -207,11 +195,7 @@ export class ServicePriceImportService {
           actor,
           now,
         });
-        return {
-          creation,
-          written,
-          due: written ? [] : this.applier.takeDueApplied(tx),
-        };
+        return { creation, written };
       },
       { timeout: PRICE_CHANGE_TX_TIMEOUT_MS },
     );
@@ -232,12 +216,10 @@ export class ServicePriceImportService {
     done: {
       creation: ImportedCatalogCreation;
       written: PriceChangeWriteResult | null;
-      due: PriceChangeWriteResult['dueApplied'];
     },
   ): Promise<void> {
     await this.serviceImport.afterCommit(locationId, done.creation);
     if (done.written) await this.writer.afterCommit(locationId, done.written);
-    else await this.writer.afterCommitDue(locationId, done.due ?? []);
     if (done.creation.services.length > 0)
       await this.cache.invalidate(CacheDependency.pricing(locationId));
   }
@@ -321,17 +303,16 @@ export class ServicePriceImportService {
     book: ServicePriceBook,
     effectiveDate: string | null,
     now: Date,
-    db: Prisma.TransactionClient = this.db,
   ): Promise<Loaded> {
-    const { timezone } = await this.locations.getLocale(locationId, db);
+    const { timezone } = await this.locations.getLocale(locationId);
     const date = effectiveDate ?? TimeUtils.zonedDateStr(now, timezone);
     const [catalog, levels, levelPrices, assignments, entries] =
       await Promise.all([
-        this.catalog.loadPriceCatalog(locationId, db),
-        this.levels.listLevels(locationId, db),
-        this.levels.listLevelPrices(locationId, db),
-        this.staff.listActiveAssignments(locationId, db),
-        this.scheduled.listForSnapshot(locationId, db),
+        this.catalog.loadPriceCatalog(locationId),
+        this.levels.listLevels(locationId),
+        this.levels.listLevelPrices(locationId),
+        this.staff.listActiveAssignments(locationId),
+        this.scheduled.listForSnapshot(locationId),
       ]);
     const facts: ServicePriceImportFacts = {
       catalog,
@@ -351,6 +332,4 @@ export class ServicePriceImportService {
       );
     return { plan, facts, change };
   }
-
-
 }

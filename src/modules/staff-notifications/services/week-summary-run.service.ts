@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 
@@ -25,15 +24,15 @@ export class WeekSummaryRunService {
   finish(
     brandId: string,
     monday: string,
-    work: (tx: Prisma.TransactionClient) => Promise<void>,
+    work: () => Promise<void>,
   ): Promise<boolean> {
-    return this.db.$transaction(async (tx) => {
-      const { count } = await tx.weekSummaryRun.createMany({
+    return this.db.$transaction(async () => {
+      const { count } = await this.db.weekSummaryRun.createMany({
         data: [{ brandId, monday: TimeUtils.dateOnly(monday) }],
         skipDuplicates: true,
       });
       if (!count) return false;
-      await work(tx);
+      await work();
       return true;
     });
   }

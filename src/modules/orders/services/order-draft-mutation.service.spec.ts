@@ -1,4 +1,8 @@
 import { OrderStatus, Prisma } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { OrderStateRules } from '../rules/order-state.rules.js';
@@ -22,12 +26,11 @@ describe('OrderDraftMutationService transaction boundaries', () => {
       const audit = { publish: vi.fn() };
       let changesWritten = false;
       const persistence = {
-        inTransaction: async (run: (client: typeof tx) => Promise<unknown>) => {
-          await run(tx);
+        inTransaction: async (run: () => Promise<unknown>) => {
+          await inTransaction(tx, run);
           changesWritten = true;
           // The entry joins the transaction, so a failed commit takes it back.
           expect(audit.publish).toHaveBeenCalledExactlyOnceWith(
-            tx,
             expect.anything(),
             expect.anything(),
           );
@@ -58,6 +61,7 @@ describe('OrderDraftMutationService transaction boundaries', () => {
         audit as never,
         { hasOperations: vi.fn().mockResolvedValue(false) } as never,
         { repriceDrafts: vi.fn() } as never,
+        testDb(),
       );
       await expect(
         service[operation](

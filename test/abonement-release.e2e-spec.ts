@@ -13,6 +13,10 @@ import {
   PrismaClient,
   ValidityUnit,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../src/modules/audit/enums/audit-entity.enum.js';
 import { BookingUpdated } from '../src/modules/bookings/events/booking.events.js';
@@ -87,18 +91,32 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
     let serial = 0;
     const counters = { next: async () => ++serial } as never;
     const none = {} as never;
-    const publisher = new DomainEventPublisher({
-      record: async () => undefined,
-    } as never);
-    const journal = new LoyaltyJournalService();
-    const certificates = new CertificateLedgerService(counters, journal);
-    const ledger = new AbonementLedgerService(counters, journal);
+    const publisher = new DomainEventPublisher(
+      {
+        record: async () => undefined,
+      } as never,
+      testDb(db),
+    );
+    const journal = new LoyaltyJournalService(testDb(db));
+    const certificates = new CertificateLedgerService(
+      counters,
+      journal,
+      testDb(db),
+    );
+    const ledger = new AbonementLedgerService(counters, journal, testDb(db));
     const loyalty = new LoyaltyFacade(
-      new LoyaltyLedgerFacade(journal, publisher, certificates, ledger, none),
+      new LoyaltyLedgerFacade(
+        journal,
+        publisher,
+        certificates,
+        ledger,
+        none,
+        testDb(db),
+      ),
       certificates,
       ledger,
       journal,
-      new LoyaltyAccountsService(inTx),
+      new LoyaltyAccountsService(testDb(inTx)),
       none,
       none,
       none,
@@ -112,14 +130,21 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
       none,
     );
     const release = new BookingAbonementReleaseService(
-      inTx,
+      testDb(inTx),
       { planRelease: async () => null } as never,
-      new BookingEventsService(publisher, {
-        getLocale: async () => ({ currency: 'BYN', timezone: 'Europe/Minsk' }),
-      } as never),
+      new BookingEventsService(
+        publisher,
+        {
+          getLocale: async () => ({
+            currency: 'BYN',
+            timezone: 'Europe/Minsk',
+          }),
+        } as never,
+        testDb(db),
+      ),
     );
     const bus = new DomainEventTestBus(tx, [
-      new BookingAbonementReleaseSubscriber(inTx, loyalty, release),
+      new BookingAbonementReleaseSubscriber(testDb(inTx), loyalty, release),
     ]);
 
     const brand = await tx.brand.create({
@@ -292,17 +317,19 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
         },
       });
     };
-    const publish = <TData>(
+    const publish = <TData,>(
       type: { type: string; version: number; __data?: TData },
       data: Record<string, unknown>,
     ) =>
-      publisher.publish(tx, type as typeof AbonementRefunded, {
-        brandId: brand.id,
-        locationId: location.id,
-        actor,
-        subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
-        data: { accountId: account.id, ...data } as never,
-      });
+      inTransaction(tx, () =>
+        publisher.publish(type as typeof AbonementRefunded, {
+          brandId: brand.id,
+          locationId: location.id,
+          actor,
+          subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
+          data: { accountId: account.id, ...data } as never,
+        }),
+      );
     /** The abonement of the item now, and its charged price. */
     const itemOf = async (bookingId: string) => {
       const item = await tx.bookingItem.findFirstOrThrow({

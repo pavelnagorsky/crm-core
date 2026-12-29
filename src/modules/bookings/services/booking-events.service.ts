@@ -7,8 +7,9 @@ import {
 import {
   BookingStatus as BookingStatusValue,
   CancelledBy,
-  Prisma,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
@@ -54,7 +55,6 @@ import {
 import { toBookingBefore } from '../utils/booking-before.js';
 import { withHourly } from '../utils/booking-item-hourly.js';
 
-type Tx = Prisma.TransactionClient;
 type BookingRef = Pick<BookingWithItems, 'id' | 'locationId'>;
 
 /**
@@ -68,10 +68,10 @@ export class BookingEventsService {
   constructor(
     private readonly publisher: DomainEventPublisher,
     private readonly locationService: LocationService,
+    private readonly db: DatabaseService,
   ) {}
 
   async created(
-    tx: Tx,
     booking: BookingWithItems,
     actor: AuditActor,
     currency: string,
@@ -79,7 +79,6 @@ export class BookingEventsService {
     { origin, abonementRanOut }: BookingCreatedOrigin = {},
   ): Promise<void> {
     await this.publish(
-      tx,
       booking,
       actor,
       BookingCreated,
@@ -121,7 +120,6 @@ export class BookingEventsService {
    * changed; the journal entry is written only when a field it shows changed.
    */
   async edited(
-    tx: Tx,
     old: BookingWithItems,
     updated: BookingWithItems,
     actor: AuditActor,
@@ -153,7 +151,7 @@ export class BookingEventsService {
       old.startAt.getTime() !== updated.startAt.getTime() ||
       old.endAt.getTime() !== updated.endAt.getTime();
     const currency = changes.some((change) => change.field === 'customPrice')
-      ? (await this.locationService.getLocale(old.locationId, tx)).currency
+      ? (await this.locationService.getLocale(old.locationId)).currency
       : undefined;
     this.logger.log(
       `booking updated: id=${old.id} locationId=${old.locationId} changed=${changed.join(',')}`,
@@ -168,7 +166,6 @@ export class BookingEventsService {
     const before = toBookingBefore(old);
     if (moved)
       await this.publish(
-        tx,
         old,
         actor,
         BookingRescheduled,
@@ -185,7 +182,6 @@ export class BookingEventsService {
       );
     else
       await this.publish(
-        tx,
         old,
         actor,
         BookingUpdated,
@@ -206,7 +202,6 @@ export class BookingEventsService {
    * prices of those items.
    */
   async abonementReleased(
-    tx: Tx,
     old: BookingWithItems,
     updated: BookingWithItems,
     reason: AbonementReleaseRequest['reason'],
@@ -227,7 +222,6 @@ export class BookingEventsService {
     ];
     const { currency } = await this.locationService.getLocale(old.locationId);
     await this.publish(
-      tx,
       old,
       SYSTEM_ACTOR,
       BookingUpdated,
@@ -250,7 +244,6 @@ export class BookingEventsService {
    * brought back is restored, a visit closed is completed, a request taken is confirmed.
    */
   statusChanged(
-    tx: Tx,
     old: BookingWithItems,
     to: BookingStatus,
     actor: AuditActor,
@@ -269,7 +262,6 @@ export class BookingEventsService {
       to !== BookingStatus.CANCELLED
     )
       return this.publish(
-        tx,
         old,
         actor,
         BookingRestored,
@@ -281,7 +273,6 @@ export class BookingEventsService {
       old.status !== BookingStatus.COMPLETED
     )
       return this.publish(
-        tx,
         old,
         actor,
         BookingCompleted,
@@ -290,7 +281,6 @@ export class BookingEventsService {
       );
     if (to === BookingStatus.CONFIRMED && old.status === BookingStatus.PENDING)
       return this.publish(
-        tx,
         old,
         actor,
         BookingConfirmed,
@@ -298,7 +288,6 @@ export class BookingEventsService {
         audit,
       );
     return this.publish(
-      tx,
       old,
       actor,
       BookingStatusChanged,
@@ -314,13 +303,11 @@ export class BookingEventsService {
 
   /** Completed by a payment or the cron; `from` is the status before. */
   completed(
-    tx: Tx,
     booking: BookingRef,
     from: BookingStatus,
     actor: AuditActor,
   ): Promise<void> {
     return this.publish(
-      tx,
       booking,
       actor,
       BookingCompleted,
@@ -336,7 +323,6 @@ export class BookingEventsService {
 
   /** `initiator` - who decided to cancel (P1); the journal falls back to the channel without it. */
   cancelled(
-    tx: Tx,
     old: BookingWithItems,
     actor: AuditActor,
     cancelledBy: CancelledBy,
@@ -347,7 +333,6 @@ export class BookingEventsService {
     origin?: BookingEventOrigin,
   ): Promise<void> {
     return this.publish(
-      tx,
       old,
       actor,
       BookingCancelled,
@@ -369,18 +354,13 @@ export class BookingEventsService {
   }
 
   async deleted(
-    tx: Tx,
     old: BookingWithItems,
     actor: AuditActor,
     removedDraftProductItems: Record<string, unknown>[],
     payrollNote: string | null = null,
   ): Promise<void> {
-    const { resource } = await this.locationService.getTerms(
-      old.locationId,
-      tx,
-    );
+    const { resource } = await this.locationService.getTerms(old.locationId);
     return this.publish(
-      tx,
       old,
       actor,
       BookingDeleted,
@@ -401,16 +381,15 @@ export class BookingEventsService {
   }
 
   /** A payment of the visit recorded; the payment has its own journal entry. */
-  paid(tx: Tx, booking: BookingRef, actor: AuditActor): Promise<void> {
-    return this.publish(tx, booking, actor, BookingPaid, {
+  paid(booking: BookingRef, actor: AuditActor): Promise<void> {
+    return this.publish(booking, actor, BookingPaid, {
       bookingId: booking.id,
     });
   }
 
-  reviewRequestDue(tx: Tx, booking: BookingRef): Promise<void> {
+  reviewRequestDue(booking: BookingRef): Promise<void> {
     // The booking itself does not change: no new version.
     return this.publish(
-      tx,
       booking,
       SYSTEM_ACTOR,
       BookingReviewRequestDue,
@@ -425,7 +404,6 @@ export class BookingEventsService {
    * event, so none can forget. A state event also carries `after`, the booking as the action left it.
    */
   private async publish<TData extends { bookingId: string }>(
-    tx: Tx,
     booking: BookingRef,
     actor: AuditActor,
     type: DomainEventType<TData>,
@@ -434,15 +412,15 @@ export class BookingEventsService {
     changesBooking = true,
   ): Promise<void> {
     const version = changesBooking
-      ? await this.raiseVersion(tx, booking)
+      ? await this.raiseVersion(booking)
       : undefined;
     const isStateEvent = BOOKING_STATE_EVENTS.some(
       (event) => event.type === type.type,
     );
     const body = isStateEvent
-      ? { ...data, after: await this.after(tx, booking) }
+      ? { ...data, after: await this.after(booking) }
       : data;
-    await this.publisher.publish(tx, type, {
+    await this.publisher.publish(type, {
       locationId: booking.locationId,
       actor,
       subject: {
@@ -455,16 +433,17 @@ export class BookingEventsService {
     });
   }
 
-  private async raiseVersion(tx: Tx, booking: BookingRef): Promise<number> {
-    const rows = await tx.$queryRaw<
+  private async raiseVersion(booking: BookingRef): Promise<number> {
+    requireTransaction();
+    const rows = await this.db.$queryRaw<
       { version: number }[]
     >`UPDATE "Booking" SET "version" = "version" + 1 WHERE "id" = ${booking.id} RETURNING "version"`;
     if (!rows[0]) throw new Error(`Booking ${booking.id} not found`);
     return rows[0].version;
   }
 
-  private async after(tx: Tx, booking: BookingRef): Promise<BookingAfter> {
-    const row = await tx.booking.findUniqueOrThrow({
+  private async after(booking: BookingRef): Promise<BookingAfter> {
+    const row = await this.db.booking.findUniqueOrThrow({
       where: { id: booking.id },
       select: BOOKING_AFTER_SELECT,
     });

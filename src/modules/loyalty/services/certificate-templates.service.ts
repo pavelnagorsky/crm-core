@@ -29,8 +29,6 @@ import {
   certificateTemplateData,
 } from '../rules/certificate-template.rules.js';
 
-type Tx = Prisma.TransactionClient;
-
 const TEMPLATE_INCLUDE = {
   locations: { select: { locationId: true } },
 } satisfies Prisma.CertificateTemplateInclude;
@@ -103,8 +101,8 @@ export class CertificateTemplatesService {
         HttpStatus.CONFLICT,
       );
     this.assertBrandLocations(data, brandLocations);
-    const template = await this.db.$transaction(async (tx) => {
-      const created = await tx.certificateTemplate.create({
+    const template = await this.db.$transaction(async () => {
+      const created = await this.db.certificateTemplate.create({
         data: {
           brandId,
           ...this.columns(data),
@@ -117,7 +115,6 @@ export class CertificateTemplatesService {
         include: TEMPLATE_INCLUDE,
       });
       await this.publish(
-        tx,
         CertificateTemplateCreated,
         AuditEvent.CERTIFICATE_TEMPLATE_CREATED,
         null,
@@ -138,11 +135,11 @@ export class CertificateTemplatesService {
     const data = certificateTemplateData(input);
     const old = await this.findInBrand(brandId, templateId);
     this.assertBrandLocations(data, await this.locations.listByBrand(brandId));
-    const template = await this.db.$transaction(async (tx) => {
-      await tx.certificateTemplateLocation.deleteMany({
+    const template = await this.db.$transaction(async () => {
+      await this.db.certificateTemplateLocation.deleteMany({
         where: { templateId },
       });
-      const updated = await tx.certificateTemplate.update({
+      const updated = await this.db.certificateTemplate.update({
         where: { id: templateId },
         data: {
           ...this.columns(data),
@@ -155,7 +152,6 @@ export class CertificateTemplatesService {
         include: TEMPLATE_INCLUDE,
       });
       await this.publish(
-        tx,
         CertificateTemplateUpdated,
         AuditEvent.CERTIFICATE_TEMPLATE_UPDATED,
         old,
@@ -179,9 +175,9 @@ export class CertificateTemplatesService {
         ErrorCode.CERTIFICATE_TEMPLATE_IN_USE,
         HttpStatus.CONFLICT,
       );
-    await this.db.$transaction(async (tx) => {
-      await tx.certificateTemplate.delete({ where: { id: templateId } });
-      await this.publisher.publish(tx, CertificateTemplateDeleted, {
+    await this.db.$transaction(async () => {
+      await this.db.certificateTemplate.delete({ where: { id: templateId } });
+      await this.publisher.publish(CertificateTemplateDeleted, {
         brandId,
         actor,
         subject: { type: AuditEntity.CERTIFICATE_TEMPLATE, id: templateId },
@@ -207,17 +203,16 @@ export class CertificateTemplatesService {
     locationId: string,
     templateId: string,
     amount: string | null | undefined,
-    tx?: Tx,
   ): Promise<CertificateSaleTerms> {
-    const location = await this.locations.findById(locationId, tx);
-    const template = await (tx ?? this.db).certificateTemplate.findFirst({
+    const location = await this.locations.findById(locationId);
+    const template = await this.db.certificateTemplate.findFirst({
       where: { id: templateId, brandId: location.brandId },
       include: TEMPLATE_INCLUDE,
     });
     if (!template)
       throw new NotFoundException('Certificate template not found');
     const active = new Set(
-      (await this.locations.listByBrand(location.brandId, tx)).map(
+      (await this.locations.listByBrand(location.brandId)).map(
         (brandLocation) => brandLocation.id,
       ),
     );
@@ -351,7 +346,6 @@ export class CertificateTemplatesService {
 
   /** The event of a created or changed template; an update that changed nothing publishes none. */
   private async publish(
-    tx: Tx,
     type: DomainEventType<{ templateId: string }>,
     eventType: AuditEvent,
     before: CertificateTemplateWithLocations | null,
@@ -373,7 +367,7 @@ export class CertificateTemplatesService {
       ? auditSnapshotChanges(snapshot(before), snapshot(after))
       : undefined;
     if (before && changes?.length === 0) return;
-    await this.publisher.publish(tx, type, {
+    await this.publisher.publish(type, {
       brandId: after.brandId,
       actor,
       subject: { type: AuditEntity.CERTIFICATE_TEMPLATE, id: after.id },

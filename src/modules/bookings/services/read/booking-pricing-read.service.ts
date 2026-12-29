@@ -1,10 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { BookingStatus, PriceAdjustmentKind, Prisma } from '@prisma/client';
+import { BookingStatus, PriceAdjustmentKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { BookingEditRef } from '../../interfaces/booking-edit-ref.interface.js';
 import { BookingPriceChangeScope } from '../../interfaces/booking-price-change-scope.interface.js';
-
-type Db = Prisma.TransactionClient;
 
 /**
  * Read models of bookings for pricing: the edited booking, the client's history, the bookings a
@@ -15,8 +13,8 @@ export class BookingPricingReadService {
   constructor(private readonly db: DatabaseService) {}
 
   /** Null when the booking does not exist; a deleted one comes with `deletedAt`. */
-  findEditRef(id: string, db: Db = this.db): Promise<BookingEditRef | null> {
-    return db.booking.findUnique({
+  findEditRef(id: string): Promise<BookingEditRef | null> {
+    return this.db.booking.findUnique({
       where: { id },
       select: { id: true, locationId: true, createdAt: true, deletedAt: true },
     });
@@ -29,9 +27,8 @@ export class BookingPricingReadService {
   async clientHasBookings(
     clientId: string,
     before: { id: string; createdAt: Date } | null,
-    db: Db = this.db,
   ): Promise<boolean> {
-    const found = await db.booking.findFirst({
+    const found = await this.db.booking.findFirst({
       where: {
         clientId,
         deletedAt: null,
@@ -50,14 +47,11 @@ export class BookingPricingReadService {
    * Pending and confirmed bookings with a visit from the date on that include one of the
    * services, or are of one of the bundles.
    */
-  countForPriceChange(
-    scope: BookingPriceChangeScope,
-    db: Db = this.db,
-  ): Promise<number> {
+  countForPriceChange(scope: BookingPriceChangeScope): Promise<number> {
     const { locationId, from, serviceIds, bundleIds } = scope;
     if (serviceIds.length === 0 && bundleIds.length === 0)
       return Promise.resolve(0);
-    return db.booking.count({
+    return this.db.booking.count({
       where: {
         locationId,
         deletedAt: null,
@@ -65,7 +59,10 @@ export class BookingPricingReadService {
         OR: [
           {
             items: {
-              some: { startAt: { gte: from }, serviceId: { in: [...serviceIds] } },
+              some: {
+                startAt: { gte: from },
+                serviceId: { in: [...serviceIds] },
+              },
             },
           },
           {

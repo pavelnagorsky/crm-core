@@ -2,7 +2,6 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
-import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { PHONE_TOKEN_TTL_MS } from '../constants/phone-verification.constants.js';
@@ -25,7 +24,6 @@ export class PhoneTokenService {
 
   constructor(
     config: ConfigService,
-    private readonly db: DatabaseService,
     private readonly verified: VerifiedPhoneService,
   ) {
     this.key = createHmac(
@@ -99,7 +97,7 @@ export class PhoneTokenService {
     if (
       !payload ||
       !opens(payload) ||
-      !(await this.verified.isVerified(payload.phone, this.db, now))
+      !(await this.verified.isVerified(payload.phone, now))
     )
       throw new AppException(
         ErrorCode.PHONE_TOKEN_INVALID,

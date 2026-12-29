@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { SAID } from '../rules/said.js';
 import { ClientBotHistory } from './client-bot-history.service.js';
 
@@ -14,10 +15,12 @@ function setup() {
       { id: 'last' },
     ],
   );
-  const history = new ClientBotHistory({
-    clientBotMessage: messages,
-    $queryRaw: queryRaw,
-  } as never);
+  const history = new ClientBotHistory(
+    testDb({
+      clientBotMessage: messages,
+      $queryRaw: queryRaw,
+    }),
+  );
   return { history, messages, queryRaw };
 }
 

@@ -45,8 +45,8 @@ describe('ambientClient', () => {
   it('reads the pool outside a transaction and the transaction inside', async () => {
     const { db, tx } = setup();
     await expect(db.booking.count()).resolves.toBe('pool');
-    await db.$transaction(async (given: unknown) => {
-      expect(given).toBe(tx);
+    await db.$transaction(async (...given: unknown[]) => {
+      expect(given).toEqual([]);
       expect(requireTransaction()).toBe(tx);
       await expect(db.booking.count()).resolves.toBe('tx');
       await expect(db.$queryRaw()).resolves.toBe('tx');
@@ -67,8 +67,8 @@ describe('ambientClient', () => {
     const { db, pool, tx } = setup();
     await db.$transaction(() =>
       db.$transaction(
-        async (given: unknown) => {
-          expect(given).toBe(tx);
+        async () => {
+          expect(requireTransaction()).toBe(tx);
           await expect(db.booking.count()).resolves.toBe('tx');
         },
         { timeout: 1 },
@@ -201,13 +201,14 @@ describe('ambientClient', () => {
     } as any);
     const seen = await Promise.all(
       clients.map(() =>
-        db.$transaction(async (tx: object) => {
+        db.$transaction(async () => {
+          const before = requireTransaction();
           await new Promise((resolve) => setTimeout(resolve, 5));
-          return requireTransaction() === tx;
+          return [before, requireTransaction()];
         }),
       ),
     );
-    expect(seen).toEqual([true, true]);
+    expect(seen).toEqual(clients.map((client) => [client, client]));
   });
 
   describe('retryLabel', () => {

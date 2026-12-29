@@ -1,3 +1,4 @@
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { OrderPricingCalculator } from '../calculators/order-pricing.calculator.js';
 import { OrderSearchRequestDto } from '../dto/order-search-request.dto.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
@@ -17,7 +18,7 @@ describe('OrderPersistenceService serial number search', () => {
         ),
       };
       const service = new OrderPersistenceService(
-        db as never,
+        testDb(db),
         {} as OrderPricingCalculator,
       );
 

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccountType, Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
@@ -18,8 +19,6 @@ import { AbonementExpiringCandidate } from '../interfaces/abonement-expiring-can
 import { abonementsExpiringSummary, freeVisits } from '../rules/abonement-expiring.rules.js';
 import { AbonementTermService } from './abonement-term.service.js';
 
-type Tx = Prisma.TransactionClient;
-
 /**
  * Abonements in the expiry job (docs/loyalty-stage3-api.md, section 8): the term starts after the
  * start deadline, the free visits burn after the last day (`AbonementTermService`). The client of
@@ -37,11 +36,13 @@ export class AbonementExpiryHandler implements LoyaltyExpiryHandler {
         timezone,
         abonement: {
           validFrom: null,
-          startDeadline: { lt: TimeUtils.dateOnly(certificateToday(now, timezone)) },
+          startDeadline: {
+            lt: TimeUtils.dateOnly(certificateToday(now, timezone)),
+          },
         },
       })),
     }),
-    run: (tx, account, now) => this.term.startIfDue(tx, account, now),
+    run: (account, now) => this.term.startIfDue(account, now),
   };
 
   constructor(
@@ -49,31 +50,35 @@ export class AbonementExpiryHandler implements LoyaltyExpiryHandler {
     private readonly ledger: LoyaltyLedgerFacade,
     private readonly term: AbonementTermService,
     private readonly publisher: DomainEventPublisher,
+    private readonly db: DatabaseService,
   ) {}
 
   async expire(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     now: Date,
   ): Promise<LoyaltyExpiryOutcome | null> {
-    return (await this.term.expireIfDue(tx, account, now)) ? LoyaltyExpiryOutcome.EXPIRED : null;
+    return (await this.term.expireIfDue(account, now))
+      ? LoyaltyExpiryOutcome.EXPIRED
+      : null;
   }
 
   expiringGroupKey(row: { soldLocationId: string | null }): string {
     return row.soldLocationId ?? '';
   }
 
-  async tellExpiring(tx: Tx, accounts: readonly LoyaltyAccountWithLocations[]): Promise<number> {
+  async tellExpiring(
+    accounts: readonly LoyaltyAccountWithLocations[],
+  ): Promise<number> {
     const locationId = soldAccount(accounts[0]).soldLocationId;
-    const free = await this.freeVisitsOf(tx, accounts);
+    const free = await this.freeVisitsOf(accounts);
     const told: AbonementExpiringCandidate[] = [];
     for (const account of accounts) {
       if (!account.validUntil) continue;
       const visits = free.get(account.id) ?? 0;
       if (visits <= 0) continue;
       const validUntil = TimeUtils.dateOnlyStr(account.validUntil);
-      await this.ledger.markExpiringNotice(tx, account.id, account.validUntil);
-      await this.publisher.publish(tx, AbonementExpiring, {
+      await this.ledger.markExpiringNotice(account.id, account.validUntil);
+      await this.publisher.publish(AbonementExpiring, {
         brandId: account.brandId,
         locationId,
         actor: LOYALTY_SYSTEM_ACTOR,
@@ -83,7 +88,7 @@ export class AbonementExpiryHandler implements LoyaltyExpiryHandler {
       told.push({ accountId: account.id, visits, validUntil });
     }
     if (told.length)
-      await this.publisher.publish(tx, AbonementsExpiring, {
+      await this.publisher.publish(AbonementsExpiring, {
         locationId,
         actor: LOYALTY_SYSTEM_ACTOR,
         data: abonementsExpiringSummary(told),
@@ -92,14 +97,13 @@ export class AbonementExpiryHandler implements LoyaltyExpiryHandler {
   }
 
   async remind(
-    tx: Tx,
     account: LoyaltyAccountWithLocations,
     actor: AuditActor,
   ): Promise<boolean> {
     if (!account.validUntil || !account.clientId) return false;
-    const visits = (await this.freeVisitsOf(tx, [account])).get(account.id) ?? 0;
+    const visits = (await this.freeVisitsOf([account])).get(account.id) ?? 0;
     if (visits <= 0) return false;
-    await this.publisher.publish(tx, AbonementExpiring, {
+    await this.publisher.publish(AbonementExpiring, {
       brandId: account.brandId,
       locationId: soldAccount(account).soldLocationId,
       actor,
@@ -115,12 +119,14 @@ export class AbonementExpiryHandler implements LoyaltyExpiryHandler {
 
   /** Visits left per account that nobody has booked yet. */
   private async freeVisitsOf(
-    tx: Tx,
     accounts: readonly LoyaltyAccountWithLocations[],
   ): Promise<Map<string, number>> {
     const ids = accounts.map((account) => account.id);
-    const { byCounter: reserved } = await this.loyalty.abonementReserve(ids, { tx });
-    const counters = await tx.abonementCounter.findMany({
+    const { byCounter: reserved } = await this.loyalty.abonementReserve(
+      ids,
+      {},
+    );
+    const counters = await this.db.abonementCounter.findMany({
       where: { accountId: { in: ids } },
       select: { id: true, accountId: true, balance: true },
     });

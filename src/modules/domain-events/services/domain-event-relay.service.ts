@@ -106,8 +106,8 @@ export class DomainEventRelay
 
   async dispatchBatch(): Promise<number> {
     return this.db.$transaction(
-      async (tx) => {
-        const rows = await tx.$queryRaw<DomainEvent[]>(Prisma.sql`
+      async () => {
+        const rows = await this.db.$queryRaw<DomainEvent[]>(Prisma.sql`
           SELECT * FROM "DomainEvent"
           WHERE "dispatchedAt" IS NULL
           ORDER BY "history", "occurredAt", "id"
@@ -115,14 +115,14 @@ export class DomainEventRelay
           FOR UPDATE SKIP LOCKED
         `);
         if (!rows.length) return 0;
-        const db = fromPrisma(tx);
+        const db = fromPrisma(this.db);
         for (const row of rows)
           await this.jobQueue.boss.publish(
             row.type,
             toMessage(row),
             jobOptions(row, db),
           );
-        await tx.domainEvent.updateMany({
+        await this.db.domainEvent.updateMany({
           where: { id: { in: rows.map((row) => row.id) } },
           data: { dispatchedAt: new Date() },
         });

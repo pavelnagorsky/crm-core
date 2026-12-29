@@ -1,4 +1,5 @@
 import { BookingClientNotice, BookingStatus, Prisma } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 import { BookingNoticeService } from '../services/booking-notice.service.js';
 
@@ -127,16 +128,14 @@ export function fakeNoticeStore() {
     }),
   };
   const inbox = {
-    claim: vi.fn(
-      async (_tx: unknown, message: { id: string }, queue: string) => {
-        const key = `${queue}:${message.id}`;
-        if (handled.has(key)) return false;
-        handled.add(key);
-        return true;
-      },
-    ),
+    claim: vi.fn(async (message: { id: string }, queue: string) => {
+      const key = `${queue}:${message.id}`;
+      if (handled.has(key)) return false;
+      handled.add(key);
+      return true;
+    }),
   };
-  const notices = new BookingNoticeService(db as never, publisher.publisher);
+  const notices = new BookingNoticeService(testDb(db), publisher.publisher);
 
   return {
     rows,

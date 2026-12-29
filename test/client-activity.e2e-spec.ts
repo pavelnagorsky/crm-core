@@ -9,6 +9,10 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../src/shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../src/modules/audit/enums/audit-entity.enum.js';
 import { ClientAcquisitionReadService } from '../src/modules/bookings/aggregates/services/client-acquisition-read.service.js';
@@ -89,7 +93,7 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
     }) as never;
     // Only locales and currencies of locations are read.
     const locations = new LocationService(
-      inTx,
+      testDb(inTx),
       {} as never,
       {} as never,
       {} as never,
@@ -98,19 +102,23 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
       {} as never,
       {} as never,
     );
-    const bookingStats = new ClientBookingStatsService(inTx, locations);
+    const bookingStats = new ClientBookingStatsService(testDb(inTx), locations);
     const orderStats = new ClientOrderStatsService(
-      inTx,
+      testDb(inTx),
       bookingStats,
       locations,
     );
-    const activity = new ClientActivityService(inTx, bookingStats, orderStats);
-    const list = new ClientListService(inTx, bookingStats);
-    const publisher = new DomainEventPublisher({} as never);
+    const activity = new ClientActivityService(
+      testDb(inTx),
+      bookingStats,
+      orderStats,
+    );
+    const list = new ClientListService(testDb(inTx), bookingStats);
+    const publisher = new DomainEventPublisher({} as never, testDb(db));
     const bus = new DomainEventTestBus(tx, [
       new ClientActivitySubscriber(
-        inTx,
-        new ClientAcquisitionReadService(inTx),
+        testDb(inTx),
+        new ClientAcquisitionReadService(testDb(inTx)),
         orderStats,
         activity,
       ),
@@ -240,38 +248,42 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
       bookingId: string,
       data: Record<string, unknown> = {},
     ) =>
-      publisher.publish(tx, type, {
-        brandId: brand.id,
-        locationId: location.id,
-        actor,
-        subject: { type: AuditEntity.BOOKING, id: bookingId },
-        data: {
-          bookingId,
-          after: {
-            status: BookingStatus.COMPLETED,
-            startAt: '2026-12-10T10:00:00.000Z',
-            endAt: '2026-12-10T11:00:00.000Z',
-            staffIds: [],
-            serviceIds: [],
-            groupSessionId: null,
-            partySize: 1,
-            servicesTotal: '0.00',
+      inTransaction(tx, () =>
+        publisher.publish(type, {
+          brandId: brand.id,
+          locationId: location.id,
+          actor,
+          subject: { type: AuditEntity.BOOKING, id: bookingId },
+          data: {
+            bookingId,
+            after: {
+              status: BookingStatus.COMPLETED,
+              startAt: '2026-12-10T10:00:00.000Z',
+              endAt: '2026-12-10T11:00:00.000Z',
+              staffIds: [],
+              serviceIds: [],
+              groupSessionId: null,
+              partySize: 1,
+              servicesTotal: '0.00',
+            },
+            ...data,
           },
-          ...data,
-        },
-      });
+        }),
+      );
     const publishOrder = (
       type: typeof OrderCreated,
       orderId: string,
       clientId: string | null,
     ) =>
-      publisher.publish(tx, type, {
-        brandId: brand.id,
-        locationId: location.id,
-        actor,
-        subject: { type: AuditEntity.ORDER, id: orderId },
-        data: { orderId, clientId },
-      });
+      inTransaction(tx, () =>
+        publisher.publish(type, {
+          brandId: brand.id,
+          locationId: location.id,
+          actor,
+          subject: { type: AuditEntity.ORDER, id: orderId },
+          data: { orderId, clientId },
+        }),
+      );
 
     const state = async (clientId: string) => ({
       activity: await tx.clientActivity.findUnique({ where: { clientId } }),

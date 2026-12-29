@@ -32,24 +32,17 @@ export class OrderPaymentCorrectionService {
     dto: VoidPaymentOperationDto,
     actor: AuditActor,
   ): Promise<OrderPaymentVoidResult> {
-    return this.persistence.inTransaction(async (tx) => {
+    return this.persistence.inTransaction(async () => {
       const { order, visit } = await this.locks.lockOrderWithVisit(
-        tx,
         locationId,
         orderId,
       );
       if (visit?.deleted)
         assertVoidAllowedForVisit(
           visit,
-          await this.payments.findOperation(
-            tx,
-            locationId,
-            orderId,
-            operationId,
-          ),
+          await this.payments.findOperation(locationId, orderId, operationId),
         );
       const change = await this.payments.void(
-        tx,
         {
           locationId,
           orderId,
@@ -71,15 +64,13 @@ export class OrderPaymentCorrectionService {
    * 404 PAYMENT_OPERATION_NOT_FOUND, 409 PAYMENT_UNDO_NOT_ALLOWED, PAYMENT_UNDO_EXPIRED.
    */
   undoVisitPayment(undo: VisitPaymentUndo): Promise<OrderPaymentVoidResult> {
-    return this.persistence.inTransaction(async (tx) => {
+    return this.persistence.inTransaction(async () => {
       const { order, visit } = await this.locks.lockVisitOrder(
-        tx,
         undo.locationId,
         undo.bookingId,
       );
       assertVisitParticipant(visit, undo.participantStaffId);
       const change = await this.payments.undo(
-        tx,
         {
           locationId: undo.locationId,
           orderId: order.id,

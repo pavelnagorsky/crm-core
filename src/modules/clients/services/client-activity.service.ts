@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { ClientBookingStatsService } from '../../bookings/aggregates/services/client-booking-stats.service.js';
@@ -30,7 +29,6 @@ export class ClientActivityService {
    * in id order, so syncs of one client run one at a time. Unknown (deleted) clients are skipped.
    */
   async sync(
-    tx: Prisma.TransactionClient,
     clientIds: readonly (string | null | undefined)[],
     now = new Date(),
   ): Promise<string[]> {
@@ -38,17 +36,17 @@ export class ClientActivityService {
       ...new Set(clientIds.filter((id): id is string => Boolean(id))),
     ].sort();
     for (const id of ids)
-      await withSubjectLock(tx, { type: AuditEntity.CLIENT, id });
+      await withSubjectLock({ type: AuditEntity.CLIENT, id });
     const synced: string[] = [];
     for (const id of ids) {
-      const client = await tx.client.findUnique({
+      const client = await this.db.client.findUnique({
         where: { id },
         select: { brandId: true },
       });
       if (!client) continue;
-      const snapshot = await this.bookings.activitySnapshot(id, now, tx);
-      const spend = await this.orders.spendByCurrency(id, tx);
-      await this.write(tx, id, client.brandId, snapshot, spend, now);
+      const snapshot = await this.bookings.activitySnapshot(id, now);
+      const spend = await this.orders.spendByCurrency(id);
+      await this.write(id, client.brandId, snapshot, spend, now);
       synced.push(id);
     }
     return synced;
@@ -66,9 +64,9 @@ export class ClientActivityService {
     for (let at = 0; at < clientIds.length; at += CLIENT_ACTIVITY_SYNC_BATCH) {
       const batch = clientIds.slice(at, at + CLIENT_ACTIVITY_SYNC_BATCH);
       synced += (
-        await withTransactionRetry('client-activity-batch', () =>
-          this.db.$transaction((tx) => this.sync(tx, batch, now)),
-        )
+        await this.db.$transaction(() => this.sync(batch, now), {
+          retryLabel: 'client-activity-batch',
+        })
       ).length;
     }
     return synced;
@@ -104,13 +102,13 @@ export class ClientActivityService {
   }
 
   private async write(
-    tx: Prisma.TransactionClient,
     clientId: string,
     brandId: string,
     snapshot: ClientActivitySnapshot,
     spend: readonly ClientSpendTotal[],
     now: Date,
   ): Promise<void> {
+    requireTransaction();
     const dates = clientActivityDates(
       snapshot.firstVisitDay,
       snapshot.lastVisitDay,
@@ -137,20 +135,20 @@ export class ClientActivityService {
       nextBookingLocationId: snapshot.nextBookingLocationId,
       syncedAt: now,
     };
-    await tx.clientActivity.upsert({
+    await this.db.clientActivity.upsert({
       where: { clientId },
       create: { clientId, ...row },
       update: row,
     });
 
-    await tx.clientSpend.deleteMany({
+    await this.db.clientSpend.deleteMany({
       where: {
         clientId,
         currency: { notIn: spend.map((total) => total.currency) },
       },
     });
     for (const total of spend)
-      await tx.clientSpend.upsert({
+      await this.db.clientSpend.upsert({
         where: { clientId_currency: { clientId, currency: total.currency } },
         create: { clientId, currency: total.currency, total: total.total },
         update: { total: total.total },

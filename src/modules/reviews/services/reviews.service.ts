@@ -40,10 +40,9 @@ export class ReviewsService {
 
   async findReviewedBookingIds(
     bookingIds: readonly string[],
-    db: Prisma.TransactionClient = this.db,
   ): Promise<Set<string>> {
     if (bookingIds.length === 0) return new Set();
-    const reviews = await db.review.findMany({
+    const reviews = await this.db.review.findMany({
       where: { bookingId: { in: [...bookingIds] } },
       select: { bookingId: true },
     });
@@ -102,8 +101,8 @@ export class ReviewsService {
     actor: AuditActor,
   ) {
     try {
-      const review = await this.db.$transaction(async (tx) => {
-        const created = await tx.review.create({
+      const review = await this.db.$transaction(async () => {
+        const created = await this.db.review.create({
           data: {
             locationId: booking.locationId,
             bookingId: booking.id,
@@ -120,7 +119,6 @@ export class ReviewsService {
           include: { staff: true },
         });
         await this.publisher.publish(
-          tx,
           ReviewCreated,
           reviewChangeEvent(
             {
@@ -160,14 +158,13 @@ export class ReviewsService {
   ) {
     if (before.rating === input.rating && before.text === input.text)
       return { review: before, before, changed: false };
-    const review = await this.db.$transaction(async (tx) => {
-      const updated = await tx.review.update({
+    const review = await this.db.$transaction(async () => {
+      const updated = await this.db.review.update({
         where: { id: before.id },
         data: { rating: input.rating, text: input.text },
         include: { staff: true },
       });
       await this.publisher.publish(
-        tx,
         ReviewUpdated,
         reviewChangeEvent(
           { reviewId: updated.id },

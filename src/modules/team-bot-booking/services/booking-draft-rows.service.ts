@@ -37,8 +37,8 @@ export class BookingDraftRows {
     data: DraftData,
     now: Date,
   ): Promise<{ draft: TeamBookingDraft; unfinished: TeamBookingDraft | null }> {
-    return this.db.$transaction(async (tx) => {
-      const unfinished = await tx.teamBookingDraft.findFirst({
+    return this.db.$transaction(async () => {
+      const unfinished = await this.db.teamBookingDraft.findFirst({
         where: { linkId, ...live(now), status: OPEN, ...STARTED },
         orderBy: { touchedAt: 'desc' },
       });
@@ -47,16 +47,16 @@ export class BookingDraftRows {
         status: OPEN,
         ...(unfinished && { id: { not: unfinished.id } }),
       } satisfies Prisma.TeamBookingDraftWhereInput;
-      const shown = await tx.teamBookingDraft.findFirst({
+      const shown = await this.db.teamBookingDraft.findFirst({
         where: { ...others, ...live(now), messageId: { not: null } },
         orderBy: { touchedAt: 'desc' },
         select: { messageId: true },
       });
-      await tx.teamBookingDraft.updateMany({
+      await this.db.teamBookingDraft.updateMany({
         where: others,
         data: { status: DROPPED },
       });
-      const draft = await tx.teamBookingDraft.create({
+      const draft = await this.db.teamBookingDraft.create({
         data: {
           ...data,
           linkId,

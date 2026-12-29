@@ -28,7 +28,7 @@ export class AvailabilityLoader {
   ) {}
 
   async load(request: AvailabilityLoadRequest): Promise<AvailabilityWindow> {
-    const { locationId, timezone, staffIds, from, to, tx } = request;
+    const { locationId, timezone, staffIds, from, to } = request;
     if (staffIds.length === 0 || from > to)
       return {
         dates: [],
@@ -46,33 +46,26 @@ export class AvailabilityLoader {
       // schedule cache.
       this.schedule.effectiveShifts(locationId, from, to, {
         staffIds: ids,
-        tx,
-        cached: !tx && !request.freshShifts,
+        cached: !request.freshShifts,
       }),
-      (tx ?? this.db).calendarEvent.findMany({
+      this.db.calendarEvent.findMany({
         where: blockingEventsWhere(locationId, ids, startAt, endAt),
         include: { cancelledOccurrences: { select: { occurrenceDate: true } } },
       }),
-      this.occupancy.listBooked(
-        {
-          locationId,
-          staffIds: ids,
-          startAt,
-          endAt,
-          excludeItemIds: request.excludeItemIds,
-        },
-        tx,
-      ),
-      this.groupSessions.listHeld(
-        {
-          locationId,
-          staffIds: ids,
-          startAt,
-          endAt,
-          excludeSessionIds: request.excludeSessionIds,
-        },
-        tx,
-      ),
+      this.occupancy.listBooked({
+        locationId,
+        staffIds: ids,
+        startAt,
+        endAt,
+        excludeItemIds: request.excludeItemIds,
+      }),
+      this.groupSessions.listHeld({
+        locationId,
+        staffIds: ids,
+        startAt,
+        endAt,
+        excludeSessionIds: request.excludeSessionIds,
+      }),
     ]);
     const range = TimeUtils.enumerateDates(from, to);
     const rangeSet = new Set(range);

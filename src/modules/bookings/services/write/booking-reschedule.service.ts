@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { DurationMode, Prisma } from '@prisma/client';
+import { requireTransaction } from '../../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -77,33 +77,23 @@ export class BookingRescheduleService {
     );
     const priceWrite = this.repricing.bookingWrite(repricing);
     const status = statusAfterClientMove(old, move.location);
-    return withTransactionRetry('booking.move', () =>
-      this.db.$transaction(
-        async (tx) => {
-          await this.repricing.holdLimits(tx, old, repricing);
-          await this.write.lockUnchangedBooking(tx, old);
-          const schedule = await this.applyMove(tx, old, move);
-          const updated = await tx.booking.update({
-            where: { id: old.id },
-            data: { ...priceWrite, ...schedule, ...(status && { status }) },
-            include: bookingWithItemsInclude,
-          });
-          if (status) await this.statusSteps.write(tx, old.id, status, actor);
-          await this.events.edited(
-            tx,
-            old,
-            updated,
-            actor,
-            null,
-            undefined,
-            viaBot,
-          );
-          // Draft products are priced at the new visit start.
-          await this.orders.repriceBookingDrafts(updated, tx);
-          return updated;
-        },
-        { maxWait: 5_000, timeout: 30_000 },
-      ),
+    return this.db.$transaction(
+      async () => {
+        await this.repricing.holdLimits(old, repricing);
+        await this.write.lockUnchangedBooking(old);
+        const schedule = await this.applyMove(old, move);
+        const updated = await this.db.booking.update({
+          where: { id: old.id },
+          data: { ...priceWrite, ...schedule, ...(status && { status }) },
+          include: bookingWithItemsInclude,
+        });
+        if (status) await this.statusSteps.write(old.id, status, actor);
+        await this.events.edited(old, updated, actor, null, undefined, viaBot);
+        // Draft products are priced at the new visit start.
+        await this.orders.repriceBookingDrafts(updated);
+        return updated;
+      },
+      { retryLabel: 'booking.move', maxWait: 5_000, timeout: 30_000 },
     );
   }
 
@@ -182,17 +172,17 @@ export class BookingRescheduleService {
    * staff and time. Returns the booking interval to write.
    */
   async applyMove(
-    tx: Prisma.TransactionClient,
     old: BookingWithItems,
     move: BookingMove,
   ): Promise<Pick<Prisma.BookingUpdateInput, 'startAt' | 'endAt'>> {
+    requireTransaction();
     const { items, location } = move;
     if (items.some((item) => item.endAt.getTime() > Date.now()))
-      await this.locationService.lockActive(tx, old.locationId);
-    await this.staffDays.lock(tx, items, location.timezone);
+      await this.locationService.lockActive(old.locationId);
+    await this.staffDays.lock(items, location.timezone);
     // Removed services free their time before the added ones are checked against it.
     if (move.removedIds.length > 0)
-      await tx.bookingItem.deleteMany({
+      await this.db.bookingItem.deleteMany({
         where: { id: { in: move.removedIds }, bookingId: old.id },
       });
     if (!move.manualInterval) {
@@ -201,13 +191,11 @@ export class BookingRescheduleService {
           old.locationId,
           item.serviceId,
           item.staffId,
-          tx,
         );
       await this.slots.assertSlotsAvailable(
         old.locationId,
         items,
         location.timezone,
-        tx,
       );
     }
     if (move.clientInitiated) {
@@ -215,10 +203,7 @@ export class BookingRescheduleService {
       assertClientRescheduleTime(move.startAt, location);
     }
     // Added items are stored with their prices by the booking write.
-    await this.saveItemSchedule(
-      items.filter((item) => !isNewItem(item)),
-      tx,
-    );
+    await this.saveItemSchedule(items.filter((item) => !isNewItem(item)));
     const starts = items.map((item) => item.startAt.getTime());
     const ends = items.map((item) => item.endAt.getTime());
     return {
@@ -279,20 +264,15 @@ export class BookingRescheduleService {
   }
 
   /** A cancelled visit comes back at its time: lock its staff days and re-check them. */
-  async assertRestorable(
-    booking: BookingWithItems,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
+  async assertRestorable(booking: BookingWithItems): Promise<void> {
     const { timezone } = await this.locationService.getLocale(
       booking.locationId,
-      tx,
     );
-    await this.staffDays.lock(tx, booking.items, timezone);
+    await this.staffDays.lock(booking.items, timezone);
     await this.slots.assertSlotsAvailable(
       booking.locationId,
       booking.items,
       timezone,
-      tx,
     );
   }
 
@@ -374,15 +354,9 @@ export class BookingRescheduleService {
     locationId: string,
     serviceId: string,
     staffId?: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<void> {
     if (!staffId) return;
-    const candidates = await this.performers(
-      locationId,
-      serviceId,
-      staffId,
-      tx,
-    );
+    const candidates = await this.performers(locationId, serviceId, staffId);
     if (candidates.length === 0)
       throw new AppException(
         ErrorCode.BOOKING_STAFF_NOT_FOUND,
@@ -394,22 +368,20 @@ export class BookingRescheduleService {
     locationId: string,
     serviceId: string,
     staffId?: string,
-    tx?: Prisma.TransactionClient,
   ): Promise<{ id: string }[]> {
     return this.staffService.resolveStaffForService(
       locationId,
       serviceId,
       staffId,
-      tx,
     );
   }
 
   private async saveItemSchedule(
     items: BookingWithItems['items'],
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
+    requireTransaction();
     for (const item of items) {
-      await tx.bookingItem.update({
+      await this.db.bookingItem.update({
         where: { id: item.id },
         data: {
           staffId: item.staffId,

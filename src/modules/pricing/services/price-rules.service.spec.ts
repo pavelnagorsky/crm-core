@@ -6,6 +6,10 @@ import {
   PriceValueType,
   PromotionChannel,
 } from '@prisma/client';
+import {
+  inTransaction,
+  testDb,
+} from '../../../shared/database/transactions/testing/test-database.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -87,7 +91,7 @@ describe('PriceRulesService', () => {
     priceRuleTarget: { deleteMany: vi.fn(), findMany: vi.fn() },
   };
   const service = new PriceRulesService(
-    db as never,
+    testDb(db),
     reads as never,
     catalog as never,
     locations as never,
@@ -99,7 +103,7 @@ describe('PriceRulesService', () => {
   /** The audit entry of each published event with its location and actor. */
   const emitted = () =>
     events.publish.mock.calls.map(
-      ([, , published]) =>
+      ([, published]) =>
         ({
           locationId: published.locationId,
           actor: published.actor,
@@ -134,19 +138,20 @@ describe('PriceRulesService', () => {
 
   describe('createStarterSurcharge', () => {
     it('writes the disabled «Вечер» rule in the given transaction and audits it', async () => {
-      await service.createStarterSurcharge(
-        tx as never,
-        'location',
-        {
-          name: 'Вечер',
-          percent: '30.00',
-          weekdays: [1, 2, 3, 4, 5],
-          start: '18:00',
-          end: '24:00',
-          serviceIds: ['pool'],
-          enabled: false,
-        },
-        actor,
+      await inTransaction(tx, () =>
+        service.createStarterSurcharge(
+          'location',
+          {
+            name: 'Вечер',
+            percent: '30.00',
+            weekdays: [1, 2, 3, 4, 5],
+            start: '18:00',
+            end: '24:00',
+            serviceIds: ['pool'],
+            enabled: false,
+          },
+          actor,
+        ),
       );
       const { data } = tx.priceRule.create.mock.calls[0][0];
       expect(data).toMatchObject({
@@ -202,7 +207,6 @@ describe('PriceRulesService', () => {
     it('audits the creation', async () => {
       await service.create('location', input(), actor);
       expect(events.publish).toHaveBeenCalledWith(
-        tx,
         expect.objectContaining({ type: 'price-rule.created' }),
         expect.objectContaining({
           actor,
@@ -301,7 +305,6 @@ describe('PriceRulesService', () => {
         expect(reads.listExclusiveHolidays).toHaveBeenCalledWith(
           'location',
           null,
-          tx,
         );
         expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
           reads.listExclusiveHolidays.mock.invocationCallOrder[0],
@@ -448,7 +451,6 @@ describe('PriceRulesService', () => {
       expect(reads.listExclusiveHolidays).toHaveBeenCalledWith(
         'location',
         'rule-1',
-        tx,
       );
     });
 
@@ -876,7 +878,6 @@ describe('PriceRulesService', () => {
         'location',
         'AUTUMN',
         null,
-        tx,
       );
     });
 

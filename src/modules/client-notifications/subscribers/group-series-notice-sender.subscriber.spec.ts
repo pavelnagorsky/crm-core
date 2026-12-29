@@ -1,4 +1,5 @@
 import { SmsMessageKind } from '@prisma/client';
+import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { expectOrderIndependent } from '../../domain-events/testing/expect-order-independent.js';
 import { GroupSeriesNoticeSender } from './group-series-notice-sender.subscriber.js';
@@ -23,14 +24,12 @@ function setup({
 }: { wants?: boolean; queue?: ReturnType<typeof vi.fn> } = {}) {
   const claimed = new Set<string>();
   const inbox = {
-    claim: vi.fn(
-      async (_tx: unknown, { id }: { id: string }, consumer: string) => {
-        const key = `${id}:${consumer}`;
-        if (claimed.has(key)) return false;
-        claimed.add(key);
-        return true;
-      },
-    ),
+    claim: vi.fn(async ({ id }: { id: string }, consumer: string) => {
+      const key = `${id}:${consumer}`;
+      if (claimed.has(key)) return false;
+      claimed.add(key);
+      return true;
+    }),
   };
   /** As the database: a failed transaction leaves no mark. */
   const db = {
@@ -51,13 +50,13 @@ function setup({
     wantsNotices: vi.fn().mockResolvedValue(wants),
   };
   const sender = new GroupSeriesNoticeSender(
-    db as never,
+    testDb(db),
     inbox as never,
     reader as never,
     { queue } as never,
   );
   const told = () =>
-    queue.mock.calls.map(([, notice, client]) => `${notice.kind}:${client.id}`);
+    queue.mock.calls.map(([notice, client]) => `${notice.kind}:${client.id}`);
   /** The world before any event: nothing told, no marks. */
   const reset = () => {
     claimed.clear();
@@ -107,11 +106,9 @@ describe('GroupSeriesNoticeSender', () => {
 
   it('a client that fails holds nobody, the retry reaches only them', async () => {
     let broken = true;
-    const queue = vi.fn(
-      async (_tx: unknown, _notice: unknown, client: { id: string }) => {
-        if (client.id === 'c1' && broken) throw new Error('db');
-      },
-    );
+    const queue = vi.fn(async (_notice: unknown, client: { id: string }) => {
+      if (client.id === 'c1' && broken) throw new Error('db');
+    });
     const { sender } = setup({ queue });
     const event = message({
       seriesId: 'sr1',
@@ -125,7 +122,7 @@ describe('GroupSeriesNoticeSender', () => {
     broken = false;
     queue.mockClear();
     await sender.onEnded(event as never);
-    expect(queue.mock.calls.map(([, , client]) => client.id)).toEqual(['c1']);
+    expect(queue.mock.calls.map(([, client]) => client.id)).toEqual(['c1']);
   });
 
   it('every event is told once whatever the order and the repeats', async () => {

@@ -3,9 +3,9 @@ import {
   AiFeature,
   AssistantRequest,
   AssistantRequestStatus,
-  Prisma,
 } from '@prisma/client';
 import { randomInt } from 'node:crypto';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { isUniqueViolationOf } from '../../../shared/database/errors/unique-violation.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -14,7 +14,6 @@ import { SLIDING_WINDOW_STORE } from '../../../shared/rate-limit/sliding-window-
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AiAllowanceService } from '../../ai-allowance/services/ai-allowance.service.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
-import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { textStart } from '../../../shared/utils/text-start.js';
 import {
   JOINED_LIMIT,
@@ -82,10 +81,9 @@ export class AssistantAskService {
     await this.contexts.assertOpenBrand(user, brandId, now);
     await this.assertWithinDay(user.sub);
     const write = () =>
-      withTransactionRetry('assistant question', () =>
-        this.db.$transaction((tx) =>
-          this.write(user, { ...resolved, externalId }, tx, now),
-        ),
+      this.db.$transaction(
+        () => this.write(user, { ...resolved, externalId }, now),
+        { retryLabel: 'assistant question' },
       );
     try {
       return await write().catch((error: unknown) => {
@@ -128,17 +126,17 @@ export class AssistantAskService {
   private async write(
     user: TokenPayloadDto,
     { brandId, externalId, words, isTyped }: Resolved & { externalId: string },
-    tx: Prisma.TransactionClient,
     now: Date,
   ): Promise<AssistantRequest> {
+    requireTransaction();
     const { text, talkUntil, free, replaced } =
       typeof words === 'string'
         ? isTyped
-          ? await this.say(user.sub, brandId, words, tx, now)
+          ? await this.say(user.sub, brandId, words, now)
           : { text: words, talkUntil: null, free: false, replaced: null }
-        : { ...(await this.press(user.sub, words, tx)), replaced: null };
+        : { ...(await this.press(user.sub, words)), replaced: null };
     // First of all: a second question of the person must not touch the allowance.
-    const { id } = await tx.assistantRequest.create({
+    const { id } = await this.db.assistantRequest.create({
       data: {
         brandId,
         userId: user.sub,
@@ -150,13 +148,13 @@ export class AssistantAskService {
       },
     });
     if (replaced) {
-      await this.queue.send(id, tx);
-      return tx.assistantRequest.findUniqueOrThrow({ where: { id } });
+      await this.queue.send(id);
+      return this.db.assistantRequest.findUniqueOrThrow({ where: { id } });
     }
     const scope = { brandId, feature: AiFeature.TEAM_ASSISTANT };
-    const period = await this.allowance.take(user, scope, { free }, tx, now);
-    await this.queue.send(id, tx);
-    return tx.assistantRequest.update({ where: { id }, data: { period } });
+    const period = await this.allowance.take(user, scope, { free }, now);
+    await this.queue.send(id);
+    return this.db.assistantRequest.update({ where: { id }, data: { period } });
   }
 
   /**
@@ -167,10 +165,9 @@ export class AssistantAskService {
     userId: string,
     brandId: string,
     words: string,
-    tx: Prisma.TransactionClient,
     now: Date,
   ): Promise<Said> {
-    const active = await this.requests.replace(userId, brandId, tx);
+    const active = await this.requests.replace(userId, brandId);
     if (active)
       return {
         text: joined(active.text ?? '', words),
@@ -178,7 +175,7 @@ export class AssistantAskService {
         free: active.period === null,
         replaced: active,
       };
-    const free = await this.requests.takeFreeWords(userId, brandId, tx, now);
+    const free = await this.requests.takeFreeWords(userId, brandId, now);
     return { text: words, talkUntil: null, free, replaced: null };
   }
 
@@ -213,9 +210,9 @@ export class AssistantAskService {
   private async press(
     userId: string,
     ask: PressedAsk,
-    tx: Prisma.TransactionClient,
   ): Promise<{ text: string; talkUntil: Date; free: boolean }> {
-    const earlier = await tx.assistantRequest.findFirst({
+    requireTransaction();
+    const earlier = await this.db.assistantRequest.findFirst({
       where: { id: ask.requestId, userId },
     });
     const text =
@@ -225,8 +222,8 @@ export class AssistantAskService {
           ? earlier.text
           : null;
     if (!earlier || !text) gone();
-    if (ask.kind === 'choice') await this.actions.choose(earlier.id, text, tx);
-    const { count } = await tx.assistantRequest.updateMany({
+    if (ask.kind === 'choice') await this.actions.choose(earlier.id, text);
+    const { count } = await this.db.assistantRequest.updateMany({
       where: { id: earlier.id, nextIsFree: true },
       data: { nextIsFree: false },
     });

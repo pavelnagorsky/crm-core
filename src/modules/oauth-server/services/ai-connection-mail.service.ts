@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DEFAULT_ADMIN_TIMEZONE } from '../../notifications/constants/email-admin.constants.js';
 import { AiPlatformConnectedNotification } from '../../notifications/messages/ai-platform-connected.notification.js';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
@@ -18,7 +17,6 @@ export class AiConnectionMailService {
     email: string,
     clientName: string,
     connectedAt: Date,
-    tx: Prisma.TransactionClient,
   ): Promise<void> {
     await this.notifications.enqueue(
       new AiPlatformConnectedNotification(
@@ -28,7 +26,6 @@ export class AiConnectionMailService {
         DEFAULT_ADMIN_TIMEZONE,
         this.urls.adminAiAgents(),
       ),
-      tx,
     );
   }
 }
