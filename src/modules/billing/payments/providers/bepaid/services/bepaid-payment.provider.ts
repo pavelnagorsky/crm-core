@@ -55,6 +55,7 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
   readonly code = BEPAID_CODE;
   readonly account: string;
   readonly isTest: boolean;
+  readonly sells: boolean;
   readonly preAuthorize: PreAuthorizeCheck;
   readonly refunds: OnlineRefunds = {
     partial: true,
@@ -68,20 +69,17 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
   private readonly client: BepaidClient;
   private readonly webhooks: BepaidWebhookReader;
 
-  constructor(private readonly settings: BepaidSettings) {
+  constructor(settings: BepaidSettings) {
     this.account = settings.shopId;
     this.isTest = settings.isTest;
+    this.sells = settings.sells;
     this.client = new BepaidClient(settings);
     this.webhooks = new BepaidWebhookReader(settings);
     this.preAuthorize = new BepaidPreAuthorizeCheck(settings);
   }
 
   supports({ countryCode, currency }: OnlineSale): boolean {
-    return (
-      this.settings.sells &&
-      countryCode === BEPAID_COUNTRY &&
-      currency === BEPAID_CURRENCY
-    );
+    return countryCode === BEPAID_COUNTRY && currency === BEPAID_CURRENCY;
   }
 
   async openPage(command: OpenPageCommand): Promise<OpenedPage> {

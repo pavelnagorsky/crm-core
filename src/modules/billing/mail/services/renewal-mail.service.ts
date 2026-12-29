@@ -5,6 +5,7 @@ import {
   SavedCard,
   SubscriptionNoticeKind,
   SubscriptionPaymentPurpose,
+  SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { DomainEventData } from '../../../domain-events/interfaces/domain-event-type.interface.js';
@@ -14,10 +15,9 @@ import { SubscriptionRenewalStopped } from '../../events/billing.events.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import { RenewalNoticeKind } from '../../interfaces/renewal-notice-kind.type.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
+import { RenewalAttemptService } from '../../payments/renewals/services/renewal-attempt.service.js';
 import { RenewalConsentService } from '../../payments/renewals/services/renewal-consent.service.js';
 import { SavedCardService } from '../../payments/renewals/services/saved-card.service.js';
-import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
-import { awaitsManager } from '../../rules/awaits-manager.rules.js';
 import { BillingEmailFormat } from '../billing-email-format.js';
 import { BillingLinkService } from './billing-link.service.js';
 import { BillingMailSender } from './billing-mail-sender.service.js';
@@ -30,13 +30,15 @@ const NOTICES: Record<
   RenewalNoticeKind,
   {
     purpose: SubscriptionPaymentPurpose;
-    about: 'UPCOMING' | 'FAILED' | 'PRICE';
+    about: 'UPCOMING' | 'INVOICE' | 'FAILED' | 'PRICE';
   }
 > = {
   [Kind.RENEWAL_UPCOMING]: { purpose: PLAN, about: 'UPCOMING' },
+  [Kind.RENEWAL_INVOICED]: { purpose: PLAN, about: 'INVOICE' },
   [Kind.RENEWAL_FAILED]: { purpose: PLAN, about: 'FAILED' },
   [Kind.RENEWAL_PRICE_CHANGED]: { purpose: PLAN, about: 'PRICE' },
   [Kind.AI_RENEWAL_UPCOMING]: { purpose: AI, about: 'UPCOMING' },
+  [Kind.AI_RENEWAL_INVOICED]: { purpose: AI, about: 'INVOICE' },
   [Kind.AI_RENEWAL_FAILED]: { purpose: AI, about: 'FAILED' },
   [Kind.AI_RENEWAL_PRICE_CHANGED]: { purpose: AI, about: 'PRICE' },
 };
@@ -48,7 +50,7 @@ const TITLES: Record<SubscriptionPaymentPurpose, string> = {
   OTHER: 'Услуга',
 };
 
-/** Emails about auto-renewal: a charge is coming, it has failed, the price grows, it is switched off. */
+/** Emails about auto-renewal: a charge is coming or waits for an invoice, it has failed, the price grows, it is switched off. */
 @Injectable()
 export class RenewalMailService {
   constructor(
@@ -57,14 +59,14 @@ export class RenewalMailService {
     private readonly brands: BrandService,
     private readonly consents: RenewalConsentService,
     private readonly cards: SavedCardService,
-    private readonly payments: SubscriptionPaymentService,
+    private readonly attempts: RenewalAttemptService,
   ) {}
 
   static isAbout(kind: SubscriptionNoticeKind): kind is RenewalNoticeKind {
     return kind in NOTICES;
   }
 
-  /** To the owners; none when auto-renewal was switched off meanwhile. `anchorAt` is the day of the charge. */
+  /** To the owners; none when auto-renewal was switched off meanwhile. `anchorAt`: the day of the charge, or the end of the paid period. */
   async notice(
     subscription: SubscriptionWithPlan,
     kind: RenewalNoticeKind,
@@ -74,21 +76,20 @@ export class RenewalMailService {
     const { purpose, about } = NOTICES[kind];
     const consent = await this.consents.findWorking(id, purpose);
     if (!consent) return [];
-    const [recipients, brandName, card, open] = await Promise.all([
+    const [recipients, brandName, card, isUnknown] = await Promise.all([
       this.sender.owners(brandId),
       this.brands.findName(brandId),
       this.cards.findWorking(id),
-      this.payments.findPendingByBrand(brandId, purpose),
+      about === 'FAILED' && this.isUnknown(consent, anchorAt),
     ]);
     const isPlan = purpose === PLAN;
-    const isInvoiced = about === 'UPCOMING' && awaitsManager(open);
     const base: SubscriptionEmailData = {
       brandId,
       brandName: brandName ?? '',
       recipientFirstName: null,
       timezone,
       actionLink: this.links.ofPayment({ brandId, purpose }),
-      variant: variantOf(isPlan, isInvoiced ? 'INVOICE' : about),
+      variant: variantOf(isPlan, isUnknown ? 'UNKNOWN' : about),
       planName: isPlan ? subscription.plan?.name : null,
       dialogs: consent.addonDialogs,
       billingPeriod: consent.billingPeriod,
@@ -97,16 +98,28 @@ export class RenewalMailService {
         consent.currency,
       ),
     };
-    const data = isInvoiced
-      ? base
-      : {
-          ...base,
-          card: card && cardName(card),
-          ...(about === 'FAILED'
-            ? { retryAt: consent.nextChargeAt }
-            : { chargeAt: anchorAt }),
-        };
+    const data: SubscriptionEmailData =
+      about === 'INVOICE'
+        ? base
+        : {
+            ...base,
+            card: card && cardName(card),
+            ...(about === 'FAILED'
+              ? { retryAt: consent.nextChargeAt }
+              : { chargeAt: anchorAt }),
+          };
     return this.sender.build(recipients, data, create);
+  }
+
+  /** The provider has not told how the last charge ended: the money may have been taken. */
+  private async isUnknown(
+    consent: RenewalConsent,
+    periodEnd: Date,
+  ): Promise<boolean> {
+    const attempts = await this.attempts.findOfPeriod(consent, periodEnd);
+    return (
+      attempts.at(-1)?.payment.status === SubscriptionPaymentStatus.EXPIRED
+    );
   }
 
   /** To the owners, and to whoever gave the card and does not own the business any more. */

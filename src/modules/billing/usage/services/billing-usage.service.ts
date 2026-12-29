@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../../location/services/location.service.js';
@@ -21,10 +22,14 @@ export class BillingUsageService {
     private readonly access: SubscriptionAccessService,
   ) {}
 
-  async usage(brandId: string): Promise<BillingUsage> {
+  /** `tx`: of a caller who holds a lock and must not wait for another connection. */
+  async usage(
+    brandId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<BillingUsage> {
     const [staff, locations] = await Promise.all([
-      this.staff.countActiveSeats(brandId),
-      this.locations.countActive(brandId),
+      this.staff.countActiveSeats(brandId, tx),
+      this.locations.countActive(brandId, tx),
     ]);
     return { staff, locations };
   }

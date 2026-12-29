@@ -1,6 +1,6 @@
 import { Prisma, SubscriptionNoticeKind } from '@prisma/client';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
-import { payment, subscription } from '../../testing/subscription.fixtures.js';
+import { subscription } from '../../testing/subscription.fixtures.js';
 import { RenewalMailService } from './renewal-mail.service.js';
 
 const CHARGE = new Date('2027-02-11T07:00:00Z');
@@ -9,7 +9,7 @@ const Kind = SubscriptionNoticeKind;
 const ANNA = { email: 'anna@example.test', firstName: 'Анна' };
 const FORMER = { email: 'former@example.test', firstName: 'Олег' };
 
-function setup(consent: object | null = {}, pending: object | null = null) {
+function setup(consent: object | null = {}, lastStatus = 'FAILED') {
   const service = new RenewalMailService(
     {
       owners: async () => [ANNA],
@@ -34,7 +34,9 @@ function setup(consent: object | null = {}, pending: object | null = null) {
         },
     } as never,
     { findWorking: async () => ({ brand: 'visa', last4: '4242' }) } as never,
-    { findPendingByBrand: async () => pending } as never,
+    {
+      findOfPeriod: async () => [{ payment: { status: lastStatus } }],
+    } as never,
   );
   return service;
 }
@@ -60,16 +62,24 @@ describe('RenewalMailService', () => {
     expect(email).toMatchObject({ card: 'Visa •• 4242', ...expected });
   });
 
-  it('a request to the manager is open: we wait for it and promise no charge', async () => {
+  it.each([
+    [Kind.RENEWAL_INVOICED, 'INVOICE'],
+    [Kind.AI_RENEWAL_INVOICED, 'AI_INVOICE'],
+  ] as const)('%s promises no charge', async (kind, variant) => {
+    const [email] = data(await setup().notice(subscription(), kind, CHARGE));
+    expect(email).toMatchObject({ variant });
+    expect(email).not.toHaveProperty('chargeAt');
+  });
+
+  it('the end of the charge is not known: we do not say that it has failed', async () => {
     const [email] = data(
-      await setup({}, payment({ source: 'MANUAL', status: 'PENDING' })).notice(
+      await setup({ nextChargeAt: null }, 'EXPIRED').notice(
         subscription(),
-        Kind.RENEWAL_UPCOMING,
+        Kind.RENEWAL_FAILED,
         CHARGE,
       ),
     );
-    expect(email).toMatchObject({ variant: 'INVOICE' });
-    expect(email).not.toHaveProperty('chargeAt');
+    expect(email).toMatchObject({ variant: 'UNKNOWN', retryAt: null });
   });
 
   it('switched off meanwhile: nothing', async () => {

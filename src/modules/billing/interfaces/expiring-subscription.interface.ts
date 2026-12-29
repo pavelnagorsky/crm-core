@@ -14,6 +14,8 @@ export interface ExpiringSubscription {
   isPaying: boolean;
   /** Paid for the plan at least once, maybe long ago. */
   hasPaid: boolean;
+  /** The card will be charged by itself. */
+  isRenewalExpected: boolean;
   /** «Ожидаем»: the price of the plan for its period, of a paying business only; null: nothing to expect. */
   expected: Money | null;
 }

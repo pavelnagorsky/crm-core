@@ -137,8 +137,19 @@ export class ReceivedMoneyService {
       const row = await tx.providerTransaction.findUniqueOrThrow({
         where: { providerCode_providerAccount_uid: key },
       });
+      // The cardholder says they have not paid: the card must not be charged again, whatever is known of the money.
+      if (count && row.kind === ProviderTransactionKind.CHARGEBACK)
+        await this.renewals.stop(
+          { id: payment.subscriptionId, brandId: payment.brandId },
+          {
+            reason: RenewalStopReason.DISPUTE,
+            actor: BillingActors.provider(),
+          },
+          tx,
+          new Date(),
+        );
       if (count && !isPayment && !(await this.isRecorded(row, tx)))
-        await this.tellReversed(operation, row, tx, new Date());
+        await this.tellReversed(operation, row, tx);
       return row;
     };
     // Money that went back may be written down by an administrator at the same moment: it must not count twice.
@@ -390,18 +401,9 @@ export class ReceivedMoneyService {
     { payment }: OperationWithPayment,
     row: ProviderTransaction,
     tx: Tx,
-    now: Date,
   ): Promise<void> {
     const { subscriptionId, brandId } = payment;
     const actor = BillingActors.provider();
-    // The cardholder says they have not paid: the card must not be charged again.
-    if (row.kind === ProviderTransactionKind.CHARGEBACK)
-      await this.renewals.stop(
-        { id: subscriptionId, brandId },
-        { reason: RenewalStopReason.DISPUTE, actor },
-        tx,
-        now,
-      );
     await this.events.record(
       { id: subscriptionId, brandId },
       row.kind === ProviderTransactionKind.CHARGEBACK

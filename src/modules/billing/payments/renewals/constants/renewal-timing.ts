@@ -11,7 +11,7 @@ export const ANNOUNCED_FOR_MS = DAY;
 /** A higher price is charged this long after the owners were told, not sooner. */
 export const PRICE_NOTICE_MS = 14 * DAY;
 
-/** Days after the first refusal. */
+/** Days after the first try. */
 export const RETRY_DAYS = [1, 3];
 
 /** The provider does not know a charge we have sent: it is sent again no sooner. */

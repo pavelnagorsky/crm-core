@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
   AiFeature,
-  BillingPeriod,
   BillingPlan,
   BillingPlanPricingMode,
   BillingPlanStatus,
@@ -12,13 +11,10 @@ import {
 } from '@prisma/client';
 import { AiAddonService } from '../../addons/services/ai-addon.service.js';
 import { AiPackService } from '../../addons/services/ai-pack.service.js';
-import { AiAddonTermCalculator } from '../../compute/ai-addon-term.calculator.js';
 import { AiPackOfferResolver } from '../../compute/ai-pack-offer.resolver.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
-import { SubscriptionStateCalculator } from '../../compute/subscription-state.calculator.js';
-import { AiAddonTerms } from '../../interfaces/ai-addon-terms.interface.js';
-import { SubscriptionPrice } from '../../interfaces/subscription-price.interface.js';
+import { RenewalTermCalculator } from '../../compute/renewal-term.calculator.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
@@ -51,56 +47,33 @@ export class RenewalOfferService {
       : this.ai(subscription, tx, now);
   }
 
-  /** The price of a pack for its next months; null: it is not sold by this period. */
-  static packPrice(
-    packs: Parameters<typeof AiPackOfferResolver.offers>[0],
-    terms: AiAddonTerms,
-    dialogs: number,
-    billingPeriod: BillingPeriod,
-  ): (SubscriptionPrice & { isOwn: boolean }) | null {
-    const offer = AiPackOfferResolver.offers(packs, terms).find(
-      (it) => it.dialogs === dialogs,
-    );
-    const amount =
-      billingPeriod === BillingPeriod.YEAR ? offer?.year : offer?.month;
-    return offer?.currency && amount
-      ? {
-          countryCode: terms.subscription.countryCode,
-          currency: offer.currency,
-          amount,
-          isOwn: offer.isOwn,
-        }
-      : null;
-  }
-
   private async plan(
     subscription: SubscriptionWithPlan,
     settings: BillingSettings,
     tx: Tx,
     now: Date,
   ): Promise<RenewalOffer | null> {
-    const { plan, billingPeriod, paidUntil, accessEndsAt, timezone, brandId } =
-      subscription;
-    if (!plan || !billingPeriod || !paidUntil) return null;
-    const graceEndsAt = SubscriptionStateCalculator.graceEndsAt(
+    const { plan, billingPeriod, timezone, brandId } = subscription;
+    const term = RenewalTermCalculator.plan(
       subscription,
       settings.graceDays,
+      now,
     );
+    if (!plan || !billingPeriod || !term) return null;
     const price = PricingCountryResolver.subscriptionPrice(
       subscription,
       plan,
       billingPeriod,
       await this.plans.findAll(tx),
       settings.defaultCountryCode,
-      RenewalPlanner.firstChargeAt(accessEndsAt, timezone, now),
+      RenewalPlanner.firstChargeAt(term.periodEnd, timezone, now),
     );
     const problem = async (): Promise<RenewalProblem | null> => {
-      if (subscription.suspendedAt || now >= graceEndsAt)
-        return RenewalProblem.CLOSED;
+      if (term.problem) return term.problem;
       if (!isSold(plan) || !price) return RenewalProblem.NOT_SOLD;
       const fits = EffectiveLimitsCalculator.fits(
         EffectiveLimitsCalculator.onPlan(subscription, plan),
-        await this.usage.usage(brandId),
+        await this.usage.usage(brandId, tx),
       );
       return fits ? null : RenewalProblem.OVER_LIMIT;
     };
@@ -112,8 +85,7 @@ export class RenewalOfferService {
       billingPeriod,
       price,
       hasOwnPrice: plan.pricingMode === BillingPlanPricingMode.CUSTOM,
-      periodEnd: accessEndsAt,
-      graceEndsAt,
+      ...term,
       problem: await problem(),
     };
   }
@@ -134,20 +106,14 @@ export class RenewalOfferService {
     const billingPeriod = terms.months.findLast(
       ({ payment }) => payment?.billingPeriod,
     )?.payment?.billingPeriod;
-    if (!last || !billingPeriod) return null;
-    const graceEndsAt = AiAddonTermCalculator.graceEndsAt(terms)!;
-    const price = RenewalOfferService.packPrice(
+    const term = RenewalTermCalculator.ai(terms, now);
+    if (!last || !billingPeriod || !term) return null;
+    const price = AiPackOfferResolver.priceOf(
       await this.packs.findAll(tx),
       terms,
       last.dialogs,
       billingPeriod,
     );
-    const problem = (): RenewalProblem | null => {
-      if (subscription.suspendedAt || now >= graceEndsAt)
-        return RenewalProblem.CLOSED;
-      if (terms.addon?.disabledAt) return RenewalProblem.AI_OFF;
-      return price ? null : RenewalProblem.NOT_SOLD;
-    };
     return {
       purpose: SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
       planId: null,
@@ -156,9 +122,8 @@ export class RenewalOfferService {
       billingPeriod,
       price,
       hasOwnPrice: !!price?.isOwn,
-      periodEnd: last.endsAt,
-      graceEndsAt,
-      problem: problem(),
+      ...term,
+      problem: term.problem ?? (price ? null : RenewalProblem.NOT_SOLD),
     };
   }
 }

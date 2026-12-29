@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ChargeSettlementService } from './payments/renewals/services/charge-settlement.service.js';
 import { RenewalAttemptService } from './payments/renewals/services/renewal-attempt.service.js';
 import { RenewalConsentService } from './payments/renewals/services/renewal-consent.service.js';
+import { RenewalTermService } from './payments/renewals/services/renewal-term.service.js';
 import { SavedCardCipher } from './payments/renewals/services/saved-card-cipher.service.js';
 import { SavedCardService } from './payments/renewals/services/saved-card.service.js';
 import { AccessModule } from '../access/access.module.js';
@@ -102,6 +103,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     ChargeSettlementService,
     RenewalAttemptService,
     RenewalConsentService,
+    RenewalTermService,
     SavedCardCipher,
     SavedCardService,
     ManualPaymentService,

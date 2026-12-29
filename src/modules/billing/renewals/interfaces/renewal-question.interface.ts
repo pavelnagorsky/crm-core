@@ -12,6 +12,8 @@ export interface RenewalQuestion {
   canCharge: boolean;
   /** Something goes on with the money now: nothing is charged until it ends. */
   isHeld: boolean;
+  /** Held by a request to the manager: the owners are told that we wait for the money. */
+  isInvoiced: boolean;
   timezone: string;
   now: Date;
 }

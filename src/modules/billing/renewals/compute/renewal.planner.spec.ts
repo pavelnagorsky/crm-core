@@ -51,6 +51,7 @@ const step = (now: string, over: Partial<RenewalQuestion> = {}) =>
     attempts: [],
     canCharge: true,
     isHeld: false,
+    isInvoiced: false,
     timezone: TZ,
     now: at(now),
     ...over,
@@ -90,6 +91,31 @@ describe('RenewalPlanner', () => {
     expect(
       step('2027-02-11T07:00:00Z', { ...known, isHeld: true }).charges,
     ).toBe(false);
+  });
+
+  it('waits for the payment by the invoice and takes back what it has told about', () => {
+    const invoiced = { isHeld: true, isInvoiced: true };
+    expect(step('2027-02-08T06:59:00Z', invoiced)).toMatchObject({
+      waitsForInvoice: true,
+      announcesWaiting: false,
+    });
+    expect(
+      step('2027-02-11T08:00:00Z', { ...invoiced, consent: consent(told) }),
+    ).toMatchObject({
+      waitsForInvoice: true,
+      announcesWaiting: true,
+      announces: false,
+      charges: false,
+      nextChargeAt: CHARGE,
+    });
+    // After a refusal the owners know what goes on.
+    expect(
+      step('2027-02-12T08:00:00Z', {
+        ...invoiced,
+        consent: consent(told),
+        attempts: [attempt('FAILED', at('2027-02-12T07:00:00Z'))],
+      }),
+    ).toMatchObject({ waitsForInvoice: false, charges: false });
   });
 
   it('nobody was told: a day is left to change one’s mind', () => {

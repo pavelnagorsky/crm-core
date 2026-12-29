@@ -27,7 +27,8 @@ interface FakePage {
   uids: string[];
 }
 
-const SECRET = 'fake-secret';
+/** Shops of one provider have one address for notifications and different secrets. */
+const secretOf = (account: string) => `secret-of-${account}`;
 
 /**
  * A provider in memory with habits other than those of the first real one: its page opens by a form, a refund ends
@@ -37,8 +38,8 @@ export class FakeOnlineProvider
   implements OnlinePaymentProvider, ProviderStand
 {
   readonly code = 'fake';
-  readonly account = 'fake-shop';
   readonly isTest = true;
+  sells = true;
   readonly provider = this;
   readonly sale: OnlineSale = { countryCode: 'BY', currency: 'BYN' };
   readonly refunds: OnlineRefunds = {
@@ -71,6 +72,8 @@ export class FakeOnlineProvider
   private readonly rows = new Map<string, OnlineTransaction>();
   private silent = false;
   private losesNext = false;
+
+  constructor(readonly account = 'fake-shop') {}
 
   supports(sale: OnlineSale): boolean {
     return (
@@ -122,7 +125,7 @@ export class FakeOnlineProvider
       body: 'OK',
       contentType: 'text/plain',
     });
-    if (headers['x-fake-signature'] !== sign(body))
+    if (headers['x-fake-signature'] !== sign(body, this.account))
       return { genuine: false, reply: reply(403) };
     const { operationId = null, transactionUid = null } = JSON.parse(
       body.toString(),
@@ -165,6 +168,12 @@ export class FakeOnlineProvider
     this.silent = false;
   }
 
+  /** What was on its way is not found any more. */
+  forget(): void {
+    for (const [uid, { outcome }] of this.rows)
+      if (outcome === OnlineOutcome.PENDING) this.rows.delete(uid);
+  }
+
   loseNextAnswer(): void {
     this.losesNext = true;
   }
@@ -195,13 +204,13 @@ export class FakeOnlineProvider
 
   webhook({ ref }: PageRef): ProviderRequest {
     const { operationId } = this.pages.get(ref)!.command;
-    return signed({ operationId });
+    return this.signed({ operationId });
   }
 
   /** The same with the last transaction by its name. */
   webhookWithTransaction({ ref }: PageRef): ProviderRequest {
     const { command, uids } = this.pages.get(ref)!;
-    return signed({
+    return this.signed({
       operationId: command.operationId,
       transactionUid: uids.at(-1),
     });
@@ -229,7 +238,7 @@ export class FakeOnlineProvider
       amount: payment.amount,
       currency: payment.currency,
     });
-    return signed({ transactionUid: uid });
+    return this.signed({ transactionUid: uid });
   }
 
   private charge(command: ChargeCardCommand): Promise<OperationResult> {
@@ -323,16 +332,19 @@ export class FakeOnlineProvider
     );
   }
 
+  private signed(payload: object): ProviderRequest {
+    const body = Buffer.from(JSON.stringify(payload));
+    return {
+      body,
+      headers: { 'x-fake-signature': sign(body, this.account) },
+    };
+  }
+
   private assertHeard(): void {
     if (this.silent) throw new Error('fake provider is silent');
   }
 }
 
-function signed(payload: object): ProviderRequest {
-  const body = Buffer.from(JSON.stringify(payload));
-  return { body, headers: { 'x-fake-signature': sign(body) } };
-}
-
-function sign(body: Buffer): string {
-  return createHmac('sha256', SECRET).update(body).digest('hex');
+function sign(body: Buffer, account: string): string {
+  return createHmac('sha256', secretOf(account)).update(body).digest('hex');
 }

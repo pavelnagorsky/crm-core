@@ -64,13 +64,14 @@ export class SubscriptionNoticeService {
 
   /**
    * At-most-once key: true when this notice was not sent before. The first record publishes
-   * `billing.subscription-notice-due` in the same transaction.
+   * `billing.subscription-notice-due` in the same transaction: the one of the caller, if any.
    */
   async record(
     subscription: Pick<Subscription, 'id' | 'brandId'>,
     due: SubscriptionNoticeDue,
+    outer?: Prisma.TransactionClient,
   ): Promise<boolean> {
-    return this.db.$transaction(async (tx) => {
+    const write = async (tx: Prisma.TransactionClient) => {
       const { count } = await tx.subscriptionNotice.createMany({
         data: [
           {
@@ -84,7 +85,8 @@ export class SubscriptionNoticeService {
       });
       if (count) await this.announce(subscription, due, tx);
       return count > 0;
-    });
+    };
+    return outer ? write(outer) : this.db.$transaction(write);
   }
 
   /** For a caller who knows by themselves that it was not sent. */

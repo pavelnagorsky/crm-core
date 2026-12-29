@@ -15,4 +15,7 @@ export class ExpiringBusinessDto {
 
   @ApiProperty({ description: 'Paid for the plan at least once' })
   hasPaid: boolean;
+
+  @ApiProperty({ description: 'A saved card will be charged by itself' })
+  isRenewalExpected: boolean;
 }

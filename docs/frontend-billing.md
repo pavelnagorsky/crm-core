@@ -187,7 +187,7 @@ Backend API кабинета **не закрывает**: блокирует т�
   needsCustomPlan: boolean,       // ни один стандартный тариф не вмещает бренд → «Сеть», support@klendo.by
   pendingPayment: SubscriptionPayment | null,
   customPrices: { currency, MONTH: string | null, YEAR: string | null } | null, // для тарифа CUSTOM
-  autoRenewal: AutoRenewal | null, // тарифа (6.7); null: выключено и карты нет
+  autoRenewal: AutoRenewal | null, // тарифа (6.7); null: выключено и включить нельзя (нет карты или нечего продлевать)
   card: { brand, last4, expiresMonth, expiresYear } | null, // одна на тариф и ИИ
   enforcementEnabled: boolean,
 }

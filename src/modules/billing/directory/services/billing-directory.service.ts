@@ -248,7 +248,14 @@ export class BillingDirectoryService {
       this.settings.get(),
       this.plans.findAllCached(),
     ]);
-    const paidUntil = await this.paid.paidUntil(subscriptions);
+    const [paidUntil, renewals] = await Promise.all([
+      this.paid.paidUntil(subscriptions),
+      this.renewals.findExpected(
+        subscriptions.map(({ brandId }) => brandId),
+        SubscriptionPaymentPurpose.PLAN,
+        now,
+      ),
+    ]);
     subscriptions.sort(
       (a, b) => a.accessEndsAt.getTime() - b.accessEndsAt.getTime(),
     );
@@ -272,6 +279,7 @@ export class BillingDirectoryService {
         daysLeft: view.daysLeft,
         isPaying: paying,
         hasPaid: moneyPaidUntil !== null,
+        isRenewalExpected: renewals.has(subscription.brandId),
         expected: price && { currency: price.currency, amount: price.amount },
       };
     });

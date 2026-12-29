@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { paymentDescription } from '../../../compute/payment-description.js';
 import { BillingActors } from '../../../constants/billing-actors.js';
+import { RenewalTerm } from '../../../interfaces/renewal-term.interface.js';
 import { SubscriptionWithPlan } from '../../../interfaces/subscription-with-plan.interface.js';
 import { SubscriptionNoticeService } from '../../../subscriptions/services/subscription-notice.service.js';
 import { SubscriptionService } from '../../../subscriptions/services/subscription.service.js';
@@ -39,6 +40,7 @@ import {
 import { AttemptWithCard } from '../interfaces/attempt-with-card.interface.js';
 import { RenewalAttemptService } from './renewal-attempt.service.js';
 import { RenewalConsentService } from './renewal-consent.service.js';
+import { RenewalTermService } from './renewal-term.service.js';
 import { SavedCardService } from './saved-card.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -74,6 +76,7 @@ export class ChargeSettlementService {
     private readonly consents: RenewalConsentService,
     private readonly attempts: RenewalAttemptService,
     private readonly cards: SavedCardService,
+    private readonly terms: RenewalTermService,
   ) {}
 
   /** The first try, right after the payment is written down. Never inside a transaction. */
@@ -117,10 +120,34 @@ export class ChargeSettlementService {
     if (
       state === ProviderOperationState.CREATED &&
       age >= CHARGE_REPEAT_MS &&
-      age <= LAST_REPEAT_MS
+      age <= LAST_REPEAT_MS &&
+      (await this.isStillWanted(operation, now))
     )
       return this.charge(operation, true, now);
     return this.wait(operation, null, now);
+  }
+
+  /**
+   * An hour has passed: the renewal may be switched off, the access closed or the time paid for otherwise. Then we only
+   * go on asking, the first try may still turn up.
+   */
+  private isStillWanted(
+    { paymentId, payment: { brandId } }: OperationWithPayment,
+    now: Date,
+  ): Promise<boolean> {
+    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      const { status } = await this.payments.findById(paymentId, tx);
+      const attempt = await this.attempts.findByPayment(paymentId, tx);
+      if (status !== SubscriptionPaymentStatus.PENDING || !attempt)
+        return false;
+      const term = await this.terms.of(subscription, attempt.purpose, tx, now);
+      return (
+        !attempt.consent.disabledAt &&
+        !!term &&
+        !term.problem &&
+        isOf(attempt, term)
+      );
+    });
   }
 
   private async charge(
@@ -131,12 +158,16 @@ export class ChargeSettlementService {
     const attempt = await this.attempts.findByPayment(operation.paymentId);
     const token = attempt && this.cards.tokenOf(attempt.card);
     // The card was deleted before anything was sent, or the provider has not heard of the charge for an hour.
-    if (!token)
+    if (!token) {
+      const other = await this.cards.findWorking(
+        operation.payment.subscriptionId,
+      );
       return this.refuse(
         operation,
-        refused('card_deleted', false, OnlineDeclineReason.CARD_INVALID),
+        refused('card_deleted', !!other, OnlineDeclineReason.CARD_INVALID),
         now,
       );
+    }
     return this.take(
       operation,
       await this.ask(operation, attempt, token, isRepeat),
@@ -218,10 +249,17 @@ export class ChargeSettlementService {
   ): Promise<SettlementResult> {
     const age = ageOf(operation, now);
     if (age >= NEVER_BEGAN_MS) return this.giveUp(operation, now);
-    await this.operations.update(operation.id, {
-      ...(known && { state: ProviderOperationState.OPEN }),
-      nextCheckAt: CheckSchedule.next(operation, now),
-    });
+    // Under the lock: a refusal may have come by another way while the provider was answering.
+    await this.underLock(operation, async (_, tx) =>
+      this.operations.update(
+        operation.id,
+        {
+          ...(known && { state: ProviderOperationState.OPEN }),
+          nextCheckAt: CheckSchedule.next(operation, now),
+        },
+        tx,
+      ),
+    );
     return known ? SettlementResult.WAITING : SettlementResult.SILENT;
   }
 
@@ -233,7 +271,7 @@ export class ChargeSettlementService {
       `charge ${operation.id}: ${operation.providerCode} has not told how it ended`,
     );
     const isOver = ageOf(operation, now) >= CHARGE_CHECKS_MS;
-    await this.underLock(operation, async (_, tx) => {
+    await this.underLock(operation, async (subscription, tx) => {
       await this.close(operation, SubscriptionPaymentStatus.EXPIRED, null, tx);
       await this.operations.update(
         operation.id,
@@ -243,6 +281,7 @@ export class ChargeSettlementService {
         },
         tx,
       );
+      await this.afterFailure(subscription, operation, false, tx, now);
     });
     return SettlementResult.SILENT;
   }
@@ -263,31 +302,39 @@ export class ChargeSettlementService {
         },
         tx,
       );
-      await this.afterRefusal(subscription, operation, canRetry, tx);
+      await this.afterFailure(subscription, operation, canRetry, tx, now);
     });
     return SettlementResult.UNPAID;
   }
 
-  /** When to try again; the owners hear about the first refusal only. */
-  private async afterRefusal(
+  /**
+   * When to try again. The owners hear about the first failure and about the last one. An end that was not known for a
+   * day has been told about already, and after it nothing is charged by itself: the owner may have paid.
+   */
+  private async afterFailure(
     subscription: SubscriptionWithPlan,
-    { paymentId }: OperationWithPayment,
+    { paymentId, state }: OperationWithPayment,
     canRetry: boolean,
     tx: Tx,
+    now: Date,
   ): Promise<void> {
     const attempt = await this.attempts.findByPayment(paymentId, tx);
-    if (!attempt) return;
-    const { consent, periodEnd } = attempt;
+    if (!attempt || state === ProviderOperationState.EXPIRED) return;
+    const { consent, periodEnd, purpose } = attempt;
+    const term = await this.terms.of(subscription, purpose, tx, now);
+    // Paid for otherwise meanwhile.
+    if (!term || !isOf(attempt, term)) return;
     const tries = (
       await this.attempts.findOfPeriod(consent, periodEnd, tx)
     ).filter(({ consentId }) => consentId === consent.id);
-    const retryAt = canRetry
+    const next = canRetry
       ? RenewalScheduleCalculator.retryAt(
           tries[0].createdAt,
           tries.length,
           subscription.timezone,
         )
       : null;
+    const retryAt = next && next < term.graceEndsAt ? next : null;
     await this.attempts.planRetry(attempt.id, retryAt, tx);
     if (consent.disabledAt) return;
     await this.consents.update(
@@ -298,12 +345,12 @@ export class ChargeSettlementService {
       },
       tx,
     );
-    if (tries.length === 1)
+    if (tries.length === 1 || !retryAt)
       await this.notices.announce(
         subscription,
         {
           kind:
-            attempt.purpose === SubscriptionPaymentPurpose.PLAN
+            purpose === SubscriptionPaymentPurpose.PLAN
               ? SubscriptionNoticeKind.RENEWAL_FAILED
               : SubscriptionNoticeKind.AI_RENEWAL_FAILED,
           anchorAt: periodEnd,
@@ -351,6 +398,14 @@ export class ChargeSettlementService {
       },
     );
   }
+}
+
+/** The paid time has not moved since the charge. */
+function isOf(
+  { periodEnd }: Pick<AttemptWithCard, 'periodEnd'>,
+  term: RenewalTerm,
+): boolean {
+  return term.periodEnd.getTime() === periodEnd.getTime();
 }
 
 function ageOf({ createdAt }: OperationWithPayment, now: Date): number {

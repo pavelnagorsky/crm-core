@@ -253,7 +253,7 @@ export class RenewalConsentService {
         subscription,
         SubscriptionEventType.RENEWAL_DISABLED,
         actor,
-        { ...described(consent), reason, comment },
+        { ...described(consent), reason, adminNote: comment },
         tx,
       );
     if (!stopped.length || SILENT_REASONS.has(reason)) return;

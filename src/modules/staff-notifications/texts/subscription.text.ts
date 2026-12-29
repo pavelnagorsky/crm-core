@@ -56,6 +56,12 @@ const NOTICES: Record<
     line: 'Оплату спишем с карты сами',
     date: 'Спишем',
   },
+  [SubscriptionNoticeKind.RENEWAL_INVOICED]: {
+    tone: 'wait',
+    title: 'Ждём оплату по счёту',
+    line: 'Пока заявка открыта, с карты ничего не спишем',
+    date: 'Подписка до',
+  },
   [SubscriptionNoticeKind.RENEWAL_FAILED]: {
     tone: 'bad',
     title: 'Не получилось списать оплату',
@@ -73,6 +79,12 @@ const NOTICES: Record<
     title: 'Скоро продлим ИИ для клиентов',
     line: 'Оплату спишем с карты сами',
     date: 'Спишем',
+  },
+  [SubscriptionNoticeKind.AI_RENEWAL_INVOICED]: {
+    tone: 'wait',
+    title: 'Ждём оплату по счёту за ИИ',
+    line: 'Пока заявка открыта, с карты ничего не спишем',
+    date: 'Пакет до',
   },
   [SubscriptionNoticeKind.AI_RENEWAL_FAILED]: {
     tone: 'bad',

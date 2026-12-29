@@ -23,11 +23,14 @@ export interface OnlinePaymentProvider {
   readonly account: string;
   /** Payments without real money. */
   readonly isTest: boolean;
+  /** Takes new sales. One that does not still serves its old money and charges the cards it keeps. */
+  readonly sells: boolean;
 
   readonly refunds?: OnlineRefunds;
   readonly savedCards?: SavedCards;
   readonly preAuthorize?: PreAuthorizeCheck;
 
+  /** The country and the currency are its own. */
   supports(sale: OnlineSale): boolean;
 
   /** Throws when the page did not open. Nobody has seen its address then, so nobody can pay on it. */

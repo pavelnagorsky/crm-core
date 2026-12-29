@@ -21,6 +21,8 @@ const NOTHING: Omit<RenewalStep, 'problem'> = {
   prices: {},
   priceNoticeFrom: null,
   announces: false,
+  waitsForInvoice: false,
+  announcesWaiting: false,
   charges: false,
 };
 
@@ -29,7 +31,8 @@ export class RenewalPlanner {
   private constructor() {}
 
   static step(question: RenewalQuestion): RenewalStep {
-    const { consent, offer, attempts, isHeld, timezone, now } = question;
+    const { consent, offer, attempts, isHeld, isInvoiced, timezone, now } =
+      question;
     const problem = RenewalPlanner.problemOf(question);
     if (problem || !offer?.price) return { ...NOTHING, problem };
 
@@ -41,6 +44,9 @@ export class RenewalPlanner {
     const amount = RenewalPlanner.amount(agreed, offer.price.amount, chargeAt);
     if (last?.payment.status === SubscriptionPaymentStatus.PENDING)
       return { ...NOTHING, problem: null, amount, prices };
+
+    if (isInvoiced && !last)
+      return RenewalPlanner.waiting(offer, { amount, prices }, timezone, now);
 
     const isAnnounced = isAbout(consent, offer);
     const announceFrom = RenewalScheduleCalculator.announceFrom(
@@ -54,6 +60,7 @@ export class RenewalPlanner {
       !!announceFrom &&
       (!isAnnounced || consent.announcedAt! < announceFrom);
     const step: RenewalStep = {
+      ...NOTHING,
       problem: null,
       nextChargeAt: chargeAt,
       amount:
@@ -61,7 +68,6 @@ export class RenewalPlanner {
           ? Prisma.Decimal.min(amount, consent.announcedAmount!)
           : amount,
       prices,
-      priceNoticeFrom: null,
       announces,
       charges: isAnnounced && !isHeld && now >= chargeAt,
     };
@@ -88,6 +94,29 @@ export class RenewalPlanner {
     const usual = RenewalScheduleCalculator.chargeAt(periodEnd, timezone);
     const earliest = new Date(now.getTime() + ANNOUNCED_FOR_MS);
     return usual > earliest ? usual : earliest;
+  }
+
+  /** The day stays the usual one: when it has passed, the usual reminders are of use again. */
+  private static waiting(
+    { periodEnd, billingPeriod }: RenewalOffer,
+    known: Pick<RenewalStep, 'amount' | 'prices'>,
+    timezone: string,
+    now: Date,
+  ): RenewalStep {
+    const chargeAt = RenewalScheduleCalculator.chargeAt(periodEnd, timezone);
+    return {
+      ...NOTHING,
+      ...known,
+      problem: null,
+      nextChargeAt: chargeAt,
+      waitsForInvoice: true,
+      announcesWaiting: !!RenewalScheduleCalculator.announceFrom(
+        chargeAt,
+        billingPeriod,
+        timezone,
+        now,
+      ),
+    };
   }
 
   private static problemOf({

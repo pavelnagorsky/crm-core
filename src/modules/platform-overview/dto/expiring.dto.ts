@@ -22,6 +22,8 @@ export class ExpiringDto {
         expected:
           subscription.expected &&
           PlatformMoneyDto.fromMoney(subscription.expected),
+        hasPaid: subscription.hasPaid,
+        isRenewalExpected: subscription.isRenewalExpected,
       })),
       expected: expected.map((sum) => PlatformMoneyDto.fromMoney(sum)),
     });

@@ -47,6 +47,8 @@ interface View {
 describe('auto-renewal', () => {
   const mark = `ren${randomUUID().slice(0, 8)}`;
   const provider = new FakeOnlineProvider();
+  /** Another shop, which takes over the sales in one of the tests. */
+  const newShop = new FakeOnlineProvider('new-shop');
   const brands: string[] = [];
   const users: string[] = [];
   let app: INestApplication;
@@ -188,13 +190,14 @@ describe('auto-renewal', () => {
   }
 
   beforeAll(async () => {
+    newShop.sells = false;
     process.env.APP_ROLE = 'api';
     process.env.API_PUBLIC_URL = 'https://api.example.test';
     process.env.SAVED_CARDS_KEY = randomBytes(32).toString('hex');
     const { AppModule } = await import('../src/app.module.js');
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ONLINE_PROVIDERS)
-      .useValue([provider])
+      .useValue([newShop, provider])
       .overrideProvider(NotificationsService)
       .useValue({ enqueue: vi.fn(), sendSecret: vi.fn(), sendEmail: vi.fn() })
       .overrideProvider(PrivateObjectsService)
@@ -246,6 +249,8 @@ describe('auto-renewal', () => {
   afterEach(async () => {
     provider.hearAgain();
     provider.chargeOutcome = OnlineOutcome.SUCCEEDED;
+    provider.sells = true;
+    newShop.sells = false;
     // The job goes over every business: the ones of the tests before are of no use to it.
     await db.savedCard.updateMany({
       where: { subscription: { brandId: { in: brands } }, revokedAt: null },
@@ -442,7 +447,7 @@ describe('auto-renewal', () => {
       ]);
     });
 
-    it('refused: one letter, two more tries, then it waits for the owner', async () => {
+    it('refused: a letter, two more tries, a letter, then it waits for the owner', async () => {
       const brandId = await renewing();
       const chargeAt = await announced(brandId);
       provider.chargeOutcome = OnlineOutcome.DECLINED;
@@ -460,16 +465,15 @@ describe('auto-renewal', () => {
       expect(await charges(brandId)).toHaveLength(1);
       await job.run(plus(retryAt, MINUTE));
       expect(await charges(brandId)).toHaveLength(2);
-      const last = await consents(brandId);
-      expect(last[0].nextChargeAt ?? last[0].problem).toBeTruthy();
+      expect((await consents(brandId))[0].problem).toBeNull();
       await job.run(plus(chargeAt, 3 * DAY + MINUTE));
       await job.run(plus(chargeAt, 10 * DAY));
-      const all = await charges(brandId);
-      expect(all.length).toBeLessThanOrEqual(3);
+      expect(await charges(brandId)).toHaveLength(3);
       expect((await consents(brandId))[0].problem).not.toBeNull();
+      // About the first refusal and about the last one.
       expect(
         (await notices(brandId)).filter((kind) => kind === 'RENEWAL_FAILED'),
-      ).toHaveLength(1);
+      ).toHaveLength(2);
     });
 
     it('refused, then the second try goes through', async () => {
@@ -534,6 +538,119 @@ describe('auto-renewal', () => {
       await checks.reconcile(plus(chargeAt, 2 * HOUR));
       expect(provider.moved('payment')).toBe(taken + 1);
       expect(await charges(brandId)).toMatchObject([{ status: 'PAID' }]);
+      await checks.reconcile(plus(chargeAt, 4 * HOUR));
+      expect(provider.moved('payment')).toBe(taken + 1);
+    });
+
+    it.each([
+      [
+        'switched off, the card is still kept for the AI',
+        (brandId: string) =>
+          db.renewalConsent.updateMany({
+            where: { subscription: { brandId } },
+            data: { disabledAt: new Date(), disableReason: 'OWNER' },
+          }),
+      ],
+      [
+        'the business is suspended',
+        (brandId: string) =>
+          db.subscription.update({
+            where: { brandId },
+            data: { suspendedAt: new Date() },
+          }),
+      ],
+      [
+        'the days were given for free',
+        async (brandId: string) =>
+          db.subscription.update({
+            where: { brandId },
+            data: { accessEndsAt: plus(await paidUntil(brandId), 30 * DAY) },
+          }),
+      ],
+    ])(
+      'the provider never heard of it, and meanwhile %s: not sent again',
+      async (_, change) => {
+        const brandId = await renewing();
+        const chargeAt = await announced(brandId);
+        const taken = provider.moved('payment');
+        provider.goSilent();
+        await job.run(plus(chargeAt, MINUTE));
+        provider.hearAgain();
+        await change(brandId);
+        await checks.reconcile(plus(chargeAt, 2 * HOUR));
+        await checks.reconcile(plus(chargeAt, 30 * HOUR));
+        expect(provider.moved('payment')).toBe(taken);
+      },
+    );
+
+    it('nobody knows how it ended: a new consent does not charge until we know', async () => {
+      const brandId = await renewing();
+      const chargeAt = await announced(brandId);
+      const taken = provider.moved('payment');
+      provider.loseNextAnswer();
+      await job.run(plus(chargeAt, MINUTE));
+      provider.goSilent();
+      await checks.reconcile(plus(chargeAt, 26 * HOUR));
+      expect((await notices(brandId)).at(-1)).toBe('RENEWAL_FAILED');
+      expect((await details(brandId)).autoRenewal).toMatchObject({
+        problem: 'CHARGE_FAILED',
+      });
+      await call('put', at(brandId, '/auto-renewal/PLAN'), {
+        ...VERSION,
+        expectedAmount: prices.master,
+      }).expect(200);
+      provider.hearAgain();
+      await job.run(plus(chargeAt, 27 * HOUR));
+      await job.run(plus(chargeAt, 52 * HOUR));
+      expect(provider.moved('payment')).toBe(taken + 1);
+      expect(await charges(brandId)).toHaveLength(1);
+    });
+
+    it('seen on its way, then lost by the search: not charged again by itself', async () => {
+      const brandId = await renewing();
+      const chargeAt = await announced(brandId);
+      provider.chargeOutcome = OnlineOutcome.PENDING;
+      await job.run(plus(chargeAt, MINUTE));
+      await checks.reconcile(plus(chargeAt, 26 * HOUR));
+      expect(await charges(brandId)).toMatchObject([{ status: 'EXPIRED' }]);
+      provider.forget();
+      provider.chargeOutcome = OnlineOutcome.SUCCEEDED;
+      await checks.reconcile(plus(chargeAt, 40 * HOUR));
+      await job.run(plus(chargeAt, 41 * HOUR));
+      expect(await charges(brandId)).toHaveLength(1);
+    });
+
+    it('the sales go to another shop: the old one still charges its cards', async () => {
+      const brandId = await renewing();
+      provider.sells = false;
+      newShop.sells = true;
+      expect((await details(brandId)).autoRenewal).toMatchObject({
+        problem: null,
+      });
+      const chargeAt = await announced(brandId);
+      await job.run(plus(chargeAt, MINUTE));
+      expect(await charges(brandId)).toMatchObject([
+        { status: 'PAID', providerAccount: 'fake-shop' },
+      ]);
+    });
+
+    it('its provider is gone: the owner sees it and cannot switch it on', async () => {
+      const brandId = await renewing();
+      await db.savedCard.updateMany({
+        where: { subscription: { brandId } },
+        data: { providerAccount: 'gone' },
+      });
+      await job.run(new Date());
+      expect((await details(brandId)).autoRenewal).toMatchObject({
+        problem: 'PROVIDER',
+        nextChargeAt: null,
+      });
+      const response = await call('put', at(brandId, '/auto-renewal/PLAN'), {
+        ...VERSION,
+        expectedAmount: prices.master,
+      });
+      expect(response.status).toBe(409);
+      expect(JSON.stringify(response.body)).toContain('RENEWAL_NOT_AVAILABLE');
     });
 
     it('silent for a day: the owner may pay, the admin is told, late money is not lost', async () => {
@@ -560,7 +677,7 @@ describe('auto-renewal', () => {
       expect(await lost()).toHaveLength(0);
     });
 
-    it('a request to the manager holds it', async () => {
+    it('a request to the manager holds it; without the request the owners are told anew', async () => {
       const brandId = await renewing();
       const chargeAt = await announced(brandId);
       const { body } = await ask(brandId, {
@@ -573,7 +690,14 @@ describe('auto-renewal', () => {
         'post',
         at(brandId, `/payments/${body.responseValue.payment.id}/cancel`),
       ).expect(201);
+      expect(await notices(brandId)).toEqual([
+        'RENEWAL_UPCOMING',
+        'RENEWAL_INVOICED',
+      ]);
       await job.run(plus(chargeAt, 20 * MINUTE));
+      expect(await charges(brandId)).toEqual([]);
+      expect((await notices(brandId)).at(-1)).toBe('RENEWAL_UPCOMING');
+      await job.run(plus(chargeAt, 25 * HOUR));
       expect(await charges(brandId)).toMatchObject([{ status: 'PAID' }]);
     });
 
@@ -645,8 +769,17 @@ describe('auto-renewal', () => {
       expect((await call('post', path, { reason: 'x' }, owner)).status).toBe(
         403,
       );
+      // Without a reason: that is for the owners.
+      await call('delete', at(brandId, '/card'), {}, admin).expect(403);
+      await call('delete', at(brandId, '/auto-renewal/PLAN'), {}, admin).expect(
+        403,
+      );
       await call('post', path, { reason: 'Попросил по телефону' }, admin);
       await expectOff(brandId, 'ADMIN');
+      // The words of an administrator are not for the owner.
+      const history = await call('get', at(brandId, '/events')).expect(200);
+      expect(JSON.stringify(history.body)).toContain('RENEWAL_DISABLED');
+      expect(JSON.stringify(history.body)).not.toContain('по телефону');
       expect(await stopped(brandId)).toMatchObject([
         { reason: 'ADMIN', purposes: ['PLAN'], cardUserId: ownerId },
       ]);
@@ -680,6 +813,32 @@ describe('auto-renewal', () => {
       await job.run(new Date());
       await expectOff(brandId, 'BRAND_DELETED');
     });
+
+    it.each([true, false])(
+      'when the payment is disputed, its money still waits for a decision: %s',
+      async (isHeld) => {
+        const brandId = await business();
+        const response = await ask(brandId);
+        const id = await payAsked(response);
+        await call('post', at(brandId, `/payments/${id}/check`)).expect(200);
+        if (isHeld)
+          await db.providerTransaction.updateMany({
+            where: { paymentId: id },
+            data: { decision: 'NOT_APPLIED', reason: 'RULE' },
+          });
+        const { ref } = response.body.responseValue.nextAction.fields;
+        const { body, headers } = provider.dispute({
+          ref,
+          expiresAt: inMs(HOUR),
+        });
+        await http()
+          .post('/public/billing/webhooks/fake')
+          .set({ ...headers, 'content-type': 'application/json' })
+          .send(body.toString())
+          .expect(200);
+        await expectOff(brandId, 'DISPUTE');
+      },
+    );
 
     it('when a refund begins', async () => {
       const brandId = await business();
@@ -835,6 +994,28 @@ describe('auto-renewal', () => {
     ).toMatchObject([
       { status: 'PAID', addonDialogs: 150, billingPeriod: 'MONTH' },
     ]);
+
+    // A bigger pack for the days left: with the new sum the auto-renewal goes on with it, by the month as before.
+    const bigger = { dialogs: 500, billingPeriod: 'MONTH' };
+    const upgrade = (await call('post', `${base}/quote`, bigger).expect(200))
+      .body.responseValue;
+    expect(upgrade).toMatchObject({ kind: 'UPGRADE' });
+    const paid = await payAsked(
+      await call('post', `${base}/payments`, {
+        ...bigger,
+        expectedAmount: upgrade.amount,
+        way: 'ONLINE',
+        renewal: { ...VERSION, expectedAmount: upgrade.renewal.amount },
+      }),
+    );
+    await call('post', at(brandId, `/payments/${paid}/check`)).expect(200);
+    expect(
+      (await call('get', base).expect(200)).body.responseValue.autoRenewal,
+    ).toMatchObject({
+      enabled: true,
+      problem: null,
+      amount: upgrade.renewal.amount,
+    });
 
     // Switched off for the AI, the plan goes on and the card stays.
     await call('delete', at(brandId, '/auto-renewal/AI_CLIENT_BOOKING')).expect(

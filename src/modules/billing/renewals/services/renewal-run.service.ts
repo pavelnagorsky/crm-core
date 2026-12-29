@@ -22,33 +22,29 @@ import { SavedCardService } from '../../payments/renewals/services/saved-card.se
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { SubscriptionNoticeService } from '../../subscriptions/services/subscription-notice.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { RENEWAL_PURPOSES } from '../constants/renewal-purposes.js';
 import { RenewalOffer } from '../interfaces/renewal-offer.interface.js';
+import { RenewalPurpose } from '../interfaces/renewal-purpose.type.js';
 import { RenewalState } from '../interfaces/renewal-state.interface.js';
 import { RenewalStateService } from './renewal-state.service.js';
 
 type Tx = Prisma.TransactionClient;
 
-/** The plan first: the AI does not work without it. */
-const ORDER = [
-  SubscriptionPaymentPurpose.PLAN,
-  SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
-];
-
-const NOTICES = {
+const NOTICES: Record<
+  RenewalPurpose,
+  Record<'upcoming' | 'waiting' | 'price', SubscriptionNoticeKind>
+> = {
   [SubscriptionPaymentPurpose.PLAN]: {
     upcoming: SubscriptionNoticeKind.RENEWAL_UPCOMING,
+    waiting: SubscriptionNoticeKind.RENEWAL_INVOICED,
     price: SubscriptionNoticeKind.RENEWAL_PRICE_CHANGED,
   },
   [SubscriptionPaymentPurpose.AI_CLIENT_BOOKING]: {
     upcoming: SubscriptionNoticeKind.AI_RENEWAL_UPCOMING,
+    waiting: SubscriptionNoticeKind.AI_RENEWAL_INVOICED,
     price: SubscriptionNoticeKind.AI_RENEWAL_PRICE_CHANGED,
   },
-} as Partial<
-  Record<
-    SubscriptionPaymentPurpose,
-    { upcoming: SubscriptionNoticeKind; price: SubscriptionNoticeKind }
-  >
->;
+};
 
 /** Moves auto-renewal on: tells about the next charge, charges, stops when the owner has changed. */
 @Injectable()
@@ -70,11 +66,12 @@ export class RenewalRunService {
   ) {}
 
   /** The number of cards charged. */
-  async run(now = new Date()): Promise<number> {
+  async run(now?: Date): Promise<number> {
     let charged = 0;
     for (const brandId of await this.consents.findBrandIds())
       try {
-        charged += await this.renew(brandId, now);
+        // Its own moment for each: a provider may be slow to answer about the one before.
+        charged += await this.renew(brandId, now ?? new Date());
       } catch (error) {
         this.logger.error(`renewal of ${brandId} failed: ${String(error)}`);
       }
@@ -84,7 +81,7 @@ export class RenewalRunService {
   private async renew(brandId: string, now: Date): Promise<number> {
     if (await this.stopIfStrange(brandId, now)) return 0;
     let charged = 0;
-    for (const purpose of ORDER) {
+    for (const purpose of Object.values(RENEWAL_PURPOSES)) {
       // Read anew: the plan may have been paid for a moment ago.
       const subscription = await this.subscriptions.findByBrand(brandId);
       const consent =
@@ -112,7 +109,7 @@ export class RenewalRunService {
   /** Under the lock and on fresh data. The operation of a charge to send after the commit, if any. */
   private async move(
     subscription: SubscriptionWithPlan,
-    purpose: SubscriptionPaymentPurpose,
+    purpose: RenewalPurpose,
     tx: Tx,
     now: Date,
   ): Promise<string | null> {
@@ -125,7 +122,7 @@ export class RenewalRunService {
     const state = await this.states.of(subscription, consent, tx, now);
     const { offer, step } = state;
     const { problem, nextChargeAt, amount, prices, priceNoticeFrom } = step;
-    const kinds = NOTICES[purpose]!;
+    const kinds = NOTICES[purpose];
     const daysBefore = 0;
     if (priceNoticeFrom)
       await this.notices.announce(
@@ -139,6 +136,13 @@ export class RenewalRunService {
         { kind: kinds.upcoming, anchorAt: nextChargeAt!, daysBefore },
         tx,
       );
+    // Once about an end of the paid period.
+    if (step.announcesWaiting)
+      await this.notices.record(
+        subscription,
+        { kind: kinds.waiting, anchorAt: offer!.periodEnd, daysBefore },
+        tx,
+      );
     await this.consents.update(
       consent.id,
       {
@@ -150,6 +154,13 @@ export class RenewalRunService {
           announcedAmount: amount,
           announcedAt: now,
           announcedChargeAt: nextChargeAt,
+        }),
+        // When the request is gone, the owners hear about the charge anew.
+        ...(step.waitsForInvoice && {
+          announcedFor: null,
+          announcedAmount: null,
+          announcedAt: null,
+          announcedChargeAt: null,
         }),
       },
       tx,
@@ -230,6 +241,8 @@ export class RenewalRunService {
 function isDone(consent: RenewalConsent, step: RenewalState['step']): boolean {
   return (
     !step.announces &&
+    !step.announcesWaiting &&
+    !(step.waitsForInvoice && consent.announcedFor) &&
     !step.charges &&
     !Object.keys(step.prices).length &&
     step.problem === consent.problem &&

@@ -10,6 +10,7 @@ import {
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AiAddonService } from '../../addons/services/ai-addon.service.js';
 import { AiPackService } from '../../addons/services/ai-pack.service.js';
+import { AiPackOfferResolver } from '../../compute/ai-pack-offer.resolver.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { AiPackQuote } from '../../interfaces/ai-pack-quote.interface.js';
 import { SubscriptionPrice } from '../../interfaces/subscription-price.interface.js';
@@ -20,7 +21,6 @@ import { BillingPlanService } from '../../plans/services/billing-plan.service.js
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { RenewalPlanner } from '../compute/renewal.planner.js';
 import { RenewalQuote } from '../interfaces/renewal-quote.interface.js';
-import { RenewalOfferService } from './renewal-offer.service.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -113,7 +113,7 @@ export class RenewalQuoteService {
       now,
     );
     return this.quote(
-      RenewalOfferService.packPrice(
+      AiPackOfferResolver.priceOf(
         await this.packs.findAll(tx),
         terms,
         dialogs,

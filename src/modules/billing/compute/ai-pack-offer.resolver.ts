@@ -3,6 +3,7 @@ import { countryDefault } from '../../../shared/geo/country-defaults.js';
 import { AiPackOffer } from '../interfaces/ai-pack-offer.interface.js';
 import { AiPackTerms } from '../interfaces/ai-pack-terms.interface.js';
 import { AiPackWithPrices } from '../interfaces/ai-pack-with-prices.interface.js';
+import { SubscriptionPrice } from '../interfaces/subscription-price.interface.js';
 
 /** Packs of dialogues and their prices for a business. A country without prices has none: it writes to us. */
 export class AiPackOfferResolver {
@@ -32,6 +33,28 @@ export class AiPackOfferResolver {
     if (own?.dialogs === dialogs) return own;
     const pack = packs.find((candidate) => candidate.dialogs === dialogs);
     return pack ? AiPackOfferResolver.listed(pack, terms) : null;
+  }
+
+  /** The price of a pack on sale for a period; null: it is not sold by this period. */
+  static priceOf(
+    packs: readonly AiPackWithPrices[],
+    terms: AiPackTerms,
+    dialogs: number,
+    billingPeriod: BillingPeriod,
+  ): (SubscriptionPrice & Pick<AiPackOffer, 'isOwn'>) | null {
+    const offer = AiPackOfferResolver.offers(packs, terms).find(
+      (it) => it.dialogs === dialogs,
+    );
+    const amount =
+      billingPeriod === BillingPeriod.YEAR ? offer?.year : offer?.month;
+    return offer?.currency && amount
+      ? {
+          countryCode: terms.subscription.countryCode,
+          currency: offer.currency,
+          amount,
+          isOwn: offer.isOwn,
+        }
+      : null;
   }
 
   /** An own pack is sold by the month: the price of a year is agreed by hand. */

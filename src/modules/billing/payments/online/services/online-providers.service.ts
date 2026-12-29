@@ -15,7 +15,11 @@ export class OnlineProviders {
 
   /** Null: this cannot be paid online. */
   forSale(sale: OnlineSale): OnlinePaymentProvider | null {
-    return this.providers.find((provider) => provider.supports(sale)) ?? null;
+    return (
+      this.providers.find(
+        (provider) => provider.sells && provider.supports(sale),
+      ) ?? null
+    );
   }
 
   forSaleOrThrow(sale: OnlineSale): OnlinePaymentProvider {
