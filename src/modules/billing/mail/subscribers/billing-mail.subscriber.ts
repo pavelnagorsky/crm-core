@@ -93,14 +93,17 @@ export class BillingMailSubscriber {
     await this.queue(message, emails, `payment ${payment.id} requested`);
   }
 
-  /** A payment was applied: the receipt to the owners. */
+  /** A payment was applied: the receipt to the owners, a word to the admin address when the business is suspended. */
   @OnDomainEvent(SubscriptionPaymentReceived)
   async onPaymentReceived(
     message: DomainEventMessage<PaymentReceived>,
   ): Promise<void> {
     if (message.data.complimentary) return;
     const payment = await this.payments.findById(message.data.paymentId);
-    const emails = await this.paymentMail.received(payment);
+    const emails = [
+      ...(await this.paymentMail.received(payment)),
+      ...(await this.moneyMail.acceptedWhileSuspended(payment)),
+    ];
     await this.queue(message, emails, `payment ${payment.id} received`);
   }
 

@@ -853,6 +853,14 @@ describe('EmailRenderer', () => {
       });
       expect(dispute.html).toContain('Клиент оспорил оплату в банке');
       expect(dispute.html).not.toContain('Причина');
+      for (const variant of ['TEST_MONEY', 'SUSPENDED', 'REFUNDED_OUTSIDE']) {
+        const { subject, html } = renderer.render(
+          EmailTemplate.ADMIN_ONLINE_MONEY,
+          { ...data, variant },
+        );
+        expect(subject).toContain('KL-000123');
+        expect(`${subject}${html}`).not.toMatch(/undefined|email\.|billing\./);
+      }
       const owner = renderer.render(
         EmailTemplate.SUBSCRIPTION_MONEY_HELD,
         data,

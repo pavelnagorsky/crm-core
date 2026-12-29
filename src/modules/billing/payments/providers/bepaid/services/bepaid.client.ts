@@ -3,7 +3,8 @@ import {
   BEPAID_CHECKOUT_VERSION,
   BEPAID_GATEWAY_URL,
   BEPAID_GATEWAY_VERSION,
-  BEPAID_TIMEOUT_MS,
+  BEPAID_MOVE_TIMEOUT_MS,
+  BEPAID_READ_TIMEOUT_MS,
 } from '../constants/bepaid.constants.js';
 import { BepaidAnswer } from '../interfaces/bepaid-answer.interface.js';
 import { BepaidSettings } from '../interfaces/bepaid-settings.interface.js';
@@ -75,7 +76,9 @@ export class BepaidClient {
         ...(options.requestId && { RequestID: options.requestId }),
       },
       ...(options.body && { body: JSON.stringify(options.body) }),
-      signal: AbortSignal.timeout(BEPAID_TIMEOUT_MS),
+      signal: AbortSignal.timeout(
+        method === 'GET' ? BEPAID_READ_TIMEOUT_MS : BEPAID_MOVE_TIMEOUT_MS,
+      ),
     });
     return {
       status: response.status,

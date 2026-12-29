@@ -17,7 +17,7 @@ import { SubscriptionService } from '../../subscriptions/services/subscription.s
 import { BillingEmailFormat } from '../billing-email-format.js';
 import { BillingLinkService } from './billing-link.service.js';
 import { BillingMailSender } from './billing-mail-sender.service.js';
-import { PaymentNextActionService } from './payment-next-action.service.js';
+import { PaymentNextActionService } from '../../payments/services/payment-next-action.service.js';
 
 /** Emails about payments (plan section 9.4), built for the email queue. */
 @Injectable()

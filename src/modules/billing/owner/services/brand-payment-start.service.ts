@@ -4,7 +4,7 @@ import { UserService } from '../../../user/services/user.service.js';
 import { PaymentWay } from '../../enums/payment-way.enum.js';
 import { PaymentWithNextAction } from '../../interfaces/payment-with-next-action.interface.js';
 import { BillingLinkService } from '../../mail/services/billing-link.service.js';
-import { PaymentNextActionService } from '../../mail/services/payment-next-action.service.js';
+import { PaymentNextActionService } from '../../payments/services/payment-next-action.service.js';
 import { OnlinePaymentProvider } from '../../payments/online/interfaces/online-payment-provider.interface.js';
 import { OnlineSale } from '../../payments/online/interfaces/online-sale.interface.js';
 import { OnlineProviders } from '../../payments/online/services/online-providers.service.js';

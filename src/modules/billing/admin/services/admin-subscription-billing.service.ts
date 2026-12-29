@@ -26,7 +26,7 @@ import { SubscriptionPlanService } from '../../subscriptions/services/subscripti
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { AdminSubscriptionsQueryService } from './admin-subscriptions-query.service.js';
 
-/** Admin actions on what the brand pays for: plan and terms, offline payments, free days. */
+/** Admin actions on what the brand pays for: plan and terms, payments by hand, free days. */
 @Injectable()
 export class AdminSubscriptionBillingService {
   constructor(

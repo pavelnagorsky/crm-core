@@ -4105,6 +4105,7 @@ enum SubscriptionEventType {
   PAYMENT_EXPIRED
   PAYMENT_FAILED
   PAYMENT_APPLIED
+  /// History only: now it is PAYMENT_NOT_APPLIED with the reason MISMATCH.
   PAYMENT_MISMATCH
   PLAN_CHANGED
   PERIOD_EXTENDED
@@ -4334,6 +4335,8 @@ model ProviderOperation {
   pageAction   Json?
   /// The money may be moving since then: until it ends nothing replaces the payment.
   authorizedAt DateTime?
+  /// By which transaction: no other one may take money on the same page.
+  authorizedUid String?  @db.VarChar(128)
   expiresAt    DateTime
   /// When to ask the provider again; null: never.
   nextCheckAt  DateTime?

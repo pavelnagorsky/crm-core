@@ -3,16 +3,17 @@ import { SettlementResult } from '../enums/settlement-result.enum.js';
 import { OnlinePaymentProvider } from '../interfaces/online-payment-provider.interface.js';
 import { ProviderReply } from '../interfaces/provider-reply.interface.js';
 import { ProviderRequest } from '../interfaces/provider-request.interface.js';
+import { WebhookReading } from '../interfaces/webhook-reading.type.js';
 import { OnlineProviders } from './online-providers.service.js';
 import { PreAuthorizationService } from './pre-authorization.service.js';
 import { ProviderOperationService } from './provider-operation.service.js';
 import { ReceivedMoneyService } from './received-money.service.js';
 import { SettlementService } from './settlement.service.js';
 
-interface Named {
-  operationId: string | null;
-  transactionUid: string | null;
-}
+type Named = Pick<
+  Extract<WebhookReading, { genuine: true }>,
+  'operationId' | 'transactionUid'
+>;
 
 /** Calls of the providers to us. Their shops share an address: the one whose check passes is the one that calls. */
 @Injectable()
@@ -50,7 +51,8 @@ export class ProviderWebhookService {
     request: ProviderRequest,
   ): Promise<ProviderReply> {
     let refusal: ProviderReply | null = null;
-    for (const { preAuthorize } of this.providers.ofCode(code)) {
+    for (const provider of this.providers.ofCode(code)) {
+      const { preAuthorize } = provider;
       if (!preAuthorize) continue;
       const reading = preAuthorize.read(request);
       if (!reading.genuine) {
@@ -62,7 +64,7 @@ export class ProviderWebhookService {
         this.logger.error(`${code} asks what we do not understand: no sales`);
       return preAuthorize.reply(
         question,
-        !!question && (await this.preAuthorization.allow(question)),
+        !!question && (await this.preAuthorization.allow(question, provider)),
       );
     }
     if (!refusal) throw new NotFoundException('Unknown payment provider');
@@ -98,8 +100,11 @@ export class ProviderWebhookService {
     const { code, account } = provider;
     const parentUid = (await provider.findTransaction(transactionUid))
       ?.parentUid;
+    if (!parentUid) return null;
     const operationId =
-      parentUid && (await this.money.operationOf(code, account, parentUid));
+      (await this.money.operationOf(code, account, parentUid)) ??
+      // The dispute has come before the news about its payment.
+      (await provider.findTransaction(parentUid))?.operationId;
     return operationId ? this.operations.find(operationId) : null;
   }
 }

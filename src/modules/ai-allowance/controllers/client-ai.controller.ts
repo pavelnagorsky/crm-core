@@ -11,6 +11,7 @@ import {
   Post,
 } from '@nestjs/common';
 import {
+  ApiBadGatewayResponse,
   ApiConflictResponse,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -112,6 +113,7 @@ export class ClientAiController {
     description:
       'AI_QUOTE_CHANGED: the amount is not expectedAmount any more. AI_PACK_NOT_AVAILABLE, AI_OFF, SUBSCRIPTION_SUSPENDED, ONLINE_PAYMENT_NOT_AVAILABLE. About the open payment: PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN',
   })
+  @ApiBadGatewayResponse({ description: 'PAYMENT_PAGE_FAILED' })
   async requestPayment(
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Body() dto: CreateAiPaymentDto,
@@ -132,6 +134,10 @@ export class ClientAiController {
     description: 'Without one nothing happens.',
   })
   @ApiNoContentResponse()
+  @ApiConflictResponse({
+    description:
+      'PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN',
+  })
   async cancelPending(
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @TokenPayload() payload: TokenPayloadDto,

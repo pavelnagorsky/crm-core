@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { SubscriptionPaymentPurpose } from '@prisma/client';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { BillingOrigin } from '../../compute/billing-origin.js';
@@ -8,12 +9,20 @@ import { ExtendTrialsDto } from '../../dto/extend-trials.dto.js';
 import { SetAiLimitDto } from '../../dto/set-ai-limit.dto.js';
 import { StartSubscriptionDto } from '../../dto/start-subscription.dto.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
+import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
+import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionCustomPlanService } from '../../subscriptions/services/subscription-custom-plan.service.js';
+import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { SubscriptionStartService } from '../../subscriptions/services/subscription-start.service.js';
 import { SubscriptionTermsService } from '../../subscriptions/services/subscription-terms.service.js';
 import { PlanAiFeature } from '../../interfaces/plan-ai-feature.type.js';
 import { AdminSubscriptionsQueryService } from './admin-subscriptions-query.service.js';
+
+const PRICED_BY_COUNTRY = [
+  SubscriptionPaymentPurpose.PLAN,
+  SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
+];
 
 /** Admin actions on the subscription itself: pilot start, trial, country, the AI, suspension. */
 @Injectable()
@@ -26,6 +35,9 @@ export class AdminSubscriptionLifecycleService {
     private readonly brands: BrandService,
     private readonly locations: LocationService,
     private readonly query: AdminSubscriptionsQueryService,
+    private readonly subscriptions: SubscriptionService,
+    private readonly requests: PaymentRequestService,
+    private readonly checks: OnlinePaymentCheckService,
   ) {}
 
   /** A subscription for a brand that has none, e.g. one created by a seed (plan section 4.1). */
@@ -71,17 +83,33 @@ export class AdminSubscriptionLifecycleService {
     return this.query.findSubscription(brandId);
   }
 
+  /** The prices are of another country now: open payments with the old ones are closed. */
   async changeCountry(
     brandId: string,
     dto: ChangeSubscriptionCountryDto,
     actorId: string,
   ): Promise<AdminSubscriptionDetails> {
-    await this.terms.changeCountry(
-      brandId,
-      dto.countryCode,
-      dto.reason,
-      BillingActors.admin(actorId),
-    );
+    const actor = BillingActors.admin(actorId);
+    for (const purpose of PRICED_BY_COUNTRY)
+      await this.checks.beforeChange(brandId, purpose, actor);
+    await this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      if (subscription.countryCode === dto.countryCode) return;
+      for (const purpose of PRICED_BY_COUNTRY)
+        await this.requests.cancelPending(
+          subscription,
+          purpose,
+          actor,
+          'country_changed',
+          tx,
+        );
+      await this.terms.changeCountry(
+        subscription,
+        dto.countryCode,
+        dto.reason,
+        actor,
+        tx,
+      );
+    });
     return this.query.findSubscription(brandId);
   }
 

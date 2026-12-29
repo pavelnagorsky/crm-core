@@ -9,9 +9,9 @@ import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { PaymentReference } from '../../compute/payment-reference.js';
 import { PaymentNextActionType } from '../../enums/payment-next-action-type.enum.js';
 import { PaymentNextAction } from '../../interfaces/payment-next-action.type.js';
-import { PageActionType } from '../../payments/online/enums/page-action-type.enum.js';
-import { PageAction } from '../../payments/online/interfaces/page-action.type.js';
-import { ProviderOperationService } from '../../payments/online/services/provider-operation.service.js';
+import { PageActionType } from '../online/enums/page-action-type.enum.js';
+import { PageAction } from '../online/interfaces/page-action.type.js';
+import { ProviderOperationService } from '../online/services/provider-operation.service.js';
 
 const NONE: PaymentNextAction = { type: PaymentNextActionType.NONE };
 

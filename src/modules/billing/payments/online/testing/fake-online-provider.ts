@@ -189,12 +189,24 @@ export class FakeOnlineProvider
     return signed({ operationId });
   }
 
-  dispute({ ref }: PageRef): ProviderRequest {
+  dispute(page: PageRef): ProviderRequest {
+    return this.takeBack(page, OnlineTransactionKind.CHARGEBACK);
+  }
+
+  /** In the office of the provider, past us. */
+  refundOutside(page: PageRef): ProviderRequest {
+    return this.takeBack(page, OnlineTransactionKind.REFUND);
+  }
+
+  private takeBack(
+    { ref }: PageRef,
+    kind: OnlineTransactionKind,
+  ): ProviderRequest {
     const payment = this.rows.get(this.pages.get(ref)!.uids[0])!;
     const { uid } = this.record({
       operationId: null,
       parentUid: payment.uid,
-      kind: OnlineTransactionKind.CHARGEBACK,
+      kind,
       outcome: OnlineOutcome.SUCCEEDED,
       amount: payment.amount,
       currency: payment.currency,

@@ -14,6 +14,7 @@ import {
   assertPaidByNow,
   assertPlanAgreed,
   assertRequestPlanAgreed,
+  notConfirmable,
 } from '../../rules/payment-acceptance.rules.js';
 import { SubscriptionPeriodService } from '../../subscriptions/services/subscription-period.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -77,17 +78,23 @@ export class PaymentPreviewService {
       now,
     );
     assertRequestPlanAgreed(payment, subscription);
-    return payment.purpose === SubscriptionPaymentPurpose.PLAN
-      ? this.ofPlan(
+    switch (payment.purpose) {
+      case SubscriptionPaymentPurpose.PLAN:
+        return this.ofPlan(
           subscription,
           PaymentTermsResolver.ofPlan(payment, paidAt),
           now,
-        )
-      : this.ofAi(
+        );
+      case SubscriptionPaymentPurpose.AI_CLIENT_BOOKING:
+        return this.ofAi(
           subscription,
           PaymentTermsResolver.ofAi(payment, paidAt),
           now,
         );
+      case SubscriptionPaymentPurpose.OTHER:
+        // Changes no dates, so there is nothing to look at before.
+        throw notConfirmable(payment);
+    }
   }
 
   private async ofPlan(

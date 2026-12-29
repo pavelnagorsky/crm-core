@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
+import { noOperations, nothingOnline } from '../../testing/online.stubs.js';
 import {
   APPLIED_PERIOD,
   APPLIED_PROJECTION,
@@ -47,6 +48,8 @@ describe('PaymentConfirmationService', () => {
         m.events as never,
         m.publisher as never,
       ),
+      nothingOnline(),
+      noOperations(),
     );
     m.db.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
     m.tx.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());

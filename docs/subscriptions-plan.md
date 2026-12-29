@@ -972,7 +972,7 @@ type PaymentNextAction =
 | `BILLING_PRICE_CURRENCY_MISMATCH` | 400 | Валюта не как у страны | `{ countryCode, currency }` |
 | `BILLING_PROVIDER_NOT_AVAILABLE` | 400 | Провайдер без реализации или конфига | `{ provider }` |
 | `SUBSCRIPTION_NOT_STARTED` | 409 | Заявка в `FREE` | — |
-| `SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE` | 409 | Уже `PAID` или не `OFFLINE` | `{ status, provider }` |
+| `SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE` | 409 | Уже `PAID` или не `MANUAL` | `{ status, source }` |
 | `SUBSCRIPTION_PAYMENT_NOT_CANCELABLE` | 409 | Не `PENDING`; для админа - и не `EXPIRED` | `{ status }` |
 | `SUBSCRIPTION_PAYMENT_NOT_OPEN` | 409 | «Реквизиты отправлены» не у `PENDING` | `{ status }` |
 | `SUBSCRIPTION_PAYMENT_PENDING` | 409 | «Записать оплату» при открытой заявке за то же | `{ paymentId, displayNumber, status, amount, currency }` |

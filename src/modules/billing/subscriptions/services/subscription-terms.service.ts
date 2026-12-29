@@ -101,26 +101,26 @@ export class SubscriptionTermsService {
     return changed.length;
   }
 
-  changeCountry(
-    brandId: string,
+  /** The caller has locked the row and closed the payments with the old prices. */
+  async changeCountry(
+    subscription: Subscription,
     countryCode: string,
     reason: string,
     actor: BillingActor,
+    tx: Tx,
   ): Promise<Subscription> {
-    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      const result = await tx.subscription.update({
-        where: { id: subscription.id },
-        data: { countryCode },
-      });
-      await this.events.record(
-        subscription,
-        SubscriptionEventType.COUNTRY_CHANGED,
-        actor,
-        { from: subscription.countryCode, to: countryCode, reason },
-        tx,
-      );
-      return result;
+    const result = await tx.subscription.update({
+      where: { id: subscription.id },
+      data: { countryCode },
     });
+    await this.events.record(
+      subscription,
+      SubscriptionEventType.COUNTRY_CHANGED,
+      actor,
+      { from: subscription.countryCode, to: countryCode, reason },
+      tx,
+    );
+    return result;
   }
 
   /** Own requests a month of the brand in a feature of the AI; null: as in the plan. */

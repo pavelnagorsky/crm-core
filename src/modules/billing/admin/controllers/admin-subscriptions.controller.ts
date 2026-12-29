@@ -267,6 +267,10 @@ export class AdminSubscriptionsController {
   @ApiOperation({ summary: 'Change the pricing country of a subscription' })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription not found' })
+  @ApiConflictResponse({
+    description:
+      'PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID: about the open payment',
+  })
   async changeCountry(
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Body() dto: ChangeSubscriptionCountryDto,

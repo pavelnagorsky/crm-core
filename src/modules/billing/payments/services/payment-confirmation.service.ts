@@ -12,6 +12,8 @@ import {
   notConfirmable,
 } from '../../rules/payment-acceptance.rules.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { OnlinePaymentCheckService } from '../online/services/online-payment-check.service.js';
+import { ProviderOperationService } from '../online/services/provider-operation.service.js';
 import { PaymentCompletionService } from './payment-completion.service.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
@@ -22,6 +24,8 @@ export class PaymentConfirmationService {
     private readonly payments: SubscriptionPaymentService,
     private readonly subscriptions: SubscriptionService,
     private readonly completion: PaymentCompletionService,
+    private readonly checks: OnlinePaymentCheckService,
+    private readonly operations: ProviderOperationService,
   ) {}
 
   async confirm(
@@ -35,8 +39,11 @@ export class PaymentConfirmationService {
       payment.brandId,
     );
     assertPaidAfterRequest(money.paidAt, payment.createdAt, timezone, now);
+    // The request may have been replaced by an online payment since then.
+    const { brandId, purpose } = payment;
+    await this.checks.beforeChange(brandId, purpose, actor);
 
-    return this.subscriptions.withLock(payment.brandId, async (locked, tx) => {
+    return this.subscriptions.withLock(brandId, async (locked, tx) => {
       // Read again under the lock: a concurrent confirmation may have applied it already.
       const current = await this.payments.findWithPlan(id, tx);
       if (!CONFIRMABLE_STATUSES.includes(current.status)) return current;
@@ -47,6 +54,8 @@ export class PaymentConfirmationService {
       )
         throw notConfirmable(current);
       assertRequestPlanAgreed(current, locked);
+      const open = await this.payments.findPendingByBrand(brandId, purpose, tx);
+      if (open) await this.operations.assertLeftAlone(open.id, tx, now);
       return this.completion.complete(locked, current, money, actor, tx, now);
     });
   }

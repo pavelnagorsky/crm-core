@@ -33,8 +33,9 @@ export class ProviderOperationService {
     payment: SubscriptionPayment,
     provider: Pick<OnlinePaymentProvider, 'code' | 'account' | 'isTest'>,
     tx: Tx,
-    now: Date,
   ): Promise<void> {
+    // Not the time of the request: a slow provider may have been asked about an earlier page since then.
+    const now = new Date();
     await tx.providerOperation.create({
       data: {
         kind: ProviderOperationKind.PAGE,
@@ -109,26 +110,32 @@ export class ProviderOperationService {
     if (!page) return;
     if (isOpening(page, now))
       throw new AppException(ErrorCode.PAYMENT_OPENING, HttpStatus.CONFLICT);
-    if (
-      page.state === ProviderOperationState.OPEN &&
-      page.authorizedAt &&
-      after(page.authorizedAt, AUTHORIZED_HOLD_MS) > now
-    )
+    if (isHeld(page, now))
       throw new AppException(
         ErrorCode.PAYMENT_IN_PROGRESS,
         HttpStatus.CONFLICT,
       );
   }
 
+  /** The provider may be taking the money right now. */
+  async isMoneyMoving(paymentId: string, tx: Tx, now: Date): Promise<boolean> {
+    const page = await this.pageOf(paymentId, tx);
+    return !!page && isHeld(page, now);
+  }
+
+  /** A paid one stays paid: a slow check may come with an older answer. */
   async update(
     id: string,
     data: Pick<
       Prisma.ProviderOperationUncheckedUpdateInput,
-      'state' | 'nextCheckAt' | 'authorizedAt' | 'declineCode'
+      'state' | 'nextCheckAt' | 'authorizedAt' | 'authorizedUid' | 'declineCode'
     >,
     tx: Tx = this.db,
   ): Promise<void> {
-    await tx.providerOperation.update({ where: { id }, data });
+    await tx.providerOperation.updateMany({
+      where: { id, state: { not: ProviderOperationState.SUCCEEDED } },
+      data,
+    });
   }
 
   /** Operations whose time to ask has come. The next time is moved at once: a broken one does not hold the rest. */
@@ -152,6 +159,18 @@ export function isOpening(
   return (
     state === ProviderOperationState.CREATED &&
     after(createdAt, PAGE_OPENING_MS) > now
+  );
+}
+
+/** «May I take this money?» was answered with yes a short while ago. */
+function isHeld(
+  { state, authorizedAt }: Pick<ProviderOperation, 'state' | 'authorizedAt'>,
+  now: Date,
+): boolean {
+  return (
+    state === ProviderOperationState.OPEN &&
+    !!authorizedAt &&
+    after(authorizedAt, AUTHORIZED_HOLD_MS) > now
   );
 }
 

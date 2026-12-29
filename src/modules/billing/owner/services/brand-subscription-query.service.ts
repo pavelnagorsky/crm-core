@@ -13,7 +13,7 @@ import { SubscriptionAccessService } from '../../subscriptions/services/subscrip
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
 import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
-import { PaymentNextActionService } from '../../mail/services/payment-next-action.service.js';
+import { PaymentNextActionService } from '../../payments/services/payment-next-action.service.js';
 
 /** The owner billing screen: state, usage, payment history and events (plan section 8.2). */
 @Injectable()

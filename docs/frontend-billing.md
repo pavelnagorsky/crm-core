@@ -416,7 +416,7 @@ responseValue: {
 | Метод | Путь | Тело / query | Ответ |
 | --- | --- | --- | --- |
 | GET | `/admin/billing/payments` | `status[]`, `source[]`, `purpose`, `brandId`, `from`, `to` (ISO, `to` не входит; оплаченные - по `paidAt`, остальные - по `createdAt`), `search` (`KL-000123`, `KL123`, `123`, название, юрлицо, УНП), `orderBy`: `createdAt` / `number` / `paidAt` | страница платежей админа (ниже) |
-| GET | `/admin/billing/payments/summary` | `from`, `to` | `{ previousFrom, previousTo, currencies: [{ currency, received: { total, plans, ai, count }, previous: { … }, openAmount, openCount }] }` |
+| GET | `/admin/billing/payments/summary` | `from`, `to` | `{ previousFrom, previousTo, currencies: [{ currency, received: { total, plans, ai, other, count }, previous: { … }, openAmount, openCount }] }` |
 | GET | `/admin/billing/payments/export` | фильтры списка | файл xlsx |
 | POST | `/admin/billing/payments/:id/details-sent` | — | платёж с `detailsSentAt` |
 | POST | `/admin/billing/payments/:id/preview` | `{ paidAt }` | `{ accessUntil, lastAccessDate, periodStart, periodEnd }` |

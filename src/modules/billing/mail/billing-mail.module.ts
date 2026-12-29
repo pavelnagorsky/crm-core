@@ -10,7 +10,6 @@ import { BillingMailSender } from './services/billing-mail-sender.service.js';
 import { CustomPlanMailService } from './services/custom-plan-mail.service.js';
 import { OnlineMoneyMailService } from './services/online-money-mail.service.js';
 import { PaymentMailService } from './services/payment-mail.service.js';
-import { PaymentNextActionService } from './services/payment-next-action.service.js';
 import { SubscriptionNoticeMailService } from './services/subscription-notice-mail.service.js';
 import { BillingMailSubscriber } from './subscribers/billing-mail.subscriber.js';
 
@@ -30,13 +29,12 @@ import { BillingMailSubscriber } from './subscribers/billing-mail.subscriber.js'
   providers: [
     BillingLinkService,
     BillingMailSender,
-    PaymentNextActionService,
     PaymentMailService,
     OnlineMoneyMailService,
     CustomPlanMailService,
     SubscriptionNoticeMailService,
     BillingMailSubscriber,
   ],
-  exports: [BillingLinkService, BillingMailSender, PaymentNextActionService],
+  exports: [BillingLinkService, BillingMailSender],
 })
 export class BillingMailModule {}

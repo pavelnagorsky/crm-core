@@ -14,6 +14,7 @@ import { AuthService } from '../src/modules/auth/services/auth.service.js';
 import { PaymentReconcileCron } from '../src/modules/billing/jobs/services/payment-reconcile.cron.js';
 import { OnlineMoneyMailService } from '../src/modules/billing/mail/services/online-money-mail.service.js';
 import { ONLINE_PROVIDERS } from '../src/modules/billing/payments/online/constants/online-providers.token.js';
+import { OnlineOutcome } from '../src/modules/billing/payments/online/enums/online-outcome.enum.js';
 import { OpenedPage } from '../src/modules/billing/payments/online/interfaces/opened-page.interface.js';
 import { ProviderRequest } from '../src/modules/billing/payments/online/interfaces/provider-request.interface.js';
 import { PreAuthorizationService } from '../src/modules/billing/payments/online/services/pre-authorization.service.js';
@@ -410,7 +411,25 @@ describe('online payments', () => {
       });
     });
 
-    it('the provider is silent: nothing is closed by the owner, the job gives up in a day', async () => {
+    it('while the bank is thinking nothing is closed, but not for longer than a quarter of an hour', async () => {
+      const opened = await openNew();
+      provider.pay(opened.page, 'good', { outcome: OnlineOutcome.PENDING });
+      await act(opened.brandId, opened.id, 'cancel').expect(409);
+      const { id, authorizedAt } = await operationOf(opened.id);
+      expect(authorizedAt).not.toBeNull();
+      await db.providerOperation.update({
+        where: { id },
+        data: { authorizedAt: inMs(-16 * MINUTE) },
+      });
+      await act(opened.brandId, opened.id, 'cancel').expect(201);
+      expect(await paymentOf(opened.id)).toMatchObject({ status: 'CANCELED' });
+      // It has thought it over after all, and nothing has changed since.
+      provider.settle();
+      await notify(provider.webhook(opened.page)).expect(200);
+      await expectPaid(opened);
+    });
+
+    it('the provider is silent: nothing is closed by the owner, the job frees the payment in a day and goes on asking', async () => {
       const opened = await openNew();
       provider.goSilent();
       await act(opened.brandId, opened.id, 'cancel').expect(409);
@@ -419,9 +438,13 @@ describe('online payments', () => {
       await cron.reconcile(inMs(28 * HOUR));
       expect(await paymentOf(opened.id)).toMatchObject({ status: 'EXPIRED' });
       expect(await operationOf(opened.id)).toMatchObject({
-        state: 'EXPIRED',
-        nextCheckAt: null,
+        state: 'OPEN',
+        nextCheckAt: expect.any(Date),
       });
+      provider.hearAgain();
+      provider.pay(opened.page, 'good');
+      await cron.reconcile(inMs(30 * HOUR));
+      await expectPaid(opened);
     });
   });
 
@@ -468,6 +491,22 @@ describe('online payments', () => {
       provider.pay(agreed.page, 'good');
       await notify(provider.webhook(agreed.page)).expect(200);
       await expectPaid(agreed, 'network');
+    });
+
+    it('for prices of another country', async () => {
+      const opened = await openNew();
+      await http()
+        .put(`/admin/billing/subscriptions/${opened.brandId}/country`)
+        .set('Authorization', `Bearer ${admin}`)
+        .send({ countryCode: 'PL', reason: 'Переехали' })
+        .expect(200);
+      expect(await paymentOf(opened.id)).toMatchObject({
+        status: 'CANCELED',
+        failureReason: 'country_changed',
+      });
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      await expectHeld(opened, NotAppliedReason.TERMS_CHANGED);
     });
 
     it('the second time on the same page', async () => {
@@ -521,12 +560,36 @@ describe('online payments', () => {
       provider.pay(opened.page, 'good', { currency: 'RUB' });
       await notify(provider.webhook(opened.page)).expect(200);
       const [money] = await moneyOf(opened.id);
-      const emails = await app
-        .get(OnlineMoneyMailService)
-        .notApplied(await paymentOf(opened.id), money);
-      expect(JSON.stringify(emails)).toContain(`${mark}-0@example.com`);
-      expect(JSON.stringify(emails)).toContain('subscription-money-held');
+      const told = async (isTest: boolean) =>
+        JSON.stringify(
+          await app
+            .get(OnlineMoneyMailService)
+            .notApplied(await paymentOf(opened.id), { ...money, isTest }),
+        );
+      const real = await told(false);
+      expect(real).toContain(`${mark}-0@example.com`);
+      expect(real).toContain('subscription-money-held');
+      // Nobody waits for test money.
+      const test = await told(true);
+      expect(test).not.toContain(`${mark}-0@example.com`);
+      expect(test).toContain('TEST_MONEY');
     });
+  });
+
+  it('money for a suspended business is applied, the admin is told, the business stays closed', async () => {
+    const opened = await openNew();
+    await db.subscription.update({
+      where: { brandId: opened.brandId },
+      data: { suspendedAt: new Date() },
+    });
+    provider.pay(opened.page, 'good');
+    await notify(provider.webhook(opened.page)).expect(200);
+    await expectPaid(opened);
+    expect((await subscriptionOf(opened.brandId)).suspendedAt).not.toBeNull();
+    const emails = await app
+      .get(OnlineMoneyMailService)
+      .acceptedWhileSuspended(await paymentOf(opened.id));
+    expect(JSON.stringify(emails)).toContain('SUSPENDED');
   });
 
   describe('the AI', () => {
@@ -605,6 +668,19 @@ describe('online payments', () => {
     });
   });
 
+  it('money sent back past us is written down, whichever news comes first', async () => {
+    const opened = await openNew();
+    provider.pay(opened.page, 'good');
+    await notify(provider.refundOutside(opened.page)).expect(200);
+    expect(await moneyOf(opened.id)).toMatchObject([
+      { kind: 'PAYMENT', decision: 'APPLIED' },
+      { kind: 'REFUND', decision: 'RECORDED' },
+    ]);
+    expect(
+      await events(opened.brandId, 'billing.payment-reversed'),
+    ).toHaveLength(1);
+  });
+
   describe('«may I take this money?»', () => {
     const question = async (id: string, differs = {}) => {
       const { id: operationId, amount, currency } = await operationOf(id);
@@ -618,7 +694,9 @@ describe('online payments', () => {
       };
     };
     const allow = async (id: string, differs = {}) =>
-      app.get(PreAuthorizationService).allow(await question(id, differs));
+      app
+        .get(PreAuthorizationService)
+        .allow(await question(id, differs), provider);
 
     it('yes: from now on the payment is left alone', async () => {
       const opened = await openNew();
@@ -628,6 +706,23 @@ describe('online payments', () => {
       );
       expect(JSON.stringify(body)).toContain('PAYMENT_IN_PROGRESS');
       await ask(opened.brandId, 'team').expect(409);
+    });
+
+    it('yes to one card only: a second tab with the same page gets a no', async () => {
+      const opened = await openNew();
+      const uid = randomUUID();
+      expect(await allow(opened.id, { uid })).toBe(true);
+      expect(await allow(opened.id, { uid })).toBe(true);
+      expect(await allow(opened.id)).toBe(false);
+    });
+
+    it('no: the shop that asks is not the one of the page', async () => {
+      const opened = await openNew();
+      expect(
+        await app
+          .get(PreAuthorizationService)
+          .allow(await question(opened.id), bepaid.provider),
+      ).toBe(false);
     });
 
     it('no: closed, suspended, another amount, unknown', async () => {

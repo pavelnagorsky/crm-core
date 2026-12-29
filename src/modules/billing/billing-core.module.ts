@@ -15,6 +15,7 @@ import { OnlineProvidersModule } from './payments/online/online-providers.module
 import { PaymentCompletionService } from './payments/services/payment-completion.service.js';
 import { AiPaymentApplicationService } from './payments/services/ai-payment-application.service.js';
 import { ManualPaymentService } from './payments/services/manual-payment.service.js';
+import { PaymentNextActionService } from './payments/services/payment-next-action.service.js';
 import { PaymentPreviewService } from './payments/services/payment-preview.service.js';
 import { SubscriptionProlongService } from './payments/services/subscription-prolong.service.js';
 import { SubscriptionMoneyService } from './subscriptions/services/subscription-money.service.js';
@@ -61,6 +62,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     PaymentRequestService,
     PaymentCompletionService,
     PaymentConfirmationService,
+    PaymentNextActionService,
     MoneyAcceptanceService,
     OnlinePaymentCheckService,
     PaymentPageService,
@@ -99,6 +101,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     SubscriptionPaymentService,
     PaymentRequestService,
     PaymentConfirmationService,
+    PaymentNextActionService,
     ManualPaymentService,
     SubscriptionProlongService,
     PaymentPreviewService,

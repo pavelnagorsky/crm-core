@@ -17,11 +17,11 @@ const KEYS = {
 const read = (values: Record<string, string>) =>
   new BepaidConfig({
     get: (name: string) => values[name],
-  } as unknown as ConfigService).values;
+  } as unknown as ConfigService).shops;
 
 describe('BepaidConfig', () => {
   it('is off without keys', () => {
-    expect(read({})).toBeNull();
+    expect(read({})).toEqual([]);
   });
 
   it.each(Object.keys(KEYS))('does not start without %s', (name) => {
@@ -34,7 +34,9 @@ describe('BepaidConfig', () => {
     ['in one line', pem.split('\n').join('\\n')],
   ])('reads a public key %s', (_, value) => {
     expect(
-      read({ ...KEYS, BEPAID_PUBLIC_KEY: value })?.publicKey.equals(publicKey),
+      read({ ...KEYS, BEPAID_PUBLIC_KEY: value })[0].publicKey.equals(
+        publicKey,
+      ),
     ).toBe(true);
   });
 
@@ -60,9 +62,26 @@ describe('BepaidConfig', () => {
     expect(() => read({ ...KEYS, DOMAIN: 'https://klendo.by' })).toThrow(
       'production',
     );
-    expect(read({ ...KEYS, DOMAIN: 'https://stage.klendo.by' })?.isTest).toBe(
-      true,
+    expect(read({ ...KEYS, DOMAIN: 'https://stage.klendo.by' })).toMatchObject([
+      { isTest: true },
+    ]);
+  });
+
+  it('keeps the previous shop after the one that sells', () => {
+    const previous = Object.fromEntries(
+      Object.entries(KEYS).map(([name, value]) => [
+        name.replace('BEPAID', 'BEPAID_PREVIOUS'),
+        value,
+      ]),
     );
+    expect(
+      read({ ...previous, BEPAID_PREVIOUS_SHOP_ID: '0', ...KEYS }).map(
+        ({ shopId }) => shopId,
+      ),
+    ).toEqual(['1', '0']);
+    expect(() =>
+      read({ ...KEYS, ...previous, BEPAID_PREVIOUS_SECRET_KEY: '' }),
+    ).toThrow('BEPAID_PREVIOUS_SECRET_KEY');
   });
 
   it('knows only two test modes', () => {

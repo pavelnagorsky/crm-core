@@ -59,11 +59,10 @@ export class ReceivedMoneyService {
   async receive(
     operation: OperationWithPayment,
     money: OnlineTransaction,
-    now: Date,
   ): Promise<void> {
-    const row = await this.write(operation, money, now);
+    const row = await this.write(operation, money);
     if (row.decision === TransactionDecision.PENDING)
-      await this.decide(operation, row, now);
+      await this.decide(operation, row);
   }
 
   findById(id: string): Promise<ProviderTransaction> {
@@ -92,7 +91,6 @@ export class ReceivedMoneyService {
   private async write(
     operation: OperationWithPayment,
     money: OnlineTransaction,
-    now: Date,
   ): Promise<ProviderTransaction> {
     const { providerCode, providerAccount, payment } = operation;
     const isPayment = money.kind === OnlineTransactionKind.PAYMENT;
@@ -108,7 +106,7 @@ export class ReceivedMoneyService {
           amount: money.amount,
           currency: money.currency,
           isTest: money.isTest,
-          occurredAt: money.paidAt ?? now,
+          occurredAt: money.paidAt ?? new Date(),
           cardBrand: money.card?.brand,
           cardLast4: money.card?.last4,
           receiptUrl:
@@ -132,10 +130,9 @@ export class ReceivedMoneyService {
   private async decide(
     operation: OperationWithPayment,
     row: ProviderTransaction,
-    now: Date,
   ): Promise<void> {
     try {
-      await this.underLock(row, async (subscription, tx) => {
+      await this.underLock(row, async (subscription, tx, now) => {
         const refusal = await this.acceptance.refusal(
           subscription,
           row.paymentId,
@@ -152,16 +149,23 @@ export class ReceivedMoneyService {
       this.logger.warn(
         `money not applied: payment ${row.paymentId}, transaction ${row.id}: ${error.message}`,
       );
-      await this.underLock(row, (subscription, tx) =>
+      await this.underLock(row, (subscription, tx, now) =>
         this.reject(subscription, row, reasonOf(error), tx, now),
       );
     }
   }
 
-  /** Runs once: whoever comes second finds the row decided. */
+  /**
+   * Runs once: whoever comes second finds the row decided. `now` is taken under the lock: a later payment is recognized
+   * by the time of the earlier one.
+   */
   private async underLock(
     row: ProviderTransaction,
-    act: (subscription: SubscriptionWithPlan, tx: Tx) => Promise<void>,
+    act: (
+      subscription: SubscriptionWithPlan,
+      tx: Tx,
+      now: Date,
+    ) => Promise<void>,
   ): Promise<void> {
     const { brandId } = await this.payments.findById(row.paymentId);
     await this.subscriptions.withLock(brandId, async (subscription, tx) => {
@@ -169,7 +173,8 @@ export class ReceivedMoneyService {
         where: { id: row.id },
         select: { decision: true },
       });
-      if (decision === TransactionDecision.PENDING) await act(subscription, tx);
+      if (decision === TransactionDecision.PENDING)
+        await act(subscription, tx, new Date());
     });
   }
 

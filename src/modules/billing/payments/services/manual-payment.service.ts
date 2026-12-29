@@ -41,7 +41,7 @@ export class ManualPaymentService {
     private readonly operations: ProviderOperationService,
   ) {}
 
-  /** «Записать оплату»: an MANUAL payment created PAID and applied at once. */
+  /** «Записать оплату»: a MANUAL payment created PAID and applied at once. */
   async recordPayment(
     brandId: string,
     input: AdminPaymentInput,
@@ -181,8 +181,7 @@ export class ManualPaymentService {
     const open = await this.payments.findPendingByBrand(brandId, purpose, tx);
     if (open) {
       if (replacePending && open.id === seen?.id) {
-        if (open.source === PaymentSource.ONLINE)
-          await this.operations.assertLeftAlone(open.id, tx, new Date());
+        await this.operations.assertLeftAlone(open.id, tx, new Date());
         return;
       }
       throw paymentPending(open);
@@ -207,7 +206,7 @@ function paidAmount(
   return amount;
 }
 
-/** The columns of an MANUAL payment that is PAID from the start. */
+/** The columns of a MANUAL payment that is PAID from the start. */
 function recordedByHand(
   {
     operationId,

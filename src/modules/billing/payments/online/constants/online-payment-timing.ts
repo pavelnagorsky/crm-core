@@ -22,3 +22,5 @@ export const LAST_CHECK_MS = HOUR;
 /** A check taken by the job is repeated no sooner, even if the process died on it. */
 export const CHECK_CLAIM_MS = 5 * MINUTE;
 export const CHECKS_PER_RUN = 50;
+/** Shorter than the claim: what is not reached is not checked twice at once. */
+export const CHECK_RUN_MS = 4 * MINUTE;

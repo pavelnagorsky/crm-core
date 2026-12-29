@@ -8,7 +8,7 @@ export class ChangeSubscriptionCountryDto extends BillingReasonDto {
   @ApiProperty({
     example: 'BY',
     description:
-      'Country of prices from the next payment; the open request keeps its snapshot',
+      'Country of prices from the next payment; open payments with the old prices are closed',
   })
   @TrimString()
   @Matches(regularExpressions.countryCode)

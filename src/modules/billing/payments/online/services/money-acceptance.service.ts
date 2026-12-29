@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
   AiFeature,
+  BillingPeriod,
+  BillingPlanPricingMode,
   NotAppliedReason,
   Prisma,
   SubscriptionEventType,
@@ -17,11 +19,13 @@ import { IncomingMoney } from '../interfaces/incoming-money.type.js';
 
 type Tx = Prisma.TransactionClient;
 
-/** Changes after which an old price means nothing. */
-const TERMS_EVENTS: SubscriptionEventType[] = [
-  SubscriptionEventType.CUSTOM_TERMS_CHANGED,
-  SubscriptionEventType.COUNTRY_CHANGED,
-];
+/** Why we closed a payment ourselves: what it was for is not on sale any more. */
+const OUTDATED_BY: Record<string, NotAppliedReason> = {
+  paid_otherwise: NotAppliedReason.SUPERSEDED,
+  plan_changed: NotAppliedReason.SUPERSEDED,
+  terms_changed: NotAppliedReason.TERMS_CHANGED,
+  country_changed: NotAppliedReason.TERMS_CHANGED,
+};
 
 /**
  * Whether money may buy what its payment is for. Asked before a provider takes the money and again when the money has
@@ -49,7 +53,7 @@ export class MoneyAcceptanceService {
       return NotAppliedReason.SECOND_PAYMENT;
     // What changes the terms closes the open payment, so an open one is always up to date.
     if (payment.status !== SubscriptionPaymentStatus.PENDING) {
-      const outdated = await this.outdated(payment, tx);
+      const outdated = await this.outdated(payment, subscription, tx);
       if (outdated) return outdated;
     }
     if (!isRequestPlanAgreed(payment, subscription))
@@ -63,9 +67,15 @@ export class MoneyAcceptanceService {
   }
 
   private async outdated(
-    { id, subscriptionId, purpose, createdAt }: SubscriptionPayment,
+    payment: SubscriptionPayment,
+    subscription: SubscriptionWithPlan,
     tx: Tx,
   ): Promise<NotAppliedReason | null> {
+    const { id, subscriptionId, purpose, createdAt, failureReason } = payment;
+    const closedFor = failureReason && OUTDATED_BY[failureReason];
+    if (closedFor) return closedFor;
+    // Services of ours are apart from each other.
+    if (purpose === SubscriptionPaymentPurpose.OTHER) return null;
     const paidSince = await tx.subscriptionPayment.count({
       where: {
         ...RECEIVED_PAYMENT_WHERE,
@@ -81,14 +91,23 @@ export class MoneyAcceptanceService {
       where: {
         subscriptionId,
         createdAt: { gte: createdAt },
-        type: { in: [SubscriptionEventType.PLAN_CHANGED, ...TERMS_EVENTS] },
+        type: {
+          in: [
+            SubscriptionEventType.PLAN_CHANGED,
+            SubscriptionEventType.COUNTRY_CHANGED,
+          ],
+        },
       },
       select: { type: true },
     });
-    if (!changes.length) return null;
-    return changes.some(({ type }) => TERMS_EVENTS.includes(type))
-      ? NotAppliedReason.TERMS_CHANGED
-      : NotAppliedReason.SUPERSEDED;
+    if (
+      changes.some(({ type }) => type === SubscriptionEventType.COUNTRY_CHANGED)
+    )
+      return NotAppliedReason.TERMS_CHANGED;
+    if (changes.length) return NotAppliedReason.SUPERSEDED;
+    return isOwnPriceKept(payment, subscription)
+      ? null
+      : NotAppliedReason.TERMS_CHANGED;
   }
 
   private async isBrandDeleted(brandId: string, tx: Tx): Promise<boolean> {
@@ -106,4 +125,19 @@ export class MoneyAcceptanceService {
     });
     return !!addon?.disabledAt;
   }
+}
+
+/** A price agreed with this business alone is the one that was paid. */
+function isOwnPriceKept(
+  { planId, billingPeriod, amount, currency }: SubscriptionPayment,
+  subscription: SubscriptionWithPlan,
+): boolean {
+  if (planId !== subscription.planId) return true;
+  const own =
+    billingPeriod === BillingPeriod.YEAR
+      ? subscription.customYearlyPrice
+      : subscription.customMonthlyPrice;
+  if (!own)
+    return subscription.plan?.pricingMode !== BillingPlanPricingMode.CUSTOM;
+  return own.eq(amount) && subscription.customCurrency === currency;
 }

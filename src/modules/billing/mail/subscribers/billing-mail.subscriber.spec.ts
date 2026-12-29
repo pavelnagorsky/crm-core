@@ -55,6 +55,7 @@ function setup(claimed = true) {
   const moneyMail = {
     notApplied: vi.fn().mockResolvedValue(['held', 'admin']),
     reversed: vi.fn().mockResolvedValue(['admin']),
+    acceptedWhileSuspended: vi.fn().mockResolvedValue([]),
   };
   const subscriber = new BillingMailSubscriber(
     db as never,

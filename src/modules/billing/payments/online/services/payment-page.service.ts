@@ -34,6 +34,9 @@ export class PaymentPageService {
   ): Promise<void> {
     const operation = await this.operations.pageOf(payment.id);
     if (operation?.state === ProviderOperationState.OPEN) return;
+    // The page offered again has been paid on meanwhile.
+    if (operation?.state === ProviderOperationState.SUCCEEDED)
+      throw new AppException(ErrorCode.PAYMENT_JUST_PAID, HttpStatus.CONFLICT);
     try {
       if (operation?.state !== ProviderOperationState.CREATED)
         throw new Error('the payment has no page to open');

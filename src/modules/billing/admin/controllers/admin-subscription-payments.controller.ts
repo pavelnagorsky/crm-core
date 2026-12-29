@@ -156,9 +156,9 @@ export class AdminSubscriptionPaymentsController {
 
   @Post(':id/confirm')
   @ApiOperation({
-    summary: 'Confirm an offline payment',
+    summary: 'Confirm a payment that came past the online ones',
     description:
-      'Marks an MANUAL request as paid for its requested amount and applies it. A repeated call changes nothing.',
+      'Marks a MANUAL request as paid for its requested amount and applies it. A repeated call changes nothing.',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionPaymentDto) })
   @ApiNotFoundResponse({ description: 'Payment not found' })

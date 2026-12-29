@@ -15,9 +15,9 @@ export class WebhookAddresses {
     @Inject(ONLINE_PROVIDERS) providers: OnlinePaymentProvider[],
   ) {
     const url = config.get<string>('api.publicUrl') ?? '';
-    if (providers.length && !URL.canParse(url))
+    if (providers.length && !isAddress(url))
       throw new Error(
-        'API_PUBLIC_URL must be set to the public address of the API: online payments are on',
+        'API_PUBLIC_URL must be the public https address of the API: online payments are on',
       );
     this.base = url.replace(/\/+$/, '');
   }
@@ -29,4 +29,13 @@ export class WebhookAddresses {
   preAuthorize(provider: Provider): string {
     return `${this.notify(provider)}/verify`;
   }
+}
+
+/** The providers send secrets there. Without https only to the computer of a developer. */
+function isAddress(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { protocol, hostname } = new URL(value);
+  return (
+    protocol === 'https:' || (protocol === 'http:' && hostname === 'localhost')
+  );
 }

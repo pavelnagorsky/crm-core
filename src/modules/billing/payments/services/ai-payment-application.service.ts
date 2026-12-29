@@ -166,10 +166,12 @@ function newMonths(
 
 function upgradedMonths(
   terms: AiAddonTerms,
-  { dialogs, monthIds }: AiPaymentTerms,
+  { dialogs, monthIds, paidAt }: AiPaymentTerms,
   now: Date,
 ): AiPaymentProjection['months'] {
-  const months = AiAddonTermCalculator.remaining(terms, now).filter(
+  // A month may end between the payment and the news about it.
+  const at = paidAt < now ? paidAt : now;
+  const months = AiAddonTermCalculator.remaining(terms, at).filter(
     (month) => monthIds.includes(month.id) && month.dialogs < dialogs,
   );
   // The amount was counted for all of them.

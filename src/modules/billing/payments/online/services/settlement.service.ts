@@ -6,6 +6,7 @@ import {
 } from '@prisma/client';
 import { PaymentRequestService } from '../../services/payment-request.service.js';
 import { CheckSchedule } from '../compute/check-schedule.js';
+import { LAST_CHECK_MS } from '../constants/online-payment-timing.js';
 import { OnlineOutcome } from '../enums/online-outcome.enum.js';
 import { OnlineTransactionKind } from '../enums/online-transaction-kind.enum.js';
 import { PaymentPageState } from '../enums/payment-page-state.enum.js';
@@ -28,10 +29,15 @@ const MOVING: OnlineOutcome[] = [
   OnlineOutcome.UNKNOWN,
 ];
 
-const NO_ANSWER: PaymentPageSnapshot = {
+const NO_PAGE: PaymentPageSnapshot = {
   state: PaymentPageState.UNKNOWN,
   transactions: [],
 };
+
+interface Answer extends PaymentPageSnapshot {
+  /** False: the provider has named a transaction and does not show it yet, or it is not known whose it is. */
+  complete: boolean;
+}
 
 /**
  * Brings an operation to what the provider says about it. A notification, a return of the payer and the job all come
@@ -54,32 +60,60 @@ export class SettlementService {
     uid: string | null = null,
     now = new Date(),
   ): Promise<SettlementResult> {
-    if (operation.state === ProviderOperationState.CREATED)
+    // Nobody has the address of its page, but money the provider names is money.
+    if (!operation.externalRef && !uid)
       return this.dropUnanswered(operation, now);
-    if (operation.state === ProviderOperationState.NOT_STARTED)
-      return SettlementResult.UNPAID;
-
     const answer = await this.ask(operation, uid);
-    if (!answer && (uid || !CheckSchedule.isOver(operation, now))) {
-      await this.schedule(operation, {}, now);
-      return SettlementResult.SILENT;
-    }
-    const snapshot = answer ?? NO_ANSWER;
-    for (const transaction of snapshot.transactions)
+    if (!answer) return this.unheard(operation, now);
+    for (const transaction of answer.transactions)
       if (transaction.outcome === OnlineOutcome.SUCCEEDED)
-        await this.money.receive(operation, transaction, now);
+        await this.money.receive(operation, transaction);
 
-    const payments = snapshot.transactions.filter(
+    const payments = answer.transactions.filter(
       ({ kind }) => kind === OnlineTransactionKind.PAYMENT,
     );
-    if (payments.some(({ outcome }) => outcome === OnlineOutcome.SUCCEEDED)) {
+    const isPaid = payments.some(
+      ({ outcome }) => outcome === OnlineOutcome.SUCCEEDED,
+    );
+    if (isPaid)
       await this.operations.update(operation.id, {
         state: ProviderOperationState.SUCCEEDED,
         nextCheckAt: null,
       });
-      return SettlementResult.PAID;
+    if (!answer.complete) {
+      this.logger.warn(
+        `operation ${operation.id}: transaction ${uid} is not shown yet`,
+      );
+      return SettlementResult.SILENT;
     }
-    return this.withoutMoney(operation, snapshot.state, payments, now);
+    if (isPaid) return SettlementResult.PAID;
+    return operation.externalRef
+      ? this.withoutMoney(operation, answer.state, payments, now)
+      : this.dropUnanswered(operation, now);
+  }
+
+  /** We go on asking until somebody answers; the business may pay anew as soon as the usual time is over. */
+  private async unheard(
+    operation: OperationWithPayment,
+    now: Date,
+  ): Promise<SettlementResult> {
+    if (!CheckSchedule.isOver(operation, now)) {
+      await this.schedule(operation, {}, now);
+      return SettlementResult.SILENT;
+    }
+    this.logger.error(
+      `operation ${operation.id}: ${operation.providerCode} has not told how it ended, asking goes on`,
+    );
+    await this.requests.closeOnline(
+      operation.payment,
+      SubscriptionPaymentStatus.EXPIRED,
+      null,
+      now,
+    );
+    await this.operations.update(operation.id, {
+      nextCheckAt: new Date(now.getTime() + LAST_CHECK_MS),
+    });
+    return SettlementResult.SILENT;
   }
 
   private async withoutMoney(
@@ -94,10 +128,19 @@ export class SettlementService {
       await this.schedule(operation, {}, now);
       return SettlementResult.UNPAID;
     }
-    const isMoving = payments.some(({ outcome }) => MOVING.includes(outcome));
+    const moving = payments.find(({ outcome }) => MOVING.includes(outcome));
     const isOver = CheckSchedule.isOver(operation, now);
-    if (!isOver && isMoving) {
-      await this.schedule(operation, { authorizedAt: now }, now);
+    if (!isOver && moving) {
+      // Counted from the first time: a payer who has left must not hold the payment for a day.
+      const { authorizedAt, authorizedUid } = operation;
+      await this.schedule(
+        operation,
+        {
+          authorizedAt: authorizedAt ?? now,
+          authorizedUid: authorizedUid ?? moving.uid,
+        },
+        now,
+      );
       return SettlementResult.WAITING;
     }
     if (!isOver && page !== PaymentPageState.CLOSED) {
@@ -106,27 +149,31 @@ export class SettlementService {
         ? SettlementResult.WAITING
         : SettlementResult.SILENT;
     }
-    if (isMoving || page !== PaymentPageState.CLOSED)
+    if (moving || page !== PaymentPageState.CLOSED)
       this.logger.error(
         `gave up on operation ${operation.id}: ${operation.providerCode} never told how it ended`,
       );
-    await this.close(operation, payments, now);
-    return SettlementResult.UNPAID;
+    return this.close(operation, payments, now);
   }
 
   private async close(
     operation: OperationWithPayment,
     payments: OnlineTransaction[],
     now: Date,
-  ): Promise<void> {
+  ): Promise<SettlementResult> {
     const decline = payments.find(({ decline }) => decline)?.decline;
-    await this.requests.closeOnline(
+    const closed = await this.requests.closeOnline(
       operation.payment,
       decline
         ? SubscriptionPaymentStatus.FAILED
         : SubscriptionPaymentStatus.EXPIRED,
       decline?.reason ?? null,
+      now,
     );
+    if (!closed) {
+      await this.schedule(operation, {}, now);
+      return SettlementResult.WAITING;
+    }
     await this.schedule(
       operation,
       {
@@ -137,6 +184,7 @@ export class SettlementService {
       },
       now,
     );
+    return SettlementResult.UNPAID;
   }
 
   /** We asked for a page and have not saved the answer. */
@@ -157,8 +205,8 @@ export class SettlementService {
   private async ask(
     operation: OperationWithPayment,
     uid: string | null,
-  ): Promise<PaymentPageSnapshot | null> {
-    const { providerCode, providerAccount } = operation;
+  ): Promise<Answer | null> {
+    const { providerCode, providerAccount, externalRef } = operation;
     const provider = this.providers.find(providerCode, providerAccount);
     if (!provider) {
       this.logger.error(
@@ -167,15 +215,13 @@ export class SettlementService {
       return null;
     }
     try {
-      const page = await provider.fetchPage({
-        ref: operation.externalRef!,
-        expiresAt: operation.expiresAt,
-      });
-      const named = await this.missing(provider, operation, page, uid);
-      return {
-        state: page.state,
-        transactions: [...page.transactions, ...named],
-      };
+      const page = externalRef
+        ? await provider.fetchPage({
+            ref: externalRef,
+            expiresAt: operation.expiresAt,
+          })
+        : NO_PAGE;
+      return await this.completed(provider, operation, page, uid);
     } catch (error) {
       this.logger.warn(
         `${providerCode} did not answer about operation ${operation.id}: ${String(error)}`,
@@ -184,31 +230,37 @@ export class SettlementService {
     }
   }
 
-  /** Transactions of the operation the page does not show: a dispute, or anything when the page is not readable. */
-  private async missing(
+  /** With what the page does not show: a dispute, or anything when the page is not readable. */
+  private async completed(
     provider: OnlinePaymentProvider,
     operation: OperationWithPayment,
-    { state, transactions }: PaymentPageSnapshot,
+    { state, transactions: shown }: PaymentPageSnapshot,
     uid: string | null,
-  ): Promise<OnlineTransaction[]> {
-    if (uid && transactions.every((shown) => shown.uid !== uid)) {
-      const named = await provider.findTransaction(uid);
-      if (named && (await this.belongs(named, operation))) return [named];
+  ): Promise<Answer> {
+    const transactions = [...shown];
+    if (state === PaymentPageState.UNKNOWN && !shown.length) {
+      const found = await provider.findOperation({
+        operationId: operation.id,
+        kind: OnlineTransactionKind.PAYMENT,
+        paymentUid: null,
+      });
+      if (found) transactions.push(found);
     }
-    if (state !== PaymentPageState.UNKNOWN || transactions.length) return [];
-    const found = await provider.findOperation({
-      operationId: operation.id,
-      kind: OnlineTransactionKind.PAYMENT,
-      paymentUid: null,
-    });
-    return found ? [found] : [];
+    if (!uid || transactions.some((known) => known.uid === uid))
+      return { state, transactions, complete: true };
+    const named = await provider.findTransaction(uid);
+    if (!named || !(await this.belongs(named, operation, transactions)))
+      return { state, transactions, complete: false };
+    return { state, transactions: [...transactions, named], complete: true };
   }
 
   private async belongs(
     { operationId, parentUid }: OnlineTransaction,
     { id, providerCode, providerAccount }: OperationWithPayment,
+    known: OnlineTransaction[],
   ): Promise<boolean> {
-    if (operationId === id) return true;
+    if (operationId === id || known.some(({ uid }) => uid === parentUid))
+      return true;
     return (
       !!parentUid &&
       (await this.money.operationOf(
@@ -223,7 +275,7 @@ export class SettlementService {
     operation: OperationWithPayment,
     data: Pick<
       Prisma.ProviderOperationUncheckedUpdateInput,
-      'state' | 'authorizedAt' | 'declineCode'
+      'state' | 'authorizedAt' | 'authorizedUid' | 'declineCode'
     >,
     now: Date,
   ): Promise<void> {

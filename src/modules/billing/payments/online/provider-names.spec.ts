@@ -14,7 +14,7 @@ describe('names of the payment providers', () => {
   it('live in their folders and in the list only', () => {
     expect(names).toContain('bepaid');
     const name = new RegExp(names.join('|'), 'i');
-    const strangers = globSync('**/*.{ts,prisma,json,hbs}', { cwd: SRC })
+    const strangers = globSync('**/*.{ts,prisma,sql,json,hbs}', { cwd: SRC })
       .map((file) => file.replaceAll('\\', '/'))
       .filter((file) => !file.startsWith(`${PROVIDERS}/`) && file !== LIST)
       .filter((file) => name.test(readFileSync(join(SRC, file), 'utf8')));

@@ -35,8 +35,8 @@ import {
 type Tx = Prisma.TransactionClient;
 
 /**
- * Owns SubscriptionPayment reads. Changes: PaymentRequestService (requests),
- * PaymentConfirmationService (provider confirmation), ManualPaymentService (admin).
+ * Owns SubscriptionPayment reads. Changes: PaymentRequestService (opens and closes), PaymentCompletionService (makes it
+ * PAID), ManualPaymentService (created PAID by an administrator).
  */
 @Injectable()
 export class SubscriptionPaymentService {
@@ -96,8 +96,8 @@ export class SubscriptionPaymentService {
   }
 
   /**
-   * Every open request to a manager and every expired one that is still the last word for its purpose: no newer request and no money
-   * after it. The oldest first.
+   * Every open request to a manager and every expired one that is still the last word for its purpose: no newer request
+   * and no money after it. An online payment nobody finished is not a word. The oldest first.
    */
   async findUnsettled(): Promise<OpenPayment[]> {
     const ids = await this.db.$queryRaw<{ id: string }[]>`
@@ -108,7 +108,7 @@ export class SubscriptionPaymentService {
           WHERE later."subscriptionId" = p."subscriptionId"
             AND later."purpose" = p."purpose"
             AND later."id" <> p."id"
-            AND later."source" <> 'GIFT'
+            AND (later."source" = 'MANUAL' OR (later."source" = 'ONLINE' AND later."status" = 'PAID'))
             AND (later."createdAt" > p."createdAt" OR later."confirmedAt" > p."createdAt")
         )
       ))`;

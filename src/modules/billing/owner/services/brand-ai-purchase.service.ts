@@ -15,7 +15,7 @@ import { CreateAiPaymentDto } from '../../dto/create-ai-payment.dto.js';
 import { AiAddonTerms } from '../../interfaces/ai-addon-terms.interface.js';
 import { AiPackChoice } from '../../interfaces/ai-pack-choice.interface.js';
 import { AiPackOffer } from '../../interfaces/ai-pack-offer.interface.js';
-import { AiPackQuote } from '../../interfaces/ai-pack-quote.interface.js';
+import { PayableAiPackQuote } from '../../interfaces/payable-ai-pack-quote.interface.js';
 import { PaymentWithNextAction } from '../../interfaces/payment-with-next-action.interface.js';
 import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
@@ -51,19 +51,20 @@ export class BrandAiPurchaseService {
     brandId: string,
     choice: AiPackChoice,
     now = new Date(),
-  ): Promise<AiPackQuote> {
+  ): Promise<PayableAiPackQuote> {
     const terms = await this.addons.terms(brandId, FEATURE, undefined, now);
     if (!terms)
       throw new AppException(
         ErrorCode.SUBSCRIPTION_NOT_STARTED,
         HttpStatus.CONFLICT,
       );
-    return AiPackQuoteCalculator.quote(
+    const quote = AiPackQuoteCalculator.quote(
       terms,
       await this.packs.findAll(),
       choice,
       now,
     );
+    return { ...quote, canPayOnline: this.starts.canPayOnline(quote.price) };
   }
 
   /** Counted anew under the lock: the owner pays what the screen showed or sees a new sum. */

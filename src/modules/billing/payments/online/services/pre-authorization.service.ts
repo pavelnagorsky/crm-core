@@ -4,6 +4,7 @@ import {
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { SubscriptionService } from '../../../subscriptions/services/subscription.service.js';
+import { OnlinePaymentProvider } from '../interfaces/online-payment-provider.interface.js';
 import { PreAuthorizeQuestion } from '../interfaces/pre-authorize-question.interface.js';
 import { MoneyAcceptanceService } from './money-acceptance.service.js';
 import { ProviderOperationService } from './provider-operation.service.js';
@@ -19,12 +20,17 @@ export class PreAuthorizationService {
     private readonly acceptance: MoneyAcceptanceService,
   ) {}
 
+  /** `shop`: who asks. It answers for its own operations only. */
   async allow(
-    { operationId, ...money }: PreAuthorizeQuestion,
+    { operationId, uid, ...money }: PreAuthorizeQuestion,
+    shop: Pick<OnlinePaymentProvider, 'code' | 'account'>,
     now = new Date(),
   ): Promise<boolean> {
     const asked = operationId ? await this.operations.find(operationId) : null;
-    if (!asked) {
+    if (
+      asked?.providerCode !== shop.code ||
+      asked.providerAccount !== shop.account
+    ) {
       this.logger.warn('asked about money of an unknown operation');
       return false;
     }
@@ -35,6 +41,9 @@ export class PreAuthorizationService {
         if (operation?.state !== ProviderOperationState.OPEN) return 'closed';
         if (operation.payment.status !== SubscriptionPaymentStatus.PENDING)
           return operation.payment.status;
+        // The page is open twice: the first try may still end with money.
+        if (operation.authorizedUid && operation.authorizedUid !== uid)
+          return 'another try is going on';
         // Money does not lift a suspension.
         if (subscription.suspendedAt) return 'suspended';
         const reason = await this.acceptance.refusal(
@@ -45,7 +54,11 @@ export class PreAuthorizationService {
           tx,
         );
         if (!reason)
-          await this.operations.update(asked.id, { authorizedAt: now }, tx);
+          await this.operations.update(
+            asked.id,
+            { authorizedAt: now, authorizedUid: uid },
+            tx,
+          );
         return reason;
       },
     );

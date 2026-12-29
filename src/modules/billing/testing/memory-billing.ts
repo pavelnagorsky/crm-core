@@ -18,7 +18,7 @@ import { SubscriptionPlanService } from '../subscriptions/services/subscription-
 import { SubscriptionTermsService } from '../subscriptions/services/subscription-terms.service.js';
 import { SubscriptionService } from '../subscriptions/services/subscription.service.js';
 import { memoryBillingDb } from './memory-billing-db.js';
-import { nothingOnline } from './online.stubs.js';
+import { noOperations, nothingOnline } from './online.stubs.js';
 import { billingSettings } from './owner-billing.fixtures.js';
 import { PRO, START, withoutPrices } from './subscription.fixtures.js';
 
@@ -51,7 +51,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     periods,
     settings,
     publisher as never,
-    {} as never,
+    noOperations(),
   );
   const application = new PaymentApplicationService(
     periods,
@@ -73,6 +73,8 @@ export function memoryBilling(subscription: Subscription, now: Date) {
       events,
       publisher as never,
     ),
+    nothingOnline(),
+    noOperations(),
   );
   const request = () =>
     subscriptions.withLock(subscription.brandId, (locked, tx) =>
@@ -114,7 +116,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
       aiApplication,
       payments,
       nothingOnline(),
-      {} as never,
+      noOperations(),
     ),
     previews: new PaymentPreviewService(
       store.db as never,

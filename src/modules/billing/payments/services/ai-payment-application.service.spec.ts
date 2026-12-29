@@ -100,6 +100,19 @@ describe('AiPaymentApplicationService', () => {
       expect(tx.aiAddonPeriod.createMany).not.toHaveBeenCalled();
     });
 
+    it('a month that ended while the money was on its way gets it too', async () => {
+      const ended = aiMonth('2026-12-10', '2027-01-10');
+      const { apply, tx } = setup([ended]);
+      await apply({
+        ...upgrade,
+        monthIds: [ended.id],
+        paidAt: minsk('2027-01-09'),
+      });
+      expect(tx.aiAddonPeriod.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { dialogs: 500 } }),
+      );
+    });
+
     it.each([
       ['one of them is over', [aiMonth('2026-12-10', '2027-01-10'), paid[1]]],
       ['it has the pack already', [{ ...paid[0], dialogs: 500 }, paid[1]]],

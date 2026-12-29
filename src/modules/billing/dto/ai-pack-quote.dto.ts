@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { AiAddonPaymentKind, BillingPeriod } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { AiPackQuote } from '../interfaces/ai-pack-quote.interface.js';
+import { PayableAiPackQuote } from '../interfaces/payable-ai-pack-quote.interface.js';
 
 /** What is paid now and from when it works. */
 export class AiPackQuoteDto {
@@ -50,7 +50,10 @@ export class AiPackQuoteDto {
   })
   planEndsAt: Date | null;
 
-  static fromEntity(quote: AiPackQuote): AiPackQuoteDto {
+  @ApiProperty({ description: 'The way ONLINE is on offer' })
+  canPayOnline: boolean;
+
+  static fromEntity(quote: PayableAiPackQuote): AiPackQuoteDto {
     return Object.assign(new AiPackQuoteDto(), {
       kind: quote.kind,
       dialogs: quote.dialogs,
@@ -60,6 +63,7 @@ export class AiPackQuoteDto {
       startsAt: quote.periodStart,
       endsAt: quote.periodEnd,
       planEndsAt: quote.planEndsAt,
+      canPayOnline: quote.canPayOnline,
     });
   }
 }

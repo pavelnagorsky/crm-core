@@ -125,7 +125,7 @@ export class PaymentRequestService {
   ): Promise<SubscriptionPayment | null> {
     const pending = await this.findOpen(subscription, purpose, tx);
     if (!pending) return null;
-    await this.assertLeftAlone(pending, tx, now);
+    await this.operations.assertLeftAlone(pending.id, tx, now);
     return this.closeUnpaid(pending, actor, reason, tx);
   }
 
@@ -140,22 +140,32 @@ export class PaymentRequestService {
     if (pending) await this.closeUnpaid(pending, actor, 'paid_otherwise', tx);
   }
 
-  /** An online payment has ended without money for the business. One that is not open any more stays as it is. */
+  /**
+   * An online payment has ended without money for the business. One that is not open any more stays as it is. False: the
+   * provider was told to take the money after it had said that nobody pays.
+   */
   async closeOnline(
     { id, brandId }: Pick<SubscriptionPayment, 'id' | 'brandId'>,
     status: UnpaidStatus,
     reason: string | null,
-  ): Promise<void> {
-    await this.subscriptions.withLock(brandId, async (_, tx) => {
+    now = new Date(),
+  ): Promise<boolean> {
+    return this.subscriptions.withLock(brandId, async (_, tx) => {
       const payment = await this.payments.findById(id, tx);
-      if (payment.status === SubscriptionPaymentStatus.PENDING)
-        await this.closeUnpaid(
-          payment,
-          BillingActors.provider(),
-          reason,
-          tx,
-          status,
-        );
+      if (payment.status !== SubscriptionPaymentStatus.PENDING) return true;
+      if (
+        status === SubscriptionPaymentStatus.EXPIRED &&
+        (await this.operations.isMoneyMoving(id, tx, now))
+      )
+        return false;
+      await this.closeUnpaid(
+        payment,
+        BillingActors.provider(),
+        reason,
+        tx,
+        status,
+      );
+      return true;
     });
   }
 
@@ -201,7 +211,7 @@ export class PaymentRequestService {
       : await this.payments.findById(id);
     const byOwner = actor.role === BillingActorRole.OWNER;
     return this.subscriptions.withLock(payment.brandId, async (_, tx) => {
-      await this.assertLeftAlone(payment, tx, new Date());
+      await this.operations.assertLeftAlone(id, tx, new Date());
       const { count } = await tx.subscriptionPayment.updateMany({
         where: {
           id,
@@ -314,26 +324,11 @@ export class PaymentRequestService {
   }
 
   private findOpen(
-    { id }: Pick<Subscription, 'id'>,
+    { brandId }: Pick<Subscription, 'brandId'>,
     purpose: SubscriptionPaymentPurpose,
     tx: Tx,
   ): Promise<SubscriptionPayment | null> {
-    return tx.subscriptionPayment.findFirst({
-      where: {
-        subscriptionId: id,
-        purpose,
-        status: SubscriptionPaymentStatus.PENDING,
-      },
-    });
-  }
-
-  private async assertLeftAlone(
-    { id, source }: SubscriptionPayment,
-    tx: Tx,
-    now: Date,
-  ): Promise<void> {
-    if (source === PaymentSource.ONLINE)
-      await this.operations.assertLeftAlone(id, tx, now);
+    return this.payments.findPendingByBrand(brandId, purpose, tx);
   }
 
   /** A new open payment instead of the one of the same purpose. The same one online is offered again as it is. */
@@ -358,7 +353,7 @@ export class PaymentRequestService {
     };
     const pending = await this.findOpen(subscription, what.purpose, tx);
     if (pending) {
-      await this.assertLeftAlone(pending, tx, now);
+      await this.operations.assertLeftAlone(pending.id, tx, now);
       if (
         provider &&
         isSamePurchase(pending, wanted) &&
@@ -389,7 +384,7 @@ export class PaymentRequestService {
       EventPayload.payment(payment),
       tx,
     );
-    if (provider) await this.operations.createPage(payment, provider, tx, now);
+    if (provider) await this.operations.createPage(payment, provider, tx);
     else await this.tellManager(payment, actor, tx);
     return payment;
   }

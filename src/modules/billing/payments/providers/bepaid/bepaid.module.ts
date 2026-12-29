@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { BEPAID_PROVIDER } from './constants/bepaid-provider.token.js';
+import { BEPAID_PROVIDERS } from './constants/bepaid-provider.token.js';
 import { BepaidConfig } from './services/bepaid-config.service.js';
 import { BepaidPaymentProvider } from './services/bepaid-payment.provider.js';
 
@@ -7,12 +7,12 @@ import { BepaidPaymentProvider } from './services/bepaid-payment.provider.js';
   providers: [
     BepaidConfig,
     {
-      provide: BEPAID_PROVIDER,
-      useFactory: ({ values }: BepaidConfig) =>
-        values && new BepaidPaymentProvider(values),
+      provide: BEPAID_PROVIDERS,
+      useFactory: ({ shops }: BepaidConfig) =>
+        shops.map((shop) => new BepaidPaymentProvider(shop)),
       inject: [BepaidConfig],
     },
   ],
-  exports: [BEPAID_PROVIDER],
+  exports: [BEPAID_PROVIDERS],
 })
 export class BepaidModule {}

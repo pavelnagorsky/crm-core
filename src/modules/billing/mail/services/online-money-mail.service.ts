@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
-  NotAppliedReason,
+  PaymentSource,
   ProviderTransaction,
   ProviderTransactionKind,
   SubscriptionPayment,
@@ -32,11 +32,11 @@ export class OnlineMoneyMailService {
     const data = await this.data(payment, money);
     const toAdmins = this.toAdmins(payment, {
       ...data,
-      variant: undefined,
+      // Test money is nobody's money: nobody is waiting for it.
+      variant: money.isTest ? 'TEST_MONEY' : undefined,
       notAppliedReason: money.reason ?? undefined,
     });
-    // Test money is nobody's money.
-    if (money.reason === NotAppliedReason.TEST_MODE) return toAdmins;
+    if (money.isTest) return toAdmins;
     return [
       ...this.sender.build(
         await this.sender.owners(payment.brandId),
@@ -60,6 +60,21 @@ export class OnlineMoneyMailService {
     });
   }
 
+  /** The money was accepted, but an administrator has closed the business: only they can open it. */
+  async acceptedWhileSuspended(
+    payment: SubscriptionPayment,
+  ): Promise<BillingEmail[]> {
+    if (payment.source !== PaymentSource.ONLINE) return [];
+    const { suspendedAt } = await this.subscriptions.findByBrandOrThrow(
+      payment.brandId,
+    );
+    if (!suspendedAt) return [];
+    return this.toAdmins(payment, {
+      ...(await this.data(payment, payment)),
+      variant: 'SUSPENDED',
+    });
+  }
+
   private toAdmins(
     payment: SubscriptionPayment,
     data: SubscriptionEmailData,
@@ -74,7 +89,7 @@ export class OnlineMoneyMailService {
   /** The amount is what has moved, not what was asked for. */
   private async data(
     payment: SubscriptionPayment,
-    { amount, currency }: ProviderTransaction,
+    { amount, currency }: Pick<ProviderTransaction, 'amount' | 'currency'>,
   ): Promise<SubscriptionEmailData> {
     const [brandName, subscription] = await Promise.all([
       this.brands.findName(payment.brandId),
@@ -83,8 +98,7 @@ export class OnlineMoneyMailService {
     return {
       ...BillingEmailFormat.payment(
         payment,
-        // A deleted business has no name any more, its money still does.
-        brandName ?? payment.brandId,
+        brandName ?? '',
         subscription.timezone,
         this.links.ofPayment(payment),
       ),
