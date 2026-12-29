@@ -5,6 +5,7 @@ import {
   SubscriptionPayment,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { PaymentCloseReason } from '../../../enums/payment-close-reason.enum.js';
 import { AppException } from '../../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../../shared/validation/error-codes.enum.js';
 import { paymentDescription } from '../../../compute/payment-description.js';
@@ -47,11 +48,10 @@ export class PaymentPageService {
       this.logger.error(
         `page of payment ${payment.id} did not open: ${String(error)}`,
       );
-      await this.requests.closeOnline(
-        payment,
-        SubscriptionPaymentStatus.CANCELED,
-        'page_failed',
-      );
+      await this.requests.closeOnline(payment, {
+        status: SubscriptionPaymentStatus.CANCELED,
+        reason: PaymentCloseReason.PageFailed,
+      });
       throw new AppException(
         ErrorCode.PAYMENT_PAGE_FAILED,
         HttpStatus.BAD_GATEWAY,

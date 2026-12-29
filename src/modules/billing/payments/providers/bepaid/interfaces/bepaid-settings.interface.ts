@@ -6,4 +6,6 @@ export interface BepaidSettings {
   /** Checks notifications; every shop has its own. */
   publicKey: KeyObject;
   isTest: boolean;
+  /** False: only finishes what it has begun. */
+  sells: boolean;
 }

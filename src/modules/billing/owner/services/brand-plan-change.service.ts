@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { BillingPeriod, SubscriptionPaymentPurpose } from '@prisma/client';
+import { PaymentCloseReason } from '../../enums/payment-close-reason.enum.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
@@ -109,7 +110,7 @@ export class BrandPlanChangeService {
         subscription,
         SubscriptionPaymentPurpose.PLAN,
         actor,
-        'plan_changed',
+        PaymentCloseReason.PlanChanged,
         tx,
       );
       return this.subscriptionPlans.changePlan(

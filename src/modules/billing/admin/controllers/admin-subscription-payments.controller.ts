@@ -156,14 +156,17 @@ export class AdminSubscriptionPaymentsController {
 
   @Post(':id/confirm')
   @ApiOperation({
-    summary: 'Confirm a payment that came past the online ones',
+    summary: 'Confirm a payment received by a manager',
     description:
       'Marks a MANUAL request as paid for its requested amount and applies it. A repeated call changes nothing.',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionPaymentDto) })
   @ApiNotFoundResponse({ description: 'Payment not found' })
   @ApiBadRequestResponse({ description: 'SUBSCRIPTION_PAYMENT_DATE_INVALID' })
-  @ApiConflictResponse({ description: 'SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE' })
+  @ApiConflictResponse({
+    description:
+      'SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE. About an online payment open for the same: PAYMENT_OPENING, PAYMENT_IN_PROGRESS, PAYMENT_JUST_PAID',
+  })
   async confirm(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ConfirmSubscriptionPaymentDto,

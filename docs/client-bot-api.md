@@ -221,7 +221,7 @@ owner of the business.
 | `POST /ai/trial` (o)                 | Starts the trial; 409 `AI_TRIAL_USED`                                                                                                                                                                                                                      |
 | `POST /ai/quote` (o)                 | `{ dialogs, billingPeriod }` -> what is paid now and from when; `canPayOnline`                                                                                                                                                                             |
 | `POST /ai/payments` (o)              | The same body plus `expectedAmount` and `way` (`ONLINE` or `MANUAL`) -> `{ payment, nextAction }`; 502 `PAYMENT_PAGE_FAILED`                                                                                                                               |
-| `DELETE /ai/payments/pending` (o)    | 204                                                                                                                                                                                                                                                        |
+| `DELETE /ai/payments/pending` (o)    | 204; about an online payment 409 `PAYMENT_OPENING`, `PAYMENT_IN_PROGRESS`, `PAYMENT_JUST_PAID`, `PAYMENT_STATUS_UNKNOWN`                                                                                                                                   |
 
 ```ts
 /** Also the answer of `PUT /settings`, `activate`, `pause`, `reconnect` and `rotate-token`. */

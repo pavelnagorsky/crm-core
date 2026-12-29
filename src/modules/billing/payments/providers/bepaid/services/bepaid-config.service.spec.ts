@@ -79,6 +79,8 @@ describe('BepaidConfig', () => {
         ({ shopId }) => shopId,
       ),
     ).toEqual(['1', '0']);
+    // Sales are stopped, the old money is still served.
+    expect(read(previous)).toMatchObject([{ shopId: '1', sells: false }]);
     expect(() =>
       read({ ...KEYS, ...previous, BEPAID_PREVIOUS_SECRET_KEY: '' }),
     ).toThrow('BEPAID_PREVIOUS_SECRET_KEY');

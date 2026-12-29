@@ -4,6 +4,7 @@ import {
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
+import { PaymentCloseReason } from '../../enums/payment-close-reason.enum.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { AiAddonService } from '../../addons/services/ai-addon.service.js';
@@ -122,7 +123,7 @@ export class BrandAiPurchaseService {
         subscription,
         PURPOSE,
         actor,
-        'canceled_by_owner',
+        PaymentCloseReason.CanceledByOwner,
         tx,
       ),
     );

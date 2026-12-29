@@ -189,6 +189,15 @@ export class FakeOnlineProvider
     return signed({ operationId });
   }
 
+  /** The same with the last transaction by its name. */
+  webhookWithTransaction({ ref }: PageRef): ProviderRequest {
+    const { command, uids } = this.pages.get(ref)!;
+    return signed({
+      operationId: command.operationId,
+      transactionUid: uids.at(-1),
+    });
+  }
+
   dispute(page: PageRef): ProviderRequest {
     return this.takeBack(page, OnlineTransactionKind.CHARGEBACK);
   }

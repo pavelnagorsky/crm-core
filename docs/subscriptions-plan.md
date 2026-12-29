@@ -951,7 +951,7 @@ type PaymentNextAction =
 | GET | `/admin/billing/payments/export` | Те же фильтры, файл xlsx |
 | POST | `/admin/billing/payments/:id/details-sent` | «Реквизиты отправлены»: `detailsSentAt` |
 | POST | `/admin/billing/payments/:id/preview` | `{ paidAt }` → новая дата до «Оплачено» |
-| POST | `/admin/billing/payments/:id/confirm` | `{ paidAt, method, reference?, adminNote? }`, только `OFFLINE` (4.2) |
+| POST | `/admin/billing/payments/:id/confirm` | `{ paidAt, method, reference?, adminNote? }`, только `MANUAL` (4.2) |
 | POST | `/admin/billing/payments/:id/cancel` | `{ adminNote? }`, для `PENDING` и `EXPIRED` |
 
 ### 8.4 Коды ошибок
@@ -975,7 +975,7 @@ type PaymentNextAction =
 | `SUBSCRIPTION_PAYMENT_NOT_CONFIRMABLE` | 409 | Уже `PAID` или не `MANUAL` | `{ status, source }` |
 | `SUBSCRIPTION_PAYMENT_NOT_CANCELABLE` | 409 | Не `PENDING`; для админа - и не `EXPIRED` | `{ status }` |
 | `SUBSCRIPTION_PAYMENT_NOT_OPEN` | 409 | «Реквизиты отправлены» не у `PENDING` | `{ status }` |
-| `SUBSCRIPTION_PAYMENT_PENDING` | 409 | «Записать оплату» при открытой заявке за то же | `{ paymentId, displayNumber, status, amount, currency }` |
+| `SUBSCRIPTION_PAYMENT_PENDING` | 409 | «Записать оплату» при открытой заявке за то же | `{ paymentId, displayNumber, status, source, amount, currency, expiresAt }` |
 | `AI_PACK_IN_USE` | 409 | Удаление занятого пакета ИИ | `{ dialogs: number[] }` |
 | `SUBSCRIPTION_PAYMENT_DATE_INVALID` | 400 | `paidAt` в будущем или раньше заявки | — |
 | `SUBSCRIPTION_NO_PAID_PERIOD` | 409 | Смена тарифа без оплаченного остатка | — |

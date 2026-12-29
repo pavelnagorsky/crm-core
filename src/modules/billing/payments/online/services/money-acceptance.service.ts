@@ -10,6 +10,7 @@ import {
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { PaymentCloseReason } from '../../../enums/payment-close-reason.enum.js';
 import { ACTIVE_BRAND_WHERE } from '../../../../../shared/database/fragments/active-business.where.js';
 import { SubscriptionWithPlan } from '../../../interfaces/subscription-with-plan.interface.js';
 import { isRequestPlanAgreed } from '../../../rules/payment-acceptance.rules.js';
@@ -21,10 +22,10 @@ type Tx = Prisma.TransactionClient;
 
 /** Why we closed a payment ourselves: what it was for is not on sale any more. */
 const OUTDATED_BY: Record<string, NotAppliedReason> = {
-  paid_otherwise: NotAppliedReason.SUPERSEDED,
-  plan_changed: NotAppliedReason.SUPERSEDED,
-  terms_changed: NotAppliedReason.TERMS_CHANGED,
-  country_changed: NotAppliedReason.TERMS_CHANGED,
+  [PaymentCloseReason.PaidOtherwise]: NotAppliedReason.SUPERSEDED,
+  [PaymentCloseReason.PlanChanged]: NotAppliedReason.SUPERSEDED,
+  [PaymentCloseReason.TermsChanged]: NotAppliedReason.TERMS_CHANGED,
+  [PaymentCloseReason.CountryChanged]: NotAppliedReason.TERMS_CHANGED,
 };
 
 /**
@@ -86,7 +87,6 @@ export class MoneyAcceptanceService {
       },
     });
     if (paidSince) return NotAppliedReason.SUPERSEDED;
-    if (purpose !== SubscriptionPaymentPurpose.PLAN) return null;
     const changes = await tx.subscriptionEvent.findMany({
       where: {
         subscriptionId,
@@ -104,6 +104,7 @@ export class MoneyAcceptanceService {
       changes.some(({ type }) => type === SubscriptionEventType.COUNTRY_CHANGED)
     )
       return NotAppliedReason.TERMS_CHANGED;
+    if (purpose !== SubscriptionPaymentPurpose.PLAN) return null;
     if (changes.length) return NotAppliedReason.SUPERSEDED;
     return isOwnPriceKept(payment, subscription)
       ? null

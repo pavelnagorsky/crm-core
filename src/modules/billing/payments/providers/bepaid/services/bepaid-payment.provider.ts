@@ -68,7 +68,7 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
   private readonly client: BepaidClient;
   private readonly webhooks: BepaidWebhookReader;
 
-  constructor(settings: BepaidSettings) {
+  constructor(private readonly settings: BepaidSettings) {
     this.account = settings.shopId;
     this.isTest = settings.isTest;
     this.client = new BepaidClient(settings);
@@ -77,7 +77,11 @@ export class BepaidPaymentProvider implements OnlinePaymentProvider {
   }
 
   supports({ countryCode, currency }: OnlineSale): boolean {
-    return countryCode === BEPAID_COUNTRY && currency === BEPAID_CURRENCY;
+    return (
+      this.settings.sells &&
+      countryCode === BEPAID_COUNTRY &&
+      currency === BEPAID_CURRENCY
+    );
   }
 
   async openPage(command: OpenPageCommand): Promise<OpenedPage> {

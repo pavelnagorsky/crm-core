@@ -117,10 +117,15 @@ export class ProviderOperationService {
       );
   }
 
-  /** The provider may be taking the money right now. */
-  async isMoneyMoving(paymentId: string, tx: Tx, now: Date): Promise<boolean> {
+  /** The provider may be taking the money right now, by another transaction than the one known to have ended. */
+  async isMoneyMoving(
+    paymentId: string,
+    endedUid: string | null,
+    tx: Tx,
+    now: Date,
+  ): Promise<boolean> {
     const page = await this.pageOf(paymentId, tx);
-    return !!page && isHeld(page, now);
+    return !!page && isHeld(page, now) && page.authorizedUid !== endedUid;
   }
 
   /** A paid one stays paid: a slow check may come with an older answer. */

@@ -1,5 +1,5 @@
 export enum PaymentNextActionType {
-  /** Offline: show the request number, a manager sends the payment details. */
+  /** To a manager: show the request number, a manager sends the payment details. */
   INSTRUCTIONS = 'INSTRUCTIONS',
   /** Online provider: send the owner to the payment page. */
   REDIRECT = 'REDIRECT',

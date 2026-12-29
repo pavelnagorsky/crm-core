@@ -253,7 +253,7 @@ Backend API кабинета **не закрывает**: блокирует т�
 
 - `GIFT` — дни, подаренные поддержкой (сумма `0.00`).
 - `EXPIRED` — заявка не оплачена за `paymentRequestTtlDays` (по умолчанию 14 дней) и закрыта автоматически (крон раз в час). Срок конкретной заявки — её `expiresAt`.
-- `failureReason` у отменённых: `canceled_by_owner`, `canceled_by_admin`, `replaced` (создана новая заявка), `plan_changed` (тариф сменили, и заявка по старому тарифу закрыта), `brand_deleted`, `paid_otherwise` (заплатили иначе), `page_failed` (страница оплаты не открылась), `money_not_applied` (деньги пришли, но не засчитаны, мы разбираемся). У онлайн-оплаты со статусом `FAILED` - причина отказа из `OnlineDeclineReason`. Для подписи в истории.
+- `failureReason` у отменённых: `canceled_by_owner`, `canceled_by_admin`, `replaced` (создана новая заявка), `plan_changed` (тариф сменили, и заявка по старому тарифу закрыта), `terms_changed` (изменились условия «Сети»), `country_changed` (сменилась страна цен), `brand_deleted`, `paid_otherwise` (заплатили иначе), `page_failed` (страница оплаты не открылась), `money_not_applied` (деньги пришли, но не засчитаны, мы разбираемся). У онлайн-оплаты со статусом `FAILED` - причина отказа из `OnlineDeclineReason`. Для подписи в истории.
 
 ### 6.4 История событий
 
@@ -328,7 +328,7 @@ responseValue: {
 | `SUBSCRIPTION_NO_PAID_PERIOD` | 409 | Смена тарифа без оплаченного остатка | — |
 | `SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT` | 409 | Владелец меняет тариф `CUSTOM` | — |
 | `SUBSCRIPTION_PAYMENT_NOT_CANCELABLE` | 409 | Заявка уже не `PENDING` (админ закрывает и `EXPIRED`) | `{ status }` |
-| `SUBSCRIPTION_PAYMENT_PENDING` | 409 | Админ: «Записать оплату», а за то же есть открытая заявка. Предложить подтвердить её или повторить с `replacePending: true`. `status: PAID` - заявку только что оплатили | `{ paymentId, displayNumber, status, amount, currency }` |
+| `SUBSCRIPTION_PAYMENT_PENDING` | 409 | Админ: «Записать оплату», а за то же есть открытая заявка. Предложить подтвердить её или повторить с `replacePending: true`. `status: PAID` - заявку только что оплатили | `{ paymentId, displayNumber, status, source, amount, currency, expiresAt }` |
 | `SUBSCRIPTION_PAYMENT_NOT_OPEN` | 409 | Админ: «Реквизиты отправлены» у закрытой заявки | `{ status }` |
 | `AI_PACK_IN_USE` | 409 | Админ: удаление пакета ИИ с оплаченным месяцем или заявкой | `{ dialogs: number[] }` |
 | `ONLINE_BOOKING_UNAVAILABLE` | 403 | Публичная запись заблокированного бренда | — |
@@ -395,7 +395,7 @@ responseValue: {
 | POST | `…/:brandId/payments/preview` | `{ purpose, planCode? (тариф), kind?, dialogs? (ИИ), billingPeriod, paidAt }` | `{ accessUntil, lastAccessDate, periodStart, periodEnd }`, ничего не пишет |
 | POST | `…/:brandId/custom-plan/close` | `{ reason }` | карточка; закрыть заявку на «Сеть» |
 | PUT | `…/:brandId/plan` | `{ planCode, billingPeriod?, customStaffLimit?, customLocationLimit?, customCurrency?, customMonthlyPrice?, customYearlyPrice?, convertRemaining, reason }` | карточка |
-| PUT | `…/:brandId/country` | `{ countryCode, reason }` | карточка |
+| PUT | `…/:brandId/country` | `{ countryCode, reason }` | карточка. Открытые оплаты по старым ценам закрываются. 409 `PAYMENT_OPENING`, `PAYMENT_IN_PROGRESS`, `PAYMENT_JUST_PAID` |
 | POST | `…/:brandId/suspend` | `{ reason }` | карточка |
 | POST | `…/:brandId/resume` | — | карточка |
 
@@ -420,7 +420,7 @@ responseValue: {
 | GET | `/admin/billing/payments/export` | фильтры списка | файл xlsx |
 | POST | `/admin/billing/payments/:id/details-sent` | — | платёж с `detailsSentAt` |
 | POST | `/admin/billing/payments/:id/preview` | `{ paidAt }` | `{ accessUntil, lastAccessDate, periodStart, periodEnd }` |
-| POST | `/admin/billing/payments/:id/confirm` | `{ paidAt, method, reference?, adminNote? }` | платёж; кнопка «Оплачено» |
+| POST | `/admin/billing/payments/:id/confirm` | `{ paidAt, method, reference?, adminNote? }` | платёж; кнопка «Оплачено». 409 `PAYMENT_OPENING`, `PAYMENT_IN_PROGRESS`, `PAYMENT_JUST_PAID`, если за то же открыта онлайн-оплата |
 | POST | `/admin/billing/payments/:id/cancel` | `{ adminNote? }` | платёж; `PENDING` и `EXPIRED` |
 
 Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById`.

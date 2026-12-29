@@ -9,6 +9,7 @@ import {
   SubscriptionPaymentStatus,
   TransactionDecision,
 } from '@prisma/client';
+import { PaymentCloseReason } from '../../../enums/payment-close-reason.enum.js';
 import { DatabaseService } from '../../../../../database/database.service.js';
 import { AppException } from '../../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../../shared/money/money.utils.js';
@@ -218,7 +219,12 @@ export class ReceivedMoneyService {
     const payment = await this.payments.findById(row.paymentId, tx);
     const actor = BillingActors.provider();
     if (payment.status === SubscriptionPaymentStatus.PENDING)
-      await this.requests.closeUnpaid(payment, actor, 'money_not_applied', tx);
+      await this.requests.closeUnpaid(
+        payment,
+        actor,
+        PaymentCloseReason.MoneyNotApplied,
+        tx,
+      );
     await this.events.record(
       subscription,
       SubscriptionEventType.PAYMENT_NOT_APPLIED,

@@ -4,15 +4,20 @@ import {
   ProviderOperationState,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { PaymentCloseReason } from '../../../enums/payment-close-reason.enum.js';
 import { PaymentRequestService } from '../../services/payment-request.service.js';
 import { CheckSchedule } from '../compute/check-schedule.js';
-import { LAST_CHECK_MS } from '../constants/online-payment-timing.js';
+import {
+  FIRST_CHECK_MS,
+  LAST_CHECK_MS,
+} from '../constants/online-payment-timing.js';
 import { OnlineOutcome } from '../enums/online-outcome.enum.js';
 import { OnlineTransactionKind } from '../enums/online-transaction-kind.enum.js';
 import { PaymentPageState } from '../enums/payment-page-state.enum.js';
 import { SettlementResult } from '../enums/settlement-result.enum.js';
 import { OnlinePaymentProvider } from '../interfaces/online-payment-provider.interface.js';
 import { OnlineTransaction } from '../interfaces/online-transaction.interface.js';
+import { OperationAnswer } from '../interfaces/operation-answer.interface.js';
 import { OperationWithPayment } from '../interfaces/operation-with-payment.interface.js';
 import { PaymentPageSnapshot } from '../interfaces/payment-page-snapshot.interface.js';
 import { OnlineProviders } from './online-providers.service.js';
@@ -33,11 +38,6 @@ const NO_PAGE: PaymentPageSnapshot = {
   state: PaymentPageState.UNKNOWN,
   transactions: [],
 };
-
-interface Answer extends PaymentPageSnapshot {
-  /** False: the provider has named a transaction and does not show it yet, or it is not known whose it is. */
-  complete: boolean;
-}
 
 /**
  * Brings an operation to what the provider says about it. A notification, a return of the payer and the job all come
@@ -106,8 +106,7 @@ export class SettlementService {
     );
     await this.requests.closeOnline(
       operation.payment,
-      SubscriptionPaymentStatus.EXPIRED,
-      null,
+      { status: SubscriptionPaymentStatus.EXPIRED },
       now,
     );
     await this.operations.update(operation.id, {
@@ -161,17 +160,24 @@ export class SettlementService {
     payments: OnlineTransaction[],
     now: Date,
   ): Promise<SettlementResult> {
-    const decline = payments.find(({ decline }) => decline)?.decline;
+    const ended = payments.find(({ decline }) => decline);
+    const decline = ended?.decline;
     const closed = await this.requests.closeOnline(
       operation.payment,
-      decline
-        ? SubscriptionPaymentStatus.FAILED
-        : SubscriptionPaymentStatus.EXPIRED,
-      decline?.reason ?? null,
+      {
+        status: decline
+          ? SubscriptionPaymentStatus.FAILED
+          : SubscriptionPaymentStatus.EXPIRED,
+        reason: decline?.reason,
+        endedUid: ended?.uid,
+      },
       now,
     );
     if (!closed) {
-      await this.schedule(operation, {}, now);
+      // Also when the usual time is over: the hold ends soon.
+      await this.operations.update(operation.id, {
+        nextCheckAt: new Date(now.getTime() + FIRST_CHECK_MS),
+      });
       return SettlementResult.WAITING;
     }
     await this.schedule(
@@ -193,11 +199,11 @@ export class SettlementService {
     now: Date,
   ): Promise<SettlementResult> {
     if (isOpening(operation, now)) return SettlementResult.WAITING;
-    await this.requests.closeOnline(
-      operation.payment,
-      SubscriptionPaymentStatus.CANCELED,
-      'page_failed',
-    );
+    await this.requests.closeOnline(operation.payment, {
+      status: SubscriptionPaymentStatus.CANCELED,
+      reason: PaymentCloseReason.PageFailed,
+    });
+    await this.operations.update(operation.id, { nextCheckAt: null });
     return SettlementResult.UNPAID;
   }
 
@@ -205,7 +211,7 @@ export class SettlementService {
   private async ask(
     operation: OperationWithPayment,
     uid: string | null,
-  ): Promise<Answer | null> {
+  ): Promise<OperationAnswer | null> {
     const { providerCode, providerAccount, externalRef } = operation;
     const provider = this.providers.find(providerCode, providerAccount);
     if (!provider) {
@@ -236,7 +242,7 @@ export class SettlementService {
     operation: OperationWithPayment,
     { state, transactions: shown }: PaymentPageSnapshot,
     uid: string | null,
-  ): Promise<Answer> {
+  ): Promise<OperationAnswer> {
     const transactions = [...shown];
     if (state === PaymentPageState.UNKNOWN && !shown.length) {
       const found = await provider.findOperation({

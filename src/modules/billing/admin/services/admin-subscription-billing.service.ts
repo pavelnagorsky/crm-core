@@ -5,6 +5,7 @@ import {
   Subscription,
   SubscriptionPaymentPurpose,
 } from '@prisma/client';
+import { PaymentCloseReason } from '../../enums/payment-close-reason.enum.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
@@ -72,7 +73,9 @@ export class AdminSubscriptionBillingService {
           subscription,
           SubscriptionPaymentPurpose.PLAN,
           actor,
-          planChanged ? 'plan_changed' : 'terms_changed',
+          planChanged
+            ? PaymentCloseReason.PlanChanged
+            : PaymentCloseReason.TermsChanged,
           tx,
         );
       return this.subscriptionPlans.assignPlan(

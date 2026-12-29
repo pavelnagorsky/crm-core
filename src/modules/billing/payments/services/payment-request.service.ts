@@ -9,6 +9,8 @@ import {
   SubscriptionPaymentPurpose,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
+import { PaymentCloseReason } from '../../enums/payment-close-reason.enum.js';
+import { OnlineDeclineReason } from '../online/enums/online-decline-reason.enum.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -37,6 +39,7 @@ import { SubscriptionPaymentService } from './subscription-payment.service.js';
 type Tx = Prisma.TransactionClient;
 type RequestedBy = Pick<PaymentRequestInput, 'price' | 'actor' | 'provider'>;
 type UnpaidStatus = keyof typeof UNPAID_EVENTS;
+type CloseReason = PaymentCloseReason | OnlineDeclineReason | null;
 
 const UNPAID_EVENTS = {
   [SubscriptionPaymentStatus.CANCELED]: SubscriptionEventType.PAYMENT_CANCELED,
@@ -119,7 +122,7 @@ export class PaymentRequestService {
     subscription: Pick<Subscription, 'id' | 'brandId'>,
     purpose: SubscriptionPaymentPurpose,
     actor: BillingActor,
-    reason: string,
+    reason: PaymentCloseReason,
     tx: Tx,
     now = new Date(),
   ): Promise<SubscriptionPayment | null> {
@@ -137,26 +140,36 @@ export class PaymentRequestService {
     tx: Tx,
   ): Promise<void> {
     const pending = await this.findOpen(subscription, purpose, tx);
-    if (pending) await this.closeUnpaid(pending, actor, 'paid_otherwise', tx);
+    if (pending)
+      await this.closeUnpaid(
+        pending,
+        actor,
+        PaymentCloseReason.PaidOtherwise,
+        tx,
+      );
   }
 
   /**
    * An online payment has ended without money for the business. One that is not open any more stays as it is. False: the
-   * provider was told to take the money after it had said that nobody pays.
+   * provider may still be taking the money by another transaction than the one that has ended (`endedUid`).
    */
   async closeOnline(
     { id, brandId }: Pick<SubscriptionPayment, 'id' | 'brandId'>,
-    status: UnpaidStatus,
-    reason: string | null,
+    {
+      status,
+      reason = null,
+      endedUid = null,
+    }: {
+      status: UnpaidStatus;
+      reason?: CloseReason;
+      endedUid?: string | null;
+    },
     now = new Date(),
   ): Promise<boolean> {
     return this.subscriptions.withLock(brandId, async (_, tx) => {
       const payment = await this.payments.findById(id, tx);
       if (payment.status !== SubscriptionPaymentStatus.PENDING) return true;
-      if (
-        status === SubscriptionPaymentStatus.EXPIRED &&
-        (await this.operations.isMoneyMoving(id, tx, now))
-      )
+      if (await this.operations.isMoneyMoving(id, endedUid, tx, now))
         return false;
       await this.closeUnpaid(
         payment,
@@ -226,7 +239,9 @@ export class PaymentRequestService {
         },
         data: {
           status: SubscriptionPaymentStatus.CANCELED,
-          failureReason: byOwner ? 'canceled_by_owner' : 'canceled_by_admin',
+          failureReason: byOwner
+            ? PaymentCloseReason.CanceledByOwner
+            : PaymentCloseReason.CanceledByAdmin,
           adminNote: options.adminNote ?? undefined,
         },
       });
@@ -266,7 +281,7 @@ export class PaymentRequestService {
       await this.closeUnpaid(
         payment,
         BillingActors.system(),
-        'brand_deleted',
+        PaymentCloseReason.BrandDeleted,
         tx,
       );
   }
@@ -303,7 +318,7 @@ export class PaymentRequestService {
   async closeUnpaid(
     { id, subscriptionId, brandId, source }: SubscriptionPayment,
     actor: BillingActor,
-    reason: string | null,
+    reason: CloseReason,
     tx: Tx,
     status: UnpaidStatus = SubscriptionPaymentStatus.CANCELED,
   ): Promise<SubscriptionPayment> {
@@ -360,7 +375,7 @@ export class PaymentRequestService {
         (await this.operations.isPageOffered(pending.id, tx, now))
       )
         return pending;
-      await this.closeUnpaid(pending, actor, 'replaced', tx);
+      await this.closeUnpaid(pending, actor, PaymentCloseReason.Replaced, tx);
     }
     const dueAt = provider
       ? new Date(now.getTime() + PAGE_LIFETIME_MS)

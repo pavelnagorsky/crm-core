@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { SubscriptionPaymentPurpose } from '@prisma/client';
+import { PaymentCloseReason } from '../../enums/payment-close-reason.enum.js';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { BillingOrigin } from '../../compute/billing-origin.js';
@@ -99,7 +100,7 @@ export class AdminSubscriptionLifecycleService {
           subscription,
           purpose,
           actor,
-          'country_changed',
+          PaymentCloseReason.CountryChanged,
           tx,
         );
       await this.terms.changeCountry(

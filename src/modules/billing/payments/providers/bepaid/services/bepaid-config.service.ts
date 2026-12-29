@@ -6,7 +6,8 @@ import { BepaidSettings } from '../interfaces/bepaid-settings.interface.js';
 import { parseBepaidPublicKey } from '../mapping/bepaid-public-key.js';
 
 /** The shop that sells and the one before it: money taken there is still checked and returned there. */
-const SHOPS = ['BEPAID', 'BEPAID_PREVIOUS'];
+const SELLING = 'BEPAID';
+const SHOPS = [SELLING, 'BEPAID_PREVIOUS'];
 
 /**
  * Keys of our shops, read here and not in `configuration.ts`: the name of a provider stays in its folder.
@@ -34,7 +35,13 @@ export class BepaidConfig {
     const isTest = testMode === 'true';
     if (isTest && isProductionDomain(this.read('DOMAIN')))
       throw new Error(`${names[3]} is on in production`);
-    return { shopId, secretKey, publicKey: publicKey(names[2], key), isTest };
+    return {
+      shopId,
+      secretKey,
+      publicKey: publicKey(names[2], key),
+      isTest,
+      sells: prefix === SELLING,
+    };
   }
 
   private readonly read = (name: string): string =>

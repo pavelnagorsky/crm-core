@@ -17,6 +17,7 @@ export const BEPAID_TEST_SETTINGS: BepaidSettings = {
   secretKey: 'test-secret',
   publicKey,
   isTest: true,
+  sells: true,
 };
 
 interface StandPage {
