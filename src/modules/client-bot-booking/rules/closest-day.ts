@@ -8,6 +8,7 @@ interface Clock {
   now: Date;
 }
 
+/** Nobody has named the day: «дальше» goes on from the times shown before. */
 const NOTHING_LATER = 'Дальше свободного времени нет';
 
 /**
@@ -55,7 +56,12 @@ export async function closestDay(
       : []),
     ...(only || hasHours ? [{ wish: { from, near }, instead: notThen }] : []),
     ...(from && from > today
-      ? [{ wish: { near }, instead: () => NOTHING_LATER }]
+      ? [
+          {
+            wish: { near },
+            instead: only || hasHours ? notThen : () => NOTHING_LATER,
+          },
+        ]
       : []),
   ];
   for (const attempt of attempts) {

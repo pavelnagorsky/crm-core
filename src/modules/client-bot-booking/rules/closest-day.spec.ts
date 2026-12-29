@@ -53,6 +53,12 @@ describe('closestDay', () => {
     await expect(
       closestDay({ from: '2027-01-02' }, CLOCK, second()),
     ).resolves.toMatchObject({ instead: 'Дальше свободного времени нет' });
+    const last = vi.fn(async ({ from }: FreeTimeWish) =>
+      from ? null : { ...day, date: TODAY },
+    );
+    await expect(
+      closestDay({ from: '2027-01-02', only: true }, CLOCK, last),
+    ).resolves.toMatchObject({ instead: 'На 2 января 2027 записи нет' });
   });
 
   it('names the asked day above the times of another one', async () => {
