@@ -18,7 +18,6 @@ import { TelegramCardsService } from '../../telegram/services/telegram-cards.ser
 import { TelegramLinksService } from '../../telegram/services/telegram-links.service.js';
 import { ClientReplyStatus } from '../enums/client-reply-status.enum.js';
 import { ClientQuestion } from '../interfaces/client-question.interface.js';
-import { ClientReply } from '../interfaces/client-reply.interface.js';
 import { ClientPeople } from './client-people.service.js';
 import { ConversationStore } from './conversation-store.service.js';
 import { QuestionCards } from './question-cards.service.js';
@@ -97,29 +96,57 @@ export class TelegramQuestions {
     return this.card(user, id);
   }
 
-  /** A text written as a reply to a message of the bot; `externalId`: of the text, a repeat is sent once. */
+  /**
+   * A text written as a reply to a message of the bot; `externalId`: of the text, a repeat is sent once. What became of
+   * the question comes as a card of its own: it follows the changes and leaves the chat with the access.
+   */
   async reply(
     user: TokenPayloadDto,
     messageId: number,
     text: string,
     externalId: string,
-  ): Promise<ClientReply> {
+  ): Promise<ClientReplyStatus> {
     const link = await this.links.findByUser(user.sub);
-    const target = link
-      ? await this.targetOf(link.id, messageId)
-      : ClientReplyStatus.UNCLEAR;
-    if (typeof target === 'string') return { status: target, card: null };
-    const { conversation, chat } = await this.load(user, target.id);
-    if (await this.staff.isTaken(user.sub, externalId))
-      return {
-        status: ClientReplyStatus.SENT,
-        card: await this.cardOf(user, conversation),
-      };
+    if (!link) return ClientReplyStatus.UNCLEAR;
+    const target = await this.targetOf(link.id, messageId);
+    if (typeof target === 'string') return target;
+    const question = await this.load(user, target.id);
+    const { conversation, chat } = question;
+    const isSent = await this.staff.isTaken(user.sub, externalId);
+    const refusal = isSent
+      ? null
+      : await this.answer(user, question, text, externalId);
+    // Closed a moment before the answer: the answer has opened a new one.
+    const open = (await this.store.findOpen(chat.id)) ?? conversation;
+    if (!refusal) await this.prompts.remember(link.id, messageId, open.id);
+    await this.cards.sendOne({
+      linkId: link.id,
+      kind: TelegramCardKind.CLIENT_QUESTION,
+      dedupeKey: `reply:${externalId}`,
+      brandId: chat.bot.brandId,
+      locationId: conversation.locationId,
+      bookingId: null,
+      sourceId: refusal ? conversation.id : open.id,
+      payload: { afterReply: true, note: refusal && NOT_SENT },
+      silent: true,
+      sendAt: new Date(),
+      expiresAt: null,
+    });
+    return refusal ?? ClientReplyStatus.SENT;
+  }
+
+  /** Null: the answer has gone to the client. */
+  private async answer(
+    user: TokenPayloadDto,
+    { conversation, chat }: ClientQuestion,
+    text: string,
+    externalId: string,
+  ): Promise<ClientReplyStatus | null> {
     if (
       conversation.status === ClientBotConversationStatus.CLOSED ||
       chat.mutedAt
     )
-      return this.notSent(ClientReplyStatus.CLOSED, user, conversation);
+      return ClientReplyStatus.CLOSED;
     try {
       await this.staff.reply(chat, {
         userId: user.sub,
@@ -128,23 +155,17 @@ export class TelegramQuestions {
         locationId: conversation.locationId,
         externalId,
       });
+      return null;
     } catch (error) {
       if (hasCode(error, ErrorCode.CLIENT_DIALOG_TAKEN))
-        return this.notSent(ClientReplyStatus.TAKEN, user, conversation);
+        return ClientReplyStatus.TAKEN;
       if (
         hasCode(error, ErrorCode.CLIENT_DIALOG_MUTED) ||
         hasCode(error, ErrorCode.CLIENT_DIALOG_UNREACHABLE)
       )
-        return this.notSent(ClientReplyStatus.CLOSED, user, conversation);
+        return ClientReplyStatus.CLOSED;
       throw error;
     }
-    // Closed a moment before the answer: the answer has opened a new one.
-    const open = (await this.store.findOpen(chat.id)) ?? conversation;
-    await this.prompts.remember(link!.id, messageId, open.id);
-    return {
-      status: ClientReplyStatus.SENT,
-      card: await this.cardOf(user, open),
-    };
   }
 
   private async targetOf(
@@ -180,15 +201,6 @@ export class TelegramQuestions {
     const card = await this.questions.of(conversation, sub);
     if (!card) throw new NotFoundException();
     return card;
-  }
-
-  private async notSent(
-    status: ClientReplyStatus,
-    user: TokenPayloadDto,
-    { id }: ClientBotConversation,
-  ): Promise<ClientReply> {
-    const card = await this.card(user, id);
-    return { status, card: { ...card, notes: [...card.notes, NOT_SENT] } };
   }
 
   /** Somebody else leads the talk by now: the card says who. */

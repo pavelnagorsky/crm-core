@@ -22,4 +22,12 @@ export class OpenBookingCardDto {
   @IsOptional()
   @IsUUID()
   clientId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'The master whose day the button is on, to go back to it',
+  })
+  @IsOptional()
+  @IsUUID()
+  staffId?: string;
 }

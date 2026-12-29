@@ -12,4 +12,6 @@ export interface TelegramCardDetails {
   } | null;
   url: string | null;
   booking: TelegramCardDetailsBooking | null;
+  /** The master whose day the booking was opened from. */
+  fromStaffId: string | null;
 }

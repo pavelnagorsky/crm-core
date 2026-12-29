@@ -26,7 +26,7 @@ export class OpenedBookingCards {
 
   /** Returns the location of the booking. 404 for a booking that is deleted or that the person does not see. */
   async open(
-    { bookingId, messageId, clientId }: OpenBookingCardDto,
+    { bookingId, messageId, clientId, staffId }: OpenBookingCardDto,
     token: TokenPayloadDto,
     now = new Date(),
   ): Promise<string> {
@@ -38,7 +38,10 @@ export class OpenedBookingCards {
     )
       throw new NotFoundException('Booking not found');
     const { brandId } = await this.locations.findById(booking.locationId);
-    const payload: OpenedBookingPayload = { clientId: clientId ?? null };
+    const payload: OpenedBookingPayload = {
+      clientId: clientId ?? null,
+      staffId: staffId ?? null,
+    };
     await this.cards.open(
       {
         linkId: await this.chat.linkId(token, brandId, now),

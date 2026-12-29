@@ -41,15 +41,24 @@ export class TelegramQuestionsController {
 
   @Post('reply')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Take a reply to a message of the bot' })
+  @ApiOperation({
+    summary: 'Take a reply to a message of the bot',
+    description:
+      'What became of the question comes as a card through the outbox, not with NOT_A_QUESTION and UNCLEAR.',
+  })
   @ApiOkResponse({ type: ApiResponse(ClientReplyResultDto) })
   async reply(
     @TokenPayload() user: TokenPayloadDto,
     @Body() { replyToMessageId, text, externalId }: ClientReplyDto,
   ): Promise<BaseResponseDto<ClientReplyResultDto>> {
-    return BaseResponseDto.success(
-      await this.questions.reply(user, replyToMessageId, text, externalId),
-    );
+    return BaseResponseDto.success({
+      status: await this.questions.reply(
+        user,
+        replyToMessageId,
+        text,
+        externalId,
+      ),
+    });
   }
 
   @Get(':conversationId')

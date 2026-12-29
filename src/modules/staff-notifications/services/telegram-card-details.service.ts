@@ -8,6 +8,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
+import { OpenedBookingPayload } from '../interfaces/opened-booking-payload.interface.js';
 import { OpenedBookingAction } from '../interfaces/staff-booking-card-action.type.js';
 import { StaffNoticeCardBooking } from '../interfaces/staff-notice-card-booking.interface.js';
 import { StaffNoticeCardPayload } from '../interfaces/staff-notice-card-payload.interface.js';
@@ -76,6 +77,10 @@ export class TelegramCardDetailsService {
       booking:
         booking && actions && location
           ? await this.booking(booking, actions, location.timezone)
+          : null,
+      fromStaffId:
+        card.kind === (TelegramCardKind.BOOKING as string)
+          ? ((card.payload as unknown as OpenedBookingPayload).staffId ?? null)
           : null,
     };
   }

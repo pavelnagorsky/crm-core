@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { StaffNotificationKind } from '@prisma/client';
 import { addHours } from 'date-fns';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
+import { BookingRequestPlace } from '../../bookings/interfaces/booking-request-place.interface.js';
 import { BookingSearchOrderBy } from '../../bookings/enums/booking-search-order-by.enum.js';
 import { BookingStatus } from '../../bookings/enums/booking-status.enum.js';
 import { BookingAccessService } from '../../bookings/services/booking-access.service.js';
@@ -56,22 +57,36 @@ export class TelegramRequestCardsService {
     return this.rows.transaction((tx) => this.cards.create(drafts, tx));
   }
 
-  /** How many `send` would send for all days ahead, by location; 403 as there. */
+  /** How many `send` would send for all days ahead, by location; one where it would refuse is absent. */
   async count(
     locationIds: string[],
     token: TokenPayloadDto,
     now: Date,
   ): Promise<Map<string, number>> {
     const places = await Promise.all(
-      locationIds.map(async (locationId) => ({
-        locationId,
-        staffId: await this.access.createStaffId(token, locationId),
-      })),
+      locationIds.map((locationId) => this.place(locationId, token)),
     );
-    const counts = await this.reader.countRequests(places, now);
+    const counts = await this.reader.countRequests(
+      places.filter((place) => place !== null),
+      now,
+    );
     return new Map(
       [...counts].map(([id, count]) => [id, Math.min(count, MAX_CARDS)]),
     );
+  }
+
+  /** Null: the right to own bookings without a profile of a working master. */
+  private async place(
+    locationId: string,
+    token: TokenPayloadDto,
+  ): Promise<BookingRequestPlace | null> {
+    try {
+      const staffId = await this.access.createStaffId(token, locationId);
+      return { locationId, staffId };
+    } catch (error) {
+      if (error instanceof ForbiddenException) return null;
+      throw error;
+    }
   }
 
   /** Bookings that wait for an answer the person may give, the earliest first. */

@@ -77,6 +77,11 @@ export class TelegramCardsService {
     return cards.length;
   }
 
+  /** One card with no other work in its transaction. */
+  async sendOne(draft: TelegramCardDraft): Promise<void> {
+    await this.db.$transaction((tx) => this.create([draft], tx));
+  }
+
   /**
    * Shows what the person opened in the message they pressed. Every opening is a new card and the previous one of the
    * message is closed: its late press must not touch another booking. A message with a card sent to the person keeps it,

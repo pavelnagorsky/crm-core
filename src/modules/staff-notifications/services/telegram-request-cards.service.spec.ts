@@ -109,6 +109,16 @@ describe('TelegramRequestCardsService', () => {
     );
   });
 
+  it('a location without a working profile of the person does not hide the others', async () => {
+    const { service, access, reader } = setup();
+    access.createStaffId.mockRejectedValueOnce(new ForbiddenException());
+    await service.count(['left', 'loc'], token, NOW);
+    expect(reader.countRequests).toHaveBeenCalledExactlyOnceWith(
+      [{ locationId: 'loc', staffId: 's-olga' }],
+      NOW,
+    );
+  });
+
   it('sends those of all days ahead', async () => {
     const { service, bookings } = setup();
     await expect(service.send('loc', null, token, NOW)).resolves.toBe(2);

@@ -80,6 +80,7 @@ describe('TelegramCardDetailsService', () => {
           completed: false,
           actions: ['confirm', 'move', 'cancel'],
         },
+        fromStaffId: null,
       },
     );
   });

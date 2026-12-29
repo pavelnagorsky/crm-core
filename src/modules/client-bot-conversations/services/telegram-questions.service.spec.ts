@@ -40,6 +40,7 @@ function setup({
     remember: vi.fn(async () => undefined),
     conversationOf: async () => prompted,
   };
+  const sendOne = vi.fn(async () => undefined);
   const service = new TelegramQuestions(
     table.store,
     staff as never,
@@ -50,9 +51,9 @@ function setup({
     prompts as never,
     { findById: async () => chat(over) } as never,
     { findByUser: async () => ({ id: 'link' }) } as never,
-    { findByMessage: async () => card } as never,
+    { findByMessage: async () => card, sendOne } as never,
   );
-  return { ...table, staff, prompts, service };
+  return { ...table, staff, prompts, sendOne, service };
 }
 
 const question = {
@@ -86,13 +87,18 @@ describe('TelegramQuestions', () => {
     ['the prompt', { prompted: 'conversation' }],
     ['the card itself', { card: question }],
   ])('a reply to %s goes to the client', async (_, options) => {
-    const { service, staff } = setup(options);
-    expect(
-      await service.reply(user(), 7, 'Да, можно', 'telegram:7:42'),
-    ).toMatchObject({
-      status: 'SENT',
-      card: { id: 'conversation' },
-    });
+    const { service, staff, sendOne } = setup(options);
+    expect(await service.reply(user(), 7, 'Да, можно', 'telegram:7:42')).toBe(
+      'SENT',
+    );
+    expect(sendOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: TelegramCardKind.CLIENT_QUESTION,
+        sourceId: 'conversation',
+        dedupeKey: 'reply:telegram:7:42',
+        payload: { afterReply: true, note: null },
+      }),
+    );
     expect(staff.reply).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ userId: 'maria', takeOver: false }),
@@ -105,34 +111,29 @@ describe('TelegramQuestions', () => {
     });
     expect(
       await ai.service.reply(user(), 7, 'А завтра?', 'telegram:7:42'),
-    ).toEqual({
-      status: 'NOT_A_QUESTION',
-      card: null,
-    });
+    ).toBe('NOT_A_QUESTION');
+    expect(ai.sendOne).not.toHaveBeenCalled();
     const notice = setup({
       card: { kind: TelegramCardKind.NOTICE, sourceId: 'notice' },
     });
-    expect(
-      await notice.service.reply(user(), 7, 'Ок', 'telegram:7:42'),
-    ).toEqual({
-      status: 'UNCLEAR',
-      card: null,
-    });
-    expect(
-      (await setup().service.reply(user(), 7, 'Ок', 'telegram:7:42')).status,
-    ).toBe('UNCLEAR');
+    expect(await notice.service.reply(user(), 7, 'Ок', 'telegram:7:42')).toBe(
+      'UNCLEAR',
+    );
+    expect(await setup().service.reply(user(), 7, 'Ок', 'telegram:7:42')).toBe(
+      'UNCLEAR',
+    );
   });
 
   it('says that the answer did not go when somebody else leads', async () => {
-    const { service, staff } = setup({ card: question });
+    const { service, staff, sendOne } = setup({ card: question });
     staff.reply.mockRejectedValue(
       new AppException(ErrorCode.CLIENT_DIALOG_TAKEN, HttpStatus.CONFLICT),
     );
-    expect(await service.reply(user(), 7, 'Да', 'telegram:7:42')).toMatchObject(
-      {
-        status: 'TAKEN',
-        card: { notes: ['Центр', 'Ваш ответ не отправлен.'] },
-      },
+    expect(await service.reply(user(), 7, 'Да', 'telegram:7:42')).toBe('TAKEN');
+    expect(sendOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: { afterReply: true, note: 'Ваш ответ не отправлен.' },
+      }),
     );
   });
 
@@ -142,9 +143,7 @@ describe('TelegramQuestions', () => {
       row: conversation({ status: 'CLOSED', closedAt: NOON }),
     });
     staff.isTaken.mockResolvedValue(true);
-    expect(await service.reply(user(), 7, 'Да', 'telegram:7:42')).toMatchObject(
-      { status: 'SENT', card: { id: 'conversation' } },
-    );
+    expect(await service.reply(user(), 7, 'Да', 'telegram:7:42')).toBe('SENT');
     expect(staff.isTaken).toHaveBeenCalledWith('maria', 'telegram:7:42');
     expect(staff.reply).not.toHaveBeenCalled();
   });
@@ -155,9 +154,9 @@ describe('TelegramQuestions', () => {
       { over: { mutedAt: NOON } },
     ]) {
       const { service, staff } = setup({ card: question, ...options });
-      expect(
-        (await service.reply(user(), 7, 'Да', 'telegram:7:42')).status,
-      ).toBe('CLOSED');
+      expect(await service.reply(user(), 7, 'Да', 'telegram:7:42')).toBe(
+        'CLOSED',
+      );
       expect(staff.reply).not.toHaveBeenCalled();
     }
   });
