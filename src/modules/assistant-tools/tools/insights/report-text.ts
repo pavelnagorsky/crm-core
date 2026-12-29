@@ -1,10 +1,8 @@
-import { Prisma } from '@prisma/client';
 import { russianPlural } from '../../../../shared/i18n/russian-plural.js';
 import { moneyText } from '../../format/money-text.js';
 
 const WHOLE = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
 const ONE_DIGIT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
-const QUANTITY = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
 
 /** A whole count as people write it: «1 250». */
 export function countText(value: number): string {
@@ -19,11 +17,6 @@ export function percentText(value: number): string {
 /** Days with at most one decimal: «24,5». */
 export function decimalText(value: number): string {
   return ONE_DIGIT.format(value);
-}
-
-/** A stock or sold quantity: «2», «1,5», «0,25». */
-export function quantityText(value: Prisma.Decimal | string | number): string {
-  return QUANTITY.format(Number(new Prisma.Decimal(value).toFixed(3)));
 }
 
 /** «3 визита»: a count with its word. */

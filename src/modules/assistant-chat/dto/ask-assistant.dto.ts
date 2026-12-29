@@ -10,9 +10,8 @@ import {
 } from 'class-validator';
 import { QUESTION_LIMIT } from '../constants/assistant-chat.constants.js';
 import { AssistantChoiceDto } from './assistant-choice.dto.js';
-import { InviteQuestionDto } from './invite-question.dto.js';
 
-/** Exactly one of `text`, `choice`, `retry`, `invite` and `reviewCard`. */
+/** Exactly one of `text`, `choice`, `retry` and `reviewCard`. */
 export class AskAssistantDto {
   @ApiProperty({
     required: false,
@@ -53,16 +52,6 @@ export class AskAssistantDto {
   @IsOptional()
   @IsUUID()
   retry?: string;
-
-  @ApiProperty({
-    required: false,
-    type: () => InviteQuestionDto,
-    description: '«Кого позвать?»: whom to invite to the free time of the day',
-  })
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => InviteQuestionDto)
-  invite?: InviteQuestionDto;
 
   @ApiProperty({
     required: false,

@@ -35,7 +35,10 @@ export class ClientVisitReadService {
     from: string,
     to: string,
   ): Promise<RepeatVisitOccasion[]> {
-    const since = TimeUtils.zonedDateStart(TimeUtils.addDaysStr(from, -REPEAT_LOOKBACK_DAYS), timezone);
+    const since = TimeUtils.zonedDateStart(
+      TimeUtils.addDaysStr(from, -REPEAT_LOOKBACK_DAYS),
+      timezone,
+    );
     return this.db.$queryRaw<RepeatVisitOccasion[]>`
       WITH picked AS (
         SELECT DISTINCT ON (b."id")
@@ -116,11 +119,20 @@ export class ClientVisitReadService {
   }
 
   /** The services of the visits in their order, with the titles and staff names fixed on them. */
-  async visitItems(bookingIds: readonly string[]): Promise<Map<string, VisitItemName[]>> {
+  async visitItems(
+    bookingIds: readonly string[],
+  ): Promise<Map<string, VisitItemName[]>> {
     if (!bookingIds.length) return new Map();
     const rows = await this.db.bookingItem.findMany({
       where: { bookingId: { in: [...bookingIds] } },
-      select: { bookingId: true, serviceId: true, serviceTitle: true, staffId: true, staffName: true, staffKind: true },
+      select: {
+        bookingId: true,
+        serviceId: true,
+        serviceTitle: true,
+        staffId: true,
+        staffName: true,
+        staffKind: true,
+      },
       orderBy: [{ bookingId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
     });
     const result = new Map<string, VisitItemName[]>();
@@ -146,12 +158,37 @@ export class ClientVisitReadService {
     return new Map(rows.map((row) => [row.clientId, row.id]));
   }
 
+  /** The shortest «Повторять» term among the services of the last visit in the brand; null: none of them has it. */
+  async repeatTerms(
+    clientIds: readonly string[],
+    brandLocationIds: readonly string[],
+  ): Promise<Map<string, number | null>> {
+    const last = await this.lastVisitIds(clientIds, brandLocationIds);
+    if (!last.size) return new Map();
+    const rows = await this.db.$queryRaw<{ bookingId: string; days: number }[]>`
+      SELECT bi."bookingId", MIN(s."repeatIntervalDays")::int AS "days"
+      FROM "BookingItem" bi JOIN "Service" s ON s."id" = bi."serviceId"
+      WHERE bi."bookingId" = ANY(${[...last.values()]}::text[])
+        AND s."repeatIntervalDays" IS NOT NULL
+      GROUP BY bi."bookingId"
+    `;
+    const days = new Map(rows.map((row) => [row.bookingId, row.days]));
+    return new Map(
+      [...last].map(([clientId, id]) => [clientId, days.get(id) ?? null]),
+    );
+  }
+
   /** Clients with a completed visit at these locations served by one of the people (resources are not staff). */
   async clientsServedBy(
     locationIds: readonly string[],
     staffIds: readonly string[],
   ): Promise<Set<string>> {
-    return this.visitedWith(locationIds, Prisma.sql`bi."staffId"`, staffIds, bookingItemKindSql('bi', StaffKind.PERSON));
+    return this.visitedWith(
+      locationIds,
+      Prisma.sql`bi."staffId"`,
+      staffIds,
+      bookingItemKindSql('bi', StaffKind.PERSON),
+    );
   }
 
   /** Clients with a completed visit at these locations with one of the services. */
@@ -159,11 +196,19 @@ export class ClientVisitReadService {
     locationIds: readonly string[],
     serviceIds: readonly string[],
   ): Promise<Set<string>> {
-    return this.visitedWith(locationIds, Prisma.sql`bi."serviceId"`, serviceIds, Prisma.sql`TRUE`);
+    return this.visitedWith(
+      locationIds,
+      Prisma.sql`bi."serviceId"`,
+      serviceIds,
+      Prisma.sql`TRUE`,
+    );
   }
 
   /** Clients with a PENDING or CONFIRMED booking at these locations starting after `now`. */
-  async clientsWithFutureBooking(locationIds: readonly string[], now: Date): Promise<Set<string>> {
+  async clientsWithFutureBooking(
+    locationIds: readonly string[],
+    now: Date,
+  ): Promise<Set<string>> {
     if (!locationIds.length) return new Set();
     const rows = await this.db.booking.findMany({
       where: this.futureWhere(locationIds, now),
@@ -214,7 +259,10 @@ export class ClientVisitReadService {
     `;
   }
 
-  private futureWhere(locationIds: readonly string[], now: Date): Prisma.BookingWhereInput {
+  private futureWhere(
+    locationIds: readonly string[],
+    now: Date,
+  ): Prisma.BookingWhereInput {
     return {
       locationId: { in: [...locationIds] },
       clientId: { not: null },

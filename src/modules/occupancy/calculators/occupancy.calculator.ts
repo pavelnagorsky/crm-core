@@ -135,10 +135,11 @@ export class OccupancyCalculator {
       staffWeeks.set(staffId, byWeek);
     }
 
-    const summary = noLoad();
-    for (const value of days.values()) addLoad(summary, value);
+    const total = noLoad();
+    for (const value of days.values()) addLoad(total, value);
     return {
-      summary: toMetrics(summary),
+      summary: toMetrics(total),
+      total,
       byDay: Object.fromEntries(
         dates.map((date) => [
           date,

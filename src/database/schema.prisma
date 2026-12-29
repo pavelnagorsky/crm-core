@@ -886,6 +886,7 @@ model User {
   clientBotConversations    ClientBotConversation[]
   signIns                   UserSignIn[]
   platformNotes             PlatformNote[]
+  clientInviteMarks         ClientInviteMark[]
 
   @@index([createdAt, id])
   @@index([lastSeenAt])
@@ -1004,6 +1005,7 @@ model Brand {
   platformRequests              PlatformRequest[]
   aiAddons                      AiAddon[]
   aiAddonPeriods                AiAddonPeriod[]
+  clientInviteMarks             ClientInviteMark[]
 
   @@index([deletedAt])
 }
@@ -2297,6 +2299,7 @@ model Client {
   mailingSends       MailingSend[]
   groupSeriesMembers GroupSeriesMember[]
   clientBotPhones    ClientBotPhone[]
+  inviteMark         ClientInviteMark?
 
   @@unique([brandId, phone])
   @@index([brandId])
@@ -5239,6 +5242,31 @@ enum TeamBookingDraftStep {
   STAFF
   TIME
   CHECK
+}
+
+enum ClientInviteMarkKind {
+  /// «Уже позвали»: 14 days
+  INVITED
+  /// «Не звать месяц»
+  PAUSED
+}
+
+/// «Кого позвать» of the team bot leaves the client out until then, for the whole team.
+model ClientInviteMark {
+  clientId    String               @id
+  brandId     String
+  kind        ClientInviteMarkKind
+  hiddenUntil DateTime
+  userId      String?
+  createdAt   DateTime             @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  brand  Brand  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([brandId, hiddenUntil])
+  @@index([hiddenUntil])
+  @@index([userId])
 }
 
 /// A booking a person makes by buttons of the team bot: a button of Telegram holds 64 bytes and the bot has no memory.

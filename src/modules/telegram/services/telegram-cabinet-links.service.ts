@@ -36,6 +36,14 @@ export class TelegramCabinetLinks {
     return this.url(`/app/brands/${brandId}/clients/${clientId}`);
   }
 
+  unansweredReviews(locationId: string): string {
+    return this.url(`/app/locations/${locationId}/reviews?tab=unanswered`);
+  }
+
+  lowStock(locationId: string): string {
+    return this.url(`/app/locations/${locationId}/inventory?stock=low`);
+  }
+
   clientBot(brandId: string): string {
     return this.url(`/app/brands/${brandId}/client-bot`);
   }

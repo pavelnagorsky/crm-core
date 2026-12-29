@@ -21,7 +21,6 @@ type Shift = { from: string; to: string };
 function setup(
   shifts: Record<string, Shift | null>,
   options: {
-    invites?: boolean;
     off?: string[];
     brand?: string | null;
     bookings?: object[];
@@ -50,7 +49,6 @@ function setup(
       wanting: async (userIds: string[], locationId: string) =>
         options.off?.includes(locationId) ? [] : userIds,
     } as never,
-    { invites: async () => options.invites ?? false } as never,
     {
       listByBrand: async () => [
         { id: 'center', name: 'Центр', timezone: MINSK },

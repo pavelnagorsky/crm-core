@@ -68,10 +68,6 @@ function setup(
     { assertOpenBrand } as unknown as AssistantContextService,
     allowance as unknown as AiAllowanceService,
     {
-      invite: vi.fn().mockResolvedValue({
-        brandId: 'other',
-        words: 'Кого позвать на субботу?',
-      }),
       reviewReply: vi
         .fn()
         .mockResolvedValue(
@@ -217,11 +213,7 @@ describe('ask', () => {
     expect(run.allowance.take).not.toHaveBeenCalled();
   });
 
-  it.each([
-    choice,
-    { kind: 'invite', locationId: 'l', day: '2026-12-26' },
-    { kind: 'reviewCard', cardId: 'c' },
-  ] as AssistantAsk[])(
+  it.each([choice, { kind: 'reviewCard', cardId: 'c' }] as AssistantAsk[])(
     'a button asks about the business of its message: %j',
     async (what) => {
       const run = setup({ earlier, review: 'Напиши ответ' });
@@ -236,14 +228,11 @@ describe('ask', () => {
     },
   );
 
-  it('asks the ready questions as any other', async () => {
-    const invite = setup();
-    await invite.ask({ kind: 'invite', locationId: 'l', day: '2026-12-26' });
-    expect(invite.wordsAsked()).toBe('Кого позвать на субботу?');
-    expect(invite.allowance.take.mock.calls[0][2]).toEqual({ free: false });
+  it('asks the ready question as any other', async () => {
     const review = setup({ review: 'Напиши ответ' });
     await review.ask({ kind: 'reviewCard', cardId: 'c' });
     expect(review.wordsAsked()).toBe('Напиши ответ');
+    expect(review.allowance.take.mock.calls[0][2]).toEqual({ free: false });
   });
 });
 

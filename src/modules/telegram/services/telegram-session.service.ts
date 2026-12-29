@@ -17,7 +17,9 @@ import { UserAccess } from '../../access/interfaces/user-access.interface.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { hasGlobalPermission } from '../../access/utils/has-global-permission.js';
 import { hasRequiredPermissions } from '../../access/utils/has-required-permissions.js';
+import { mayInvite } from '../../access/utils/may-invite.js';
 import { Read, Write } from '../../access/utils/permission.js';
+import { seesOwnPay } from '../../access/utils/sees-own-pay.js';
 import { AiAllowanceService } from '../../ai-allowance/services/ai-allowance.service.js';
 import { AuthService } from '../../auth/services/auth.service.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
@@ -222,11 +224,9 @@ export class TelegramSessionService {
     return locations
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
       .map((location) => {
+        const place = { brandId, locationId: location.id };
         const may = (requirement: PermissionRequirement) =>
-          hasRequiredPermissions(token, [requirement], {
-            brandId,
-            locationId: location.id,
-          });
+          hasRequiredPermissions(token, [requirement], place);
         const staffId = staffIds.get(location.id) ?? null;
         return {
           id: location.id,
@@ -248,6 +248,9 @@ export class TelegramSessionService {
             clients: may(Read(Claim.CLIENT)),
             book: may(Write(Claim.BOOKING)) || may(Write(Claim.BOOKING_OWN)),
             bookAnyone: may(Write(Claim.BOOKING)),
+            invite: mayInvite(token, place),
+            earnings: staffId !== null && seesOwnPay(token, place),
+            stock: may(Read(Claim.INVENTORY)),
           },
           calendarUrl: this.pages.calendar(location.id),
           staffId,

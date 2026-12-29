@@ -52,6 +52,14 @@ const PEOPLE = {
       },
     },
   },
+  /** Runs the location and sees the clients. */
+  anna: {
+    bookings: 'ALL',
+    permissions: {
+      [`${PermissionScope.LOCATION}:loc`]: { [Claim.BOOKING]: READ_WRITE },
+      [`${PermissionScope.SHARED}:brand`]: { [Claim.CLIENT]: READ },
+    },
+  },
   /** Reads own bookings only: neither answers nor sees the clients. */
   vera: {
     bookings: 'OWN',
@@ -149,7 +157,6 @@ function setup(
     label: vi.fn(async () => 'Центр'),
   };
   const assistant = {
-    invites: vi.fn(async () => false),
     answersReviews: vi.fn(async () => false),
   };
   const builder = new StaffNoticeCardBuilder(
@@ -577,7 +584,7 @@ describe('StaffNoticeCardBuilder', () => {
     });
   });
 
-  describe('buttons of the AI', () => {
+  describe('buttons under a card', () => {
     const cancelled = cardBooking({
       status: BookingStatus.CANCELLED,
       cancelledBy: CancelledBy.CLIENT,
@@ -590,26 +597,19 @@ describe('StaffNoticeCardBuilder', () => {
     );
 
     it('«Кого позвать?» under the freed time, for who may invite', async () => {
-      const { builder, assistant } = setup(cancelled);
+      const { builder } = setup(cancelled);
       const without = await builder.build(cancelledCard, 'maria', NOW);
       expect(without?.data.actions).toEqual([]);
-      assistant.invites.mockResolvedValue(true);
-      const { data } = (await builder.build(cancelledCard, 'maria', NOW))!;
+      const { data } = (await builder.build(cancelledCard, 'anna', NOW))!;
       expect(data).toMatchObject({
         actions: ['invite'],
         freed: { location: 'loc', day: '2026-12-05' },
       });
-      expect(assistant.invites).toHaveBeenLastCalledWith(
-        expect.objectContaining({ sub: 'maria' }),
-        { brandId: 'brand', locationId: 'loc' },
-        NOW,
-      );
     });
 
     it('is not offered under a visit that takes place', async () => {
-      const { builder, assistant } = setup();
-      assistant.invites.mockResolvedValue(true);
-      const { data } = (await builder.build(requestCard(), 'maria', NOW))!;
+      const { builder } = setup();
+      const { data } = (await builder.build(requestCard(), 'anna', NOW))!;
       expect(data.actions).not.toContain('invite');
     });
 

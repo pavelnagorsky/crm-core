@@ -9,6 +9,7 @@ import {
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { canReadBrandClients } from '../../access/utils/can-read-brand-clients.js';
+import { mayInvite } from '../../access/utils/may-invite.js';
 import { BookingAccessService } from '../../bookings/services/booking-access.service.js';
 import { BookingHistoryReadService } from '../../bookings/services/read/booking-history-read.service.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
@@ -195,11 +196,10 @@ export class StaffNoticeCardBuilder
       : null;
     const invites =
       freed &&
-      (await this.assistant.invites(
-        reader.principal,
-        { brandId: card.brandId, locationId: freed.location },
-        context.now,
-      ));
+      mayInvite(reader.principal, {
+        brandId: card.brandId,
+        locationId: freed.location,
+      });
     return {
       ...this.cardData(card, reader, {
         ...view.text,

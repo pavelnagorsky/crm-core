@@ -1,3 +1,4 @@
+import { quantityText } from '../../../../shared/quantity/quantity-text.js';
 import { Injectable } from '@nestjs/common';
 import { Client, Location } from '@prisma/client';
 import { z } from 'zod';
@@ -45,7 +46,6 @@ import {
   daysText,
   decimalText,
   percentText,
-  quantityText,
 } from './report-text.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
 import { sectionPermissions } from '../../utils/tool-access.js';

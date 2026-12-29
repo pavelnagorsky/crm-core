@@ -33,4 +33,15 @@ export class TelegramLocationRightsDto {
 
   @ApiProperty({ description: 'Books clients to any master' })
   bookAnyone: boolean;
+
+  @ApiProperty({ description: '«Кого позвать»: all bookings and the clients' })
+  invite: boolean;
+
+  @ApiProperty({
+    description: '«Мой заработок»: has a staff card here and sees own pay',
+  })
+  earnings: boolean;
+
+  @ApiProperty({ description: '«Что заканчивается»: the stock' })
+  stock: boolean;
 }

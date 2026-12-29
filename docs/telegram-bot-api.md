@@ -97,6 +97,12 @@ interface Session {
       book: boolean;
       /** to any master, not only to themselves */
       bookAnyone: boolean;
+      /** «Кого позвать»: all bookings and the clients */
+      invite: boolean;
+      /** «Мой заработок»: a staff card here and own pay */
+      earnings: boolean;
+      /** «Что заканчивается»: inventory */
+      stock: boolean;
     };
     /** The calendar of the branch in the cabinet, absolute; the bot adds `?date=<day>`. */
     calendarUrl: string;
@@ -273,30 +279,60 @@ asking.
 
 Bundles, group classes, discounts and custom prices are for the cabinet.
 
+## Whom to invite (token of the person)
+
+`TeamBotInvitesModule`. The list is made by rules, without the AI. A client is in it when their own term has come (from
+three visits), else the term of repeating the last service, else a month has passed, and their favourite or last master has
+a window of at least 30 minutes that day. Left out: a booking ahead, banned, opted out of mailings, gone for a year, marked
+by anybody of the team. Klendo sends nothing: the person writes from their own Telegram.
+
+| Address                                                       | Answer                                                                                                                                       |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /telegram/invites?locationId&day&from`                   | `{ day, today, staff: { id, name, free }[], clients: { id, name, staffName, reason }[], total }`, five clients from `from`                   |
+| `GET /telegram/invites/:clientId?locationId&day`              | `{ id, name, phone, day, today, lastVisit, staff, reason, isBooked, refusesInvites, text, mark }`; `text` up to 256 characters, null when the master is busy, the client is booked or refuses invitations |
+| `PUT /telegram/invites/:clientId/mark` `{ locationId, kind }` | 204: `INVITED` hides the client for 14 days, `PAUSED` for 30                                                                                 |
+| `DELETE /telegram/invites/:clientId/mark?locationId`          | 204                                                                                                                                          |
+
+`reason` is `{ kind: 'USUAL' | 'SERVICE' | 'LONG_AGO', everyDays, passedDays }`. A past `day` is read as today. Needs the
+right `invite` of the session, else 403.
+
+## Numbers (token of the person)
+
+`TeamBotReportsModule`: the numbers of the cabinet from its own services, money as text.
+
+| Address                                       | Answer                                                                                                                                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /telegram/reports/totals?brandId&period` | `{ from, to, total, locations: { id, name, totals }[], reviews: { locationId, count, url }[] }`; `period` - `TODAY`, `YESTERDAY`, `WEEK`, `MONTH`. `total` is null for different currencies |
+| `GET /telegram/reports/earnings?brandId`      | by location: `{ locationId, name, today, week, month, lastPayout }`, each period `{ from, to, total, count }`                                                                               |
+| `GET /telegram/reports/stock?locationId`      | `{ products: { name, left, minimum, isOut, daysLeft }[], total, url }`, up to 15                                                                                                            |
+
+`before` of the totals is the same stretch of the week before (of the month before for `MONTH`), up to the same time of the
+day; null when the business had no data then.
+
 ## The AI (token of the person)
 
 The dialogue lives in `src/modules/assistant-chat`; what a business may spend - in `ai-allowance` over `billing`. The AI is
 on only with `AI_API_KEY` and `AI_MODEL`. The service is OpenRouter; `AI_BASE_URL` replaces it with any other that speaks
 OpenAI Chat Completions.
 
-| Address                    | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST /assistant/messages` | 202 `{ id, draftId }`. Body: `{ externalId }` and exactly one of `text` (up to 2000) with `brandId`, `choice` `{ requestId, index }`, `retry` (id of a failed request), `invite` `{ locationId, day }` («Кого позвать?»), `reviewCard` (id of the card, «Ответить с ИИ»). The same `externalId` asks once. A button asks about the business of its own message, not the chosen one. For `choice` the answer has `pressed` `{ chosen, answer, action }`: the message with the button as it is now |
-| `POST /assistant/stop`     | 204. Body: `{ draftId }`. A finished or unknown one changes nothing                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `GET /assistant/waiting`   | `{ kind, brandId, actionId, openedSince }` of the last answer, up to 10 minutes old: `PRESS` - an offered action, `WORDS` - the AI asked something, `ANSWERING` - it is still answering, `null` - nothing. `openedSince`: the person opened a screen of the bot after it                                                                                                                                                                                                                         |
+| Address                    | What                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /assistant/messages` | 202 `{ id, draftId }`. Body: `{ externalId }` and exactly one of `text` (up to 2000) with `brandId`, `choice` `{ requestId, index }`, `retry` (id of a failed request), `reviewCard` (id of the card, «Ответить с ИИ»). The same `externalId` asks once. A button asks about the business of its own message, not the chosen one. For `choice` the answer has `pressed` `{ chosen, answer, action }`: the message with the button as it is now |
+| `POST /assistant/stop`     | 204. Body: `{ draftId }`. A finished or unknown one changes nothing                                                                                                                                                                                                                                                                                                                                                                            |
+| `GET /assistant/waiting`   | `{ kind, brandId, actionId, openedSince }` of the last answer, up to 10 minutes old: `PRESS` - an offered action, `WORDS` - the AI asked something, `ANSWERING` - it is still answering, `null` - nothing. `openedSince`: the person opened a screen of the bot after it                                                                                                                                                                       |
 
-| Refusal                      | When                                                                     |
-| ---------------------------- | ------------------------------------------------------------------------ |
-| 402 `AI_OFF`                 | no key, or the limit of the business is 0; payload `{ brandId }`         |
-| 429 `AI_PAUSED`              | the AI cost Klendo as much as a day may cost: paused till midnight       |
-| 409 `TELEGRAM_BRAND_CLOSED`  | the business is closed, not for an administrator; payload `{ brandId }`  |
-| 402 `AI_ALLOWANCE_OVER`      | the business used all requests; payload `{ brandId, limit, renewsOn }`   |
-| 429 `AI_DAILY_LIMIT`         | the person asked 200 times in 24 hours                                   |
-| 409 `AI_BUSY`                | the previous question of the person has no answer yet                    |
-| 410 `AI_BUTTON_OLD`          | the button is from a message that is not kept any more                   |
-| 409 `REVIEW_ALREADY_REPLIED` | `reviewCard`: somebody has answered the review                           |
-| 403                          | the business, its location (`invite`) or the review is not of the person |
-| 400                          | none or several of the fields of the question                            |
+| Refusal                      | When                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------- |
+| 402 `AI_OFF`                 | no key, or the limit of the business is 0; payload `{ brandId }`        |
+| 429 `AI_PAUSED`              | the AI cost Klendo as much as a day may cost: paused till midnight      |
+| 409 `TELEGRAM_BRAND_CLOSED`  | the business is closed, not for an administrator; payload `{ brandId }` |
+| 402 `AI_ALLOWANCE_OVER`      | the business used all requests; payload `{ brandId, limit, renewsOn }`  |
+| 429 `AI_DAILY_LIMIT`         | the person asked 200 times in 24 hours                                  |
+| 409 `AI_BUSY`                | the previous question of the person has no answer yet                   |
+| 410 `AI_BUTTON_OLD`          | the button is from a message that is not kept any more                  |
+| 409 `REVIEW_ALREADY_REPLIED` | `reviewCard`: somebody has answered the review                          |
+| 403                          | the business, or the review is not of the person                        |
+| 400                          | none or several of the fields of the question                           |
 
 One request takes one from the allowance, whatever the number of steps. It is given back when the answer failed or was
 stopped before the start; the press of a button under a clarifying question is free, once
@@ -389,7 +425,7 @@ interface CardScreen {
     id: string;
     version: string | null; // of the booking
     text: CardText;
-    actions: ('confirm' | 'move' | 'cancel' | 'reviewReply' | 'invite')[]; // the last two come with the AI
+    actions: ('confirm' | 'move' | 'cancel' | 'reviewReply' | 'invite')[]; // `reviewReply` comes with the AI, `invite` with the rights
     phoneUnverified: boolean;
     url: string | null;
     supportUrl: string | null; // «Написать нам», only on the notices about the AI

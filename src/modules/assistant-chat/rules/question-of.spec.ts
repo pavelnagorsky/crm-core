@@ -15,10 +15,6 @@ describe('questionOf', () => {
       { kind: 'choice', requestId: 'r', index: 0 },
     ],
     [{ retry: 'r' }, { kind: 'retry', requestId: 'r' }],
-    [
-      { invite: { locationId: 'l', day: '2026-12-25' } },
-      { kind: 'invite', locationId: 'l', day: '2026-12-25' },
-    ],
     [{ reviewCard: 'c' }, { kind: 'reviewCard', cardId: 'c' }],
   ])('reads %j', (fields, ask) => {
     expect(questionOf({ ...base, ...fields } as AskAssistantDto)).toEqual({

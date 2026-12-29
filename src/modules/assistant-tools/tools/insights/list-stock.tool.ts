@@ -1,3 +1,4 @@
+import { quantityText } from '../../../../shared/quantity/quantity-text.js';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { InventorySearchRequestDto } from '../../../inventory/dto/inventory-search-request.dto.js';
@@ -17,7 +18,7 @@ import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolText } from '../../utils/tool-result.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
-import { countWord, daysText, quantityText } from './report-text.js';
+import { countWord, daysText } from './report-text.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
 import { sectionPermissions } from '../../utils/tool-access.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';

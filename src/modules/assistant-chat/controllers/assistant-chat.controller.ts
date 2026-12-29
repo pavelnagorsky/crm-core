@@ -46,8 +46,7 @@ export class AssistantChatController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Ask the AI',
-    description:
-      'Exactly one of `text`, `choice`, `retry`, `invite` and `reviewCard`.',
+    description: 'Exactly one of `text`, `choice`, `retry` and `reviewCard`.',
   })
   @ApiAcceptedResponse({ type: ApiResponse(AssistantRequestDto) })
   @ApiAnyResponse({

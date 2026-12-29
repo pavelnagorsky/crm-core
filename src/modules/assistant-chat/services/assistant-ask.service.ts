@@ -129,8 +129,6 @@ export class AssistantAskService {
     switch (ask.kind) {
       case 'text':
         return { brandId: ask.brandId, words: ask.text };
-      case 'invite':
-        return this.ready.invite(ask);
       case 'reviewCard':
         return (await this.ready.reviewReply(user, ask.cardId)) ?? gone();
       case 'choice':

@@ -1,6 +1,6 @@
 import { StaffLowStockNotification } from '../../notifications/messages/staff-low-stock.notification.js';
 import { STAFF_LOW_STOCK_EMAIL_PRODUCTS } from '../constants/staff-notification-feed.constants.js';
-import { quantityText } from '../rules/staff-quantity.rules.js';
+import { quantityText } from '../../../shared/quantity/quantity-text.js';
 import { StaffNotificationEmail } from '../interfaces/staff-notification-email.type.js';
 
 /** «Заканчивается товар»: the first products by name and how many more. */

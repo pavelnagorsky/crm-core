@@ -13,6 +13,9 @@ export interface TelegramSessionLocation {
     clients: boolean;
     book: boolean;
     bookAnyone: boolean;
+    invite: boolean;
+    earnings: boolean;
+    stock: boolean;
   };
   /** Absolute, without a query. */
   calendarUrl: string;
