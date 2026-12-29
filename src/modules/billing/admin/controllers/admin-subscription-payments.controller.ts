@@ -111,6 +111,20 @@ export class AdminSubscriptionPaymentsController {
     return xlsxDownload(res, await this.payments.export(dto));
   }
 
+  @Get(':id')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Get a payment' })
+  @ApiOkResponse({ type: ApiResponse(AdminSubscriptionPaymentDto) })
+  @ApiNotFoundResponse({ description: 'Payment not found' })
+  async find(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<BaseResponseDto<AdminSubscriptionPaymentDto>> {
+    const { payment, brandName } = await this.payments.find(id);
+    return BaseResponseDto.success(
+      AdminSubscriptionPaymentDto.fromAdmin(payment, brandName),
+    );
+  }
+
   @Post(':id/preview')
   @ApiOperation({
     summary: 'Get the access end the confirmation of a request would give',

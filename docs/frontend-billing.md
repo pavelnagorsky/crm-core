@@ -475,6 +475,7 @@ responseValue: {
 | GET | `/admin/billing/payments` | `status[]`, `source[]`, `purpose`, `unresolvedMoney` (`true` - с неразобранными деньгами), `brandId`, `from`, `to` (ISO, `to` не входит; оплаченные - по `paidAt`, остальные - по `createdAt`), `search` (`KL-000123`, `KL123`, `123`, название, юрлицо, УНП), `orderBy`: `createdAt` / `number` / `paidAt` | страница платежей админа (ниже) |
 | GET | `/admin/billing/payments/summary` | `from`, `to` | `{ previousFrom, previousTo, currencies: [{ currency, received: { total, plans, ai, other, count }, previous: { … }, openAmount, openCount }] }` |
 | GET | `/admin/billing/payments/export` | фильтры списка | файл xlsx |
+| GET | `/admin/billing/payments/:id` | — | платёж |
 | POST | `/admin/billing/payments/:id/details-sent` | — | платёж с `detailsSentAt` |
 | POST | `/admin/billing/payments/:id/preview` | `{ paidAt }` | `{ accessUntil, lastAccessDate, periodStart, periodEnd }` |
 | POST | `/admin/billing/payments/:id/confirm` | `{ paidAt, method, reference?, adminNote? }` | платёж; кнопка «Оплачено». 409 `PAYMENT_OPENING`, `PAYMENT_IN_PROGRESS`, `PAYMENT_JUST_PAID`, если за то же открыта онлайн-оплата |
@@ -487,7 +488,7 @@ responseValue: {
 | POST | `/admin/billing/money/:id/record` | `{ idempotencyKey, access, comment?, reference? }` | платёж; учесть возврат или спор, о котором сообщил платёжный сервис |
 | POST | `/admin/billing/money/:id/close` | `{ comment }` | платёж; закрыть без действий |
 
-Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById`, `refundedAmount`, `refunds[]`, `unresolvedMoney[]`, `actions[]`. Документы открываются через `GET /admin/billing/payments/:id/documents/:kind/:subjectId`.
+Платёж админа — платёж владельца (6.3) плюс `brandId, brandName, planId, adminNote, detailsSentAt, confirmedAt, createdById, confirmedById`, `card` (`{ brand, last4 }`), `refundedAmount`, `refunds[]`, `unresolvedMoney[]`, `actions[]`. Документы открываются через `GET /admin/billing/payments/:id/documents/:kind/:subjectId`.
 
 **Возврат.** `actions` платежа: `REFUND` - «Вернуть деньги», `RECORD_REFUND` - «Записать возврат». У каждой строки `unresolvedMoney` свои `actions`: `REFUND`, `APPLY`, `RECORD`, `CLOSE`. Показывать только пришедшие.
 

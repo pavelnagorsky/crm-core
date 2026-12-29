@@ -4,6 +4,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { PaymentMoneyCalculator } from '../compute/payment-money.calculator.js';
 import { PaymentAction } from '../enums/payment-action.enum.js';
 import { PaymentWithMoney } from '../interfaces/payment-with-money.interface.js';
+import { PaymentCardDto } from './payment-card.dto.js';
 import { PaymentDocumentDto } from './payment-document.dto.js';
 import { PaymentRefundDto } from './payment-refund.dto.js';
 import { SubscriptionPaymentDto } from './subscription-payment.dto.js';
@@ -38,6 +39,13 @@ export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
 
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   confirmedById: string | null;
+
+  @ApiProperty({
+    type: () => PaymentCardDto,
+    nullable: true,
+    description: 'null: not paid by card or the number is not known',
+  })
+  card: PaymentCardDto | null;
 
   @ApiPrice({
     description: 'What has been returned, by us or not; «0.00»: nothing',
@@ -88,6 +96,7 @@ export class AdminSubscriptionPaymentDto extends SubscriptionPaymentDto {
         detailsSentAt: payment.detailsSentAt,
         createdById: payment.createdById,
         confirmedById: payment.confirmedById,
+        card: PaymentMoneyCalculator.card(payment),
         refundedAmount: MoneyUtils.format(
           PaymentMoneyCalculator.returned(payment),
         ),

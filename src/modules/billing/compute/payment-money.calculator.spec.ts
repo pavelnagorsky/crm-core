@@ -123,6 +123,26 @@ describe('PaymentMoneyCalculator', () => {
     expect(PaymentMoneyCalculator.returned(value).toNumber()).toBe(100);
   });
 
+  it('names the card that has bought it, else the last one that came', () => {
+    const [first, second] = ['1111', '2222'].map((cardLast4, index) =>
+      row(`card-${index}`, { cardBrand: 'visa', cardLast4 }),
+    );
+    const held = { decision: Decision.NOT_APPLIED };
+    expect(
+      PaymentMoneyCalculator.card(payment([first, { ...second, ...held }])),
+    ).toEqual({ brand: 'visa', last4: '1111' });
+    expect(
+      PaymentMoneyCalculator.card(
+        payment([
+          { ...first, ...held },
+          { ...second, ...held },
+          outside('back', 1),
+        ]),
+      )?.last4,
+    ).toBe('2222');
+    expect(PaymentMoneyCalculator.card(payment([]))).toBeNull();
+  });
+
   it('offers what can be done', () => {
     const { REFUND, RECORD_REFUND } = PaymentAction;
     expect(PaymentMoneyCalculator.actions(payment([row('paid', {})]))).toEqual([

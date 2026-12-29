@@ -1232,6 +1232,15 @@ describe('online payments', () => {
           ],
         },
       ]);
+      const opened = await http()
+        .get(`/admin/billing/payments/${id}`)
+        .set('Authorization', `Bearer ${admin}`)
+        .expect(200);
+      expect(opened.body.responseValue).toMatchObject({
+        id,
+        card: { last4: expect.stringMatching(/^\d{4}$/) },
+        unresolvedMoney: [{ id: money.id }],
+      });
       const record = { idempotencyKey: randomUUID(), access: 'REMOVE' };
       await asAdmin(`money/${money.id}/record`, record).expect(200);
       await asAdmin(`money/${money.id}/record`, record).expect(200);

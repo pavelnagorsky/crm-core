@@ -52,6 +52,22 @@ export class PaymentMoneyCalculator {
       );
   }
 
+  /** The card of the money that has bought it, or of the last one that came. */
+  static card({
+    transactions,
+  }: PaymentWithMoney): { brand: string | null; last4: string } | null {
+    const paid =
+      transactions.find(
+        ({ decision }) => decision === TransactionDecision.APPLIED,
+      ) ??
+      transactions.findLast(
+        ({ kind }) => kind === ProviderTransactionKind.PAYMENT,
+      );
+    return paid?.cardLast4
+      ? { brand: paid.cardBrand, last4: paid.cardLast4 }
+      : null;
+  }
+
   static isRefunding({ refunds }: PaymentWithMoney): boolean {
     return refunds.some(({ state }) => state === PaymentRefundState.PENDING);
   }
