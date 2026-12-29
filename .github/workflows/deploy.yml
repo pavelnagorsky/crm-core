@@ -1,5 +1,5 @@
-# Branches: development (daily work) -> stage (push deploys stage) -> main (production, added later
-# as environment `production` with the same secrets and variables).
+# Branches: development (daily work) -> stage (a push deploys stage) -> main (a push deploys production). Each server has
+# its GitHub Environment, `stage` and `production`, with the same names of secrets and variables.
 #
 # checks, tests and image run in parallel; deploy starts when all pass. Images go to GHCR
 # (ghcr.io/<owner>/crm-core:<sha> and :<sha>-migrate); the server only pulls them, it never builds.
@@ -8,7 +8,7 @@ name: Deploy
 
 on:
   push:
-    branches: [stage]
+    branches: [stage, main]
   workflow_dispatch:
 
 permissions:
@@ -96,7 +96,7 @@ jobs:
     needs: [checks, tests, image]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: stage
+    environment: ${{ github.ref_name == 'main' && 'production' || 'stage' }}
     permissions:
       contents: read
       packages: read
