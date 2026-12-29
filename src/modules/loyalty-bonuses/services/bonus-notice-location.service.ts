@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
@@ -30,7 +30,10 @@ export class BonusNoticeLocationService {
     const active = new Set(locale.locationIds);
     const last = await this.purchases.lastActiveLocationId(tx, brandId, clientId);
     if (last && active.has(last)) return last;
-    const client = await this.clients.findById(clientId).catch(() => null);
+    const client = await this.clients.findById(clientId).catch((error) => {
+      if (error instanceof NotFoundException) return null;
+      throw error;
+    });
     const first = client?.acquisitionBookingId
       ? await this.bookings.findIncludingDeleted(tx, client.acquisitionBookingId)
       : null;

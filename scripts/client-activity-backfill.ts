@@ -15,6 +15,7 @@ import { ACTIVE_BRAND_WHERE } from '../src/shared/database/fragments/active-busi
 import { ClientBookingStatsService } from '../src/modules/bookings/aggregates/services/client-booking-stats.service.js';
 import { ClientActivityService } from '../src/modules/clients/services/client-activity.service.js';
 import { LocationService } from '../src/modules/location/services/location.service.js';
+import { ambientClient } from '../src/shared/database/transactions/ambient-client.js';
 import { ClientOrderStatsService } from '../src/modules/orders/aggregates/services/client-order-stats.service.js';
 
 async function main(): Promise<void> {
@@ -25,9 +26,11 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const db = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: url }),
-  });
+  const db = ambientClient(
+    new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url }),
+    }),
+  );
   // The sync reads only locales and currencies of locations: the other collaborators are never called.
   const locations = new LocationService(
     db as never,

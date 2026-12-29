@@ -60,6 +60,31 @@ const expiringMessage = (id = 'ev2', validUntil = '2026-12-10') =>
     data: { accountId: 'a1', balance: '35.00', validUntil },
   }) as never;
 
+describe('sendLink', () => {
+  it('refuses a phone without a connection before the transaction, so the mark of a broken one stays', async () => {
+    const { service, db, clientNotifications, notifications } = setup();
+    clientNotifications.smsReady.mockResolvedValue(false);
+    await expect(
+      service.sendLink(certificateRow() as never, 'l1', {
+        phone: '+375291112233',
+        email: 'anna@example.com',
+      }),
+    ).rejects.toMatchObject({ errorCode: 'SMS_NOT_CONNECTED' });
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(notifications.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('sends an email alone without asking for a connection', async () => {
+    const { service, clientNotifications } = setup();
+    await expect(
+      service.sendLink(certificateRow() as never, 'l1', {
+        email: 'anna@example.com',
+      }),
+    ).resolves.toEqual({ sms: null, emailId: 'mail1' });
+    expect(clientNotifications.smsReady).not.toHaveBeenCalled();
+  });
+});
+
 describe('redeemed', () => {
   it('goes to the client of the certificate by SMS and email, from the location of the payment', async () => {
     const { service, clientNotifications, notifications } = setup();

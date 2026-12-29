@@ -12,6 +12,7 @@ import {
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
+import { afterCommit } from '../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { createSmsGateway } from '../../../shared/sms/create-sms-gateway.js';
 import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
@@ -369,10 +370,14 @@ export class SmsConnectionService {
   ): Promise<{ connection: SmsConnection; gateway: SmsGateway }> {
     const secret = this.decrypt(connection);
     if (secret === null && connection.status === SmsConnectionStatus.ACTIVE)
-      await this.serviceFailed(
-        connection.locationId,
-        connection.provider,
-        SmsServiceError.AUTH_FAILED,
+      // After the commit: the row does not stay locked until then. A caller that refuses without the connection asks
+      // before its transaction, or its rollback drops the mark.
+      await afterCommit(() =>
+        this.serviceFailed(
+          connection.locationId,
+          connection.provider,
+          SmsServiceError.AUTH_FAILED,
+        ),
       );
     return {
       connection:

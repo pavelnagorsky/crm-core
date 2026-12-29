@@ -5,6 +5,7 @@ import {
   EMAIL_DEAD_LETTER_QUEUE,
   EMAIL_QUEUE,
 } from '../constants/email-queue.constants.js';
+import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import { EmailQueueService } from './email-queue.service.js';
 
 const boss = {
@@ -16,6 +17,7 @@ const boss = {
 const jobQueue = {
   ready: true,
   boss,
+  insert: JobQueueService.prototype.insert,
   onReady: vi.fn(async (listener: (b: typeof boss) => Promise<void>) =>
     listener(boss),
   ),

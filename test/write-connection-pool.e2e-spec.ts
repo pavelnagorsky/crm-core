@@ -1,13 +1,17 @@
 import { INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient, ProductUnit } from '@prisma/client';
+import { PaymentMethod, PrismaClient, ProductUnit } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { BookingCommands } from '../src/modules/bookings/booking-commands.js';
+import { PayBookingDto } from '../src/modules/bookings/dto/pay-booking.dto.js';
+import { UpdateBookingDto } from '../src/modules/bookings/dto/update-booking.dto.js';
 import { ManualCreateBookingDto } from '../src/modules/bookings/dto/manual-create-booking.dto.js';
+import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
 import { BookingStatus } from '../src/modules/bookings/enums/booking-status.enum.js';
 import { OrderCreationService } from '../src/modules/orders/services/order-creation.service.js';
+import { DatabaseService } from '../src/database/database.service.js';
 import { AppException } from '../src/shared/exceptions/app.exception.js';
 import { TimeUtils } from '../src/shared/time/time.utils.js';
 
@@ -15,16 +19,18 @@ import { TimeUtils } from '../src/shared/time/time.utils.js';
  * A write never waits for a second connection of the pool (docs/companies-groups-tech.md, 10): with
  * more writes than connections, one read past `tx` leaves every open transaction waiting for a
  * connection the others hold, until all of them time out. Runs more writes at once than the pool
- * has connections. The spec makes its own brand and removes it; the app runs as API only.
+ * has connections; on a pool of one, a write that leaves its transaction waits for itself. The
+ * spec makes its own brand and removes it; the app runs as API only.
  */
 const url = process.env.TEST_DATABASE_URL;
 const TIMEZONE = 'Europe/Minsk';
 const MARK = `e2e-pool-${randomUUID().slice(0, 8)}`;
-const POOL_SIZE = 4;
-const WRITES = 8;
 const actor = { name: MARK, role: AuditActorRole.OWNER };
 
-describe.skipIf(!url)('Writes and the connection pool on PostgreSQL', () => {
+describe.skipIf(!url).each([
+  { poolSize: 4, writes: 8 },
+  { poolSize: 1, writes: 3 },
+])('Writes on a pool of $poolSize on PostgreSQL', ({ poolSize, writes }) => {
   const db = new PrismaClient({
     adapter: new PrismaPg({ connectionString: url }),
   });
@@ -42,7 +48,7 @@ describe.skipIf(!url)('Writes and the connection pool on PostgreSQL', () => {
 
   beforeAll(async () => {
     process.env.APP_ROLE = 'api';
-    process.env.DATABASE_POOL_SIZE = String(POOL_SIZE);
+    process.env.DATABASE_POOL_SIZE = String(poolSize);
     vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     await seed();
@@ -109,7 +115,7 @@ describe.skipIf(!url)('Writes and the connection pool on PostgreSQL', () => {
       },
     });
     productId = product.id;
-    for (let index = 0; index < WRITES; index++) {
+    for (let index = 0; index < writes; index++) {
       const staff = await db.staff.create({
         data: { kind: 'PERSON', locationId, name: `Мастер ${index}` },
       });
@@ -153,13 +159,13 @@ describe.skipIf(!url)('Writes and the connection pool on PostgreSQL', () => {
     write: (index: number) => Promise<unknown>,
   ): Promise<{ written: number; refusals: string[]; failures: unknown[] }> {
     const results = await Promise.allSettled(
-      Array.from({ length: WRITES }, (_, index) => write(index)),
+      Array.from({ length: writes }, (_, index) => write(index)),
     );
     const errors = results.flatMap((result) =>
       result.status === 'rejected' ? [result.reason as unknown] : [],
     );
     return {
-      written: WRITES - errors.length,
+      written: writes - errors.length,
       refusals: errors.flatMap((error) =>
         error instanceof AppException ? [error.errorCode] : [],
       ),
@@ -179,7 +185,7 @@ describe.skipIf(!url)('Writes and the connection pool on PostgreSQL', () => {
       { canOverridePrice: true, canAdjustStock: false },
     );
 
-  const ALL_WRITTEN = { written: WRITES, refusals: [], failures: [] };
+  const ALL_WRITTEN = { written: writes, refusals: [], failures: [] };
 
   it('writes completed visits with their sales', async () => {
     const result = await atOnce((index) =>
@@ -192,7 +198,7 @@ describe.skipIf(!url)('Writes and the connection pool on PostgreSQL', () => {
     );
     expect(result).toEqual(ALL_WRITTEN);
     await expect(db.order.count({ where: { locationId } })).resolves.toBe(
-      WRITES,
+      writes,
     );
   });
 
@@ -220,5 +226,50 @@ describe.skipIf(!url)('Writes and the connection pool on PostgreSQL', () => {
       ),
     );
     expect(result).toEqual(ALL_WRITTEN);
+  });
+
+  it('edits, moves and pays for visits', async () => {
+    const bookings = app.get(BookingsFacade);
+    const ids: string[] = [];
+    for (let index = 0; index < writes; index++) {
+      const { id } = await book(index, {
+        startAt: `${TimeUtils.addDaysStr(today, 4)}T16:00:00`,
+        items: [{ serviceId, staffId: staffIds[index], stage: 0 }],
+      });
+      ids.push(id);
+    }
+    const edit = (dto: object) =>
+      atOnce(async (index) =>
+        bookings.update(
+          await bookings.findById(ids[index]),
+          actor,
+          dto as UpdateBookingDto,
+        ),
+      );
+    await expect(edit({ notes: 'у окна' })).resolves.toEqual(ALL_WRITTEN);
+    await expect(
+      edit({ startAt: `${TimeUtils.addDaysStr(today, 4)}T18:00:00` }),
+    ).resolves.toEqual(ALL_WRITTEN);
+    await expect(
+      atOnce(async (index) => {
+        const booking = await bookings.findById(ids[index]);
+        return bookings.pay(
+          booking,
+          {
+            expectedVersion: booking.version,
+            idempotencyKey: randomUUID(),
+            method: PaymentMethod.CASH,
+          } as unknown as PayBookingDto,
+          actor,
+          false,
+        );
+      }),
+    ).resolves.toEqual(ALL_WRITTEN);
+  });
+
+  it('never took more connections than the pool has', () => {
+    expect(app.get(DatabaseService).poolStats.total).toBeLessThanOrEqual(
+      poolSize,
+    );
   });
 });

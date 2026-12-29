@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import {
   LoyaltyAccountStatus,
   Prisma,
@@ -6,7 +6,9 @@ import {
   SmsMessageKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
+import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
+import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import {
   DomainEventSubscriber,
   OnDomainEvent,
@@ -91,6 +93,9 @@ export class CertificateNoticesService {
         : null,
     );
     const values = this.smsValues(row, row.initialAmount, row.balance);
+    // Before the transaction: a connection found broken here is marked, and the refusal does not undo it.
+    if (phone && !(await this.smsReady(locationId)))
+      throw new AppException(ErrorCode.SMS_NOT_CONNECTED, HttpStatus.CONFLICT);
     return this.db.$transaction(async (tx) => {
       const sms = phone
         ? await this.clientNotifications.queueCertificateSms(

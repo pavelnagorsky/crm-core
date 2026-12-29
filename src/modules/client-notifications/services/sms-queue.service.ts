@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
-import { fromPrisma, JobWithMetadata } from 'pg-boss';
+import { JobWithMetadata } from 'pg-boss';
 import { runsBackgroundWork } from '../../../config/app-role.config.js';
 import { IAppConfig } from '../../../config/interfaces/app-config.interface.js';
 import { ensureQueue } from '../../../shared/queue/ensure-queue.js';
@@ -62,13 +62,13 @@ export class SmsQueueService implements OnApplicationBootstrap {
     tx: Prisma.TransactionClient,
   ): Promise<void> {
     if (!jobs.length) return;
-    await this.jobQueue.boss.insert(
+    await this.jobQueue.insert(
       SMS_QUEUE,
       jobs.map((job) => ({
         data: { messageId: job.messageId } satisfies SmsJobData,
         startAfter: job.sendAt,
       })),
-      { db: fromPrisma(tx) },
+      tx,
     );
   }
 }

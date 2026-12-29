@@ -23,6 +23,7 @@ import { StaffEarningWriterService } from '../src/modules/payroll/earnings/servi
 import { StaffCompensationService } from '../src/modules/payroll/compensation/services/staff-compensation.service.js';
 import { EarningPlacementPolicy } from '../src/modules/payroll/periods/services/earning-placement.policy.js';
 import { orderCommissionLines } from '../src/modules/payroll-sync/rules/order-commission-lines.rules.js';
+import { ambientClient } from '../src/shared/database/transactions/ambient-client.js';
 import { visitCommissionLines } from '../src/modules/payroll-sync/rules/visit-commission-lines.rules.js';
 
 const SOLD_TYPES = [
@@ -39,9 +40,11 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const db = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: url }),
-  });
+  const db = ambientClient(
+    new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url }),
+    }),
+  );
   // Only the reads of the sync run on a dry run: the other collaborators are never called.
   const sync = new StaffEarningSyncService(
     new StaffCompensationService(

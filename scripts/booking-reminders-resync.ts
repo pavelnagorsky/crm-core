@@ -18,6 +18,7 @@ import { ClientNotificationSettingsService } from '../src/modules/client-notific
 import { SmsBookingReader } from '../src/modules/client-notifications/services/sms-booking-reader.service.js';
 import { SmsMessageService } from '../src/modules/client-notifications/services/sms-message.service.js';
 import { DomainEventPublisher } from '../src/modules/domain-events/services/domain-event-publisher.service.js';
+import { ambientClient } from '../src/shared/database/transactions/ambient-client.js';
 import { ACTIVE_LOCATION_WHERE } from '../src/shared/database/fragments/active-business.where.js';
 
 async function main(): Promise<void> {
@@ -30,9 +31,11 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const db = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: url }),
-  });
+  const db = ambientClient(
+    new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url }),
+    }),
+  );
   try {
     const locations = await db.location.findMany({
       where: {

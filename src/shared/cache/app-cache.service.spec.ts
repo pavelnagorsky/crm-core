@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ambientClient } from '../database/transactions/ambient-client.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 import { metricValue } from '../metrics/testing/metric-value.js';
 import { AppCacheMetrics } from './app-cache.metrics.js';
@@ -72,6 +73,56 @@ describe('AppCacheService', () => {
     );
     await cache.getOrLoad(definition, { id: 'b' }, loader);
     expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  describe('inside a transaction', () => {
+    const db = ambientClient({
+      $transaction: (work: (tx: object) => Promise<unknown>) => work({}),
+    });
+
+    it('reads the database past the cache: rows not committed yet are nobody else\'s', async () => {
+      const committed = async () => ({ name: 'committed' });
+      await cache.getOrLoad(definition, { id: 'a' }, committed);
+      await db.$transaction(async () => {
+        const own = async () => ({ name: 'uncommitted' });
+        for (const id of ['a', 'b'])
+          await expect(
+            cache.getOrLoad(definition, { id }, own),
+          ).resolves.toEqual({ name: 'uncommitted' });
+      });
+      await expect(storedValue('a')).resolves.toEqual({ name: 'committed' });
+      await expect(storedValue('b')).resolves.toBeUndefined();
+    });
+
+    it('does not join a load of another request', async () => {
+      const slow = deferred<{ name: string }>();
+      const other = cache.getOrLoad(definition, { id: 'a' }, () => slow.promise);
+      await db.$transaction(async () => {
+        await expect(
+          cache.getOrLoad(definition, { id: 'a' }, async () => ({ name: 'own' })),
+        ).resolves.toEqual({ name: 'own' });
+      });
+      slow.resolve({ name: 'other' });
+      await expect(other).resolves.toEqual({ name: 'other' });
+    });
+
+    it('invalidates after the commit and not on a rollback', async () => {
+      const load = () =>
+        cache.getOrLoad(definition, { id: 'a' }, async () => ({ name: 'old' }));
+      await load();
+      await db
+        .$transaction(async () => {
+          await cache.invalidate('brand:a');
+          throw new Error('rollback');
+        })
+        .catch(() => undefined);
+      await expect(storedValue('a')).resolves.toEqual({ name: 'old' });
+      await db.$transaction(async () => {
+        await cache.invalidate('brand:a');
+        await expect(storedValue('a')).resolves.toEqual({ name: 'old' });
+      });
+      await expect(storedValue('a')).resolves.toBeUndefined();
+    });
   });
 
   it('does not return or retain a load invalidated while the database was pending', async () => {

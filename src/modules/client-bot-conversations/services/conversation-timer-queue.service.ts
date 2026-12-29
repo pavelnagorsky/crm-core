@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { fromPrisma } from 'pg-boss';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import { CONVERSATION_TIMER_QUEUE } from '../constants/conversation-queue.constants.js';
 import { ConversationTimerJob } from '../interfaces/conversation-timer-job.interface.js';
@@ -15,10 +14,10 @@ export class ConversationTimerQueue {
     startAfter: Date,
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
-    await this.jobQueue.boss.insert(
+    await this.jobQueue.insert(
       CONVERSATION_TIMER_QUEUE,
       [{ data: job, startAfter }],
-      tx && { db: fromPrisma(tx) },
+      tx,
     );
   }
 }

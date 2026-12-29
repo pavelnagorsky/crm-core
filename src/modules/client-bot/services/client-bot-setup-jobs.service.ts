@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { fromPrisma } from 'pg-boss';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import { CLIENT_BOT_SETUP_QUEUE } from '../constants/client-bot-queue.constants.js';
 import { ClientBotSetupJob } from '../interfaces/client-bot-setup-job.interface.js';
@@ -16,7 +15,7 @@ export class ClientBotSetupJobs {
     tx?: Prisma.TransactionClient,
     startAfter?: Date,
   ): Promise<void> {
-    await this.jobQueue.boss.insert(
+    await this.jobQueue.insert(
       CLIENT_BOT_SETUP_QUEUE,
       [
         {
@@ -25,7 +24,7 @@ export class ClientBotSetupJobs {
           ...(startAfter && { startAfter }),
         },
       ],
-      tx && { db: fromPrisma(tx) },
+      tx,
     );
   }
 }

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   EmailDeliveryMode,
   EmailMessage,
@@ -106,7 +106,10 @@ export class EmailOutboxService {
     if (reference.brandId || !reference.locationId) return reference;
     const location = await this.locations
       .getBookingSettings(reference.locationId, tx)
-      .catch(() => null);
+      .catch((error) => {
+        if (error instanceof NotFoundException) return null;
+        throw error;
+      });
     return { ...reference, brandId: location?.brandId ?? null };
   }
 }

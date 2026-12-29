@@ -1,5 +1,9 @@
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  afterCommit,
+  isInTransaction,
+} from '../database/transactions/transaction-context.js';
 import { AppCacheMetrics } from './app-cache.metrics.js';
 import { cacheKey } from './cache-key.js';
 import { CACHE_STORE } from './cache-store.token.js';
@@ -16,6 +20,9 @@ const STORE_WARNING_INTERVAL_MS = 60_000;
 /**
  * Read-through cache shared by all replicas. Fail-open: when the store is unavailable or fails,
  * values are loaded from the database without caching and no request fails because of the cache.
+ *
+ * Inside a transaction the cache steps aside: its loads are shared between requests, and one that reads rows not yet
+ * committed would give them to everybody. Invalidation waits for the commit, or a neighbour would cache the old value.
  */
 @Injectable()
 export class AppCacheService implements OnModuleDestroy {
@@ -38,7 +45,7 @@ export class AppCacheService implements OnModuleDestroy {
     context: C,
     loader: () => Promise<V>,
   ): Promise<V> {
-    if (!this.enabled) return loader();
+    if (!this.enabled || isInTransaction()) return loader();
     const { namespace } = definition;
     if (!this.store.available) {
       this.metrics.read(namespace, CacheReadResult.BYPASS);
@@ -75,6 +82,10 @@ export class AppCacheService implements OnModuleDestroy {
 
   async invalidate(dependency: string): Promise<void> {
     if (!this.enabled) return;
+    await afterCommit(() => this.drop(dependency));
+  }
+
+  private async drop(dependency: string): Promise<void> {
     if (!this.store.available) {
       this.warn(
         `Cache unavailable, invalidation skipped, stale entries live until TTL: ${dependency}`,

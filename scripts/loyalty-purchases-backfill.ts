@@ -24,6 +24,7 @@ import { OrdersFacade } from '../src/modules/orders/orders.facade.js';
 import { orderPurchaseLines } from '../src/modules/orders/rules/order-purchase-lines.rules.js';
 import { OrderPersistenceService } from '../src/modules/orders/services/order-persistence.service.js';
 import { PaymentReadService } from '../src/modules/payments/services/payment-read.service.js';
+import { ambientClient } from '../src/shared/database/transactions/ambient-client.js';
 import { PaymentsFacade } from '../src/modules/payments/payments.facade.js';
 
 /** Visits or sales of one transaction. */
@@ -37,9 +38,11 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const db = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: url }),
-  });
+  const db = ambientClient(
+    new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url }),
+    }),
+  );
   const reader = purchaseReader(db);
   const purchases = new LoyaltyPurchasesService(db as never);
   const since = TimeUtils.addMonthsInTz(new Date(), -BONUS_BACKFILL_MONTHS, 'UTC');
