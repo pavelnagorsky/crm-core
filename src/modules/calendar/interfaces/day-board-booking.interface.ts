@@ -14,5 +14,7 @@ export interface DayBoardBooking {
   note: string;
   /** A request without an answer that can still be answered. */
   waiting: boolean;
+  /** The client did not come. */
+  noShow: boolean;
   past: boolean;
 }

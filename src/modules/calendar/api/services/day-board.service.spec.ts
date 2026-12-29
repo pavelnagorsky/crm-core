@@ -217,6 +217,11 @@ describe('DayBoardService', () => {
         seats: 10,
         seatsTaken: 6,
       }),
+      card({
+        startTime: '14:00',
+        endTime: '14:30',
+        status: BookingStatus.NO_SHOW,
+      }),
       card({ type: CalendarItemType.BLOCK, startTime: '12:00' }),
     ]);
     const { staff } = await board.read('loc', DAY, 'olga', NOW);
@@ -231,8 +236,10 @@ describe('DayBoardService', () => {
           title: 'Анна К.',
           note: 'Маникюр',
           waiting: false,
+          noShow: false,
           past: true,
         },
+        { time: '14:00', noShow: true },
         { time: '15:00', waiting: false, past: false },
         { time: '16:00', waiting: true, past: false },
         { time: '17:00', title: 'Йога', note: '6 из 10 мест', waiting: false },

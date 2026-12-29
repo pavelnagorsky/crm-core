@@ -137,6 +137,7 @@ describe('StaffTomorrowCardBuilder', () => {
       title: 'Анна К.',
       note: 'Маникюр',
       waiting: true,
+      noShow: false,
       past: false,
     };
     const { builder } = setup(

@@ -298,6 +298,7 @@ interface DayBooking {
   title: string; // client, or the name of a group class
   note: string; // service, or «6 из 10 мест»
   waiting: boolean; // a request without an answer; in `tomorrow` only when the person may answer it
+  noShow: boolean; // the client did not come
   past: boolean;
   group: boolean; // a group class: `visit` is not a booking to open
 }

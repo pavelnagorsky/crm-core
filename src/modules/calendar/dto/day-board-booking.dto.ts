@@ -40,6 +40,9 @@ export class DayBoardBookingDto {
   })
   waiting: boolean;
 
+  @ApiProperty({ type: Boolean, description: 'The client did not come' })
+  noShow: boolean;
+
   @ApiProperty({ type: Boolean, description: 'Already over' })
   past: boolean;
 }

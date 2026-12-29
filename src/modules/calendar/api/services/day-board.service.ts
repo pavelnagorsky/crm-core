@@ -168,6 +168,7 @@ function boardBooking(
       title: card.title ?? '',
       note: `${card.seatsTaken ?? 0} из ${card.seats ?? 0} мест`,
       waiting: false,
+      noShow: false,
       past,
     };
   return {
@@ -178,6 +179,7 @@ function boardBooking(
     title: shortFullName(card.clientName) ?? NO_NAME,
     note: card.subtitle ?? '',
     waiting: card.status === BookingStatus.PENDING && !reached(start),
+    noShow: card.status === BookingStatus.NO_SHOW,
     past,
   };
 }
