@@ -54,6 +54,7 @@ describe('ListBookingsTool', () => {
         pageSize: 20,
       }),
       undefined,
+      false,
     );
     const lines = result.text.replace(/\u00a0/g, ' ').split('\n');
     expect(lines[0]).toBe(
@@ -81,11 +82,33 @@ describe('ListBookingsTool', () => {
         startDateTo: '2026-12-22',
       }),
       STAFF_ID,
+      false,
     );
     expect(result.text).toContain('Только ваши записи');
     // One day: lines start with the time.
     expect(result.text).toContain('\n10:00-11:00 Анна');
   });
+
+  it.each([
+    [BusinessRole.STAFF, null, true],
+    [BusinessRole.OWNER, null, false],
+    [BusinessRole.STAFF, 'conn-1', false],
+  ])(
+    'lets %s guess no number in the bot (connection %s: narrow %s)',
+    async (role, connectionId, narrow) => {
+      const { tool, bookings } = setup();
+      await tool.run(
+        { ...base, search: '2233' },
+        runContext(role, { connectionId }),
+      );
+      expect(bookings.search).toHaveBeenCalledWith(
+        LOCATION_ID,
+        expect.anything(),
+        undefined,
+        narrow,
+      );
+    },
+  );
 
   it('looks for a client from today on, and says how to see the past', async () => {
     const { tool, bookings } = setup(undefined, 0);
@@ -97,6 +120,7 @@ describe('ListBookingsTool', () => {
         startDateTo: undefined,
       }),
       undefined,
+      false,
     );
     expect(result.text).toContain('с сегодняшнего дня, поиск «Ольга»');
     expect(result.text).toContain('Прошедшие - с period=custom');
@@ -113,6 +137,7 @@ describe('ListBookingsTool', () => {
         status: BookingStatus.PENDING,
       }),
       undefined,
+      false,
     );
   });
 
@@ -129,6 +154,7 @@ describe('ListBookingsTool', () => {
         startDateTo: '2026-12-10',
       }),
       undefined,
+      false,
     );
   });
 
@@ -142,6 +168,7 @@ describe('ListBookingsTool', () => {
         startDateTo: '2026-12-22',
       }),
       undefined,
+      false,
     );
   });
 

@@ -1,4 +1,4 @@
-import { BusinessRole } from '@prisma/client';
+import { AiAccessLevel, BusinessRole } from '@prisma/client';
 import { ClientSegment } from '../../../clients/enums/client-segment.enum.js';
 import { MailingFutureBookingFilter } from '../../../mailings/enums/mailing-future-booking-filter.enum.js';
 import { FindClientsTool } from './find-clients.tool.js';
@@ -52,6 +52,22 @@ function setup() {
         ]),
     ),
   };
+  const finder = {
+    find: vi.fn(async () => ({
+      items: [
+        {
+          ...anna('c1', '···-22-33', 'Ковалёва'),
+          phoneVisible: false,
+          visitsCount: 4,
+          lastVisitAt: new Date('2026-12-10T09:00:00Z'),
+        },
+      ],
+      totalItems: 1,
+    })),
+  };
+  const phones = {
+    reach: vi.fn(async () => ({ all: false, locationIds: [], staffIds: [] })),
+  };
   const mailingAudience = {
     audience: vi.fn(async () => [
       {
@@ -69,11 +85,13 @@ function setup() {
   const tool = new FindClientsTool(
     locationService as never,
     clientList as never,
+    finder as never,
+    phones as never,
     clients as never,
     mailingAudience as never,
     testLinks(),
   );
-  return { tool, clientList, mailingAudience };
+  return { tool, clientList, finder, mailingAudience };
 }
 
 describe('find_clients', () => {
@@ -121,6 +139,41 @@ describe('find_clients', () => {
       1,
       20,
     );
+  });
+
+  it('searches narrowly in the bot for a person without the client base', async () => {
+    const { tool, clientList, finder } = setup();
+    const result = await tool.run(tool.input.parse({ query: '2233' }), {
+      ...insightsContext(
+        { [LOC_1]: BusinessRole.STAFF },
+        [LOC_1],
+        testLocation(LOC_1),
+        AiAccessLevel.WRITE,
+      ),
+      connectionId: null,
+    });
+    expect(clientList.page).not.toHaveBeenCalled();
+    expect(finder.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        brandId: BRAND,
+        query: '2233',
+        locationIds: [LOC_1],
+        page: 1,
+      }),
+    );
+    expect(plain(result.text)).toContain(
+      'Анна Ковалёва, 4 визита, последний 10 декабря [client_id=c1]',
+    );
+  });
+
+  it('keeps the search of the client base for who reads it, also in the bot', async () => {
+    const { tool, clientList, finder } = setup();
+    await tool.run(tool.input.parse({ query: 'Анна' }), {
+      ...insightsContext(),
+      connectionId: null,
+    });
+    expect(clientList.page).toHaveBeenCalled();
+    expect(finder.find).not.toHaveBeenCalled();
   });
 
   it('lists a segment from the latest visit', async () => {

@@ -2,6 +2,7 @@ import { DynamicModule, ForwardReference, Type } from '@nestjs/common';
 import { I18nModule } from '../../../../shared/i18n/i18n.module.js';
 import { ClientHistoryModule } from '../../../client-card/history/client-history.module.js';
 import { ClientStatsModule } from '../../../client-card/stats/client-stats.module.js';
+import { ClientFinderModule } from '../../../clients/finder/client-finder.module.js';
 import { ClientsModule } from '../../../clients/clients.module.js';
 import { InventoryModule } from '../../../inventory/inventory.module.js';
 import { LoyaltyModule } from '../../../loyalty/loyalty.module.js';
@@ -22,6 +23,7 @@ import { ListStockTool } from './list-stock.tool.js';
 export const INSIGHTS_TOOL_IMPORTS: (
   Type | DynamicModule | ForwardReference
 )[] = [
+  ClientFinderModule,
   ClientHistoryModule,
   ClientStatsModule,
   ClientsModule,

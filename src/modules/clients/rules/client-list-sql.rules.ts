@@ -6,6 +6,10 @@ import {
   phoneSearchPatterns,
 } from '../../../shared/phone/phone-search-patterns.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
+import {
+  containsPattern,
+  prefixPattern,
+} from '../../../shared/utils/search-text.js';
 import { ClientActivitySegment } from '../enums/client-activity-segment.enum.js';
 import { ClientBirthdayWindow } from '../enums/client-birthday-window.enum.js';
 import { ClientSearchOrderBy } from '../enums/client-search-order-by.enum.js';
@@ -235,17 +239,4 @@ function sortValueSql(order: ClientListOrder, value: unknown): Prisma.Sql {
     case 'text':
       return Prisma.sql`${String(value)}::text`;
   }
-}
-
-function containsPattern(text: string): string {
-  return `%${escapeLike(text)}%`;
-}
-
-function prefixPattern(text: string): string {
-  return `${escapeLike(text)}%`;
-}
-
-/** LIKE treats `%`, `_` and the backslash as special: typed ones match themselves. */
-function escapeLike(text: string): string {
-  return text.replace(regularExpressions.likeSpecialChars, '\\$&');
 }

@@ -7,6 +7,8 @@ import { canReadBrandClients } from '../../../access/utils/can-read-brand-client
 import { Read } from '../../../access/utils/permission.js';
 import { ClientSearchOrderBy } from '../../../clients/enums/client-search-order-by.enum.js';
 import { ClientSegment } from '../../../clients/enums/client-segment.enum.js';
+import { ClientFinderService } from '../../../clients/finder/services/client-finder.service.js';
+import { ClientPhoneAccessService } from '../../../clients/finder/services/client-phone-access.service.js';
 import { ClientListEntry } from '../../../clients/interfaces/client-list-entry.interface.js';
 import { ClientListService } from '../../../clients/services/client-list.service.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
@@ -122,6 +124,8 @@ export class FindClientsTool implements AssistantTool<Input> {
   constructor(
     private readonly locationService: LocationService,
     private readonly clientList: ClientListService,
+    private readonly finder: ClientFinderService,
+    private readonly phones: ClientPhoneAccessService,
     private readonly clients: ClientsService,
     private readonly mailingAudience: MailingAudienceService,
     private readonly links: CabinetLinks,
@@ -153,8 +157,13 @@ export class FindClientsTool implements AssistantTool<Input> {
       (location) => ctx.locationIds.includes(location.id),
     );
     if (!connected.length) return locationNotConnected();
-    return filtered
-      ? this.byFilters(input, connected, ctx)
+    if (filtered) return this.byFilters(input, connected, ctx);
+    // The bot shows a master only the numbers of their own clients, so its AI gives no way to guess the others.
+    const narrow =
+      ctx.connectionId === null &&
+      !hasPermission(ctx.user, Read(Claim.CLIENT), brandId);
+    return narrow
+      ? this.byNarrowSearch(input, connected, ctx)
       : this.bySearch(input, connected[0], ctx);
   }
 
@@ -206,6 +215,40 @@ export class FindClientsTool implements AssistantTool<Input> {
       );
     return toolText([
       ...items.map((entry) => this.listLine(entry, location, ctx.now)),
+      pageText(input.page, items.length, totalItems),
+      this.links.check(this.links.clients(brandId)),
+    ]);
+  }
+
+  /** The search of the bot: the start of a name, the last four digits of a number or the whole of it. */
+  private async byNarrowSearch(
+    input: Input,
+    connected: Location[],
+    ctx: ToolRunContext,
+  ): Promise<ToolResult> {
+    const brandId = ctx.brandId!;
+    const query = input.query!;
+    const { timezone } = connected[0];
+    const { items, totalItems } = await this.finder.find({
+      brandId,
+      query,
+      reach: await this.phones.reach(ctx.user, brandId),
+      locationIds: connected.map(({ id }) => id),
+      timezone,
+      now: ctx.now,
+      page: input.page,
+      pageSize: TOOL_PAGE_SIZE,
+    });
+    if (totalItems === 0)
+      return toolText(
+        `Клиентов по запросу «${query}» не нашлось. Ищем по началу имени или фамилии, по четырём последним цифрам телефона или по полному номеру.`,
+      );
+    return toolText([
+      ...items.map((client) =>
+        clientLine({ ...client, phone: null }, [
+          visitsText(client, timezone, ctx.now),
+        ]),
+      ),
       pageText(input.page, items.length, totalItems),
       this.links.check(this.links.clients(brandId)),
     ]);
@@ -272,16 +315,32 @@ export class FindClientsTool implements AssistantTool<Input> {
   }
 
   private listLine(
-    entry: ClientListEntry,
-    location: Location,
+    { client, activity }: ClientListEntry,
+    { timezone }: Location,
     now: Date,
   ): string {
-    const visits = entry.activity?.visitsCount ?? 0;
-    const last = entry.activity?.lastVisitAt;
-    if (!visits || !last)
-      return clientLine(entry.client, ['визитов ещё не было']);
-    return clientLine(entry.client, [
-      `${countWord(visits, 'визит', 'визита', 'визитов')}, последний ${dayText(last, location.timezone, now)}`,
+    return clientLine(client, [
+      visitsText(
+        {
+          visitsCount: activity?.visitsCount ?? 0,
+          lastVisitAt: activity?.lastVisitAt ?? null,
+        },
+        timezone,
+        now,
+      ),
     ]);
   }
+}
+
+function visitsText(
+  {
+    visitsCount,
+    lastVisitAt,
+  }: { visitsCount: number; lastVisitAt: Date | null },
+  timezone: string,
+  now: Date,
+): string {
+  return visitsCount && lastVisitAt
+    ? `${countWord(visitsCount, 'визит', 'визита', 'визитов')}, последний ${dayText(lastVisitAt, timezone, now)}`
+    : 'визитов ещё не было';
 }

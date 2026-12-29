@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { Location } from '@prisma/client';
 import { z } from 'zod';
+import { Claim } from '../../../access/enums/claim.enum.js';
+import { hasPermission } from '../../../access/utils/assert-permission.js';
+import { Read, Write } from '../../../access/utils/permission.js';
 import { BookingsFacade } from '../../../bookings/bookings.facade.js';
 import { BookingSearchRequestDto } from '../../../bookings/dto/booking-search-request.dto.js';
 import { BookingSearchOrderBy } from '../../../bookings/enums/booking-search-order-by.enum.js';
@@ -131,6 +135,7 @@ export class ListBookingsTool implements AssistantTool<Input> {
         orderDirection: OrderDirection.ASC,
       }),
       ownStaffId,
+      this.hidesPhones(ctx, location),
     );
 
     const days = isAhead
@@ -159,5 +164,17 @@ export class ListBookingsTool implements AssistantTool<Input> {
       totalItems > 0 && pageText(input.page, items.length, totalItems),
       this.links.check(this.links.bookings(locationId)),
     ]);
+  }
+
+  /**
+   * In the bot a person without the client base or all bookings of the location sees hidden numbers of other people's
+   * clients: its AI finds them only by the last four digits or a whole number, as «Найти клиента» does.
+   */
+  private hidesPhones(ctx: ToolRunContext, location: Location): boolean {
+    return (
+      ctx.connectionId === null &&
+      !hasPermission(ctx.user, Read(Claim.CLIENT), location.brandId) &&
+      !hasPermission(ctx.user, Write(Claim.BOOKING), location.id)
+    );
   }
 }

@@ -176,19 +176,22 @@ export class BookingReadService {
 
   /**
    * `timezone` is the location timezone. It is required only when the calendar-day filters
-   * (`startDateFrom`, `startDateTo`, `createdDateFrom`, `createdDateTo`) are set.
+   * (`startDateFrom`, `startDateTo`, `createdDateFrom`, `createdDateTo`) are set. `narrowSearch` as in
+   * `bookingSearchWhere`.
    */
   async search(
     locationId: string,
     dto: BookingSearchRequestDto,
     participantStaffId?: string,
     timezone?: string,
+    narrowSearch = false,
   ): Promise<PaginatedResult<BookingWithItems>> {
     const where = bookingSearchWhere(
       locationId,
       dto,
       participantStaffId,
       timezone,
+      narrowSearch,
     );
     const direction = dto.orderDirection ?? OrderDirection.DESC;
     const orderBy = dto.orderBy ?? BookingSearchOrderBy.START_AT;
