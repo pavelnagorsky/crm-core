@@ -37,6 +37,7 @@ export enum EmailTemplate {
   ADMIN_SUBSCRIPTION_PAYMENT_REQUESTED = 'admin-subscription-payment-requested',
   SUBSCRIPTION_MONEY_HELD = 'subscription-money-held',
   SUBSCRIPTION_PAYMENT_REFUNDED = 'subscription-payment-refunded',
+  SUBSCRIPTION_PRICE_AGREED = 'subscription-price-agreed',
   ADMIN_ONLINE_MONEY = 'admin-online-money',
   ADMIN_CUSTOM_PLAN_REQUESTED = 'admin-custom-plan-requested',
   SMTP_TEST = 'smtp-test',

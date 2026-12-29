@@ -19,6 +19,7 @@ import { SubscriptionPlanService } from './subscription-plan.service.js';
 describe('SubscriptionPlanService', () => {
   const settings = { read: vi.fn() };
   const plans = { findAllCached: vi.fn() };
+  const publisher = { publish: vi.fn() };
   let tx: SubscriptionClientMock;
   let service: SubscriptionPlanService;
 
@@ -33,6 +34,7 @@ describe('SubscriptionPlanService', () => {
       settings as never,
       plans as never,
       new PaidPeriodService(settings as never, plans as never),
+      publisher as never,
     );
   });
 
@@ -67,6 +69,46 @@ describe('SubscriptionPlanService', () => {
       convertRemaining: false,
       reason: 'contract',
     };
+
+    it.each([
+      ['the first price of «Сеть»', requested, '1200', 1],
+      [
+        'the same price again',
+        subscription({
+          planId: 'network',
+          customCurrency: 'BYN',
+          customMonthlyPrice: new Prisma.Decimal('1200'),
+        }),
+        '1200',
+        0,
+      ],
+      [
+        'another price',
+        subscription({
+          planId: 'network',
+          customCurrency: 'BYN',
+          customMonthlyPrice: new Prisma.Decimal('1000'),
+        }),
+        '1200',
+        1,
+      ],
+      ['no price yet', requested, null, 0],
+    ])('%s: the owners are told %#', async (_, current, price, times) => {
+      await service.assignPlan(
+        current,
+        {
+          ...input,
+          plan: NETWORK,
+          billingPeriod: 'MONTH',
+          customCurrency: 'BYN',
+          customMonthlyPrice: price ? new Prisma.Decimal(price) : null,
+        },
+        BillingActors.admin('admin-1'),
+        tx as never,
+        minsk('2026-11-20'),
+      );
+      expect(publisher.publish).toHaveBeenCalledTimes(times);
+    });
 
     it('a CUSTOM plan closes the open «Сеть» request in the same write', async () => {
       await service.assignPlan(

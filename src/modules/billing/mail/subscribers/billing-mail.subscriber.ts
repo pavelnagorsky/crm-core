@@ -17,6 +17,7 @@ import {
   SubscriptionPaymentRefunded,
   SubscriptionPaymentRequested,
   SubscriptionPaymentReversed,
+  SubscriptionPriceAgreed,
 } from '../../events/billing.events.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import { ReceivedMoneyService } from '../../payments/online/services/received-money.service.js';
@@ -164,6 +165,18 @@ export class BillingMailSubscriber {
         )
       : [];
     await this.queue(message, emails, 'custom plan requested');
+  }
+
+  /** «Сеть» has its price: the owners. */
+  @OnDomainEvent(SubscriptionPriceAgreed)
+  async onPriceAgreed(message: DomainEventMessage): Promise<void> {
+    const subscription = message.brandId
+      ? await this.subscriptions.findByBrand(message.brandId)
+      : null;
+    const emails = subscription
+      ? await this.customPlanMail.priceAgreed(subscription)
+      : [];
+    await this.queue(message, emails, 'price agreed');
   }
 
   private paymentWithMoney({ paymentId, transactionId }: PaymentReversed) {

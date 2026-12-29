@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { EmailTemplate } from '../../../notifications/enums/email-template.enum.js';
 import { minsk, subscription } from '../../testing/subscription.fixtures.js';
 import { BillingLinkService } from './billing-link.service.js';
@@ -21,8 +22,10 @@ function setup() {
   };
   const service = new CustomPlanMailService(
     new BillingMailSender(
-      {} as never,
-      {} as never,
+      accessService as never,
+      {
+        findVerifiedContacts: vi.fn().mockResolvedValue([OWNER]),
+      } as never,
       {
         getOrThrow: () => ({ supportEmail: 'support@klendo.example' }),
       } as never,
@@ -40,6 +43,34 @@ function setup() {
 
 describe('CustomPlanMailService', () => {
   const sub = subscription({ accessEndsAt: minsk('2026-12-01') });
+
+  it('tells the owners the agreed price, says nothing without one', async () => {
+    const { service } = setup();
+    const agreed = {
+      ...sub,
+      plan: { name: 'Сеть' },
+      billingPeriod: 'YEAR',
+      customCurrency: 'BYN',
+      customYearlyPrice: new Prisma.Decimal(1090),
+    } as never;
+    const [email] = await service.priceAgreed(agreed);
+    expect(email.emailTemplate).toBe(EmailTemplate.SUBSCRIPTION_PRICE_AGREED);
+    expect(email.toEmail()).toEqual({
+      to: 'anna@example.test',
+      data: expect.objectContaining({
+        amount: '1090.00 BYN',
+        planName: 'Сеть',
+        billingPeriod: 'YEAR',
+        actionLink: 'https://klendo.by/app/brands/brand-1/billing',
+      }),
+    });
+    expect(
+      await service.priceAgreed({
+        ...(agreed as object),
+        customYearlyPrice: null,
+      } as never),
+    ).toEqual([]);
+  });
 
   it('sends the owner request to the support mailbox with the owner and the team', async () => {
     const ctx = setup();

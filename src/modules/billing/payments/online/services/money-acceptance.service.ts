@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
   AiFeature,
-  BillingPeriod,
   BillingPlanPricingMode,
   NotAppliedReason,
   Prisma,
@@ -13,6 +12,7 @@ import {
 import { PaymentCloseReason } from '../../../enums/payment-close-reason.enum.js';
 import { ACTIVE_BRAND_WHERE } from '../../../../../shared/database/fragments/active-business.where.js';
 import { SubscriptionWithPlan } from '../../../interfaces/subscription-with-plan.interface.js';
+import { ownPriceOf } from '../../../rules/own-price.rules.js';
 import { isRequestPlanAgreed } from '../../../rules/payment-acceptance.rules.js';
 import { RECEIVED_PAYMENT_WHERE } from '../../../rules/platform-money.rules.js';
 import { SubscriptionPaymentService } from '../../services/subscription-payment.service.js';
@@ -142,10 +142,7 @@ function isOwnPriceKept(
   subscription: SubscriptionWithPlan,
 ): boolean {
   if (planId !== subscription.planId) return true;
-  const own =
-    billingPeriod === BillingPeriod.YEAR
-      ? subscription.customYearlyPrice
-      : subscription.customMonthlyPrice;
+  const own = ownPriceOf(subscription, billingPeriod ?? undefined);
   if (!own)
     return subscription.plan?.pricingMode !== BillingPlanPricingMode.CUSTOM;
   return own.eq(amount) && subscription.customCurrency === currency;

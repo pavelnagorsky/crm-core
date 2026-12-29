@@ -12,6 +12,11 @@ import { AccessDatesCalculator } from '../../compute/access-dates.calculator.js'
 import { PlanConversionCalculator } from '../../compute/plan-conversion.calculator.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { CUSTOM_TERMS_RESET } from '../../constants/custom-terms-reset.js';
+import { BillingActors } from '../../constants/billing-actors.js';
+import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
+import { SubscriptionPriceAgreed } from '../../events/billing.events.js';
+import { ownPriceOf } from '../../rules/own-price.rules.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { GRACE_EXTENSION_RESET } from '../../constants/grace-extension-reset.js';
 import { AssignPlanInput } from '../../interfaces/assign-plan-input.interface.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
@@ -35,6 +40,7 @@ export class SubscriptionPlanService {
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
     private readonly paid: PaidPeriodService,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /** Owner plan change: the paid remainder becomes days of the new plan. */
@@ -125,7 +131,7 @@ export class SubscriptionPlanService {
       input.plan.pricingMode === BillingPlanPricingMode.CUSTOM
         ? { customPlanRequestedAt: null, customPlanRequestComment: null }
         : {};
-    return this.write(
+    const updated = await this.write(
       subscription,
       { ...terms, ...closeRequest, paidUntil },
       actor,
@@ -141,6 +147,17 @@ export class SubscriptionPlanService {
         ? SubscriptionEventType.PLAN_CHANGED
         : SubscriptionEventType.CUSTOM_TERMS_CHANGED,
     );
+    if (
+      input.plan.pricingMode === BillingPlanPricingMode.CUSTOM &&
+      isPriceNew(subscription, updated)
+    )
+      await this.publisher.publish(tx, SubscriptionPriceAgreed, {
+        brandId: subscription.brandId,
+        actor: BillingActors.audit(actor),
+        subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
+        data: { subscriptionId: subscription.id },
+      });
+    return updated;
   }
 
   /** Own prices without a currency are in the currency the brand pays in. */
@@ -229,6 +246,17 @@ export class SubscriptionPlanService {
     );
     return updated;
   }
+}
+
+/** There is something to pay now, and it is not what was agreed before. */
+function isPriceNew(before: Subscription, after: Subscription): boolean {
+  const price = ownPriceOf(after);
+  return (
+    !!price &&
+    (before.planId !== after.planId ||
+      before.customCurrency !== after.customCurrency ||
+      !ownPriceOf(before)?.eq(price))
+  );
 }
 
 /** An omitted field keeps its value; null clears it. */

@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Subscription } from '@prisma/client';
+import { SubscriptionPriceAgreedNotification } from '../../../notifications/messages/subscription-price-agreed.notification.js';
+import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
+import { ownPriceOf } from '../../rules/own-price.rules.js';
 import { AccessService } from '../../../access/services/access.service.js';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { AdminCustomPlanRequestedNotification } from '../../../notifications/messages/admin-custom-plan-requested.notification.js';
@@ -13,7 +16,7 @@ import { BillingMailSender } from './billing-mail-sender.service.js';
 /** Variant of the admin email when the brand needs «Сеть» and has not asked yet. */
 const NEEDED_VARIANT = 'NEEDED';
 
-/** Emails to Klendo about the «Сеть» plan. */
+/** Emails about the «Сеть» plan: a request to Klendo, the agreed price to the owners. */
 @Injectable()
 export class CustomPlanMailService {
   constructor(
@@ -37,6 +40,31 @@ export class CustomPlanMailService {
   /** The trial-ending notice told the owners that no standard plan fits, and no request is open. */
   needed(subscription: Subscription): Promise<BillingEmail[]> {
     return this.build(subscription, null, { variant: NEEDED_VARIANT });
+  }
+
+  /** The owners may pay; nothing when the price has been taken back meanwhile. */
+  async priceAgreed(
+    subscription: SubscriptionWithPlan,
+  ): Promise<BillingEmail[]> {
+    const { brandId, timezone, plan, billingPeriod, customCurrency } =
+      subscription;
+    const price = ownPriceOf(subscription);
+    const brandName = await this.brands.findName(brandId);
+    if (!brandName || !plan || !price || !customCurrency) return [];
+    return this.sender.build(
+      await this.sender.owners(brandId),
+      {
+        brandId,
+        brandName,
+        recipientFirstName: null,
+        timezone,
+        actionLink: this.links.billing(brandId),
+        planName: plan.name,
+        billingPeriod,
+        amount: BillingEmailFormat.money(price, customCurrency),
+      },
+      (to, d) => new SubscriptionPriceAgreedNotification(to, d),
+    );
   }
 
   private async build(

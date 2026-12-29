@@ -115,7 +115,13 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     confirmation,
     /** The owner asks to pay for a month of START. */
     request,
-    plans: new SubscriptionPlanService(events, settings, plans, paid),
+    plans: new SubscriptionPlanService(
+      events,
+      settings,
+      plans,
+      paid,
+      publisher as never,
+    ),
     money: new SubscriptionMoneyService(events),
     manual: new ManualPaymentService(
       subscriptions,

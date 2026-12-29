@@ -85,6 +85,14 @@ export const SubscriptionTrialExtended = defineDomainEvent<{
 }>('billing.trial-extended');
 
 /**
+ * The platform admin set or changed the own price of a business on the «Сеть» plan: the owner may pay now. Actor is the
+ * admin. Published in the transaction that writes the terms.
+ */
+export const SubscriptionPriceAgreed = defineDomainEvent<{
+  subscriptionId: string;
+}>('billing.price-agreed');
+
+/**
  * The owner asked for the «Сеть» plan (a new request, not a repeat of an open one). Actor is the
  * owner. Published in the transaction that opens the request; the platform admin address gets it.
  */
