@@ -141,7 +141,7 @@ describe('OpenedBookingCardBuilder', () => {
     await expect(
       done.builder.build(card, 'olga', evening),
     ).resolves.toMatchObject({
-      data: { hint: 'Визит завершён. Неявку отметит управляющий' },
+      data: { hint: 'Визит завершён. Неявку отметит управляющий.' },
     });
     await expect(
       done.builder.build(card, 'olga', new Date('2026-12-06T16:00:00Z')),

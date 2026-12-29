@@ -13,8 +13,8 @@ const rights = (
 function setup() {
   const link = linkRow();
   const cards = {
-    linksWithOpened: vi.fn(async () => [link]),
-    refreshOpened: vi.fn(async (_id: string, accessHash: string) => {
+    linksWithClients: vi.fn(async () => [link]),
+    refreshClients: vi.fn(async (_id: string, accessHash: string) => {
       link.accessHash = accessHash;
     }),
   };
@@ -33,7 +33,7 @@ function setup() {
 describe('TelegramAccessSweep', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('draws the opened cards again once per change, whatever the order of rows', async () => {
+  it('draws the cards with clients again once per change, whatever the order of rows', async () => {
     const { sweep, cards, access, staff } = setup();
     await expect(sweep.run()).resolves.toBe(1);
     access.freshUserAccess.mockResolvedValue(rights(['b', 'a']));
@@ -43,7 +43,7 @@ describe('TelegramAccessSweep', () => {
     await expect(sweep.run()).resolves.toBe(1);
     staff.accessProfilesForUser.mockResolvedValue([{ id: 's1' }]);
     await expect(sweep.run()).resolves.toBe(1);
-    expect(cards.refreshOpened).toHaveBeenCalledTimes(3);
+    expect(cards.refreshClients).toHaveBeenCalledTimes(3);
   });
 
   it('a person who is gone and a link ended by a password reset count as a change', async () => {
@@ -62,10 +62,10 @@ describe('TelegramAccessSweep', () => {
       .spyOn(Logger.prototype, 'error')
       .mockImplementation(() => undefined);
     const { sweep, cards, access, link } = setup();
-    cards.linksWithOpened.mockResolvedValue([linkRow({ id: 'bad' }), link]);
+    cards.linksWithClients.mockResolvedValue([linkRow({ id: 'bad' }), link]);
     access.freshUserAccess.mockRejectedValueOnce(new Error('down'));
     await expect(sweep.run()).resolves.toBe(1);
-    expect(cards.refreshOpened).toHaveBeenCalledExactlyOnceWith(
+    expect(cards.refreshClients).toHaveBeenCalledExactlyOnceWith(
       link.id,
       expect.any(String),
     );

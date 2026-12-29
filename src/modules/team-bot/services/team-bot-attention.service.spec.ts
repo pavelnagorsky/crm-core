@@ -7,11 +7,13 @@ const NOW = new Date('2026-12-04T09:41:00Z');
 
 function setup() {
   const requests = {
-    waiting: vi.fn(async (id: string) => (id === 'loc-1' ? ['b1', 'b2'] : [])),
+    count: vi.fn(async () => new Map([['loc-1', 2]])),
     send: vi.fn(async () => 2),
   };
   const questions = {
-    find: vi.fn(async () => [{ locationId: 'loc-1' }]),
+    count: vi.fn(
+      async (ids: string[]) => new Map(ids.length ? [['loc-2', 1]] : []),
+    ),
     send: vi.fn(async () => 1),
   };
   const service = new TeamBotAttentionService(
@@ -32,17 +34,19 @@ describe('TeamBotAttentionService', () => {
     const { service, questions } = setup();
     await expect(
       service.read('brand', personWith(Claim.BOOKING), NOW),
-    ).resolves.toEqual([{ locationId: 'loc-1', requests: 2, questions: 1 }]);
-    expect(questions.find).toHaveBeenCalledWith(['loc-1', 'loc-2'], 'olga');
+    ).resolves.toEqual([
+      { locationId: 'loc-1', requests: 2, questions: 0 },
+      { locationId: 'loc-2', requests: 0, questions: 1 },
+    ]);
+    expect(questions.count).toHaveBeenCalledWith(['loc-1', 'loc-2'], 'olga');
   });
 
   it('a master has their own requests and no questions', async () => {
-    const { service, questions } = setup();
+    const { service } = setup();
     const master = personWith(Claim.BOOKING_OWN);
     await expect(service.read('brand', master, NOW)).resolves.toEqual([
       { locationId: 'loc-1', requests: 2, questions: 0 },
     ]);
-    expect(questions.find).not.toHaveBeenCalled();
     await expect(
       service.send('loc-1', TeamBotAttentionKind.QUESTIONS, master, NOW),
     ).rejects.toMatchObject({ status: 403 });

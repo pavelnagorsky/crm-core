@@ -56,8 +56,26 @@ export class TelegramRequestCardsService {
     return this.rows.transaction((tx) => this.cards.create(drafts, tx));
   }
 
-  /** Bookings that wait for an answer the person may give, the earliest first: exactly those `send` sends. */
-  async waiting(
+  /** How many `send` would send for all days ahead, by location; 403 as there. */
+  async count(
+    locationIds: string[],
+    token: TokenPayloadDto,
+    now: Date,
+  ): Promise<Map<string, number>> {
+    const places = await Promise.all(
+      locationIds.map(async (locationId) => ({
+        locationId,
+        staffId: await this.access.createStaffId(token, locationId),
+      })),
+    );
+    const counts = await this.reader.countRequests(places, now);
+    return new Map(
+      [...counts].map(([id, count]) => [id, Math.min(count, MAX_CARDS)]),
+    );
+  }
+
+  /** Bookings that wait for an answer the person may give, the earliest first. */
+  private async waiting(
     locationId: string,
     day: string | null,
     token: TokenPayloadDto,

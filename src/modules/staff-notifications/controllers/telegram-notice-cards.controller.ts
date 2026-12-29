@@ -3,8 +3,6 @@ import {
   Controller,
   Get,
   Header,
-  HttpCode,
-  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -13,7 +11,6 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
-  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -25,6 +22,7 @@ import { Auth } from '../../auth/decorators/auth.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { OpenBookingCardDto } from '../dto/open-booking-card.dto.js';
+import { OpenedBookingPlaceDto } from '../dto/opened-booking-place.dto.js';
 import { SendRequestCardsDto } from '../dto/send-request-cards.dto.js';
 import { SentRequestCardsDto } from '../dto/sent-request-cards.dto.js';
 import { TelegramCardDetailsDto } from '../dto/telegram-card-details.dto.js';
@@ -46,7 +44,8 @@ export class TelegramNoticeCardsController {
   @ApiOperation({ summary: 'Get an own card with its booking as it is now' })
   @ApiOkResponse({ type: ApiResponse(TelegramCardDetailsDto) })
   @ApiNotFoundResponse({
-    description: "Someone else's card or one older than 14 days",
+    description:
+      "Someone else's card, one older than 14 days or an opened one that is closed",
   })
   @Get(':id')
   @Header('Cache-Control', 'no-store')
@@ -61,18 +60,19 @@ export class TelegramNoticeCardsController {
     summary: 'Open a booking in the chat',
     description: 'The card comes through the outbox of the bot.',
   })
-  @ApiNoContentResponse()
+  @ApiCreatedResponse({ type: ApiResponse(OpenedBookingPlaceDto) })
   @ApiNotFoundResponse({
     description: 'No such booking for the person, or TELEGRAM_NOT_CONNECTED',
   })
   @ApiConflictResponse({ description: 'TELEGRAM_BRAND_CLOSED' })
   @Post('open')
-  @HttpCode(HttpStatus.NO_CONTENT)
   async openBooking(
     @Body() dto: OpenBookingCardDto,
     @TokenPayload() token: TokenPayloadDto,
-  ): Promise<void> {
-    await this.opened.open(dto, token);
+  ): Promise<BaseResponseDto<OpenedBookingPlaceDto>> {
+    return BaseResponseDto.success({
+      locationId: await this.opened.open(dto, token),
+    });
   }
 
   @ApiOperation({

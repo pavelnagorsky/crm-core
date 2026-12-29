@@ -24,12 +24,12 @@ export class OpenedBookingCards {
     private readonly reader: StaffNoticeReader,
   ) {}
 
-  /** 404 for a booking that is deleted or that the person does not see. */
+  /** Returns the location of the booking. 404 for a booking that is deleted or that the person does not see. */
   async open(
     { bookingId, messageId, clientId }: OpenBookingCardDto,
     token: TokenPayloadDto,
     now = new Date(),
-  ): Promise<void> {
+  ): Promise<string> {
     const booking = await this.reader.cardBooking(bookingId);
     if (
       !booking ||
@@ -55,5 +55,6 @@ export class OpenedBookingCards {
       },
       messageId ?? null,
     );
+    return booking.locationId;
   }
 }

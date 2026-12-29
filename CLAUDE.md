@@ -170,6 +170,7 @@ Every write transaction takes its locks in this order. It may skip a step, never
   id order; a scenario occasion is one client per transaction.
 - A Telegram connection takes only its own locks: `telegram-link` of the person (`user`), then of the Telegram
   (`telegram`). A card written in someone's transaction takes the link row FOR KEY SHARE, after any of the steps above.
+  A booking or a client opened in the chat updates the link row first, in a transaction of its own.
 - A question to the AI writes its own request row, then takes the brand subscription, then the allowance row of the period.
   A press under an action starts it by a single update outside of any transaction; the action takes the locks of its
   operation.

@@ -52,6 +52,13 @@ describe('QuestionCards.build', () => {
     expect(await build('stranger', 1)).toBeNull();
   });
 
+  it('nothing of the client stays with a person who may not answer any more', async () => {
+    const screen = await setup(conversation())('stranger', 1, 5);
+    expect(screen).toMatchObject({
+      data: { subject: 'Больше недоступен', lines: [], notes: [], actions: [] },
+    });
+  });
+
   it('a card on its way is dropped when a colleague has answered, one in the chat is redrawn', async () => {
     const build = setup(led());
     expect(await build('anna', 1)).toBeNull();

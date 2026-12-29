@@ -7,6 +7,10 @@ function setup() {
   const db = {
     $transaction: vi.fn((run: (tx: unknown) => unknown): unknown => run(db)),
     clientBotConversation: {
+      groupBy: vi.fn(async (_query: { where: object }) => [
+        { locationId: 'loc', _count: { _all: 2 } },
+        { locationId: 'busy', _count: { _all: 80 } },
+      ]),
       findMany: vi.fn(async (_query: { where: object }) => [
         { id: 'c1' },
         { id: 'c2' },
@@ -22,14 +26,28 @@ function setup() {
 }
 
 describe('WaitingQuestions', () => {
-  it('leaves out what another person leads', async () => {
+  it('counts what it would send, without what another person leads', async () => {
     const { questions, db } = setup();
-    await questions.find(['loc'], 'olga');
-    expect(db.clientBotConversation.findMany.mock.calls[0][0]).toMatchObject({
-      where: {
-        locationId: { in: ['loc'] },
-        OR: [{ status: 'WAITING' }, { status: 'HUMAN', staffUserId: 'olga' }],
-      },
+    await expect(questions.count(['loc', 'busy'], 'olga')).resolves.toEqual(
+      new Map([
+        ['loc', 2],
+        ['busy', 50],
+      ]),
+    );
+    await questions.send(
+      { brandId: 'brand', locationId: 'loc' },
+      { userId: 'olga', linkId: 'link' },
+      NOW,
+    );
+    const { groupBy, findMany } = db.clientBotConversation;
+    const where = {
+      OR: [{ status: 'WAITING' }, { status: 'HUMAN', staffUserId: 'olga' }],
+    };
+    expect(groupBy.mock.calls[0][0]).toMatchObject({
+      where: { ...where, locationId: { in: ['loc', 'busy'] } },
+    });
+    expect(findMany.mock.calls[0][0]).toMatchObject({
+      where: { ...where, locationId: { in: ['loc'] } },
       orderBy: { waitingSince: 'asc' },
     });
   });

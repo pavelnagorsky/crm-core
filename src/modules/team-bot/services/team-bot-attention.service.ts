@@ -33,21 +33,21 @@ export class TeamBotAttentionService {
     const locations = await this.locations.listByBrand(brandId);
     const ids = locations.map(({ id }) => id);
     const led = ids.filter((id) => leads(token, id));
-    const questions = led.length
-      ? await this.questions.find(led, token.sub)
-      : [];
-    const waiting = await Promise.all(
-      ids
-        .filter((id) => leads(token, id) || leadsOwn(token, id))
-        .map(async (locationId) => ({
-          locationId,
-          requests: (await this.requests.waiting(locationId, null, token, now))
-            .length,
-          questions: questions.filter((row) => row.locationId === locationId)
-            .length,
-        })),
-    );
-    return waiting.filter((row) => row.requests + row.questions > 0);
+    const [requests, questions] = await Promise.all([
+      this.requests.count(
+        ids.filter((id) => leads(token, id) || leadsOwn(token, id)),
+        token,
+        now,
+      ),
+      this.questions.count(led, token.sub),
+    ]);
+    return ids
+      .filter((id) => requests.has(id) || questions.has(id))
+      .map((locationId) => ({
+        locationId,
+        requests: requests.get(locationId) ?? 0,
+        questions: questions.get(locationId) ?? 0,
+      }));
   }
 
   async send(

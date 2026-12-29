@@ -8,7 +8,10 @@ import {
 import { subDays } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
 import { CARD_RETENTION_DAYS } from '../constants/telegram.constants.js';
-import { OPENED_CARD_KINDS } from '../constants/opened-card-kinds.js';
+import {
+  CLIENT_CARD_KINDS,
+  OPENED_CARD_KINDS,
+} from '../constants/opened-card-kinds.js';
 import { TelegramCardKind } from '../enums/telegram-card-kind.enum.js';
 import { TelegramCardBuilder } from '../interfaces/telegram-card-builder.interface.js';
 import { TelegramCardDraft } from '../interfaces/telegram-card-draft.interface.js';
@@ -85,8 +88,8 @@ export class TelegramCardsService {
 
   /** The bot shows a screen of its own in the message of the opened card. */
   async closeOwn(cardId: string, userId: string): Promise<void> {
-    const card = await this.findOwn(cardId, userId);
-    if (!card || !OPENED_CARD_KINDS.includes(card.kind))
+    const card = await this.findOwnAny(cardId, userId);
+    if (!card || !isOpenedKind(card))
       throw new NotFoundException('Card not found');
     await this.db.telegramCard.updateMany({
       where: { id: card.id },
@@ -130,8 +133,21 @@ export class TelegramCardsService {
       });
   }
 
-  /** The person's own card; null for someone else's or one older than 14 days. */
+  /**
+   * The person's own card; null for someone else's, one older than 14 days and an opened one whose message shows
+   * something else by now: a late press of its button must not touch the booking.
+   */
   async findOwn(cardId: string, userId: string): Promise<TelegramCard | null> {
+    const card = await this.findOwnAny(cardId, userId);
+    const isLeft =
+      card && isOpenedKind(card) && card.status === TelegramCardStatus.CLOSED;
+    return isLeft ? null : card;
+  }
+
+  private async findOwnAny(
+    cardId: string,
+    userId: string,
+  ): Promise<TelegramCard | null> {
     if (!this.settings.enabled) return null;
     const found = await this.db.telegramCard.findFirst({
       where: {
@@ -164,18 +180,18 @@ export class TelegramCardsService {
     await this.queue.send([{ data: { cardId: card.id, force: true } }]);
   }
 
-  /** Links with an opened card in the chat, those that do not work any more too. */
-  linksWithOpened(): Promise<TelegramLink[]> {
+  /** Links with a client in the chat, those that do not work any more too. */
+  linksWithClients(): Promise<TelegramLink[]> {
     return this.db.telegramLink.findMany({
-      where: { cards: { some: openedLive() } },
+      where: { cards: { some: clientsLive() } },
     });
   }
 
-  /** Draws the opened cards of the link again. */
-  async refreshOpened(linkId: string, accessHash: string): Promise<void> {
+  /** Draws the cards with clients again. */
+  async refreshClients(linkId: string, accessHash: string): Promise<void> {
     await this.db.$transaction(async (tx) => {
       const cards = await tx.telegramCard.findMany({
-        where: { linkId, ...openedLive() },
+        where: { linkId, ...clientsLive() },
         select: { id: true, sendAt: true },
       });
       await this.queue.send(cards.map(jobOf), tx);
@@ -206,6 +222,8 @@ export class TelegramCardsService {
         screenOpenedAt: draft.sendAt,
         awaitedText: null,
         askedText: null,
+        // The access may change and come back between two sweeps: the next one draws the card anew.
+        accessHash: null,
       },
     });
     // Disconnected meanwhile.
@@ -253,8 +271,11 @@ export class TelegramCardsService {
   }
 }
 
-const openedLive = () => ({
-  kind: { in: OPENED_CARD_KINDS },
+const isOpenedKind = ({ kind }: TelegramCard) =>
+  OPENED_CARD_KINDS.includes(kind);
+
+const clientsLive = () => ({
+  kind: { in: CLIENT_CARD_KINDS },
   status: { not: TelegramCardStatus.CLOSED },
   createdAt: { gte: retainedSince() },
 });

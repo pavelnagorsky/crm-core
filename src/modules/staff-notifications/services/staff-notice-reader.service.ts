@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BookingChannel, Location } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { BookingRequestPlace } from '../../bookings/interfaces/booking-request-place.interface.js';
 import { BookingStaffNoticeRow } from '../../bookings/interfaces/booking-staff-notice-row.interface.js';
 import { BookingStaffNoticeReadService } from '../../bookings/services/read/booking-staff-notice-read.service.js';
 import { StaffNoticeCardBooking } from '../interfaces/staff-notice-card-booking.interface.js';
@@ -53,6 +54,13 @@ export class StaffNoticeReader {
       total: row.total,
       steps: row.steps,
     };
+  }
+
+  countRequests(
+    places: BookingRequestPlace[],
+    now: Date,
+  ): Promise<Map<string, number>> {
+    return this.bookings.countRequests(places, now);
   }
 
   clientIdOf(bookingId: string): Promise<string | null> {

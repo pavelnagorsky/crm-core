@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
-  ClientBotConversation,
   ClientBotConversationStatus,
   ClientBotStatus,
+  Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
@@ -19,28 +19,24 @@ export class WaitingQuestions {
     private readonly cards: TelegramCardsService,
   ) {}
 
-  /** The longest wait first. Those another person leads and those that cannot be answered in the chat are left out. */
-  find(
+  /** How many `send` would send, by location; a location without them is absent. */
+  async count(
     locationIds: string[],
     userId: string,
-  ): Promise<ClientBotConversation[]> {
-    return this.db.clientBotConversation.findMany({
-      where: {
-        locationId: { in: locationIds },
-        waitingSince: { not: null },
-        OR: [
-          { status: ClientBotConversationStatus.WAITING },
-          { status: ClientBotConversationStatus.HUMAN, staffUserId: userId },
-        ],
-        chat: {
-          mutedAt: null,
-          blockedAt: null,
-          bot: { brokenAt: null, status: { not: ClientBotStatus.REPLACED } },
-        },
-      },
-      orderBy: { waitingSince: 'asc' },
-      take: MAX_QUESTIONS,
+  ): Promise<Map<string, number>> {
+    if (!locationIds.length) return new Map();
+    const rows = await this.db.clientBotConversation.groupBy({
+      by: ['locationId'],
+      where: waitingFor(locationIds, userId),
+      _count: { _all: true },
     });
+    return new Map(
+      rows.flatMap(({ locationId, _count }) =>
+        locationId
+          ? [[locationId, Math.min(_count._all, MAX_QUESTIONS)] as const]
+          : [],
+      ),
+    );
   }
 
   /** A fresh card for each; how many are on their way. */
@@ -49,7 +45,12 @@ export class WaitingQuestions {
     person: { userId: string; linkId: string },
     now: Date,
   ): Promise<number> {
-    const questions = await this.find([place.locationId], person.userId);
+    const questions = await this.db.clientBotConversation.findMany({
+      where: waitingFor([place.locationId], person.userId),
+      select: { id: true },
+      orderBy: { waitingSince: 'asc' },
+      take: MAX_QUESTIONS,
+    });
     return this.db.$transaction((tx) =>
       this.cards.create(
         questions.map(({ id }) => ({
@@ -69,3 +70,21 @@ export class WaitingQuestions {
     );
   }
 }
+
+/** Those another person leads and those that cannot be answered in the chat are left out. */
+const waitingFor = (
+  locationIds: string[],
+  userId: string,
+): Prisma.ClientBotConversationWhereInput => ({
+  locationId: { in: locationIds },
+  waitingSince: { not: null },
+  OR: [
+    { status: ClientBotConversationStatus.WAITING },
+    { status: ClientBotConversationStatus.HUMAN, staffUserId: userId },
+  ],
+  chat: {
+    mutedAt: null,
+    blockedAt: null,
+    bot: { brokenAt: null, status: { not: ClientBotStatus.REPLACED } },
+  },
+});

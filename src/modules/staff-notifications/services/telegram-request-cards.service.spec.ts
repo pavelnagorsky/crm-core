@@ -29,6 +29,13 @@ function setup() {
     linkId: vi.fn(async () => 'link'),
   };
   const reader = {
+    countRequests: vi.fn(
+      async () =>
+        new Map([
+          ['loc', 2],
+          ['busy', 70],
+        ]),
+    ),
     bookingList: vi.fn(async (ids: string[]) =>
       ids.map((id) => cardBooking({ id })),
     ),
@@ -85,12 +92,26 @@ describe('TelegramRequestCardsService', () => {
     expect(cards.create).not.toHaveBeenCalled();
   });
 
-  it('of all days ahead: as many cards as were counted', async () => {
+  it('counts by locations, own ones of a master, no more than are sent', async () => {
+    const { service, reader } = setup();
+    await expect(service.count(['loc', 'busy'], token, NOW)).resolves.toEqual(
+      new Map([
+        ['loc', 2],
+        ['busy', 50],
+      ]),
+    );
+    expect(reader.countRequests).toHaveBeenCalledExactlyOnceWith(
+      [
+        { locationId: 'loc', staffId: 's-olga' },
+        { locationId: 'busy', staffId: 's-olga' },
+      ],
+      NOW,
+    );
+  });
+
+  it('sends those of all days ahead', async () => {
     const { service, bookings } = setup();
-    await expect(service.waiting('loc', null, token, NOW)).resolves.toEqual([
-      'b1',
-      'b2',
-    ]);
+    await expect(service.send('loc', null, token, NOW)).resolves.toBe(2);
     expect(bookings.search).toHaveBeenCalledWith(
       'loc',
       expect.objectContaining({ startFrom: NOW.toISOString() }),

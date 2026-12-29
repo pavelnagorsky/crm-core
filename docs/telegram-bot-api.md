@@ -129,7 +129,7 @@ interface Session {
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /telegram/cards/:id`                                          | `CardDetails`; someone else's or older than 14 days - 404                                                                                                                                                                                                                                                            |
 | `POST /telegram/cards/:id/refresh`                                 | 202: the card is drawn again without comparing the hash                                                                                                                                                                                                                                                              |
-| `POST /telegram/cards/open` `{ bookingId, messageId?, clientId? }` | 204: the booking comes as the screen `booking`; 404 for one the person does not see; the refusals of `POST /telegram/cards`                                                                                                                                                                                          |
+| `POST /telegram/cards/open` `{ bookingId, messageId?, clientId? }` | 201 `{ locationId }` of the booking: it comes as the screen `booking`; 404 for one the person does not see; the refusals of `POST /telegram/cards`                                                                                                                                                                                          |
 | `POST /telegram/cards/:id/close`                                   | 204: the bot shows a screen of its own in the message of an opened card; 404 for a card that was sent to the person                                                                                                                                                                                                  |
 | `POST /telegram/cards` `{ locationId, day }`                       | 201 `{ count }`: a new card for every request of the day that waits for an answer and that the person may answer, the first 50 by time; no right to answer requests - 403; no live link - 404 `TELEGRAM_NOT_CONNECTED`; a closed business - 409 `TELEGRAM_BRAND_CLOSED` with `{ brandId }`, not for an administrator |
 
@@ -176,9 +176,13 @@ To go back to a screen of its own the bot reads the details of the card, reads t
 (`POST /telegram/cards/:id/close`), and only then edits the message: otherwise a change of the booking would draw the card
 over it.
 
-Opened cards follow the booking. Numbers and notes leave the chat with the access: every 10 minutes the access of people
-with opened cards is compared with the one they were drawn by (`TelegramAccessSweep`), whatever the reason of the
-change. After a password reset the last edit takes the client out of the message and closes the card.
+When Telegram has refused that edit, the bot opens the booking in the same message again: otherwise a closed card would
+stay in the chat with working buttons and a number.
+
+Opened cards follow the booking. Only time adds nothing: «Клиент не пришёл» appears when a card is opened or changed
+after the start of the visit. Numbers and notes leave the chat with the access: every 10 minutes the access of people with
+opened cards or questions of clients is compared with the one they were drawn by (`TelegramAccessSweep`), whatever the
+reason of the change. After a password reset the last edit takes the client out of the message and closes the card.
 
 ## Clients and what waits (token of the person)
 

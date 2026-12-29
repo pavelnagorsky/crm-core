@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { TelegramCardStatus } from '@prisma/client';
 import { TelegramCardKind } from '../enums/telegram-card-kind.enum.js';
 import { TelegramCardDraft } from '../interfaces/telegram-card-draft.interface.js';
 import { cardRow, linkRow } from '../testing/telegram-rows.js';
@@ -131,9 +132,32 @@ describe('TelegramCardsService: opened cards', () => {
     expect(db.telegramCard.updateMany).toHaveBeenCalledOnce();
   });
 
-  it('draws the opened cards again and remembers the access they are drawn by', async () => {
+  it('an opened card the message does not show any more is not found, a notice is', async () => {
     const { service, db, queue } = setup();
-    await service.refreshOpened('link-1', 'hash');
+    const closed = { status: TelegramCardStatus.CLOSED };
+    db.telegramCard.findFirst.mockResolvedValue({
+      ...cardRow({ ...closed, kind: TelegramCardKind.BOOKING }),
+      link: linkRow(),
+    });
+    await expect(service.findOwn('card-1', 'user-1')).resolves.toBeNull();
+    await expect(service.refreshOwn('card-1', 'user-1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    // «‹ К расписанию» pressed twice.
+    await service.closeOwn('card-1', 'user-1');
+    expect(queue.send).not.toHaveBeenCalled();
+    db.telegramCard.findFirst.mockResolvedValue({
+      ...cardRow(closed),
+      link: linkRow(),
+    });
+    await expect(service.findOwn('card-1', 'user-1')).resolves.toMatchObject(
+      closed,
+    );
+  });
+
+  it('draws the cards with clients again and remembers the access they are drawn by', async () => {
+    const { service, db, queue } = setup();
+    await service.refreshClients('link-1', 'hash');
     expect(queue.send).toHaveBeenCalledOnce();
     expect(db.telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
       where: { id: 'link-1' },

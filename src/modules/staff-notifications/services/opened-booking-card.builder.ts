@@ -79,7 +79,8 @@ export class OpenedBookingCardBuilder
     const booking = await this.reader.cardBooking(card.bookingId!);
     const location =
       booking && (await this.reader.location(booking.locationId));
-    if (!booking || !location) return { kind: 'booking', data: gone(card) };
+    if (!booking || !location || location.deletedAt)
+      return { kind: 'booking', data: gone(card) };
     const reader = await this.access.reader(userId, booking);
     if (!reader)
       return {
@@ -170,7 +171,7 @@ export class OpenedBookingCardBuilder
     return isToday &&
       booking.status === BookingStatus.COMPLETED &&
       (await this.access.canManage(reader, booking))
-      ? 'Визит завершён. Неявку отметит управляющий'
+      ? 'Визит завершён. Неявку отметит управляющий.'
       : null;
   }
 }

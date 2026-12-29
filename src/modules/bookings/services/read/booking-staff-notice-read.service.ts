@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { BookingStatus, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { locationTerms } from '../../../location/terms/rules/location-terms.rules.js';
 import { DatabaseService } from '../../../../database/database.service.js';
+import { BookingRequestPlace } from '../../interfaces/booking-request-place.interface.js';
 import { BookingStaffNoticeCardRow } from '../../interfaces/booking-staff-notice-card-row.interface.js';
 import { BookingStaffNoticeRow } from '../../interfaces/booking-staff-notice-row.interface.js';
 import {
@@ -65,6 +66,28 @@ export class BookingStaffNoticeReadService {
       select: NOTICE_SELECT,
     });
     return rows.map(noticeRow);
+  }
+
+  /** Requests nobody has answered yet, by location; a location without them is absent. */
+  async countRequests(
+    places: BookingRequestPlace[],
+    now: Date,
+  ): Promise<Map<string, number>> {
+    if (!places.length) return new Map();
+    const rows = await this.db.booking.groupBy({
+      by: ['locationId'],
+      where: {
+        status: BookingStatus.PENDING,
+        deletedAt: null,
+        startAt: { gt: now },
+        OR: places.map(({ locationId, staffId }) => ({
+          locationId,
+          ...(staffId && { items: { some: { staffId } } }),
+        })),
+      },
+      _count: { _all: true },
+    });
+    return new Map(rows.map((row) => [row.locationId, row._count._all]));
   }
 
   async clientIdOf(id: string): Promise<string | null> {
