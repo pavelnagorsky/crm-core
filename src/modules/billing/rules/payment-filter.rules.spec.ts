@@ -27,12 +27,12 @@ describe('paymentWhere', () => {
   it('the search adds to the other filters', () => {
     const where = paymentWhere({
       status: [SubscriptionPaymentStatus.PENDING],
-      purpose: SubscriptionPaymentPurpose.PLAN,
+      purpose: [SubscriptionPaymentPurpose.PLAN],
       search: { number: null, brandIds: ['brand-1'] },
     });
     expect(where).toMatchObject({
       status: { in: [SubscriptionPaymentStatus.PENDING] },
-      purpose: SubscriptionPaymentPurpose.PLAN,
+      purpose: { in: [SubscriptionPaymentPurpose.PLAN] },
       AND: [{ OR: [{ brandId: { in: ['brand-1'] } }] }],
     });
   });

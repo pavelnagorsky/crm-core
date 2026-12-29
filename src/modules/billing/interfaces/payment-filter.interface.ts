@@ -8,7 +8,7 @@ import {
 export interface PaymentFilter {
   status?: SubscriptionPaymentStatus[];
   source?: PaymentSource[];
-  purpose?: SubscriptionPaymentPurpose;
+  purpose?: SubscriptionPaymentPurpose[];
   brandId?: string;
   /** Only with money nobody has decided about. */
   unresolvedMoney?: boolean;

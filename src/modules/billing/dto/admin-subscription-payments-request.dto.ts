@@ -48,10 +48,13 @@ export class AdminSubscriptionPaymentsRequestDto extends PaginationRequestDto<Su
   @ApiPropertyOptional({
     enum: SubscriptionPaymentPurpose,
     enumName: 'SubscriptionPaymentPurpose',
+    isArray: true,
   })
   @IsOptional()
-  @IsEnum(SubscriptionPaymentPurpose)
-  purpose?: SubscriptionPaymentPurpose;
+  @ToArray()
+  @IsArray()
+  @IsEnum(SubscriptionPaymentPurpose, { each: true })
+  purpose?: SubscriptionPaymentPurpose[];
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

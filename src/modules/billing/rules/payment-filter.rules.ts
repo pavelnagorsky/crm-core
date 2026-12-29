@@ -41,7 +41,7 @@ export function paymentWhere({
   return {
     status: status?.length ? { in: status } : undefined,
     source: source?.length ? { in: source } : undefined,
-    purpose,
+    purpose: purpose?.length ? { in: purpose } : undefined,
     brandId,
     AND: and,
   };
