@@ -155,8 +155,7 @@ export class RenewalRunService {
           announcedAt: now,
           announcedChargeAt: nextChargeAt,
         }),
-        // When the request is gone, the owners hear about the charge anew.
-        ...(step.waitsForInvoice && {
+        ...(step.forgetsTelling && {
           announcedFor: null,
           announcedAmount: null,
           announcedAt: null,
@@ -242,7 +241,7 @@ function isDone(consent: RenewalConsent, step: RenewalState['step']): boolean {
   return (
     !step.announces &&
     !step.announcesWaiting &&
-    !(step.waitsForInvoice && consent.announcedFor) &&
+    !(step.forgetsTelling && consent.announcedFor) &&
     !step.charges &&
     !Object.keys(step.prices).length &&
     step.problem === consent.problem &&

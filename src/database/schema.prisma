@@ -4145,14 +4145,17 @@ enum SubscriptionNoticeKind {
   ACCESS_LIMITED
   AI_TRIAL_ENDING
   AI_PERIOD_ENDING
-  /// A saved card will be charged soon, waits for a payment by the invoice, was refused, or will be charged more later.
+  /// A saved card will be charged soon, waits for a payment by the invoice, was refused, was charged with an end nobody
+  /// knows, or will be charged more later.
   RENEWAL_UPCOMING
   RENEWAL_INVOICED
   RENEWAL_FAILED
+  RENEWAL_UNKNOWN
   RENEWAL_PRICE_CHANGED
   AI_RENEWAL_UPCOMING
   AI_RENEWAL_INVOICED
   AI_RENEWAL_FAILED
+  AI_RENEWAL_UNKNOWN
   AI_RENEWAL_PRICE_CHANGED
 }
 

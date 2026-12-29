@@ -21,7 +21,7 @@ const NOTHING: Omit<RenewalStep, 'problem'> = {
   prices: {},
   priceNoticeFrom: null,
   announces: false,
-  waitsForInvoice: false,
+  forgetsTelling: false,
   announcesWaiting: false,
   charges: false,
 };
@@ -31,8 +31,8 @@ export class RenewalPlanner {
   private constructor() {}
 
   static step(question: RenewalQuestion): RenewalStep {
-    const { consent, offer, attempts, isHeld, isInvoiced, timezone, now } =
-      question;
+    const { consent, offer, attempts, isHeld, isInvoiced, isLost } = question;
+    const { timezone, now } = question;
     const problem = RenewalPlanner.problemOf(question);
     if (problem || !offer?.price) return { ...NOTHING, problem };
 
@@ -45,8 +45,8 @@ export class RenewalPlanner {
     if (last?.payment.status === SubscriptionPaymentStatus.PENDING)
       return { ...NOTHING, problem: null, amount, prices };
 
-    if (isInvoiced && !last)
-      return RenewalPlanner.waiting(offer, { amount, prices }, timezone, now);
+    if ((isInvoiced || isLost) && !last)
+      return RenewalPlanner.waiting(offer, { amount, prices }, question);
 
     const isAnnounced = isAbout(consent, offer);
     const announceFrom = RenewalScheduleCalculator.announceFrom(
@@ -100,8 +100,7 @@ export class RenewalPlanner {
   private static waiting(
     { periodEnd, billingPeriod }: RenewalOffer,
     known: Pick<RenewalStep, 'amount' | 'prices'>,
-    timezone: string,
-    now: Date,
+    { isInvoiced, timezone, now }: RenewalQuestion,
   ): RenewalStep {
     const chargeAt = RenewalScheduleCalculator.chargeAt(periodEnd, timezone);
     return {
@@ -109,13 +108,15 @@ export class RenewalPlanner {
       ...known,
       problem: null,
       nextChargeAt: chargeAt,
-      waitsForInvoice: true,
-      announcesWaiting: !!RenewalScheduleCalculator.announceFrom(
-        chargeAt,
-        billingPeriod,
-        timezone,
-        now,
-      ),
+      forgetsTelling: true,
+      announcesWaiting:
+        isInvoiced &&
+        !!RenewalScheduleCalculator.announceFrom(
+          chargeAt,
+          billingPeriod,
+          timezone,
+          now,
+        ),
     };
   }
 

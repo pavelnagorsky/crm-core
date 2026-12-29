@@ -68,6 +68,12 @@ const NOTICES: Record<
     line: 'Оплатите подписку сами или проверьте карту',
     date: null,
   },
+  [SubscriptionNoticeKind.RENEWAL_UNKNOWN]: {
+    tone: 'bad',
+    title: 'Не знаем, прошла ли оплата',
+    line: 'Проверьте, ушли ли деньги с карты. Не ушли - оплатите подписку сами',
+    date: null,
+  },
   [SubscriptionNoticeKind.RENEWAL_PRICE_CHANGED]: {
     tone: 'wait',
     title: 'Цена подписки изменится',
@@ -90,6 +96,12 @@ const NOTICES: Record<
     tone: 'bad',
     title: 'Не получилось списать оплату за ИИ',
     line: 'Оплатите пакет сами или проверьте карту',
+    date: null,
+  },
+  [SubscriptionNoticeKind.AI_RENEWAL_UNKNOWN]: {
+    tone: 'bad',
+    title: 'Не знаем, прошла ли оплата за ИИ',
+    line: 'Проверьте, ушли ли деньги с карты. Не ушли - оплатите пакет сами',
     date: null,
   },
   [SubscriptionNoticeKind.AI_RENEWAL_PRICE_CHANGED]: {

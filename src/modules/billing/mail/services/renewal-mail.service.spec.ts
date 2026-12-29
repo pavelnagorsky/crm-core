@@ -9,8 +9,8 @@ const Kind = SubscriptionNoticeKind;
 const ANNA = { email: 'anna@example.test', firstName: 'Анна' };
 const FORMER = { email: 'former@example.test', firstName: 'Олег' };
 
-function setup(consent: object | null = {}, lastStatus = 'FAILED') {
-  const service = new RenewalMailService(
+function setup(consent: object | null = {}) {
+  return new RenewalMailService(
     {
       owners: async () => [ANNA],
       people: async (ids: string[]) =>
@@ -34,11 +34,7 @@ function setup(consent: object | null = {}, lastStatus = 'FAILED') {
         },
     } as never,
     { findWorking: async () => ({ brand: 'visa', last4: '4242' }) } as never,
-    {
-      findOfPeriod: async () => [{ payment: { status: lastStatus } }],
-    } as never,
   );
-  return service;
 }
 const data = (emails: BillingEmail[]) =>
   emails.map((email) => ({ to: email.toEmail().to, ...email.toEmail().data }));
@@ -71,16 +67,18 @@ describe('RenewalMailService', () => {
     expect(email).not.toHaveProperty('chargeAt');
   });
 
-  it('the end of the charge is not known: we do not say that it has failed', async () => {
-    const [email] = data(
-      await setup({ nextChargeAt: null }, 'EXPIRED').notice(
-        subscription(),
-        Kind.RENEWAL_FAILED,
-        CHARGE,
-      ),
-    );
-    expect(email).toMatchObject({ variant: 'UNKNOWN', retryAt: null });
-  });
+  it.each([
+    [Kind.RENEWAL_UNKNOWN, 'UNKNOWN'],
+    [Kind.AI_RENEWAL_UNKNOWN, 'AI_UNKNOWN'],
+  ] as const)(
+    '%s promises neither a charge nor a retry',
+    async (kind, variant) => {
+      const [email] = data(await setup().notice(subscription(), kind, CHARGE));
+      expect(email).toMatchObject({ variant, card: 'Visa •• 4242' });
+      expect(email).not.toHaveProperty('chargeAt');
+      expect(email).not.toHaveProperty('retryAt');
+    },
+  );
 
   it('switched off meanwhile: nothing', async () => {
     expect(

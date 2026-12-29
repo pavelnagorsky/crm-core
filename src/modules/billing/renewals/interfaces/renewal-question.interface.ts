@@ -14,6 +14,8 @@ export interface RenewalQuestion {
   isHeld: boolean;
   /** Held by a request to the manager: the owners are told that we wait for the money. */
   isInvoiced: boolean;
+  /** Held by a charge that nobody knows the end of. */
+  isLost: boolean;
   timezone: string;
   now: Date;
 }

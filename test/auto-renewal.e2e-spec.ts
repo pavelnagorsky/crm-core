@@ -144,6 +144,25 @@ describe('auto-renewal', () => {
     return brandId;
   }
 
+  /** A month of the AI by «Оплатить с автопродлением». Returns the quote it was paid by. */
+  async function buyAi(brandId: string, dialogs: number) {
+    const choice = { dialogs, billingPeriod: 'MONTH' };
+    const base = `/brands/${brandId}/client-bot/ai`;
+    const { body } = await call('post', `${base}/quote`, choice).expect(200);
+    const quote = body.responseValue;
+    expect(quote.renewal).toMatchObject({ amount: expect.any(String) });
+    const id = await payAsked(
+      await call('post', `${base}/payments`, {
+        ...choice,
+        expectedAmount: quote.amount,
+        way: 'ONLINE',
+        renewal: { ...VERSION, expectedAmount: quote.renewal.amount },
+      }),
+    );
+    await call('post', at(brandId, `/payments/${id}/check`)).expect(200);
+    return quote;
+  }
+
   const paymentOf = (id: string) =>
     db.subscriptionPayment.findUniqueOrThrow({ where: { id } });
   const details = async (brandId: string) =>
@@ -591,7 +610,10 @@ describe('auto-renewal', () => {
       await job.run(plus(chargeAt, MINUTE));
       provider.goSilent();
       await checks.reconcile(plus(chargeAt, 26 * HOUR));
-      expect((await notices(brandId)).at(-1)).toBe('RENEWAL_FAILED');
+      await checks.reconcile(plus(chargeAt, 26 * HOUR + MINUTE));
+      expect(
+        (await notices(brandId)).filter((kind) => kind === 'RENEWAL_UNKNOWN'),
+      ).toHaveLength(1);
       expect((await details(brandId)).autoRenewal).toMatchObject({
         problem: 'CHARGE_FAILED',
       });
@@ -604,6 +626,32 @@ describe('auto-renewal', () => {
       await job.run(plus(chargeAt, 52 * HOUR));
       expect(provider.moved('payment')).toBe(taken + 1);
       expect(await charges(brandId)).toHaveLength(1);
+      // Nor is a charge promised.
+      expect((await notices(brandId)).at(-1)).toBe('RENEWAL_UNKNOWN');
+    });
+
+    it('never heard of, and meanwhile the card is replaced: the next try goes to the new one', async () => {
+      const brandId = await renewing();
+      const chargeAt = await announced(brandId);
+      provider.goSilent();
+      await job.run(plus(chargeAt, MINUTE));
+      provider.hearAgain();
+      await buyAi(brandId, 150);
+      const [old, fresh] = await db.savedCard.findMany({
+        where: { subscription: { brandId } },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(old.revokedAt).not.toBeNull();
+      await checks.reconcile(plus(chargeAt, 2 * HOUR));
+      expect(await charges(brandId)).toMatchObject([{ status: 'FAILED' }]);
+      await job.run(plus(chargeAt, DAY + MINUTE));
+      const [, second] = await charges(brandId);
+      expect(second).toMatchObject({ status: 'PAID', purpose: 'PLAN' });
+      expect(
+        await db.renewalAttempt.findUniqueOrThrow({
+          where: { paymentId: second.id },
+        }),
+      ).toMatchObject({ cardId: fresh.id });
     });
 
     it('seen on its way, then lost by the search: not charged again by itself', async () => {
@@ -806,11 +854,7 @@ describe('auto-renewal', () => {
 
     it('when the business is deleted', async () => {
       const brandId = await renewing();
-      await db.brand.update({
-        where: { id: brandId },
-        data: { deletedAt: new Date() },
-      });
-      await job.run(new Date());
+      await call('delete', `/brands/${brandId}`).expect(204);
       await expectOff(brandId, 'BRAND_DELETED');
     });
 
@@ -965,20 +1009,8 @@ describe('auto-renewal', () => {
 
   it('the AI renews itself after the plan, on the same card', async () => {
     const brandId = await renewing();
-    const choice = { dialogs: 150, billingPeriod: 'MONTH' };
     const base = `/brands/${brandId}/client-bot/ai`;
-    const { body } = await call('post', `${base}/quote`, choice).expect(200);
-    const quote = body.responseValue;
-    expect(quote.renewal).toMatchObject({ amount: expect.any(String) });
-    const id = await payAsked(
-      await call('post', `${base}/payments`, {
-        ...choice,
-        expectedAmount: quote.amount,
-        way: 'ONLINE',
-        renewal: { ...VERSION, expectedAmount: quote.renewal.amount },
-      }),
-    );
-    await call('post', at(brandId, `/payments/${id}/check`)).expect(200);
+    await buyAi(brandId, 150);
     const state = await call('get', base).expect(200);
     const { autoRenewal, card } = state.body.responseValue;
     expect(autoRenewal).toMatchObject({ enabled: true, problem: null });
@@ -996,19 +1028,8 @@ describe('auto-renewal', () => {
     ]);
 
     // A bigger pack for the days left: with the new sum the auto-renewal goes on with it, by the month as before.
-    const bigger = { dialogs: 500, billingPeriod: 'MONTH' };
-    const upgrade = (await call('post', `${base}/quote`, bigger).expect(200))
-      .body.responseValue;
+    const upgrade = await buyAi(brandId, 500);
     expect(upgrade).toMatchObject({ kind: 'UPGRADE' });
-    const paid = await payAsked(
-      await call('post', `${base}/payments`, {
-        ...bigger,
-        expectedAmount: upgrade.amount,
-        way: 'ONLINE',
-        renewal: { ...VERSION, expectedAmount: upgrade.renewal.amount },
-      }),
-    );
-    await call('post', at(brandId, `/payments/${paid}/check`)).expect(200);
     expect(
       (await call('get', base).expect(200)).body.responseValue.autoRenewal,
     ).toMatchObject({

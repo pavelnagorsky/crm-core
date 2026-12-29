@@ -15,9 +15,9 @@ export interface RenewalStep {
   priceNoticeFrom: Date | null;
   /** Tell the owners about the next charge. */
   announces: boolean;
-  /** The payment by the invoice is awaited: what was told about the charge does not count any more. */
-  waitsForInvoice: boolean;
-  /** Tell the owners so. */
+  /** Another payment is awaited: what was told about the charge does not count, the owners hear about it anew. */
+  forgetsTelling: boolean;
+  /** Tell the owners that we wait for the payment by the invoice. */
   announcesWaiting: boolean;
   charges: boolean;
 }

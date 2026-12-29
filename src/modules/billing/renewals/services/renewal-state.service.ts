@@ -61,7 +61,7 @@ export class RenewalStateService {
         canCharge: !!offer && this.canCharge(card, offer),
         ...(offer
           ? await this.holds(subscription, offer, tx)
-          : { isHeld: true, isInvoiced: false }),
+          : { isHeld: true, isInvoiced: false, isLost: false }),
         timezone,
         now,
       }),
@@ -83,7 +83,7 @@ export class RenewalStateService {
     { id: subscriptionId, brandId, accessEndsAt }: SubscriptionWithPlan,
     { purpose, periodEnd }: RenewalOffer,
     tx: Tx,
-  ): Promise<Pick<RenewalQuestion, 'isHeld' | 'isInvoiced'>> {
+  ): Promise<Pick<RenewalQuestion, 'isHeld' | 'isInvoiced' | 'isLost'>> {
     const isLeft =
       purpose !== SubscriptionPaymentPurpose.PLAN && accessEndsAt <= periodEnd;
     const payment = { subscriptionId, purpose };
@@ -102,6 +102,7 @@ export class RenewalStateService {
     return {
       isHeld: isLeft || !!open.length || !!refunds || !!money || !!lost,
       isInvoiced: open.some(awaitsManager),
+      isLost: !!lost,
     };
   }
 }

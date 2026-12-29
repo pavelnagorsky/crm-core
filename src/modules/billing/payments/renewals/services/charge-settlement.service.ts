@@ -44,6 +44,16 @@ import { RenewalTermService } from './renewal-term.service.js';
 import { SavedCardService } from './saved-card.service.js';
 
 type Tx = Prisma.TransactionClient;
+type FailureNotices = Record<'plan' | 'ai', SubscriptionNoticeKind>;
+
+const FAILED: FailureNotices = {
+  plan: SubscriptionNoticeKind.RENEWAL_FAILED,
+  ai: SubscriptionNoticeKind.AI_RENEWAL_FAILED,
+};
+const NOT_KNOWN: FailureNotices = {
+  plan: SubscriptionNoticeKind.RENEWAL_UNKNOWN,
+  ai: SubscriptionNoticeKind.AI_RENEWAL_UNKNOWN,
+};
 
 const UNKNOWN: OperationResult = {
   outcome: OnlineOutcome.UNKNOWN,
@@ -271,7 +281,7 @@ export class ChargeSettlementService {
       `charge ${operation.id}: ${operation.providerCode} has not told how it ended`,
     );
     const isOver = ageOf(operation, now) >= CHARGE_CHECKS_MS;
-    await this.underLock(operation, async (subscription, tx) => {
+    await this.underLock(operation, async (subscription, tx, state) => {
       await this.close(operation, SubscriptionPaymentStatus.EXPIRED, null, tx);
       await this.operations.update(
         operation.id,
@@ -281,7 +291,15 @@ export class ChargeSettlementService {
         },
         tx,
       );
-      await this.afterFailure(subscription, operation, false, tx, now);
+      // Told about already: by an earlier check or by another one at the same moment.
+      if (state !== ProviderOperationState.EXPIRED)
+        await this.afterFailure(
+          subscription,
+          operation,
+          { canRetry: false, notices: NOT_KNOWN },
+          tx,
+          now,
+        );
     });
     return SettlementResult.SILENT;
   }
@@ -291,7 +309,7 @@ export class ChargeSettlementService {
     { reason, canRetry, code }: OnlineDecline,
     now: Date,
   ): Promise<SettlementResult> {
-    await this.underLock(operation, async (subscription, tx) => {
+    await this.underLock(operation, async (subscription, tx, state) => {
       await this.close(operation, SubscriptionPaymentStatus.FAILED, reason, tx);
       await this.operations.update(
         operation.id,
@@ -302,24 +320,29 @@ export class ChargeSettlementService {
         },
         tx,
       );
-      await this.afterFailure(subscription, operation, canRetry, tx, now);
+      // After an end that was not known for a day nothing is charged by itself: the owner may have paid.
+      if (state !== ProviderOperationState.EXPIRED)
+        await this.afterFailure(
+          subscription,
+          operation,
+          { canRetry, notices: FAILED },
+          tx,
+          now,
+        );
     });
     return SettlementResult.UNPAID;
   }
 
-  /**
-   * When to try again. The owners hear about the first failure and about the last one. An end that was not known for a
-   * day has been told about already, and after it nothing is charged by itself: the owner may have paid.
-   */
+  /** When to try again. The owners hear about the first failure and about the last one. */
   private async afterFailure(
     subscription: SubscriptionWithPlan,
-    { paymentId, state }: OperationWithPayment,
-    canRetry: boolean,
+    { paymentId }: OperationWithPayment,
+    { canRetry, notices }: { canRetry: boolean; notices: FailureNotices },
     tx: Tx,
     now: Date,
   ): Promise<void> {
     const attempt = await this.attempts.findByPayment(paymentId, tx);
-    if (!attempt || state === ProviderOperationState.EXPIRED) return;
+    if (!attempt) return;
     const { consent, periodEnd, purpose } = attempt;
     const term = await this.terms.of(subscription, purpose, tx, now);
     // Paid for otherwise meanwhile.
@@ -351,8 +374,8 @@ export class ChargeSettlementService {
         {
           kind:
             purpose === SubscriptionPaymentPurpose.PLAN
-              ? SubscriptionNoticeKind.RENEWAL_FAILED
-              : SubscriptionNoticeKind.AI_RENEWAL_FAILED,
+              ? notices.plan
+              : notices.ai,
           anchorAt: periodEnd,
           daysBefore: 0,
         },
@@ -383,7 +406,11 @@ export class ChargeSettlementService {
   /** Several may come with an answer at once: the end is written down once. */
   private async underLock(
     { id, payment }: OperationWithPayment,
-    act: (subscription: SubscriptionWithPlan, tx: Tx) => Promise<void>,
+    act: (
+      subscription: SubscriptionWithPlan,
+      tx: Tx,
+      state: ProviderOperationState,
+    ) => Promise<void>,
   ): Promise<void> {
     await this.subscriptions.withLock(
       payment.brandId,
@@ -394,7 +421,7 @@ export class ChargeSettlementService {
           current.state !== ProviderOperationState.SUCCEEDED &&
           current.state !== ProviderOperationState.DECLINED
         )
-          await act(subscription, tx);
+          await act(subscription, tx, current.state);
       },
     );
   }

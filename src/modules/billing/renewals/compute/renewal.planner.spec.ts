@@ -52,6 +52,7 @@ const step = (now: string, over: Partial<RenewalQuestion> = {}) =>
     canCharge: true,
     isHeld: false,
     isInvoiced: false,
+    isLost: false,
     timezone: TZ,
     now: at(now),
     ...over,
@@ -96,13 +97,13 @@ describe('RenewalPlanner', () => {
   it('waits for the payment by the invoice and takes back what it has told about', () => {
     const invoiced = { isHeld: true, isInvoiced: true };
     expect(step('2027-02-08T06:59:00Z', invoiced)).toMatchObject({
-      waitsForInvoice: true,
+      forgetsTelling: true,
       announcesWaiting: false,
     });
     expect(
       step('2027-02-11T08:00:00Z', { ...invoiced, consent: consent(told) }),
     ).toMatchObject({
-      waitsForInvoice: true,
+      forgetsTelling: true,
       announcesWaiting: true,
       announces: false,
       charges: false,
@@ -115,7 +116,22 @@ describe('RenewalPlanner', () => {
         consent: consent(told),
         attempts: [attempt('FAILED', at('2027-02-12T07:00:00Z'))],
       }),
-    ).toMatchObject({ waitsForInvoice: false, charges: false });
+    ).toMatchObject({ forgetsTelling: false, charges: false });
+  });
+
+  it('nobody knows how the last charge ended: promises nothing to a new consent', () => {
+    const lost = { isHeld: true, isLost: true };
+    expect(step('2027-02-12T08:00:00Z', lost)).toMatchObject({
+      announces: false,
+      announcesWaiting: false,
+      charges: false,
+      nextChargeAt: CHARGE,
+      problem: null,
+    });
+    expect(step('2027-02-12T08:00:00Z')).toMatchObject({
+      announces: true,
+      nextChargeAt: at('2027-02-13T08:00:00Z'),
+    });
   });
 
   it('nobody was told: a day is left to change one’s mind', () => {

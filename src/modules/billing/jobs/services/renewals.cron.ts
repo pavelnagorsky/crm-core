@@ -10,7 +10,7 @@ export class RenewalsCron {
   constructor(private readonly renewals: RenewalRunService) {}
 
   @ExclusiveCron('0 13/15 * * * *')
-  async renew(now = new Date()): Promise<number> {
+  async renew(now?: Date): Promise<number> {
     const charged = await this.renewals.run(now);
     if (charged) this.logger.log(`cards charged: ${charged}`);
     return charged;

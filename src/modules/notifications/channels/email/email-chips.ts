@@ -63,6 +63,8 @@ export const EMAIL_CHIP_TONES: Record<string, EmailChipTone> = {
   'subscription-renewal': EmailChipTone.INFO,
   'subscription-renewal.FAILED': EmailChipTone.WARNING,
   'subscription-renewal.AI_FAILED': EmailChipTone.WARNING,
+  'subscription-renewal.UNKNOWN': EmailChipTone.WARNING,
+  'subscription-renewal.AI_UNKNOWN': EmailChipTone.WARNING,
   'admin-online-money': EmailChipTone.ERROR,
   'admin-custom-plan-requested': EmailChipTone.INFO,
   'admin-custom-plan-requested.NEEDED': EmailChipTone.WARNING,

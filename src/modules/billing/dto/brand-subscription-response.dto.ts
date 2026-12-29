@@ -117,7 +117,8 @@ export class BrandSubscriptionResponseDto {
   @ApiProperty({
     type: () => AutoRenewalDto,
     nullable: true,
-    description: 'null: it is off and there is no card to switch it on with',
+    description:
+      'null: it is off and cannot be switched on: no card or nothing to renew',
   })
   autoRenewal: AutoRenewalDto | null;
 
