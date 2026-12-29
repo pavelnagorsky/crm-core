@@ -44,6 +44,7 @@ const reply = (signal = new AbortController().signal, more = {}) =>
     {
       before: [],
       fresh: ['Сколько стоит маникюр?'],
+      lastId: 'message',
       until: NOW,
       serverButtons: [],
     },

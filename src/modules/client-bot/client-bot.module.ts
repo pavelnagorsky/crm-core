@@ -33,6 +33,7 @@ import { ClientBotLinks } from './services/client-bot-links.service.js';
 import { ClientBotLookService } from './services/client-bot-look.service.js';
 import { ClientBotMessageQueue } from './services/client-bot-message-queue.service.js';
 import { ClientBotMessages } from './services/client-bot-messages.service.js';
+import { ClientBotPageCodes } from './services/client-bot-page-codes.service.js';
 import { ClientBotPhones } from './services/client-bot-phones.service.js';
 import { ClientBotPhotos } from './services/client-bot-photos.service.js';
 import { ClientBotProcessClient } from './services/client-bot-process.client.js';
@@ -88,6 +89,7 @@ import { ClientBotUsageService } from './services/client-bot-usage.service.js';
     ClientBotLookService,
     ClientBotMessageQueue,
     ClientBotMessages,
+    ClientBotPageCodes,
     ClientBotPhones,
     ClientBotPhotos,
     ClientBotProcessClient,
@@ -112,6 +114,7 @@ import { ClientBotUsageService } from './services/client-bot-usage.service.js';
     ClientBotHistory,
     ClientBotLinks,
     ClientBotMessages,
+    ClientBotPageCodes,
     ClientBotPhones,
     ClientBotPhotos,
     ClientBotProcessClient,

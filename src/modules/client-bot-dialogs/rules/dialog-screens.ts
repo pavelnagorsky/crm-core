@@ -2,6 +2,7 @@ import { ClientBotAnswer } from '../../client-bot/interfaces/client-bot-answer.i
 import { ClientScreen } from '../../client-bot/interfaces/client-screen.interface.js';
 import {
   clientScreen,
+  pageSpan,
   pressButton,
 } from '../../client-bot/rules/client-screen.js';
 import { BotPlace } from '../../client-bot-booking/interfaces/bot-place.interface.js';
@@ -13,16 +14,39 @@ type Answer = Pick<ClientBotAnswer, 'screen' | 'choices'>;
 
 const ADMIN = [pressButton('Администратор', { do: 'admin' })];
 
-/** The AI does not answer now: everything else in the bot works. */
-export function buttonsScreen(place: BotPlace | null): ClientScreen {
+/** The AI does not answer now: everything else in the bot works. `messageId`: the words a person of the salon may get. */
+export function buttonsScreen(
+  place: BotPlace | null,
+  messageId: string,
+): ClientScreen {
+  const page = pageButtons(place, 'Записаться');
   return clientScreen({
-    lines: ['Чтобы записаться, выберите время на странице.'],
+    lines: ['Что сделать? Ваше сообщение могу передать администратору.'],
     buttons: [
-      ...pageButtons(place, 'Записаться'),
+      ...(page.length ? page : [[pressButton('Записаться', { do: 'book' })]]),
       [pressButton('Мои записи', { do: 'bookings' })],
-      ADMIN,
+      [
+        pressButton('Передать администратору', {
+          do: 'showAdmin',
+          id: messageId,
+        }),
+      ],
     ],
   });
+}
+
+const PHONE_FIRST = 'Поделитесь номером, и';
+
+/** «Как в прошлый раз» of a person the bot does not know yet. */
+export function phoneForLastVisitScreen(): ClientScreen {
+  return clientScreen({
+    lines: [`${PHONE_FIRST} я найду вашу прошлую запись.`],
+    keyboard: 'phone',
+  });
+}
+
+export function asksForPhone(text: string): boolean {
+  return text.startsWith(PHONE_FIRST);
 }
 
 /** Many people without a phone have written today. */
@@ -30,11 +54,12 @@ export function phoneToGoOnScreen({ pageUrl }: BotPlace): ClientScreen {
   return clientScreen({
     lines: [
       pageUrl
-        ? 'Поделитесь номером, и продолжим. Или выберите время на странице записи.'
-        : 'Поделитесь номером, и продолжим.',
+        ? [
+            { text: `${PHONE_FIRST} продолжим. Или выберите время ` },
+            pageSpan('на странице записи', pageUrl),
+          ]
+        : `${PHONE_FIRST} продолжим.`,
     ],
-    // Telegram takes either buttons or the one that shares a phone.
-    notes: pageUrl ? [pageUrl] : [],
     keyboard: 'phone',
   });
 }

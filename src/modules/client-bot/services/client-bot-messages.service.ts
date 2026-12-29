@@ -20,8 +20,10 @@ import { ClientBotAnswer } from '../interfaces/client-bot-answer.interface.js';
 import { ClientBotLinkTarget } from '../interfaces/client-bot-link-target.interface.js';
 import { ClientBotMessageDraft } from '../interfaces/client-bot-message-draft.interface.js';
 import { ClientScreen } from '../interfaces/client-screen.interface.js';
-import { opensPage, pagesFrom, pressButton } from '../rules/client-screen.js';
+import { SAID } from '../rules/said.js';
+import { choiceRows, opensPage, pagesFrom } from '../rules/client-screen.js';
 import { ClientBotMessageQueue } from './client-bot-message-queue.service.js';
+import { ClientBotPageCodes } from './client-bot-page-codes.service.js';
 import { ClientBotSender } from './client-bot-sender.service.js';
 
 /**
@@ -36,6 +38,7 @@ export class ClientBotMessages {
     private readonly db: DatabaseService,
     private readonly jobs: ClientBotMessageQueue,
     private readonly sender: ClientBotSender,
+    private readonly pageCodes: ClientBotPageCodes,
   ) {}
 
   /** Null: a message with this `dedupeKey` exists. */
@@ -109,15 +112,14 @@ export class ClientBotMessages {
     }: ClientBotAnswer,
   ): Promise<ClientBotMessageDraft> {
     const screen = opensPage(plain)
-      ? pagesFrom(plain, await this.sourceOf(chatId))
+      ? pagesFrom(
+          plain,
+          await this.sourceOf(chatId),
+          await this.pageCodes.codeFor(chatId),
+        )
       : plain;
     const id = instead ?? randomUUID();
-    const buttons = [
-      ...choices.map(({ label, style }, index) => [
-        pressButton(label, { do: 'choice', id, index }, style),
-      ]),
-      ...screen.buttons,
-    ];
+    const buttons = [...choiceRows(id, choices), ...screen.buttons];
     return {
       id,
       chatId,
@@ -158,8 +160,8 @@ export class ClientBotMessages {
     return id;
   }
 
-  /** The words stay, there is nothing to press any more. */
-  async dropButtons(messageId: string): Promise<void> {
+  /** The words stay, there is nothing to press any more. `note`: what was pressed. */
+  async dropButtons(messageId: string, note?: string): Promise<void> {
     const message = await this.find(messageId);
     if (!message) return;
     const { screen } = message.payload as unknown as { screen: ClientScreen };
@@ -167,7 +169,11 @@ export class ClientBotMessages {
       chatId: message.chatId,
       kind: message.kind,
       payload: {
-        screen: { ...screen, buttons: [] } as unknown as Prisma.InputJsonObject,
+        screen: {
+          ...screen,
+          notes: note ? [note] : screen.notes,
+          buttons: [],
+        } as unknown as Prisma.InputJsonObject,
       },
       bookingId: message.bookingId ?? undefined,
     });
@@ -278,6 +284,16 @@ export class ClientBotMessages {
       take,
     });
     return rows.reverse();
+  }
+
+  /** What the salon has told the chat last. */
+  async lastKind(chatId: string): Promise<string | null> {
+    const last = await this.db.clientBotMessage.findFirst({
+      where: { chatId, author: { not: ClientBotAuthor.CLIENT }, ...SAID },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { kind: true },
+    });
+    return last?.kind ?? null;
   }
 
   /** Whether the dialogue has got an answer since. */

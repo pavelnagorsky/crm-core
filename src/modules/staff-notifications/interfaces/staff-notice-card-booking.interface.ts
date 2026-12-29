@@ -1,4 +1,5 @@
 import { CancelledBy } from '@prisma/client';
+import { ClientLateness } from '../../booking-lateness/interfaces/client-lateness.interface.js';
 import { BookingStaffNoticeCardRow } from '../../bookings/interfaces/booking-staff-notice-card-row.interface.js';
 import { StaffNoticeBooking } from './staff-notice-booking.interface.js';
 
@@ -16,4 +17,5 @@ export interface StaffNoticeCardBooking extends StaffNoticeBooking {
   internalNotes: string | null;
   total: BookingStaffNoticeCardRow['total'];
   steps: BookingStaffNoticeCardRow['steps'];
+  late: ClientLateness | null;
 }

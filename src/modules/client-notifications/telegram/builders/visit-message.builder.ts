@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ClientBotMessage } from '@prisma/client';
-import { canClientManageBooking } from '../../../bookings/rules/booking-client.rules.js';
+import { ClientChangeWay } from '../../../bookings/enums/client-change-way.enum.js';
 import { BookingReachService } from '../../../bookings/services/booking-reach.service.js';
 import { ClientBotChatWithBot } from '../../../client-bot/interfaces/client-bot-chat-with-bot.type.js';
 import { ClientBotScreenBuilder } from '../../../client-bot/interfaces/client-bot-screen-builder.interface.js';
@@ -16,6 +16,7 @@ import { BookingMessageKind } from '../enums/booking-message-kind.enum.js';
 import { BookingMessagePayload } from '../interfaces/booking-message-payload.interface.js';
 import { VisitMessageKind } from '../interfaces/visit-message-kind.type.js';
 import { mapUrl } from '../rules/map-url.js';
+import { visitActions } from '../rules/visit-buttons.js';
 import { currentMessageKind } from '../rules/visit-message-kind.js';
 import { visitScreen } from '../rules/visit-screen.js';
 
@@ -58,6 +59,7 @@ export class VisitMessageBuilder implements ClientBotScreenBuilder {
     const location = await this.locations.getBookingSettings(
       booking.locationId,
     );
+    const actions = visitActions(booking, location, now);
     return visitScreen(
       kind,
       {
@@ -70,7 +72,9 @@ export class VisitMessageBuilder implements ClientBotScreenBuilder {
         items: booking.items,
         byAbonement: booking.byAbonement,
         address: location.addressLine,
-        canChange: canClientManageBooking(booking, location, now),
+        phone:
+          actions.changeWay === ClientChangeWay.ASK ? location.phone : null,
+        ...actions,
         mapUrl: mapUrl(location),
         previousStartAt: previousStartAt ? new Date(previousStartAt) : null,
         remindsDayBefore:

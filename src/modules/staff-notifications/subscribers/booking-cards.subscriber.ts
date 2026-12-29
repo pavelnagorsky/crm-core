@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import {
+  BookingClientLate,
+  BookingLateAnswered,
+} from '../../booking-lateness/events/booking-lateness.events.js';
+import {
   BOOKING_STATE_EVENTS,
   BookingPaid,
 } from '../../bookings/events/booking.events.js';
@@ -29,7 +33,12 @@ export class BookingCardsSubscriber {
   ) {}
 
   // A payment changes the version, and the buttons of a card send the one it shows.
-  @OnDomainEvent(...BOOKING_STATE_EVENTS, BookingPaid)
+  @OnDomainEvent(
+    ...BOOKING_STATE_EVENTS,
+    BookingPaid,
+    BookingClientLate,
+    BookingLateAnswered,
+  )
   async onBookingChanged(
     event: DomainEventMessage<{ bookingId: string }>,
   ): Promise<void> {

@@ -24,6 +24,10 @@ const WITH_ID = [
   'cancelYes',
   'keep',
   'showAdmin',
+  'askMove',
+  'askCancel',
+  'late',
+  'backToVisit',
 ] as const;
 
 /** What a button does. A button that lacks a part it needs is an unknown one. */

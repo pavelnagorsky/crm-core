@@ -10,6 +10,8 @@ import { BotPlaces } from '../../client-bot-booking/services/bot-places.service.
 import { LISTED_BOOKINGS } from '../constants/dialog-limits.constants.js';
 import { DialogBooking } from '../interfaces/dialog-booking.interface.js';
 import { DialogContext } from '../interfaces/dialog-context.interface.js';
+import { Talk } from '../interfaces/talk.interface.js';
+import { asksForPhone } from '../rules/dialog-screens.js';
 import { asksInWords } from '../rules/asks-in-words.js';
 import { isForSeveral } from '../rules/is-for-several.js';
 import { needsPerson } from '../rules/needs-person.js';
@@ -30,7 +32,7 @@ export class DialogContexts {
     guest: BotGuest,
     place: BotPlace,
     places: readonly BotPlace[],
-    fresh: readonly string[],
+    { before, fresh }: Pick<Talk, 'before' | 'fresh'>,
   ): Promise<DialogContext> {
     const [facts, bookings] = await Promise.all([
       this.salons.of(place, places, step.now),
@@ -41,6 +43,9 @@ export class DialogContexts {
       guest,
       facts,
       bookings,
+      isPhoneAsked: asksForPhone(
+        before.findLast(({ who }) => who === 'bot')?.text ?? '',
+      ),
       asksInWords: asksInWords(fresh),
       isForPerson: needsPerson(fresh),
       isForSeveral: isForSeveral(fresh),
@@ -63,7 +68,13 @@ export class DialogContexts {
         id: booking.id,
         text: screenText(
           ownVisitScreen(
-            { booking, place: await this.places.find(booking.locationId) },
+            {
+              booking,
+              place: await this.places.find(booking.locationId),
+              // The model reads the words, buttons are not its business.
+              changeWay: null,
+              canBeLate: false,
+            },
             now,
           ),
         ),

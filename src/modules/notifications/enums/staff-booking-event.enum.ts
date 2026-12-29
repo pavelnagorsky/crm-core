@@ -11,6 +11,8 @@ export enum StaffBookingEvent {
   /** A client move the salon confirms again. */
   RESCHEDULED_BY_CLIENT_PENDING = 'RESCHEDULED_BY_CLIENT_PENDING',
   CANCELLED_BY_CLIENT = 'CANCELLED_BY_CLIENT',
+  /** A client said in the bot that they are late. */
+  CLIENT_LATE = 'CLIENT_LATE',
   /** A colleague gave the recipient a booking. */
   CREATED = 'CREATED',
   /** A colleague changed the time, duration or services. */

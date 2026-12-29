@@ -1,3 +1,4 @@
+import { lineText } from '../../client-bot/rules/client-screen.js';
 import { ClientScreen } from '../../client-bot/interfaces/client-screen.interface.js';
 import { NOW, place, step } from '../../client-bot-booking/testing/fixtures.js';
 import { DialogContext } from '../interfaces/dialog-context.interface.js';
@@ -85,6 +86,7 @@ export function context(over: Partial<DialogContext> = {}): DialogContext {
     } as unknown as DialogContext['guest'],
     facts: facts(),
     bookings: [],
+    isPhoneAsked: false,
     asksInWords: false,
     isForPerson: false,
     isForSeveral: false,
@@ -94,4 +96,4 @@ export function context(over: Partial<DialogContext> = {}): DialogContext {
 }
 
 export const linesOf = ({ screen }: { screen: ClientScreen }) =>
-  screen.lines.join('\n');
+  screen.lines.map(lineText).join('\n');

@@ -253,6 +253,7 @@ export class BookingCommands {
       ip: context.ip,
       phoneToken: context.phoneToken,
       trusted: context.trusted,
+      onInserted: context.onInserted,
     };
   }
 
@@ -451,6 +452,10 @@ export class BookingCommands {
             request,
           });
           await this.guards.leaveWaitlist(tx, prepared, booking.id);
+          await prepared.onInserted?.(
+            { id: booking.id, brandId: prepared.brandId },
+            tx,
+          );
           return { booking, created: true };
         },
         {

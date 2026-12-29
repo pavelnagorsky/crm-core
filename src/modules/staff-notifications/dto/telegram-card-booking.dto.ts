@@ -1,9 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { OpenedBookingAction } from '../interfaces/staff-booking-card-action.type.js';
+import type { TelegramCardAction } from '../interfaces/staff-booking-card-action.type.js';
 import { TelegramCardPerformerDto } from './telegram-card-performer.dto.js';
 import { TelegramCardStaffDto } from './telegram-card-staff.dto.js';
 
-const ACTIONS: OpenedBookingAction[] = [
+const ACTIONS: TelegramCardAction[] = [
+  'wait',
   'confirm',
   'move',
   'cancel',
@@ -61,5 +62,5 @@ export class TelegramCardBookingDto {
     isArray: true,
     description: 'What the person may do now',
   })
-  actions: OpenedBookingAction[];
+  actions: TelegramCardAction[];
 }

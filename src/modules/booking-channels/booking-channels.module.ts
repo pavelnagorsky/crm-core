@@ -21,6 +21,7 @@ import { PublicWaitlistController } from './controllers/public-waitlist.controll
 import { ClientBookingChannelService } from './services/client-booking-channel.service.js';
 import { ClientBookingViewService } from './services/client-booking-view.service.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
+import { ClientBotModule } from '../client-bot/client-bot.module.js';
 import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
 import { BookingChannelAttributionService } from './services/booking-channel-attribution.service.js';
 import { BookingChannelPublishService } from './services/booking-channel-publish.service.js';
@@ -54,6 +55,7 @@ import { MailingAvailabilityModule } from '../mailings/availability/mailing-avai
     ReviewsModule,
     StaffModule,
     LoyaltyModule,
+    ClientBotModule,
     ClientNotificationsModule,
     ClientsModule,
     MailingAvailabilityModule,

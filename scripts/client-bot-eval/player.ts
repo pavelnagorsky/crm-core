@@ -115,10 +115,15 @@ export async function play(
     new MyBookingsTool(own as never),
     new MoveBookingTool(own as never),
     new CancelBookingTool(own as never),
-    new LastVisitTool({
-      lastCompleted: () =>
-        Promise.resolve({ items: [{ serviceId: 's2a01', staffId: 'm2a02' }] }),
-    } as never),
+    new LastVisitTool(
+      {
+        lastCompleted: () =>
+          Promise.resolve({
+            items: [{ serviceId: 's2a01', staffId: 'm2a02' }],
+          }),
+      } as never,
+      messages as never,
+    ),
     new OfferChoicesTool(),
     new ChangeLocationTool(
       { chooseLocation: () => Promise.resolve() } as never,
@@ -145,6 +150,7 @@ export async function play(
       } as never,
       facts,
       bookings: talk.bookings ?? [],
+      isPhoneAsked: false,
       asksInWords: asksInWords(talk.fresh),
       isForPerson: needsPerson(talk.fresh),
       isForSeveral: isForSeveral(talk.fresh),
@@ -153,6 +159,7 @@ export async function play(
     {
       before: talk.before ?? [],
       fresh: talk.fresh,
+      lastId: 'message',
       until: NOW,
       // Those of the server only: variants to say are never times or prices here.
       serverButtons: (talk.before ?? []).flatMap(({ buttons = [] }) => buttons),

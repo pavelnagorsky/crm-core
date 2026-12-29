@@ -6,6 +6,17 @@ import {
 const LETTER = /\p{L}/u;
 const NOT_NAME = /[^\p{L}\p{M}\s'’.-]/gu;
 const MAX_NAME_WORDS = 4;
+const END = '[\\s.!)]*$';
+/** «Нет», «не надо», «назад»: the person has changed their mind. */
+const REFUSAL = new RegExp(
+  `^(?:нет|не\\s*(?:надо|нужно|хочу)|отмена|отмени(?:ть|те)?|назад|стоп|cancel|no)${END}`,
+  'iu',
+);
+/** An answer to something else. */
+const NOT_A_NAME = new RegExp(
+  `^(?:да|ага|угу|ок|окей|ok|yes|хорошо|ладно|понятно|спасибо|привет|здравствуйте|добрый\\s+(?:день|вечер)|доброе\\s+утро)${END}`,
+  'iu',
+);
 
 /** A name for the booking from the profile in Telegram: without emoji and signs. Null: there are no letters. */
 export function profileName(name: string): string | null {
@@ -17,7 +28,7 @@ export function profileName(name: string): string | null {
 export function typedName(text: string): string | null {
   const clean = tidy(text);
   const isName =
-    LETTER.test(clean) &&
+    isWho(clean) &&
     clean.length <= NAME_LENGTH &&
     clean.split(' ').length <= MAX_NAME_WORDS &&
     clean.replace(NOT_NAME, '') === clean;
@@ -28,10 +39,16 @@ export function typedName(text: string): string | null {
 export function typedForWhom(text: string): string | null {
   const clean = tidy(text);
   const isPerson =
-    LETTER.test(clean) &&
-    clean.length <= FOR_WHOM_LENGTH &&
-    !clean.includes('?');
+    isWho(clean) && clean.length <= FOR_WHOM_LENGTH && !clean.includes('?');
   return isPerson ? clean : null;
+}
+
+export function isNameRefused(text: string): boolean {
+  return REFUSAL.test(tidy(text));
+}
+
+function isWho(clean: string): boolean {
+  return LETTER.test(clean) && !REFUSAL.test(clean) && !NOT_A_NAME.test(clean);
 }
 
 function tidy(text: string): string {

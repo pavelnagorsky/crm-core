@@ -1,13 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingStatus } from '../../bookings/enums/booking-status.enum.js';
-import { statusAfterClientMove } from '../../bookings/rules/booking-client.rules.js';
+import {
+  LATE_AFTER_MS,
+  statusAfterClientMove,
+} from '../../bookings/rules/booking-client.rules.js';
 import { BookingClientService } from '../../bookings/services/booking-client.service.js';
 import { ClientVisitsReadService } from '../../bookings/services/read/client-visits-read.service.js';
 import { ClientBotAnswer } from '../../client-bot/interfaces/client-bot-answer.interface.js';
 import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
 import { BookingMessageKind } from '../../client-notifications/telegram/enums/booking-message-kind.enum.js';
 import { bookingMessageDraft } from '../../client-notifications/telegram/rules/booking-message-draft.js';
+import { visitActions } from '../../client-notifications/telegram/rules/visit-buttons.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { SHOWN_VISITS } from '../constants/client-bot-booking.constants.js';
 import { DraftRefusal } from '../enums/draft-refusal.enum.js';
@@ -63,19 +67,40 @@ export class OwnVisits {
       this.messages.answer(chat.id, { ...answer, dialogId });
     const guest = await this.guests.of(chat, now);
     const { phone, visits } = guest;
-    const upcoming = await this.visits.upcoming(visits, SHOWN_VISITS + 1, now);
+    // A visit that has just begun is there for those who are late.
+    const upcoming = await this.visits.upcoming(
+      visits,
+      SHOWN_VISITS + 1,
+      new Date(now.getTime() - LATE_AFTER_MS),
+    );
     // One after another: the nearest stays above.
     for (const booking of upcoming.slice(0, SHOWN_VISITS))
       await say({
-        screen: ownVisitScreen(await this.withPlace(booking), now),
+        screen: ownVisitScreen(await this.withPlace(booking, now), now),
         bookingId: booking.id,
       });
     if (upcoming.length > SHOWN_VISITS)
       await say({ screen: moreVisitsScreen() });
-    if (!phone) await say({ screen: phoneForVisitsScreen() });
+    if (!phone)
+      await say({
+        screen: phoneForVisitsScreen(
+          await this.guestPage.publicUrl(chat.bot.brandId),
+          upcoming.length > 0,
+        ),
+      });
     else if (!upcoming.length) await say({ screen: noVisitsScreen(phone) });
     const pageUrl = await this.guestPage.urlFor(guest);
     if (pageUrl) await say({ screen: guestPageScreen(pageUrl) });
+  }
+
+  /** Null: there is no such booking of this person. */
+  async find(
+    { chat, now }: Pick<DraftStep, 'chat' | 'now'>,
+    bookingId: string,
+  ): Promise<OwnVisit | null> {
+    const { visits } = await this.guests.of(chat, now);
+    const booking = await this.visits.find(visits, bookingId);
+    return booking && this.withPlace(booking, now);
   }
 
   /** False here and below: there is no such booking of this person. */
@@ -88,7 +113,7 @@ export class OwnVisits {
   async offerMove(
     step: DraftStep,
     bookingId: string,
-    wish: Pick<FreeTimeWish, 'from' | 'after' | 'before' | 'near'> = {},
+    wish: FreeTimeWish = {},
   ): Promise<boolean> {
     return this.withChangeable(step, bookingId, 'move', async (visit) =>
       this.moveTimes(step, visit, {
@@ -202,7 +227,7 @@ export class OwnVisits {
       visit,
       moveTimesAnswer(
         visit,
-        found?.day ?? null,
+        found,
         step.now,
         title ?? found?.instead ?? undefined,
       ),
@@ -299,14 +324,13 @@ export class OwnVisits {
   }
 
   private async withVisit(
-    { chat, now }: DraftStep,
+    step: DraftStep,
     bookingId: string,
     act: (visit: OwnVisit) => Promise<void>,
   ): Promise<boolean> {
-    const { visits } = await this.guests.of(chat, now);
-    const booking = await this.visits.find(visits, bookingId);
-    if (!booking) return false;
-    await act(await this.withPlace(booking));
+    const visit = await this.find(step, bookingId);
+    if (!visit) return false;
+    await act(visit);
     return true;
   }
 
@@ -338,6 +362,7 @@ export class OwnVisits {
         screen: refusedChangeScreen(
           refusal,
           action,
+          visit,
           location.clientChangeNoticeMinutes,
         ),
       });
@@ -345,17 +370,19 @@ export class OwnVisits {
   }
 
   /** After a failed change: another press or the salon may have been first. */
-  private async reread(
-    { chat, now }: DraftStep,
-    visit: OwnVisit,
-  ): Promise<OwnVisit> {
-    const { visits } = await this.guests.of(chat, now);
-    const booking = await this.visits.find(visits, visit.booking.id);
-    return booking ? { ...visit, booking } : visit;
+  private async reread(step: DraftStep, visit: OwnVisit): Promise<OwnVisit> {
+    return (await this.find(step, visit.booking.id)) ?? visit;
   }
 
-  private async withPlace(booking: OwnVisit['booking']): Promise<OwnVisit> {
-    return { booking, place: await this.places.find(booking.locationId) };
+  private async withPlace(
+    booking: OwnVisit['booking'],
+    now: Date,
+  ): Promise<OwnVisit> {
+    const [place, location] = await Promise.all([
+      this.places.find(booking.locationId),
+      this.locations.getBookingSettings(booking.locationId),
+    ]);
+    return { booking, place, ...visitActions(booking, location, now) };
   }
 
   private answerTest(step: DraftStep, visit: OwnVisit): Promise<void> {

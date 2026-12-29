@@ -81,7 +81,7 @@ export class DialogRequests {
   /** The person has the answer. `until`: the last of the words it is to. */
   async finish(
     { id, chatId, dialogId }: ClientBotRequest,
-    { isOffTopic = false }: Partial<DialogEnding>,
+    { isOffTopic = false, isHeld = false }: Partial<DialogEnding>,
     until: Date,
     cost?: AiRunCost,
   ): Promise<void> {
@@ -90,7 +90,7 @@ export class DialogRequests {
         if (!(await this.close(id, [RUNNING], { status: DONE, ...cost }, tx)))
           return;
         await this.dialogs.noteAnswer(dialogId, isOffTopic, tx);
-        await this.questions.settle(chatId, until, tx);
+        if (!isHeld) await this.questions.settle(chatId, until, tx);
       }),
     );
   }

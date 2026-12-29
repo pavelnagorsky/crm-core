@@ -38,6 +38,7 @@ export function staffBookingEmail(
           : null,
       rating: 'rating' in data ? data.rating : null,
       smsLabel: 'smsKind' in data ? STAFF_SMS_KIND_LABELS[data.smsKind] : null,
+      lateMinutes: 'lateMinutes' in data ? (data.lateMinutes ?? null) : null,
       bookingUrl: new URL(
         `/app/locations/${link.locationId}/bookings/${link.bookingId}`,
         context.frontendDomain,

@@ -187,6 +187,18 @@ describe('EmailRenderer', () => {
     expect(email.html).toContain('2027');
   });
 
+  it('tells how late the client is', () => {
+    const email = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
+      ...visit,
+      variant: 'CLIENT_LATE',
+      lateMinutes: 20,
+    });
+    expect(email.subject).toBe(
+      'Клиент задержится: запись на сб, 14 ноября в 15:00',
+    );
+    expect(email.html).toContain('Клиент задержится на 20 мин');
+  });
+
   it('greets without a name when the recipient has none', () => {
     const email = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
       ...visit,

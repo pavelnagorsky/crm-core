@@ -17,6 +17,10 @@ describe('names of people', () => {
     ['а сколько стоит маникюр у вас?', null],
     ['можно завтра в 17', null],
     ['+375291234567', null],
+    ['нет', null],
+    ['Не надо.', null],
+    ['ок', null],
+    ['Нетта', 'Нетта'],
   ])('typed %j -> %j', (text, expected) => {
     expect(typedName(text)).toBe(expected);
   });
@@ -24,6 +28,8 @@ describe('names of people', () => {
   it.each([
     ['дочь Маша, 7 лет', 'дочь Маша, 7 лет'],
     ['а это можно?', null],
+    ['отмена', null],
+    ['да', null],
     ['я'.repeat(101), null],
   ])('for whom %j -> %j', (text, expected) => {
     expect(typedForWhom(text)).toBe(expected);

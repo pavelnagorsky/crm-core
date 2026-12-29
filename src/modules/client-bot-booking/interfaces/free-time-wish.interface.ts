@@ -9,4 +9,6 @@ export interface FreeTimeWish {
   before?: number;
   /** The nearest times to this one, minutes from midnight. */
   near?: number;
+  /** «Ещё время»: every time of the day, not a few of them. */
+  whole?: boolean;
 }

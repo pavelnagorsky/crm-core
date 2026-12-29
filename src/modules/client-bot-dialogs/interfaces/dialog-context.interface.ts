@@ -10,6 +10,8 @@ export interface DialogContext {
   /** Changes when the person turns to another location. */
   facts: SalonFacts;
   bookings: DialogBooking[];
+  /** The bot has just asked for the phone and has not got it. */
+  isPhoneAsked: boolean;
   /** A question about a price or a length: free times are no answer to it. */
   asksInWords: boolean;
   /** Health, money back, a complaint, being late: a person hears of it whatever the bot answers. */

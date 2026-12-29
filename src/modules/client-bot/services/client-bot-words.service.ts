@@ -1,14 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { ClientBotAuthor, ClientBotMessage, Prisma } from '@prisma/client';
-import { max, subHours } from 'date-fns';
+import { max } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
+import { WORDS_BEFORE_MS } from '../constants/client-bot.constants.js';
 import { ClientBotEventType } from '../enums/client-bot-event-type.enum.js';
 import { ANSWERED, ANSWERED_BY_PERSON } from '../rules/answered.js';
 
 const TEXT = ClientBotEventType.TEXT.toUpperCase();
 const PHOTO = ClientBotEventType.PHOTO.toUpperCase();
-/** What a person said right before the question belongs to it. */
-const BEFORE_HOURS = 1;
 
 /** What people say to the bots, and which of it nobody has answered. Presses and stickers are not words. */
 @Injectable()
@@ -68,7 +67,7 @@ export class ClientBotWords {
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
-    const since = subHours(askedAt, BEFORE_HOURS);
+    const since = new Date(askedAt.getTime() - WORDS_BEFORE_MS);
     const rows = await db.clientBotMessage.findMany({
       where: {
         ...words,

@@ -106,6 +106,8 @@ describe('VisitBooking', () => {
     visits.find.mockResolvedValue(booking());
     freeTime.find.mockResolvedValue({
       date: '2027-01-02',
+      hasMore: false,
+      others: { earlier: null, next: [], later: null },
       times: [
         {
           time: '18:00',
@@ -137,6 +139,8 @@ describe('VisitBooking', () => {
   const isFreeAt = (...times: string[]) =>
     freeTime.find.mockResolvedValue({
       date: '2027-01-02',
+      hasMore: false,
+      others: { earlier: null, next: [], later: null },
       times: times.map((time) => ({
         time,
         price: '45.00',

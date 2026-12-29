@@ -7,6 +7,10 @@ import {
 } from '../../bookings/events/booking.events.js';
 import { ON_DOMAIN_EVENT } from '../../domain-events/constants/domain-events.constants.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import {
+  BookingClientLate,
+  BookingLateAnswered,
+} from '../../booking-lateness/events/booking-lateness.events.js';
 import { BookingCardsSubscriber } from './booking-cards.subscriber.js';
 
 type Event = DomainEventMessage<{ bookingId: string }>;
@@ -108,13 +112,18 @@ describe('BookingCardsSubscriber', () => {
     ]);
   });
 
-  it('hears everything that changes the version of a booking, a payment too', () => {
+  it('hears everything that changes the version of a booking, a payment and a late client too', () => {
     const types = Reflect.getMetadata(
       ON_DOMAIN_EVENT,
       BookingCardsSubscriber.prototype.onBookingChanged,
     ) as DomainEventType<unknown>[];
     expect(types.map(({ type }) => type)).toEqual(
-      [...BOOKING_STATE_EVENTS, BookingPaid].map(({ type }) => type),
+      [
+        ...BOOKING_STATE_EVENTS,
+        BookingPaid,
+        BookingClientLate,
+        BookingLateAnswered,
+      ].map(({ type }) => type),
     );
   });
 

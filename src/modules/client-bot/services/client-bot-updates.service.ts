@@ -42,6 +42,8 @@ type Step = Exclude<
 const ADMIN_KEYS: ClientBotHandlerKey[] = [
   'press:admin',
   'press:showAdmin',
+  'press:askMove',
+  'press:askCancel',
   'choice:adminPlace',
 ];
 

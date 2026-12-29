@@ -2,6 +2,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { russianPlural } from '../../../shared/i18n/russian-plural.js';
 import {
   calendarDayText,
+  shortDayText,
   weekdayDayText,
 } from '../../../shared/time/date-text.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -26,6 +27,14 @@ export function dayTitle(day: string, timezone: string, now: Date): string {
   return near
     ? `${near}, ${calendarDayText(day, timezone, now)}`
     : capitalize(weekdayDayText(day, timezone, now));
+}
+
+/** «сб 2 янв», «завтра»: on a button with other days beside it. */
+export function dayLabel(day: string, timezone: string, now: Date): string {
+  const today = TimeUtils.zonedDateStr(now, timezone);
+  if (day === today) return 'сегодня';
+  if (day === TimeUtils.addDaysStr(today, 1)) return 'завтра';
+  return shortDayText(day);
 }
 
 /** «17:00 · Ольга · 45 BYN», «09:00 · 6 мест · 20 BYN». */

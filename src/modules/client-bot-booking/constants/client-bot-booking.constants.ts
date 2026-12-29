@@ -10,6 +10,16 @@ export const UPCOMING_SESSIONS = 12;
 export const SHOWN_VISITS = 10;
 /** Times in one message. */
 export const SHOWN_TIMES = 6;
+/** The same after «Ещё время»; Telegram takes 100 buttons. */
+export const ALL_TIMES = 80;
+/** Days to choose from under the times. */
+export const NEXT_DAYS = 3;
+/** «На сколько задержитесь?» */
+export const LATE_MINUTES = [10, 20, 30] as const;
+/** Answers of the salon to a late client. */
+export const LATE_ANSWER_QUEUE = 'client-bot-booking.late-answer';
+/** «Салон ждёт вас» is no news after it. */
+export const LATE_ANSWER_MS = HOUR_MS;
 /** Length of «Для кого» and of a name. */
 export const FOR_WHOM_LENGTH = 100;
 export const NAME_LENGTH = 60;

@@ -45,6 +45,7 @@ export function cardBooking(
     internalNotes: null,
     total: new Prisma.Decimal(45),
     steps: [],
+    late: null,
     ...overrides,
   };
 }

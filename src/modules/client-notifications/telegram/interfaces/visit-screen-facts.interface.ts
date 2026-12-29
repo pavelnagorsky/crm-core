@@ -1,12 +1,11 @@
 import { BookingStatus } from '@prisma/client';
 import { BookingCardFacts } from './booking-card-facts.interface.js';
+import { VisitActions } from './visit-actions.interface.js';
 
 /** A booking as a message of the bot shows it. */
-export interface VisitScreenFacts extends BookingCardFacts {
+export interface VisitScreenFacts extends BookingCardFacts, VisitActions {
   bookingId: string;
   status: BookingStatus;
-  /** The client may still move and cancel it by the rules of the location. */
-  canChange: boolean;
   mapUrl: string | null;
   /** Where staff moved it from. */
   previousStartAt: Date | null;

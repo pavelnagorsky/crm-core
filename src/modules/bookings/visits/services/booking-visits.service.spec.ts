@@ -1,6 +1,27 @@
 import { DatabaseService } from '../../../../database/database.service.js';
 import { BookingVisitsService } from './booking-visits.service.js';
 
+describe('BookingVisitsService.holdExpected', () => {
+  it('locks the booking before it reads the time and the status', async () => {
+    const startAt = new Date('2026-03-05T11:00:00Z');
+    const tx = {
+      $queryRaw: vi.fn(),
+      booking: { count: vi.fn().mockResolvedValue(1) },
+    };
+    const service = new BookingVisitsService({} as never);
+    const hold = () => service.holdExpected(tx as never, { id: 'b1', startAt });
+    await expect(hold()).resolves.toBe(true);
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.booking.count.mock.invocationCallOrder[0],
+    );
+    expect(tx.booking.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: 'b1', startAt, deletedAt: null }),
+    });
+    tx.booking.count.mockResolvedValue(0);
+    await expect(hold()).resolves.toBe(false);
+  });
+});
+
 describe('BookingVisitsService.findByBookingIds', () => {
   const setup = (rows: unknown[] = []) => {
     const db = { booking: { findMany: vi.fn().mockResolvedValue(rows) } };

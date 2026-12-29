@@ -4,11 +4,15 @@ import { actionNow } from '../../../shared/time/action-clock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
+import { ClientChangeWay } from '../enums/client-change-way.enum.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ClientBookingWindow } from '../interfaces/client-booking-window.interface.js';
 import { ClientChangePolicy } from '../interfaces/client-change-policy.interface.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** «Опаздываю» makes sense from so long before the visit to so long after its start. */
+const LATE_BEFORE_MS = 3 * 60 * 60 * 1000;
+export const LATE_AFTER_MS = 30 * 60 * 1000;
 const CLIENT_ACCESS_DAYS = 3;
 /** Completed visits stay reachable longer so the client can leave and edit a review. */
 const CLIENT_COMPLETED_ACCESS_DAYS = 14;
@@ -75,6 +79,31 @@ export function canClientManageBooking(
 ): boolean {
   const until = clientChangesUntil(booking, policy, now);
   return until !== null && until > now;
+}
+
+/** Null: there is nothing to change any more. */
+export function clientChangeWay(
+  booking: Pick<Booking, 'status' | 'startAt'>,
+  policy: ClientChangePolicy,
+  now = actionNow(),
+): ClientChangeWay | null {
+  if (!isClientChangeableState(booking, now)) return null;
+  return canClientManageBooking(booking, policy, now)
+    ? ClientChangeWay.SELF
+    : ClientChangeWay.ASK;
+}
+
+/** The client may tell the salon that they are late. */
+export function canClientBeLate(
+  { status, startAt }: Pick<Booking, 'status' | 'startAt'>,
+  now = actionNow(),
+): boolean {
+  const left = startAt.getTime() - now.getTime();
+  return (
+    (status === BookingStatus.PENDING || status === BookingStatus.CONFIRMED) &&
+    left <= LATE_BEFORE_MS &&
+    left >= -LATE_AFTER_MS
+  );
 }
 
 /** 403 for a past or closed booking, 409 when the location policy closed guest changes. */

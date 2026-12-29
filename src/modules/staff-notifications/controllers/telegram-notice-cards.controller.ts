@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -21,11 +23,13 @@ import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { Auth } from '../../auth/decorators/auth.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
+import { LateClientAnswerDto } from '../dto/late-client-answer.dto.js';
 import { OpenBookingCardDto } from '../dto/open-booking-card.dto.js';
 import { OpenedBookingPlaceDto } from '../dto/opened-booking-place.dto.js';
 import { SendRequestCardsDto } from '../dto/send-request-cards.dto.js';
 import { SentRequestCardsDto } from '../dto/sent-request-cards.dto.js';
 import { TelegramCardDetailsDto } from '../dto/telegram-card-details.dto.js';
+import { LateClientAnswers } from '../services/late-client-answers.service.js';
 import { OpenedBookingCards } from '../services/opened-booking-cards.service.js';
 import { TelegramCardDetailsService } from '../services/telegram-card-details.service.js';
 import { TelegramRequestCardsService } from '../services/telegram-request-cards.service.js';
@@ -39,6 +43,7 @@ export class TelegramNoticeCardsController {
     private readonly details: TelegramCardDetailsService,
     private readonly requests: TelegramRequestCardsService,
     private readonly opened: OpenedBookingCards,
+    private readonly late: LateClientAnswers,
   ) {}
 
   @ApiOperation({
@@ -70,6 +75,28 @@ export class TelegramNoticeCardsController {
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<TelegramCardDetailsDto>> {
     return BaseResponseDto.success(await this.details.find(id, token.sub));
+  }
+
+  @ApiOperation({
+    summary: 'Tell a late client that the salon waits',
+    description:
+      'The client reads it in the bot, every card of the booking names who has answered. A repeated call changes nothing.',
+  })
+  @ApiOkResponse({ type: ApiResponse(LateClientAnswerDto) })
+  @ApiNotFoundResponse({ description: 'No such card for the person' })
+  @ApiConflictResponse({
+    description:
+      'CLIENT_NOT_LATE: the booking was moved or closed since, or the person does not manage it',
+  })
+  @HttpCode(HttpStatus.OK)
+  @Post(':id/wait')
+  async wait(
+    @Param('id', ParseUUIDPipe) id: string,
+    @TokenPayload() token: TokenPayloadDto,
+  ): Promise<BaseResponseDto<LateClientAnswerDto>> {
+    return BaseResponseDto.success({
+      isFirst: await this.late.wait(id, token.sub),
+    });
   }
 
   @ApiOperation({

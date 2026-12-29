@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { ClientVisitsReadService } from '../../bookings/services/read/client-visits-read.service.js';
+import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
+import { phoneForLastVisitScreen } from '../rules/dialog-screens.js';
 import { ClientToolAnswer } from '../interfaces/client-tool-answer.type.js';
 import { ClientTool } from '../interfaces/client-tool.interface.js';
 import { DialogContext } from '../interfaces/dialog-context.interface.js';
@@ -12,15 +14,29 @@ const input = z.object({});
 export class LastVisitTool implements ClientTool<typeof input> {
   readonly name = 'last_visit';
   readonly description =
-    'The services and the master of the last visit of the client, only for «как в прошлый раз». Then call book_visit with them.';
+    'The services and the master of the last visit of the client, only for «как в прошлый раз». Then call book_visit with them. Asks for the phone itself when it is not shared.';
   readonly input = input;
 
-  constructor(private readonly visits: ClientVisitsReadService) {}
+  constructor(
+    private readonly visits: ClientVisitsReadService,
+    private readonly messages: ClientBotMessages,
+  ) {}
 
   async run(
     _: unknown,
-    { guest, facts }: DialogContext,
+    { step, guest, facts, isPhoneAsked }: DialogContext,
   ): Promise<ClientToolAnswer> {
+    if (!guest.phone && !isPhoneAsked)
+      return {
+        ending: {
+          isHeld: true,
+          act: () =>
+            this.messages.answer(step.chat.id, {
+              screen: phoneForLastVisitScreen(),
+              dialogId: step.dialogId,
+            }),
+        },
+      };
     if (!guest.phone || !guest.client)
       return {
         forModel: guest.phone

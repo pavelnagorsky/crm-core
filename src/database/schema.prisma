@@ -2914,6 +2914,7 @@ model Booking {
   clientBot           ClientBot?               @relation(fields: [clientBotId], references: [id], onDelete: SetNull)
   clientBotMessages   ClientBotMessage[]
   clientBotAccesses   ClientBotBookingAccess[]
+  lateness            BookingLateness?
   clientBotDrafts     ClientBotDraft[]
   clientBotLinks      ClientBotLink[]
   orders              Order[]
@@ -3267,6 +3268,8 @@ enum StaffNotificationKind {
   ABONEMENTS_EXPIRING
   /// The abonement of a permanent member ran out: the next sessions are at the usual price.
   MEMBER_ABONEMENT_ENDED
+  /// A client is late and has told it in the bot.
+  CLIENT_LATE
   /// A guest of the waitlist was booked for a group session by the system.
   WAITLIST_ENROLLED
   /// The trial or the paid term of the AI ends, or its requests run out.
@@ -5637,6 +5640,8 @@ model ClientBotChat {
   location      Location?                @relation(fields: [locationId], references: [id], onDelete: SetNull)
   phone         ClientBotPhone?
   accesses      ClientBotBookingAccess[]
+  pageCodes     ClientBotPageCode[]
+  lateness      BookingLateness[]
   messages      ClientBotMessage[]
   drafts        ClientBotDraft[]
   dialogs       ClientBotDialog[]
@@ -5702,6 +5707,40 @@ model ClientBotBookingAccess {
 
   @@id([chatId, bookingId])
   @@index([bookingId])
+}
+
+/// The booking page was opened from the button of this chat: a booking made there comes back to it. Works once, 24 hours.
+model ClientBotPageCode {
+  code      String    @id @db.VarChar(24)
+  chatId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  chat ClientBotChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([chatId])
+  @@index([expiresAt])
+}
+
+/// «Опаздываю»: what the client has told the salon last, and its answer.
+model BookingLateness {
+  bookingId      String    @id
+  /// The start of the visit it was said about: a moved visit has nobody late.
+  startAt        DateTime
+  minutes        Int
+  /// Where the answer goes; null: the chat is gone.
+  chatId         String?
+  toldAt         DateTime  @default(now())
+  /// How many times for this start: the team is not disturbed without end.
+  timesTold      Int       @default(1)
+  /// «Ждём».
+  answeredAt     DateTime?
+  answeredByName String?   @db.VarChar(200)
+
+  booking Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  chat    ClientBotChat? @relation(fields: [chatId], references: [id], onDelete: SetNull)
+
+  @@index([chatId])
 }
 
 enum ClientBotAuthor {

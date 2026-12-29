@@ -2,6 +2,7 @@ import { russianPlural } from '../../../shared/i18n/russian-plural.js';
 import { shortTail } from '../../../shared/phone/phone-text.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingStatus } from '../../bookings/enums/booking-status.enum.js';
+import { ClientChangeWay } from '../../bookings/enums/client-change-way.enum.js';
 import { servicesTotal } from '../../bookings/rules/booking-services-total.rules.js';
 import { clientVisitEnd } from '../../bookings/rules/client-visit-time.rules.js';
 import { withHourly } from '../../bookings/utils/booking-item-hourly.js';
@@ -16,15 +17,20 @@ import {
   bookingCard,
   visitMoment,
 } from '../../client-notifications/telegram/rules/booking-card.js';
+import {
+  askButton,
+  visitButtons,
+} from '../../client-notifications/telegram/rules/visit-buttons.js';
 import { SHOWN_VISITS } from '../constants/client-bot-booking.constants.js';
 import { ChangeRefusal } from '../enums/change-refusal.enum.js';
+import { FreeTimeWish } from '../interfaces/free-time-wish.interface.js';
 import { FreeDay } from '../interfaces/free-day.interface.js';
 import { MoveTarget } from '../interfaces/move-target.interface.js';
 import { OwnVisit } from '../interfaces/own-visit.interface.js';
-import { isAhead } from './change-refusal.js';
 import { choice } from './choice.js';
 import { withShownNames } from './performer-words.js';
-import { dayTitle, moneyText, placeText, timeLabel } from './screen-text.js';
+import { dayTitle, moneyText, placeText } from './screen-text.js';
+import { dayChoices, timeChoices } from './time-choices.js';
 
 const STATUSES: Partial<Record<string, string>> = {
   [BookingStatus.PENDING]: 'Ждёт подтверждения салона',
@@ -37,21 +43,16 @@ const ADMIN = [pressButton('Администратор', { do: 'admin' })];
 
 /** One message of «Мои записи». */
 export function ownVisitScreen(visit: OwnVisit, now: Date): ClientScreen {
-  const { booking, place } = visit;
-  const id = booking.id;
+  const { booking, place, changeWay } = visit;
   return clientScreen({
     ...cardOf(visit, now),
     notes: [
       [STATUSES[booking.status], placeText(place)].filter(Boolean).join(' · '),
+      ...(changeWay === ClientChangeWay.ASK && place.phone
+        ? [place.phone]
+        : []),
     ],
-    buttons: isAhead(booking, now)
-      ? [
-          [
-            pressButton('Перенести', { do: 'move', id }),
-            pressButton('Отменить', { do: 'cancel', id }),
-          ],
-        ]
-      : [],
+    buttons: visitButtons(booking.id, visit),
   });
 }
 
@@ -90,9 +91,27 @@ export function guestPageScreen(url: string): ClientScreen {
   });
 }
 
-export function phoneForVisitsScreen(): ClientScreen {
+/**
+ * `pageUrl`: «Мои записи и бонусы» on the site, opened by a code from an SMS. `hasShown`: visits opened by links are
+ * above already.
+ */
+export function phoneForVisitsScreen(
+  pageUrl: string | null,
+  hasShown: boolean,
+): ClientScreen {
   return clientScreen({
-    lines: ['Поделитесь номером, и я покажу ваши записи.'],
+    lines: [
+      `Поделитесь номером, и я покажу ${hasShown ? 'все ваши' : 'ваши'} записи.`,
+      ...(pageUrl
+        ? [
+            [
+              { text: 'Или откройте их ' },
+              { text: 'на сайте', url: pageUrl },
+              { text: ' по коду из SMS.' },
+            ],
+          ]
+        : []),
+    ],
     keyboard: 'phone',
   });
 }
@@ -100,9 +119,14 @@ export function phoneForVisitsScreen(): ClientScreen {
 export function refusedChangeScreen(
   refusal: ChangeRefusal,
   action: 'move' | 'cancel',
+  { booking, place }: Pick<OwnVisit, 'booking' | 'place'>,
   noticeMinutes: number,
 ): ClientScreen {
   const isMove = action === 'move';
+  const ask = {
+    notes: place.phone ? [place.phone] : [],
+    buttons: [[askButton(action, booking.id)]],
+  };
   switch (refusal) {
     case ChangeRefusal.OVER:
       return clientScreen({
@@ -116,10 +140,8 @@ export function refusedChangeScreen(
         title: isMove
           ? 'Эту запись меняет только салон'
           : 'Эту запись отменяет только салон',
-        lines: [
-          `Напишите администратору, он ${isMove ? 'перенесёт' : 'отменит'}.`,
-        ],
-        buttons: [ADMIN],
+        lines: ['Могу передать вашу просьбу администратору.'],
+        ...ask,
       });
     case ChangeRefusal.LATE:
       return clientScreen({
@@ -127,9 +149,9 @@ export function refusedChangeScreen(
           ? 'Перенести здесь уже нельзя'
           : 'Отменить здесь уже нельзя',
         lines: [
-          `До визита меньше ${noticeText(noticeMinutes)}. Напишите администратору.`,
+          `До визита меньше ${noticeText(noticeMinutes)}. Могу передать вашу просьбу администратору.`,
         ],
-        buttons: [ADMIN],
+        ...ask,
       });
   }
 }
@@ -137,14 +159,14 @@ export function refusedChangeScreen(
 /** Free times to move to. */
 export function moveTimesAnswer(
   visit: OwnVisit,
-  day: FreeDay | null,
+  found: { day: FreeDay; wish: FreeTimeWish } | null,
   now: Date,
   title?: string,
 ): Pick<ClientBotAnswer, 'screen' | 'choices'> {
   const { booking, place } = visit;
   const bookingId = booking.id;
   const { lines } = cardOf(visit, now);
-  if (!day)
+  if (!found)
     return {
       screen: clientScreen({
         lines: [
@@ -154,6 +176,7 @@ export function moveTimesAnswer(
         buttons: [ADMIN],
       }),
     };
+  const { day, wish } = found;
   const today = TimeUtils.zonedDateStr(now, place.timezone);
   const dayText = dayTitle(day.date, place.timezone, now);
   return {
@@ -162,8 +185,8 @@ export function moveTimesAnswer(
       lines: [...(title ? [dayText] : []), ...lines],
     }),
     choices: [
-      ...day.times.map((time) =>
-        choice(timeLabel(time, place.currency, false), {
+      ...timeChoices(day, wish, place.currency, false, (label, time) =>
+        choice(label, {
           do: 'moveTo',
           bookingId,
           to: {
@@ -173,12 +196,11 @@ export function moveTimesAnswer(
           },
         }),
       ),
-      choice('Другой день', {
-        do: 'moveDay',
-        bookingId,
-        from: TimeUtils.addDaysStr(day.date, 1),
-      }),
-      ...(day.date > today
+      ...dayChoices(day, wish, place.timezone, now, (label, next) =>
+        choice(label, { do: 'moveDay', bookingId, ...next }),
+      ),
+      // The days before were not read, but may be free.
+      ...(!day.others.earlier && day.date > today
         ? [
             choice('Ближайшие дни', {
               do: 'moveDay',

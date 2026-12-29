@@ -77,7 +77,7 @@ defineStaffNotification({
   у определений бренда нет писем (письмо называет филиал).
 
 `BookingCardsSubscriber` - `@DomainEventSubscriber('staff-notifications.booking-cards')`, свои повторы. Слушает
-`BOOKING_STATE_EVENTS` и `booking.paid` (всё, что меняет версию записи). На каждое событие отмечает прочитанным то, что
+`BOOKING_STATE_EVENTS` и `booking.paid` (всё, что меняет версию записи), `booking.client-late` и `booking.late-answered`. На каждое событие отмечает прочитанным то, что
 автору события успели сказать о записи к `occurredAt`, и просит обновить карточки записи в Telegram. Карточка рисуется
 заново по базе, поэтому повтор и порядок событий ничего не меняют.
 
@@ -89,6 +89,7 @@ defineStaffNotification({
 | `client-booking-requested` | `booking.created` | клиент, статус `PENDING` | `BOOKING_REQUESTED` | `REQUESTED` | мастера + «Все записи» |
 | `client-booking-rescheduled` | `booking.rescheduled` | клиент | `BOOKING_CHANGED` | `CHANGED` | мастера + «Все записи» |
 | `client-booking-cancelled` | `booking.cancelled` | клиент | `BOOKING_CANCELLED` | `CANCELLED` | мастера + «Все записи» |
+| `client-late` | `booking.client-late` | клиент сказал боту, на сколько опоздает | `CLIENT_LATE` | `CHANGED` | мастера + «Все записи» |
 | `colleague-booking-change` | `booking.created`, `rescheduled`, `updated`, `confirmed`, `cancelled`, `restored`, `deleted`, `status-changed` | не клиент, изменение не пришло вместе с занятием или серией (нет `origin`) | склейка | `NEW`, `CHANGED`, `CANCELLED` | мастера до и после, кроме автора |
 | `member-abonement-ended` | `booking.created` | `abonementRanOut`: система записала постоянного участника группы по обычной цене, прошлую запись покрывал абонемент | `MEMBER_ABONEMENT_ENDED` | `NEW` | «Все записи»; только колокольчик |
 | `waitlist-enrolled` | `booking.created` | `origin = WAITLIST`: система записала гостя из листа ожидания занятия | `WAITLIST_ENROLLED` | `NEW` | мастера записи (тренер занятия) + «Все записи»; только колокольчик |
@@ -212,13 +213,14 @@ enum StaffNotificationKind {      // бывший StaffNotificationEvent, зна
   WAITLIST_ENROLLED
   CLIENT_WAITING
   CLIENT_BOT_NOTICE
+  CLIENT_LATE
 }
 
 enum StaffNotificationTopic {     // строки настроек
   NEW              // BOOKING_CREATED, MEMBER_ABONEMENT_ENDED, WAITLIST_ENROLLED
   REQUESTED        // BOOKING_REQUESTED
   REQUESTS_UNANSWERED // с booking или booking.own read
-  CHANGED          // BOOKING_CHANGED
+  CHANGED          // BOOKING_CHANGED, CLIENT_LATE
   CANCELLED        // BOOKING_CANCELLED, BOOKING_UNASSIGNED
   REVIEW
   SMS_FAILED
@@ -385,13 +387,14 @@ type StaffNotificationLink =
 type StaffNotificationData =
   | {
       kind: 'BOOKING_CREATED' | 'BOOKING_REQUESTED' | 'BOOKING_CHANGED' | 'BOOKING_CANCELLED'
-        | 'BOOKING_UNASSIGNED' | 'MEMBER_ABONEMENT_ENDED' | 'WAITLIST_ENROLLED';
+        | 'BOOKING_UNASSIGNED' | 'MEMBER_ABONEMENT_ENDED' | 'WAITLIST_ENROLLED' | 'CLIENT_LATE';
       clientName: string | null;      // «Анна К.»
       serviceTitle: string | null;    // «Стрижка, укладка»
       staffName: string | null;       // мастера через запятую
       startAt: string;                // время записи после события
       endAt: string;
       previousStartAt: string | null; // перенос: начало до него
+      lateMinutes?: number;           // CLIENT_LATE: на сколько минут
       viaBot?: boolean;               // true: запись из бота салона в Telegram, иначе поля нет
     }
   | {
@@ -625,6 +628,9 @@ tomorrowSchedule?: boolean; daySummary?: boolean; weekSummary?: boolean }`, от
   Если разговор ведёт сотрудник, новые слова клиента видит только он (`leaderId` события): отвечает из Telegram -
   новой карточкой, из кабинета - этим уведомлением. Он не ответил, и разговор вернулся боту - узнаёт вся команда. Письмо - только в
   первый раз. В Telegram это карточка вопроса, её рисует `client-bot-conversations`. `link` - `CLIENT_DIALOG`.
+- **Клиент опаздывает** (`CLIENT_LATE`, тема `CHANGED`). «Клиент задержится на 20 мин», `data` - данные записи и `lateMinutes`.
+  Карточка в Telegram с кнопкой «Ждём» (`POST /telegram/cards/:id/wait`): клиент видит ответ в боте, карточки коллег показывают, кто
+  ответил. Запись перенесли, отменили или закрыли - карточка снова обычная. `link` - `BOOKING`. Письмо есть.
 - **Бот отключён** или **его создатель больше не владелец** (`CLIENT_BOT_NOTICE`, тема `SUBSCRIPTION`). Владельцам, без
   письма. `link` - `CLIENT_BOT`.
 
@@ -635,7 +641,7 @@ tomorrowSchedule?: boolean; daySummary?: boolean; weekSummary?: boolean }`, от
 `staffSmsBalanceEmail`, `staffCertificatesExpiringEmail`, `staffClientWaitingEmail`. Имя клиента коротко («Анна К.»), без телефона; филиал назван, если у
 человека доступ к записям больше чем в одном филиале. Варианты письма о записи - `StaffBookingEvent`
 (`CREATED_ONLINE`, `CREATED_IN_BOT`, `REQUESTED`, `REQUESTED_IN_BOT`, `RESCHEDULED_BY_CLIENT`, `CANCELLED_BY_CLIENT`, `CREATED`,
-`CHANGED`, `CANCELLED`, `UNASSIGNED`, `REVIEW`, `SMS_FAILED`). Письмо уходит в той же транзакции, что `deliveredAt`
+`CHANGED`, `CANCELLED`, `UNASSIGNED`, `REVIEW`, `SMS_FAILED`, `CLIENT_LATE`). Письмо уходит в той же транзакции, что `deliveredAt`
 и `emailedAt`.
 
 Письма этапа B (тексты - `ru.json`, `email.<шаблон>`; дни - «4 дек», год только не текущий; деньги - две цифры):

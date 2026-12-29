@@ -99,7 +99,7 @@ function freeTimes({ wish, visit }: Outcome, facts: SalonFacts): TalkLine {
   return {
     who: 'bot',
     text: `${missed}${day}. ${what}. Свободно, выберите кнопкой:`,
-    buttons: [...open.times, 'Другой день'],
+    buttons: [...open.times, 'Ещё время', 'Пт 1 янв'],
   };
 }
 

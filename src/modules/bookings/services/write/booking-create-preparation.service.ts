@@ -194,6 +194,7 @@ export class BookingCreatePreparation {
       actor: input.actor,
       creatorStaffId: await this.creatorStaffId(locationId, input.actor),
       paymentPlan,
+      onInserted: input.onInserted ?? null,
       ...this.transactionHooks(locationId, location.brandId, input, {
         client,
         pricingContext,
@@ -210,7 +211,10 @@ export class BookingCreatePreparation {
     startAt: Date,
   ): void {
     const requestedStatus = manual?.status;
-    if (requestedStatus && !canHaveStatus(requestedStatus, startAt, actionNow()))
+    if (
+      requestedStatus &&
+      !canHaveStatus(requestedStatus, startAt, actionNow())
+    )
       throw new AppException(
         ErrorCode.BOOKING_STATUS_BEFORE_START,
         HttpStatus.BAD_REQUEST,

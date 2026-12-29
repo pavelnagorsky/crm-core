@@ -23,6 +23,7 @@ import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { PublicBookingCreatedResponseDto } from '../dto/public-booking-created-response.dto.js';
 import { ClientBookingViewService } from '../services/client-booking-view.service.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
+import { ClientBotPageCodes } from '../../client-bot/services/client-bot-page-codes.service.js';
 import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import {
   clientIp,
@@ -43,6 +44,7 @@ export class PublicBookingCreateController {
     private readonly traffic: BookingTrafficService,
     private readonly view: ClientBookingViewService,
     private readonly notifications: ClientNotificationsFacade,
+    private readonly pageCodes: ClientBotPageCodes,
   ) {}
 
   @ApiOperation({
@@ -78,12 +80,20 @@ export class PublicBookingCreateController {
       dto.bookingPageId,
       dto.bookingWidgetId,
     );
+    const { botChatCode } = dto;
     const booking = await this.bookingCommands.createPublic(
       locationId,
       dto,
       attribution,
       this.traffic.classify(dto.traffic),
-      { ip: clientIp(req), origin: requestOrigin(req), phoneToken },
+      {
+        ip: clientIp(req),
+        origin: requestOrigin(req),
+        phoneToken,
+        onInserted: botChatCode
+          ? (made, tx) => this.pageCodes.redeem(botChatCode, made, tx)
+          : undefined,
+      },
     );
     const token = this.clientTokens.generateClientToken(booking.id);
     const [view, shortUrl, sms] = await Promise.all([

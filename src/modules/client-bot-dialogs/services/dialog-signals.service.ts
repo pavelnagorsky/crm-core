@@ -26,13 +26,17 @@ export class DialogSignals implements BeforeApplicationShutdown {
     this.shutdown.abort();
   }
 
-  start({ bot, telegramUserId }: ClientBotChatWithBot, requestId: string) {
+  /** Nobody waits for it and nobody repeats a lost one. */
+  type({ bot, telegramUserId }: ClientBotChatWithBot): void {
+    void this.telegram
+      .typing(this.accesses.of(bot), Number(telegramUserId))
+      .catch(() => undefined);
+  }
+
+  start(chat: ClientBotChatWithBot, requestId: string) {
     const stop = new AbortController();
     const timeout = AbortSignal.timeout(DIALOG_ANSWER_TIMEOUT_MS);
-    const type = () =>
-      void this.telegram
-        .typing(this.accesses.of(bot), Number(telegramUserId))
-        .catch(() => undefined);
+    const type = () => this.type(chat);
     const watch = () =>
       void this.requests
         .shouldStop(requestId)

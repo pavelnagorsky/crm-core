@@ -1,10 +1,27 @@
 import { TimeUtils } from '../../../shared/time/time.utils.js';
-import { SHOWN_TIMES } from '../constants/client-bot-booking.constants.js';
+import {
+  ALL_TIMES,
+  SHOWN_TIMES,
+} from '../constants/client-bot-booking.constants.js';
 import { FreeTimeWish } from '../interfaces/free-time-wish.interface.js';
 import { FreeTime } from '../interfaces/free-time.interface.js';
 
 /** The nearest ones to a taken time. */
 const NEAR_TIMES = 3;
+
+const minuteOf = ({ time }: Pick<FreeTime, 'time'>) =>
+  TimeUtils.hhmmToMinutes(time);
+
+/** Every time within the hours of the wish. */
+export function fitTimes<T extends Pick<FreeTime, 'time'>>(
+  times: readonly T[],
+  { after = 0, before = 24 * 60 }: FreeTimeWish,
+): T[] {
+  return times.filter((item) => {
+    const minute = minuteOf(item);
+    return minute >= after && minute < before;
+  });
+}
 
 /**
  * The times of a day that answer the wish, in order, as many as one message takes. They are spread over the hours
@@ -12,13 +29,11 @@ const NEAR_TIMES = 3;
  */
 export function pickTimes<T extends Pick<FreeTime, 'time'>>(
   times: readonly T[],
-  { after = 0, before = 24 * 60, near }: FreeTimeWish,
+  wish: FreeTimeWish,
 ): T[] {
-  const minuteOf = ({ time }: T) => TimeUtils.hhmmToMinutes(time);
-  const fit = times.filter((item) => {
-    const minute = minuteOf(item);
-    return minute >= after && minute < before;
-  });
+  const { near, whole } = wish;
+  const fit = fitTimes(times, wish);
+  if (whole) return fit.slice(0, ALL_TIMES);
   if (near !== undefined)
     return [...fit]
       .sort(

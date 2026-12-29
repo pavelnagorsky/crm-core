@@ -1,10 +1,13 @@
+import { ClientChangeWay } from '../enums/client-change-way.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import {
   assertClientCanManageBooking,
   canClientManageBooking,
   clientAccessExpiresAt,
+  canClientBeLate,
   clientChangesUntil,
+  clientChangeWay,
   statusAfterClientMove,
 } from './booking-client.rules.js';
 
@@ -102,9 +105,7 @@ describe('guest changes and the location deadline', () => {
       code(() => assertClientCanManageBooking(upcoming, policy, startAt)),
     ).toBe('BOOKING_CLIENT_ACTION_UNAVAILABLE');
     expect(
-      code(() =>
-        assertClientCanManageBooking(upcoming, policy, new Date(0)),
-      ),
+      code(() => assertClientCanManageBooking(upcoming, policy, new Date(0))),
     ).toBeNull();
   });
 });
@@ -132,5 +133,42 @@ describe('statusAfterClientMove', () => {
         { isBookingConfirmationRequired: false },
       ),
     ).toBeNull();
+  });
+});
+
+describe('what the client may do from the chat', () => {
+  const startAt = new Date('2027-01-02T15:30:00Z');
+  const visit = { status: BookingStatus.CONFIRMED, startAt };
+  const policy = { clientChangesEnabled: true, clientChangeNoticeMinutes: 180 };
+  const at = (minutes: number) =>
+    new Date(startAt.getTime() + minutes * 60_000);
+
+  it.each([
+    [-181, visit, policy, ClientChangeWay.SELF],
+    [-180, visit, policy, ClientChangeWay.ASK],
+    [
+      -600,
+      visit,
+      { ...policy, clientChangesEnabled: false },
+      ClientChangeWay.ASK,
+    ],
+    [0, visit, policy, null],
+    [-600, { ...visit, status: BookingStatus.CANCELLED }, policy, null],
+  ])('%i minutes to the start', (minutes, booking, rules, way) => {
+    expect(clientChangeWay(booking, rules, at(minutes))).toBe(way);
+  });
+
+  it.each([
+    [-181, false],
+    [-180, true],
+    [30, true],
+    [31, false],
+  ])('is late %i minutes from the start: %s', (minutes, expected) => {
+    expect(canClientBeLate(visit, at(minutes))).toBe(expected);
+  });
+
+  it('is not late for a visit that will not be', () => {
+    const cancelled = { ...visit, status: BookingStatus.CANCELLED };
+    expect(canClientBeLate(cancelled, at(-10))).toBe(false);
   });
 });

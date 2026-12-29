@@ -10,6 +10,8 @@ const WEEKDAYS = [
   'воскресенье',
 ];
 
+const SHORT_WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+
 const MONTHS = [
   'января',
   'февраля',
@@ -58,6 +60,13 @@ export function weekdayDayText(
   const [year, month, date] = day.split('-').map(Number);
   const weekday = WEEKDAYS[TimeUtils.isoWeekday(year, month, date) - 1];
   return `${weekday}, ${calendarDayText(day, timezone, now)}`;
+}
+
+/** «сб 2 янв» for a calendar day YYYY-MM-DD. */
+export function shortDayText(day: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const weekday = SHORT_WEEKDAYS[TimeUtils.isoWeekday(year, month, date) - 1];
+  return `${weekday} ${date} ${MONTHS[month - 1].slice(0, 3)}`;
 }
 
 /** «15:00» in the location time zone. */

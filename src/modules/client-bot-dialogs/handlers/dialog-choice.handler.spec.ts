@@ -37,7 +37,10 @@ describe('DialogChoiceHandler', () => {
       'Маникюр',
       'said',
     );
-    expect(messages.dropButtons).toHaveBeenCalledWith('question');
+    expect(messages.dropButtons).toHaveBeenCalledWith(
+      'question',
+      'Вы выбрали: Маникюр',
+    );
   });
 
   it('says it once', async () => {

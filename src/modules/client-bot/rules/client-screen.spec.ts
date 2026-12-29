@@ -3,6 +3,8 @@ import { classifyTraffic } from '../../booking-traffic/rules/traffic-classify.ru
 import {
   clientScreen,
   pageButton,
+  opensPage,
+  pageSpan,
   pagesFrom,
   pressButton,
   urlButton,
@@ -18,7 +20,7 @@ const screen = clientScreen({
 
 /** What the page would count the visit to. */
 function countedTo(source: TrafficSource | null): TrafficSource {
-  const [[button]] = pagesFrom(screen, source).buttons;
+  const [[button]] = pagesFrom(screen, source, null).buttons;
   const { searchParams, pathname } = new URL('url' in button ? button.url : '');
   expect(pathname).toBe('/b/lokon/');
   return classifyTraffic(
@@ -51,8 +53,29 @@ describe('a page opened from the bot', () => {
     expect(countedTo(source)).toBe(source);
   });
 
+  it('carries the code of the chat, and only the page does', () => {
+    const { buttons } = pagesFrom(screen, null, 'abc');
+    const [[page], ...rest] = buttons;
+    expect('url' in page && page.url).toContain('chat=abc');
+    expect(rest).toEqual([[map], [admin]]);
+  });
+
+  it('marks a page in the text too: Telegram takes no buttons beside the one of the phone', () => {
+    const asks = clientScreen({
+      lines: ['Номер', [{ text: 'или ' }, pageSpan('на странице', PAGE)]],
+      keyboard: 'phone',
+    });
+    expect(opensPage(asks)).toBe(true);
+    const [, spans] = pagesFrom(asks, null, 'abc').lines;
+    expect(spans).toEqual([
+      { text: 'или ' },
+      { text: 'на странице', url: expect.stringContaining('chat=abc') },
+    ]);
+    expect(opensPage(clientScreen({ lines: ['Номер'] }))).toBe(false);
+  });
+
   it('leaves the other buttons as they are', () => {
-    const { buttons } = pagesFrom(screen, TrafficSource.INSTAGRAM);
+    const { buttons } = pagesFrom(screen, TrafficSource.INSTAGRAM, null);
     expect(buttons.slice(1)).toEqual([[map], [admin]]);
   });
 });

@@ -287,6 +287,10 @@ export const ErrorCode = {
     code: 'BOOKING_NOT_AVAILABLE',
     message: 'Online booking is not available for this business',
   },
+  CLIENT_NOT_LATE: {
+    code: 'CLIENT_NOT_LATE',
+    message: 'The client is not late for this booking any more',
+  },
   BOOKING_ALREADY_CANCELLED: {
     code: 'BOOKING_ALREADY_CANCELLED',
     message: 'Booking is already cancelled',

@@ -1,6 +1,7 @@
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { ManualCreateBookingDto } from '../dto/manual-create-booking.dto.js';
 import { PublicCreateBookingDto } from '../dto/public-create-booking.dto.js';
+import { BookingInsertedHook } from './booking-inserted-hook.type.js';
 import { BookingTraffic } from './booking-traffic.interface.js';
 import { ResolvedBookingChannel } from './resolved-booking-channel.interface.js';
 import { WaitlistSeat } from './waitlist-seat.interface.js';
@@ -26,6 +27,7 @@ export interface BookingCreateInput {
   phoneToken?: string;
   /** The phone is confirmed already, the client may be known by a link. */
   trusted?: TrustedBookingGuest;
+  onInserted?: BookingInsertedHook;
   /** Only shows what would be written: the total is not agreed to yet. */
   isDraft?: boolean;
 }

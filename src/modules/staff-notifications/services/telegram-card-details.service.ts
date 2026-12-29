@@ -9,7 +9,7 @@ import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
 import { OpenedBookingPayload } from '../interfaces/opened-booking-payload.interface.js';
-import { OpenedBookingAction } from '../interfaces/staff-booking-card-action.type.js';
+import { TelegramCardAction } from '../interfaces/staff-booking-card-action.type.js';
 import { StaffNoticeCardBooking } from '../interfaces/staff-notice-card-booking.interface.js';
 import { StaffNoticeCardPayload } from '../interfaces/staff-notice-card-payload.interface.js';
 import { StaffNoticeViewer } from '../interfaces/staff-notice-viewer.interface.js';
@@ -109,19 +109,24 @@ export class TelegramCardDetailsService {
     viewer: StaffNoticeViewer | null,
     userId: string,
     now: Date,
-  ): Promise<OpenedBookingAction[] | null> {
+  ): Promise<TelegramCardAction[] | null> {
     if (card.kind === (TelegramCardKind.BOOKING as string)) {
       const reader = await this.openedAccess.reader(userId, booking);
       return reader && this.openedAccess.actions(reader, booking, now);
     }
     return viewer && this.access.seesBooking(viewer, booking)
-      ? this.access.actions(viewer, booking, now)
+      ? this.access.actions(
+          viewer,
+          booking,
+          (card.payload as unknown as StaffNoticeCardPayload).data,
+          now,
+        )
       : null;
   }
 
   private async booking(
     booking: StaffNoticeCardBooking,
-    actions: OpenedBookingAction[],
+    actions: TelegramCardAction[],
     timezone: string,
   ): Promise<TelegramCardDetailsBooking> {
     const performer = onlyPerformer(booking.items);

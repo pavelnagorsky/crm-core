@@ -13,9 +13,11 @@ describe('ClientBotPhones', () => {
     deleteMany: vi.fn(),
   };
   const accesses = { deleteMany: vi.fn() };
+  const pageCodes = { deleteMany: vi.fn() };
   const db = {
     clientBotPhone: rows,
     clientBotBookingAccess: accesses,
+    clientBotPageCode: pageCodes,
     $executeRaw: vi.fn(),
     $transaction: vi.fn(),
   };
@@ -77,10 +79,11 @@ describe('ClientBotPhones', () => {
     });
   });
 
-  it('forgets the bookings opened by links together with the phone', async () => {
+  it('forgets the bookings of links and the codes of the page together with the phone', async () => {
     await phones.forget('chat');
     const where = { where: { chatId: 'chat' } };
     expect(rows.deleteMany).toHaveBeenCalledWith(where);
     expect(accesses.deleteMany).toHaveBeenCalledWith(where);
+    expect(pageCodes.deleteMany).toHaveBeenCalledWith(where);
   });
 });

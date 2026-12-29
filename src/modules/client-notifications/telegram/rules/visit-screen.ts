@@ -17,6 +17,7 @@ import {
   daysUntil,
   visitMoment,
 } from './booking-card.js';
+import { visitButtons } from './visit-buttons.js';
 
 const WAITS = 'Салон ещё подтвердит запись, и я сообщу.';
 
@@ -30,7 +31,9 @@ export function visitScreen(
   const services = bookingCard({ ...facts, byAbonement: false }, now).lines;
   const moment = visitMoment(facts.startAt, facts.timezone, now);
   const waits = facts.status === BookingStatus.PENDING ? [WAITS] : [];
-  const change = changeButtons(facts);
+  const change = visitButtons(facts.bookingId, facts);
+  /** Only the salon changes it now. */
+  const call = facts.phone ? [facts.phone] : [];
   const map = facts.mapUrl ? [[urlButton('Как добраться', facts.mapUrl)]] : [];
 
   switch (kind) {
@@ -51,6 +54,7 @@ export function visitScreen(
         title: 'Заявка отправлена',
         when: card.when,
         lines: [...card.lines, 'Салон подтвердит её, и я сообщу.'],
+        notes: call,
         buttons: change,
       });
     case BookingMessageKind.CONFIRMED:
@@ -59,6 +63,7 @@ export function visitScreen(
         title: 'Салон подтвердил запись',
         when: card.when,
         lines: services,
+        notes: call,
         buttons: [...change, ...map],
       });
     case BookingMessageKind.RESTORED:
@@ -67,6 +72,7 @@ export function visitScreen(
         title: 'Запись снова в силе',
         when: card.when,
         lines: services,
+        notes: call,
         buttons: [...change, ...map],
       });
     case BookingMessageKind.MOVED:
@@ -75,6 +81,7 @@ export function visitScreen(
         title: 'Запись перенесена',
         when: card.when,
         lines: services,
+        notes: call,
         buttons: change,
       });
     case BookingMessageKind.MOVE_REQUESTED:
@@ -83,6 +90,7 @@ export function visitScreen(
         title: 'Перенос отправлен',
         when: card.when,
         lines: ['Салон подтвердит новое время, и я сообщу.'],
+        notes: call,
         buttons: change,
       });
     case BookingMessageKind.CANCELLED:
@@ -131,6 +139,7 @@ export function visitScreen(
           ...services,
           ...waits,
         ],
+        notes: call,
         buttons: change,
       });
     case BookingMessageKind.REQUEST_DECLINED:
@@ -164,6 +173,7 @@ export function visitScreen(
         title: leaderTitle(facts),
         when: card.when,
         lines: services,
+        notes: call,
         buttons: change,
       });
     case BookingMessageKind.WAITLIST_ENROLLED:
@@ -175,19 +185,6 @@ export function visitScreen(
         buttons: [...change, ...map],
       });
   }
-}
-
-function changeButtons({
-  canChange,
-  bookingId: id,
-}: VisitScreenFacts): ClientButton[][] {
-  if (!canChange) return [];
-  return [
-    [
-      pressButton('Перенести', { do: 'move', id }),
-      pressButton('Отменить', { do: 'cancel', id }, 'danger'),
-    ],
-  ];
 }
 
 export function insteadButtons(): ClientButton[][] {

@@ -18,4 +18,6 @@ export interface StaffNotificationBookingData {
   awaitsConfirmation?: boolean;
   /** Made in the Telegram bot of the business; absent on other bookings. */
   viaBot?: boolean;
+  /** CLIENT_LATE: for how long. */
+  lateMinutes?: number;
 }

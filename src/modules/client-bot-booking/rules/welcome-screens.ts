@@ -1,8 +1,11 @@
 import { StaffKind } from '@prisma/client';
+import { ClientBotChoice } from '../../client-bot/interfaces/client-bot-choice.interface.js';
 import { ClientScreen } from '../../client-bot/interfaces/client-screen.interface.js';
 import { clientScreen } from '../../client-bot/rules/client-screen.js';
 import { capitalize } from '../../client-notifications/telegram/rules/booking-card.js';
 import { BotPlace } from '../interfaces/bot-place.interface.js';
+import { VisitRequest } from '../interfaces/visit-request.interface.js';
+import { choice } from './choice.js';
 import { performerTerm } from './performer-words.js';
 import { pageButtons } from './visit-screens.js';
 
@@ -60,6 +63,19 @@ export function inviteScreen({
   return clientScreen({
     lines: [[...about, `${ask}${sample}`].join(' ')],
     buttons: pageButtons(place),
+  });
+}
+
+/** Free times of the same services at once. */
+export function repeatChoice(
+  { id: locationId }: BotPlace,
+  request: VisitRequest,
+): ClientBotChoice {
+  return choice('Повторить прошлую запись', {
+    do: 'times',
+    locationId,
+    request,
+    wish: {},
   });
 }
 

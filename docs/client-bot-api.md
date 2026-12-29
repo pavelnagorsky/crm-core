@@ -1,6 +1,6 @@
 # Bot of a salon for its clients: contract of crm-core, klendo-bots and the cabinet
 
-Status: 2026-12-25. Product: `../crm-frontend/docs/client-bot-plan.md`. How it is built:
+Status: 2026-12-29. Product: `../crm-frontend/docs/client-bot-plan.md`. How it is built:
 `../crm-frontend/docs/client-bot-tech-plan.md`. A change of an address or a field changes this file in the same commit.
 
 Every brand has a bot of its own. The process `client-bot` of klendo-bots serves all of them and keeps nothing: it tells
@@ -12,7 +12,8 @@ tables show `responseValue`.
 
 ## Changes and releases
 
-As in `telegram-bot-api.md`: crm-core is released first and only adds; the bot ignores fields it does not know.
+As in `telegram-bot-api.md`: crm-core is released first and only adds; the bot ignores fields it does not know. A new press of
+a screen is the other way round: the process refuses a message with a press it does not know, so klendo-bots goes first.
 
 ## Keys
 
@@ -77,10 +78,17 @@ type ClientPress =
   | { do: 'locations' } // choose again
   | { do: 'choice'; id: string; index: number } // a numbered button: a time, a place; crm-core keeps what it stands for
   | {
-      do: 'confirm' | 'otherTime' | 'noAbonement' | 'otherPerson' | 'rename';
+      do:
+        | 'confirm'
+        | 'otherTime'
+        | 'noAbonement'
+        | 'otherPerson'
+        | 'rename'
+        | 'backToVisit'; // no other time after all
       id: string;
     } // of a draft
   | { do: 'open' | 'move' | 'cancel' | 'cancelYes' | 'keep'; id: string } // of a booking
+  | { do: 'askMove' | 'askCancel' | 'late'; id: string } // the salon does it; the client is late
   | { do: 'showAdmin'; id: string } // a photo of the client
   | { do: 'forget' | 'forgetYes' | 'forgetNo' };
 ```
@@ -194,13 +202,13 @@ client again and answers `SENT`.
 
 `POST /reply` is asked for every text that is a reply to a message of the bot (not a word of the menu), before the assistant:
 
-| `status`         | When                                                      | What the bot does                                                 |
-| ---------------- | --------------------------------------------------------- | ----------------------------------------------------------------- |
-| `SENT`           | the answer went to the client                             | nothing: a card of the question comes through the outbox          |
-| `TAKEN`          | another employee answers                                  | the same: the card says the answer did not go                     |
-| `CLOSED`         | the question is closed                                    | the same                                                          |
-| `NOT_A_QUESTION` | a reply to an answer of the AI or anything the AI may get | gives the text to the assistant, as any other text                |
-| `UNCLEAR`        | a reply to another message of the bot                     | «Не понял, кому ответ. Нажмите «Ответить» в карточке»             |
+| `status`         | When                                                      | What the bot does                                        |
+| ---------------- | --------------------------------------------------------- | -------------------------------------------------------- |
+| `SENT`           | the answer went to the client                             | nothing: a card of the question comes through the outbox |
+| `TAKEN`          | another employee answers                                  | the same: the card says the answer did not go            |
+| `CLOSED`         | the question is closed                                    | the same                                                 |
+| `NOT_A_QUESTION` | a reply to an answer of the AI or anything the AI may get | gives the text to the assistant, as any other text       |
+| `UNCLEAR`        | a reply to another message of the bot                     | «Не понял, кому ответ. Нажмите «Ответить» в карточке»    |
 
 ## The cabinet
 
@@ -375,6 +383,27 @@ After the list of «Мои записи» the bot sends a separate message with 
 contract in `guest-page-api.md`). It is sent only when the business has a published page (the network one, else the earliest of a
 location) and is paid, the phone of the chat is the phone of the client card and there are bonuses, abonements or certificates to
 show. The page asks for a code by SMS: the bot gives no key to it.
+
+### A chat without a phone and the page
+
+While the client has not given the phone, the button of the booking page carries `?chat=<code>`: 12 letters and digits, one
+use, 24 hours. The page takes it out of the address at once and sends it with the booking as `botChatCode` of
+`POST /public/locations/:locationId/bookings` (optional, not a part of the idempotency hash). In the transaction of the booking crm-core spends the code
+and gives the chat access to that booking, so the message about it comes there. A code of another business, an old or
+a used one does nothing and is not an error.
+
+## What a client may do with a visit
+
+| The visit                                            | Buttons                                                                |
+| ---------------------------------------------------- | ---------------------------------------------------------------------- |
+| The rules of the location let the client change it   | «Перенести», «Отменить»                                                |
+| Not any more, or online changes are off              | «Попросить перенести», «Попросить отменить» and the phone of the salon |
+| From 3 hours before the start to 30 minutes after it | «Опаздываю» as well: 10, 20 or 30 minutes                              |
+
+A request goes to the team of the location of the visit as a question of the client, once an hour for one visit, start and wish.
+«Опаздываю» sends the team the notification `CLIENT_LATE`, up to 3 times for one start: then the client is asked to call. The
+first «Ждём» is told to the client, later ones change nothing.
+The booking itself is not changed by either.
 
 ## The admin panel
 

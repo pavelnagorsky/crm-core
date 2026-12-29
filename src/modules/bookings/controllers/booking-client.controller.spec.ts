@@ -22,6 +22,7 @@ import { BookingClientService } from '../services/booking-client.service.js';
 import { JwtBookingClientStrategy } from '../strategies/jwt-booking-client.strategy.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingsController } from './bookings.controller.js';
+import { ClientBotPageCodes } from '../../client-bot/services/client-bot-page-codes.service.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { BookingHistoryReadService } from '../services/read/booking-history-read.service.js';
 import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
@@ -77,6 +78,7 @@ describe('Client booking API (HTTP)', () => {
     submitReview: vi.fn(),
   };
   const create = { createPublic: vi.fn() };
+  const pageCodes = { redeem: vi.fn() };
   const shortLinks = { resolveToken: vi.fn(), calendarFile: vi.fn() };
   const attribution = { resolve: vi.fn() };
   const current = () =>
@@ -86,7 +88,6 @@ describe('Client booking API (HTTP)', () => {
       startAt: new Date('2026-10-28T10:00:00Z'),
       endAt: new Date('2026-10-28T11:00:00Z'),
       internalNotes: 'private',
-
     });
 
   beforeAll(async () => {
@@ -105,6 +106,7 @@ describe('Client booking API (HTTP)', () => {
         { provide: AccessService, useValue: {} },
         { provide: BookingsFacade, useValue: bookings },
         { provide: BookingCommands, useValue: create },
+        { provide: ClientBotPageCodes, useValue: pageCodes },
         { provide: BookingClientTokenService, useValue: tokens },
         { provide: BookingClientService, useValue: client },
         { provide: BookingLinkTokenService, useValue: shortLinks },
@@ -192,6 +194,31 @@ describe('Client booking API (HTTP)', () => {
     });
   });
   afterEach(() => vi.useRealTimers());
+
+  it('gives the booking to the chat the page was opened from, inside the creation', async () => {
+    const send = (extra: object) =>
+      request(app.getHttpServer())
+        .post(`/public/locations/${locationId}/bookings`)
+        .send({
+          serviceId: id,
+          startAt: '2026-10-28T13:00:00',
+          expectedTotal: '50.00',
+          firstName: 'Anna',
+          phone: '+375291112233',
+          idempotencyKey: KEY,
+          ...extra,
+        })
+        .expect(201);
+    await send({ botChatCode: 'aB3dE5fG7hJ9' });
+    const { onInserted } = create.createPublic.mock.lastCall![4];
+    const made = { id, brandId: 'brand' };
+    const tx = {};
+    await onInserted(made, tx);
+    expect(pageCodes.redeem).toHaveBeenCalledWith('aB3dE5fG7hJ9', made, tx);
+
+    await send({});
+    expect(create.createPublic.mock.lastCall![4].onInserted).toBeUndefined();
+  });
 
   it('returns a usable management link on creation even without email', async () => {
     const { body, headers } = await request(app.getHttpServer())
@@ -686,7 +713,9 @@ describe('Client booking API (HTTP)', () => {
   });
 
   it('serves the calendar file of a short link as is', async () => {
-    shortLinks.calendarFile.mockResolvedValue('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
+    shortLinks.calendarFile.mockResolvedValue(
+      'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n',
+    );
     const response = await request(app.getHttpServer())
       .get('/public/booking-links/Ab3dE7k/calendar.ics')
       .buffer(true)

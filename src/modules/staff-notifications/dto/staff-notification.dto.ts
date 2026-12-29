@@ -191,6 +191,7 @@ export class StaffNotificationDto {
         [StaffNotificationKind.BOOKING_UNASSIGNED]: BOOKING_DATA,
         [StaffNotificationKind.MEMBER_ABONEMENT_ENDED]: BOOKING_DATA,
         [StaffNotificationKind.WAITLIST_ENROLLED]: BOOKING_DATA,
+        [StaffNotificationKind.CLIENT_LATE]: BOOKING_DATA,
         [StaffNotificationKind.REVIEW_CREATED]: getSchemaPath(
           StaffNotificationReviewDataDto,
         ),

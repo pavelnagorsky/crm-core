@@ -1,6 +1,5 @@
 import { StaffKind } from '@prisma/client';
 import { phoneTail } from '../../../shared/phone/phone-text.js';
-import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ClientBotAnswer } from '../../client-bot/interfaces/client-bot-answer.interface.js';
 import { ClientBotChoice } from '../../client-bot/interfaces/client-bot-choice.interface.js';
 import { ClientButton } from '../../client-bot/interfaces/client-button.type.js';
@@ -8,6 +7,7 @@ import { ClientScreen } from '../../client-bot/interfaces/client-screen.interfac
 import {
   clientScreen,
   pageButton,
+  pageSpan,
   pressButton,
 } from '../../client-bot/rules/client-screen.js';
 import { bookingCard } from '../../client-notifications/telegram/rules/booking-card.js';
@@ -18,7 +18,8 @@ import { VisitCard } from '../interfaces/visit-card.interface.js';
 import { VisitRequest } from '../interfaces/visit-request.interface.js';
 import { choice } from './choice.js';
 import { busyText, otherText } from './performer-words.js';
-import { dayTitle, moneyText, timeLabel } from './screen-text.js';
+import { dayTitle, moneyText } from './screen-text.js';
+import { dayChoices, hoursOf, timeChoices } from './time-choices.js';
 
 const PAGE = 'Записаться на странице';
 
@@ -38,9 +39,12 @@ export function timesAnswer(
     services,
     lead,
     title,
+    wish,
     performer,
   }: {
     place: BotPlace;
+    /** What the day answers. */
+    wish: FreeTimeWish;
     /** Who does the services. */
     performer: StaffKind;
     request: VisitRequest;
@@ -62,25 +66,30 @@ export function timesAnswer(
       lines: title ? [dayText, services, lead] : [services, lead],
     }),
     choices: [
-      ...day.times.map((time) =>
-        choice(timeLabel(time, place.currency, !request.staffId), {
-          do: 'visit',
-          locationId,
-          request: {
-            ...request,
-            preferredStaffIds: time.session ? [] : time.staffIds,
-            sessionId: time.session?.id ?? null,
-            startAt: `${day.date}T${time.time}:00`,
-          },
-        }),
+      ...timeChoices(
+        day,
+        wish,
+        place.currency,
+        !request.staffId,
+        (label, time) =>
+          choice(label, {
+            do: 'visit',
+            locationId,
+            request: {
+              ...request,
+              preferredStaffIds: time.session ? [] : time.staffIds,
+              sessionId: time.session?.id ?? null,
+              startAt: `${day.date}T${time.time}:00`,
+            },
+          }),
       ),
-      choice('Другой день', {
-        do: 'times',
-        locationId,
-        request,
-        wish: { from: TimeUtils.addDaysStr(day.date, 1) },
+      ...dayChoices(day, wish, place.timezone, now, (label, next) =>
+        choice(label, { do: 'times', locationId, request, wish: next }),
+      ),
+      ...otherPerformer(place, request, performer, {
+        from: day.date,
+        ...hoursOf(wish),
       }),
-      ...otherPerformer(place, request, performer, { from: day.date }),
     ],
   };
 }
@@ -135,9 +144,17 @@ export function noTimesAnswer({
   };
 }
 
-export function sharePhoneScreen(): ClientScreen {
+/** Telegram takes either buttons or the one that shares a phone, so the page goes as a link. */
+export function sharePhoneScreen({
+  pageUrl,
+}: Pick<BotPlace, 'pageUrl'>): ClientScreen {
   return clientScreen({
-    lines: ['Поделитесь номером, чтобы записаться. Он нужен салону для связи.'],
+    lines: [
+      'Поделитесь номером, чтобы записаться. Он нужен салону для связи.',
+      ...(pageUrl
+        ? [[{ text: 'Или запишитесь ' }, pageSpan('на странице', pageUrl)]]
+        : []),
+    ],
     keyboard: 'phone',
   });
 }

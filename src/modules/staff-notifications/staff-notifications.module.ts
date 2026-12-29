@@ -4,6 +4,7 @@ import { JobQueueModule } from '../../shared/queue/job-queue.module.js';
 import { AccessModule } from '../access/access.module.js';
 import { AiAllowanceModule } from '../ai-allowance/ai-allowance.module.js';
 import { BillingCoreModule } from '../billing/billing-core.module.js';
+import { BookingLatenessModule } from '../booking-lateness/booking-lateness.module.js';
 import { BookingReadModule } from '../bookings/booking-read.module.js';
 import { BookingsModule } from '../bookings/bookings.module.js';
 import { BrandModule } from '../brand/brand.module.js';
@@ -24,6 +25,7 @@ import { TelegramNoticeCardsController } from './controllers/telegram-notice-car
 import { StaffDailyCardsCron } from './jobs/staff-daily-cards.cron.js';
 import { StaffNotificationRetentionCron } from './jobs/staff-notification-retention.cron.js';
 import { WeekSummaryCron } from './jobs/week-summary.cron.js';
+import { LateClientAnswers } from './services/late-client-answers.service.js';
 import { OpenedBookingAccess } from './services/opened-booking-access.service.js';
 import { OpenedBookingCardBuilder } from './services/opened-booking-card.builder.js';
 import { OpenedBookingCards } from './services/opened-booking-cards.service.js';
@@ -60,6 +62,7 @@ import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.
     AccessModule,
     AiAllowanceModule,
     BillingCoreModule,
+    BookingLatenessModule,
     BookingReadModule,
     BookingsModule,
     BrandModule,
@@ -98,6 +101,7 @@ import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.
     TelegramSettings,
     StaffTomorrowCardBuilder,
     StaffDaySummaryCardBuilder,
+    LateClientAnswers,
     OpenedBookingAccess,
     OpenedBookingCardBuilder,
     OpenedBookingCards,

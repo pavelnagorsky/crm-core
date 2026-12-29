@@ -131,7 +131,7 @@ export class DialogTurns {
         guest,
         place,
         places,
-        talk.fresh,
+        talk,
       );
       ending = await this.answerer.answer(context, talk, spent, run.signal);
     } catch (error) {

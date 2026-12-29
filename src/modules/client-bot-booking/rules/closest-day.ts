@@ -34,7 +34,12 @@ export async function closestDay(
   wish: FreeTimeWish,
   clock: Clock,
   search: (wish: FreeTimeWish) => Promise<FreeDay | null>,
-): Promise<{ day: FreeDay; instead: string | null } | null> {
+): Promise<{
+  day: FreeDay;
+  /** What the day answers. */
+  wish: FreeTimeWish;
+  instead: string | null;
+} | null> {
   const { from, only, after, before } = wish;
   const near = wish.near ?? after ?? before;
   const hasHours = after !== undefined || before !== undefined;
@@ -55,7 +60,12 @@ export async function closestDay(
   ];
   for (const attempt of attempts) {
     const day = await search(attempt.wish);
-    if (day) return { day, instead: attempt.instead?.(day.date) ?? null };
+    if (day)
+      return {
+        day,
+        wish: attempt.wish,
+        instead: attempt.instead?.(day.date) ?? null,
+      };
   }
   return null;
 }

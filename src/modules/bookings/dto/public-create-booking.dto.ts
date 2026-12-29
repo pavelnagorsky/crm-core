@@ -6,7 +6,9 @@ import {
   ArrayMaxSize,
   IsArray,
   IsOptional,
+  IsString,
   IsUUID,
+  MaxLength,
   Validate,
   ValidateNested,
 } from 'class-validator';
@@ -14,6 +16,7 @@ import { IsPrice } from '../../../shared/decorators/is-price.decorator.js';
 import { TrafficTouchDto } from '../../booking-traffic/dto/traffic-touch.dto.js';
 import { PlainObjectOrUndefined } from '../../../shared/transforms/plain-object-or-undefined.transform.js';
 import { AtMostOneBookingChannelConstraint } from '../decorators/at-most-one-booking-channel.constraint.js';
+import { PAGE_CODE_LENGTH } from '../../client-bot/constants/client-bot.constants.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { CreateBookingDto } from './create-booking.dto.js';
 import { PublicBookingItemDto } from './public-booking-item.dto.js';
@@ -103,6 +106,18 @@ export class PublicCreateBookingDto extends CreateBookingDto {
   @ValidateNested()
   @Type(() => TrafficTouchDto)
   traffic?: TrafficTouchDto;
+
+  @ApiProperty({
+    type: String,
+    maxLength: PAGE_CODE_LENGTH,
+    required: false,
+    description:
+      'The code `chat` of the address the page was opened with from the Telegram bot of the business: the booking comes back to that chat. Works once, 24 hours; a wrong one is ignored. Not part of the idempotency key.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(PAGE_CODE_LENGTH)
+  botChatCode?: string;
 
   @PartySize()
   partySize?: number;

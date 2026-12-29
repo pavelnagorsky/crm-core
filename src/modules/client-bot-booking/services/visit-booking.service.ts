@@ -30,7 +30,12 @@ import { closestDay, notBookedThen } from '../rules/closest-day.js';
 import { draftRefusal } from '../rules/draft-refusal.js';
 import { isKindShown } from '../../booking-channels/rules/performers-shown.js';
 import { goneText } from '../rules/performer-words.js';
-import { profileName, typedForWhom, typedName } from '../rules/person-name.js';
+import {
+  isNameRefused,
+  profileName,
+  typedForWhom,
+  typedName,
+} from '../rules/person-name.js';
 import {
   closedScreen,
   failedScreen,
@@ -145,6 +150,7 @@ export class VisitBooking {
             {
               ...about,
               day: found.day,
+              wish: found.wish,
               lead: found.instead ? NEAREST : leadOf(wish),
             },
             step.now,
@@ -198,7 +204,7 @@ export class VisitBooking {
       await wait(null);
       // The button that shares a phone stands under the input field: a message of its own.
       await this.messages.answer(chat.id, {
-        screen: sharePhoneScreen(),
+        screen: sharePhoneScreen(place),
         dialogId,
       });
       return DraftOutcome.PHONE;
@@ -321,6 +327,10 @@ export class VisitBooking {
     await this.chats.expectName(chat.id, null);
     if (!draft) return false;
     const { visit, asks } = contentOf(draft);
+    if (isNameRefused(text) && draft.total !== null) {
+      await this.backToCard(step, draft);
+      return true;
+    }
     const answer = asks === 'forWhom' ? typedForWhom(text) : typedName(text);
     if (!answer) return false;
     await this.prepare(step, draft.locationId, {
@@ -345,8 +355,15 @@ export class VisitBooking {
     await this.drafts.setContent(draft.id, { visit, asks });
     await this.chats.expectName(step.chat.id, draft.id);
     await this.messages.answer(step.chat.id, {
-      screen: asks === 'name' ? askNameScreen() : askForWhomScreen(),
+      screen:
+        asks === 'name' ? askNameScreen(draft.id) : askForWhomScreen(draft.id),
     });
+  }
+
+  /** «Назад к записи», «Записать меня»: the card as it was. */
+  async backToCard(step: DraftStep, draft: ClientBotDraft): Promise<void> {
+    await this.forgetName(step.chat.id);
+    await this.prepare(step, draft.locationId, contentOf(draft).visit);
   }
 
   async otherTime(step: DraftStep, draft: ClientBotDraft): Promise<void> {
@@ -579,8 +596,8 @@ function nearestTo({ startAt }: VisitRequest): FreeTimeWish {
     : {};
 }
 
-function leadOf({ after, before, near }: FreeTimeWish): string {
-  if (near !== undefined) return NEAREST;
+function leadOf({ after, before, near, whole }: FreeTimeWish): string {
+  if (near !== undefined && !whole) return NEAREST;
   const from = after ? ` после ${TimeUtils.minutesToHHmm(after)}` : '';
   const to = before ? ` до ${TimeUtils.minutesToHHmm(before)}` : '';
   return `Свободно${from}${to}:`;

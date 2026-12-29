@@ -139,6 +139,7 @@ interface Session {
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /telegram/cards/:id`                                          | `CardDetails`; someone else's or older than 14 days, opened and closed since - 404                                                                                                                                                                                                                                   |
 | `POST /telegram/cards/:id/refresh`                                 | 202: the card is drawn again without comparing the hash                                                                                                                                                                                                                                                              |
+| `POST /telegram/cards/:id/wait`                                    | `{ isFirst }`: «Ждём» to a client who is late, `isFirst: false` - a colleague has answered before; no card of a booking - 404, the client is not late any more or has said other minutes than the card shows - 409 `CLIENT_NOT_LATE` |
 | `POST /telegram/cards/open` `{ bookingId, messageId?, clientId? }` | 201 `{ locationId }` of the booking: it comes as the screen `booking`; 404 for one the person does not see; the refusals of `POST /telegram/cards`                                                                                                                                                                   |
 | `POST /telegram/cards/:id/close`                                   | 204: the bot shows a screen of its own in the message of an opened card; 404 for a card that was sent to the person                                                                                                                                                                                                  |
 | `GET /telegram/cards/opened`                                       | The details of the booking or the client on the last screen of the person, opened less than 30 minutes ago; null otherwise                                                                                                                                                                                           |
@@ -169,7 +170,9 @@ interface CardDetails {
     /** Everyone this person may move the booking to: exactly those `PUT bookings/:id` would accept. `staff` is not there
      *  when they stopped doing the service. */
     moveTo: { id: string; name: string }[];
-    actions: ('confirm' | 'move' | 'cancel' | 'noShow' | 'restore')[]; // the last two only for an opened booking
+    actions: (
+      'wait' | 'confirm' | 'move' | 'cancel' | 'noShow' | 'restore'
+    )[]; // `wait` for a client who is late, `noShow` and `restore` only for an opened booking
     /** The visit is completed: a no-show takes back the earnings of the master. */
     completed: boolean;
   } | null;
@@ -429,7 +432,9 @@ interface CardScreen {
     id: string;
     version: string | null; // of the booking
     text: CardText;
-    actions: ('confirm' | 'move' | 'cancel' | 'reviewReply' | 'invite')[]; // `reviewReply` comes with the AI, `invite` with the rights
+    actions: (
+      'wait' | 'confirm' | 'move' | 'cancel' | 'reviewReply' | 'invite'
+    )[]; // `wait` for a client who is late, `reviewReply` comes with the AI, `invite` with the rights
     phoneUnverified: boolean;
     url: string | null;
     supportUrl: string | null; // «Написать нам», only on the notices about the AI

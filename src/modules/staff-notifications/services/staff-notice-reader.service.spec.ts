@@ -9,6 +9,7 @@ describe('StaffNoticeReader', () => {
       {} as never,
       bookings as never,
       {} as never,
+      {} as never,
     );
     const found = await reader.bookingList(['b3', 'gone', 'b1']);
     expect(found.map((booking) => booking.id)).toEqual(['b3', 'b1']);
@@ -19,6 +20,7 @@ describe('StaffNoticeReader', () => {
     const findMany = vi.fn(async () => [{ dedupeKey: 'a' }]);
     const reader = new StaffNoticeReader(
       { telegramCard: { findMany } } as never,
+      {} as never,
       {} as never,
       {} as never,
     );

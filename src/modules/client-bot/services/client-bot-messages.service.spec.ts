@@ -24,6 +24,7 @@ describe('ClientBotMessages', () => {
     db as never,
     jobs as never,
     sender as never,
+    { codeFor: async () => null } as never,
   );
   const screen = clientScreen({
     lines: ['Когда?'],

@@ -1,4 +1,5 @@
 import type { TrafficSource } from '@prisma/client';
+import { ClientBotChoice } from '../interfaces/client-bot-choice.interface.js';
 import { ClientButton } from '../interfaces/client-button.type.js';
 import { ClientPress } from '../interfaces/client-press.type.js';
 import { ClientScreen } from '../interfaces/client-screen.interface.js';
@@ -26,6 +27,24 @@ export function pressButton(
   style: ClientButton['style'] = null,
 ): ClientButton {
   return { label, style, press };
+}
+
+/** Numbered buttons of a message; the number of a choice does not depend on its row. */
+export function choiceRows(
+  messageId: string,
+  choices: readonly ClientBotChoice[],
+): ClientButton[][] {
+  const rows: ClientButton[][] = [];
+  choices.forEach(({ label, style, row }, index) => {
+    const button = pressButton(
+      label,
+      { do: 'choice', id: messageId, index },
+      style,
+    );
+    if (row && row === choices[index - 1]?.row) rows.at(-1)!.push(button);
+    else rows.push([button]);
+  });
+  return rows;
 }
 
 export function urlButton(
@@ -62,46 +81,63 @@ export function pageButton(
   return urlButton(label, marked(pageUrl, TELEGRAM_MARKS), style);
 }
 
-export function opensPage({ buttons }: ClientScreen): boolean {
-  return buttons.flat().some(isPageButton);
+/** The same where Telegram takes no buttons: next to the one that shares a phone. */
+export function pageSpan(text: string, pageUrl: string): TextSpan {
+  return { text, url: marked(pageUrl, TELEGRAM_MARKS) };
 }
 
-/** The person came to the bot by a link placed somewhere: the page counts the visit to that place. */
+export function opensPage({ buttons, lines }: ClientScreen): boolean {
+  return buttons.flat().some(isPageLink) || spansOf(lines).some(isPageLink);
+}
+
+/** Where the page finds the code of the chat it was opened from. */
+const CHAT_CODE = 'chat';
+
+/**
+ * The person came to the bot by a link placed somewhere: the page counts the visit to that place. `chatCode` brings the
+ * booking made there back to the chat.
+ */
 export function pagesFrom(
   screen: ClientScreen,
   source: TrafficSource | null,
+  chatCode: string | null,
 ): ClientScreen {
-  const marks = source && SOURCE_MARKS[source];
-  if (!marks) return screen;
+  const marks = (source && SOURCE_MARKS[source]) ?? TELEGRAM_MARKS;
+  const opened = <T extends object>(link: T): T =>
+    isPageLink(link)
+      ? { ...link, url: marked(link.url, marks, chatCode) }
+      : link;
   return {
     ...screen,
-    buttons: screen.buttons.map((row) =>
-      row.map((button) =>
-        isPageButton(button)
-          ? { ...button, url: marked(button.url, marks) }
-          : button,
-      ),
+    lines: screen.lines.map((line) =>
+      typeof line === 'string' ? line : line.map(opened),
     ),
+    buttons: screen.buttons.map((row) => row.map(opened)),
   };
 }
 
 function marked(
   pageUrl: string,
   [source, medium]: readonly [string, string],
+  chatCode: string | null = null,
 ): string {
   const url = new URL(pageUrl);
   url.searchParams.set('utm_source', source);
   url.searchParams.set('utm_medium', medium);
+  if (chatCode) url.searchParams.set(CHAT_CODE, chatCode);
   return url.toString();
 }
 
-function isPageButton(
-  button: ClientButton,
-): button is Extract<ClientButton, { url: string }> {
+function isPageLink<T extends object>(link: T): link is T & { url: string } {
   return (
-    'url' in button &&
-    new URL(button.url).searchParams.get('utm_medium') === TELEGRAM_MARKS[1]
+    'url' in link &&
+    typeof link.url === 'string' &&
+    new URL(link.url).searchParams.get('utm_medium') === TELEGRAM_MARKS[1]
   );
+}
+
+function spansOf(lines: ClientScreen['lines']): TextSpan[] {
+  return lines.flatMap((line) => (typeof line === 'string' ? [] : line));
 }
 
 export function lineText(line: string | TextSpan[]): string {

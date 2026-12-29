@@ -16,10 +16,12 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { BotPlace } from '../interfaces/bot-place.interface.js';
 import { DateRange } from '../interfaces/date-range.interface.js';
+import { DayTimes } from '../interfaces/day-times.interface.js';
 import { FreeDay } from '../interfaces/free-day.interface.js';
 import { FreeTimeWish } from '../interfaces/free-time-wish.interface.js';
 import { VisitRequest } from '../interfaces/visit-request.interface.js';
-import { pickTimes } from '../rules/pick-times.js';
+import { otherDays } from '../rules/other-days.js';
+import { fitTimes, pickTimes } from '../rules/pick-times.js';
 import { BotPerformers } from './bot-performers.service.js';
 
 /** Free times of the booking page, by the same services the page asks: the first day that answers the wish. */
@@ -44,18 +46,20 @@ export class BotFreeTime {
   ): Promise<FreeDay | null> {
     const range = await this.rangeOf(place, wish, now);
     if (!range) return null;
+    // From today: the days before the asked one are offered too.
+    const window = { from: range.today, to: range.last };
     if (await this.isGroup(place.id, request)) {
       const days = await this.sessions.list(
         place.id,
         Object.assign(new PublicGroupSessionsRequestDto(), {
-          ...range,
+          ...window,
           serviceId: request.serviceIds[0],
           staffId: request.staffId ?? undefined,
           promoCode: request.promoCode ?? undefined,
         }),
         now,
       );
-      return firstFit(this.ofSessions(place, days, 1), wish);
+      return firstFit(this.ofSessions(place, days, 1), wish, range.from);
     }
     const selection = {
       ...(request.bundleId
@@ -69,19 +73,23 @@ export class BotFreeTime {
     const { days } = await this.calendar.getPublicSlotOffers(
       place.id,
       selection,
-      range,
+      window,
     );
-    const day = days.find(({ slots }) => pickTimes(slots, wish).length > 0);
+    const free = days
+      .filter(({ slots }) => pickTimes(slots, wish).length > 0)
+      .map(({ date }) => date);
+    const day = free.find((date) => isAsked(date, wish, range.from));
     if (!day) return null;
     const priced = await this.slots.getSlots(
       place.id,
       Object.assign(new PublicAvailableSlotsRequestDto(), {
         ...selection,
-        from: day.date,
-        to: day.date,
+        from: day,
+        to: day,
       }),
     );
-    return firstFit(await this.ofSlots(place, priced), wish);
+    const [shown] = await this.ofSlots(place, priced);
+    return shown ? freeDay(shown, wish, free) : null;
   }
 
   /** Where the booking may move. The rules of a change by the client are checked by the booking. */
@@ -94,31 +102,41 @@ export class BotFreeTime {
     const range = await this.rangeOf(place, wish, now);
     if (!range) return null;
     if (booking.groupSessionId) {
-      const days = await this.bookings.availableSessions(booking, range);
+      const days = await this.bookings.availableSessions(booking, {
+        from: range.today,
+        to: range.last,
+      });
       const others = days.map(({ date, sessions }) => ({
         date,
         sessions: sessions.filter(({ id }) => id !== booking.groupSessionId),
       }));
-      return firstFit(this.ofSessions(place, others, booking.partySize), wish);
+      return firstFit(
+        this.ofSessions(place, others, booking.partySize),
+        wish,
+        range.from,
+      );
     }
     const isNow = (date: string, time: string) =>
       TimeUtils.localToUtc(`${date}T${time}:00`, place.timezone).getTime() ===
       booking.startAt.getTime();
-    for (const page of pagesOf(range)) {
+    // Every page is priced, so the days before the asked one are not read.
+    const read: DayTimes[] = [];
+    let found: FreeDay | null = null;
+    for (const page of pagesOf({ from: range.from, to: range.last })) {
       const days = await this.ofSlots(
         place,
         await this.bookings.availableSlots(booking, page),
       );
-      const day = firstFit(
-        days.map(({ date, times }) => ({
+      for (const { date, times } of days)
+        read.push({
           date,
           times: times.filter(({ time }) => !isNow(date, time)),
-        })),
-        wish,
-      );
-      if (day) return day;
+        });
+      found = firstFit(read, wish, range.from);
+      // The next page is read for a day to go on to; a taken day is not looked for there.
+      if (found ? found.others.next.length : wish.only) break;
     }
-    return null;
+    return found;
   }
 
   /** Null: the wish is past the booking window. */
@@ -126,20 +144,20 @@ export class BotFreeTime {
     place: BotPlace,
     wish: FreeTimeWish,
     now: Date,
-  ): Promise<DateRange | null> {
+  ): Promise<{ today: string; from: string; last: string } | null> {
     const { advanceBookingWindowDays } =
       await this.locations.getBookingSettings(place.id);
     const today = TimeUtils.zonedDateStr(now, place.timezone);
     const last = TimeUtils.addDaysStr(today, advanceBookingWindowDays - 1);
     if (wish.only && wish.from && wish.from < today) return null;
     const from = wish.from && wish.from > today ? wish.from : today;
-    return from <= last ? { from, to: wish.only ? from : last } : null;
+    return from <= last ? { today, from, last } : null;
   }
 
   private async ofSlots(
     place: BotPlace,
     days: PricedSlotsDay[],
-  ): Promise<FreeDay[]> {
+  ): Promise<DayTimes[]> {
     const people = new Map(
       (await this.performers.shown(place))
         .filter(({ kind }) => kind === StaffKind.PERSON)
@@ -163,7 +181,7 @@ export class BotFreeTime {
     { showStaff }: BotPlace,
     days: PublicGroupSessionsDay[],
     seats: number,
-  ): FreeDay[] {
+  ): DayTimes[] {
     return days.map(({ date, sessions }) => ({
       date,
       times: sessions
@@ -189,12 +207,42 @@ export class BotFreeTime {
   }
 }
 
-function firstFit(days: FreeDay[], wish: FreeTimeWish): FreeDay | null {
-  for (const { date, times } of days) {
-    const picked = pickTimes(times, wish);
-    if (picked.length) return { date, times: picked };
-  }
-  return null;
+function firstFit(
+  days: DayTimes[],
+  wish: FreeTimeWish,
+  from: string,
+): FreeDay | null {
+  const free = days.filter(({ times }) => pickTimes(times, wish).length > 0);
+  const day = free.find(({ date }) => isAsked(date, wish, from));
+  return (
+    (day &&
+      freeDay(
+        day,
+        wish,
+        free.map(({ date }) => date),
+      )) ??
+    null
+  );
+}
+
+function isAsked(date: string, { only }: FreeTimeWish, from: string): boolean {
+  return only ? date === from : date >= from;
+}
+
+/** `free`: days with the same hours. Null: the last time has just been taken. */
+function freeDay(
+  { date, times }: DayTimes,
+  wish: FreeTimeWish,
+  free: string[],
+): FreeDay | null {
+  const picked = pickTimes(times, wish);
+  if (!picked.length) return null;
+  return {
+    date,
+    times: picked,
+    hasMore: fitTimes(times, wish).length > picked.length,
+    others: otherDays(free, date),
+  };
 }
 
 /** Moves are read by pages: a longer range is refused. */

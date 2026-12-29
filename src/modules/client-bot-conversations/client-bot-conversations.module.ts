@@ -18,6 +18,7 @@ import { ClientBotSummariesController } from './controllers/client-bot-summaries
 import { ClientDialogsController } from './controllers/client-dialogs.controller.js';
 import { TelegramQuestionsController } from './controllers/telegram-questions.controller.js';
 import { AdminHandler } from './handlers/admin.handler.js';
+import { AskChangeHandler } from './handlers/ask-change.handler.js';
 import { PhotoHandler } from './handlers/photo.handler.js';
 import { ConversationTimersCron } from './jobs/conversation-timers.cron.js';
 import { ConversationsCleanupCron } from './jobs/conversations-cleanup.cron.js';
@@ -67,6 +68,7 @@ import { ConversationEventsSubscriber } from './subscribers/conversation-events.
   ],
   providers: [
     AdminHandler,
+    AskChangeHandler,
     ClientBotConnections,
     ClientBotSummaries,
     ClientConversations,

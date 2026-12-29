@@ -21,6 +21,7 @@ export const BOOKING_CARD_KINDS: StaffNotificationKind[] = [
   StaffNotificationKind.BOOKING_CHANGED,
   StaffNotificationKind.BOOKING_CANCELLED,
   StaffNotificationKind.WAITLIST_ENROLLED,
+  StaffNotificationKind.CLIENT_LATE,
 ];
 
 export function followsBooking(kind: StaffNotificationKind): boolean {

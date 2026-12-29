@@ -3,6 +3,8 @@ import {
   CancelledBy,
   StaffNotificationKind,
 } from '@prisma/client';
+import { addMinutes } from 'date-fns';
+import { ClientLateness } from '../../booking-lateness/interfaces/client-lateness.interface.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { dateTimeText, timeText } from '../../../shared/time/date-text.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -21,6 +23,35 @@ import { staffNotificationText } from '../texts/staff-notification.text.js';
 import { bookingData } from './staff-notification-data.rules.js';
 
 const { WAITING, EXPIRED, CANCELLED, ACTIVE } = StaffBookingCardState;
+
+/** The visit is still to be, the client late or not: nobody has closed it. */
+export function isExpected({
+  status,
+  deleted,
+}: Pick<StaffNoticeCardBooking, 'status' | 'deleted'>): boolean {
+  return (
+    !deleted &&
+    (status === BookingStatus.PENDING || status === BookingStatus.CONFIRMED)
+  );
+}
+
+/** After the client was to come and an hour more there is nothing to answer. */
+const LATE_ANSWER_MINUTES = 60;
+
+/** «Ждём» is still to be said to these minutes: the client may have said others since. */
+export function asksToWait(
+  { late, ...booking }: StaffNoticeCardBooking,
+  minutes: number | undefined,
+  now: Date,
+): boolean {
+  return (
+    late !== null &&
+    !late.answer &&
+    late.minutes === minutes &&
+    isExpected(booking) &&
+    now < addMinutes(booking.startAt, minutes + LATE_ANSWER_MINUTES)
+  );
+}
 
 export function bookingCardState(
   booking: Pick<StaffNoticeCardBooking, 'status' | 'deleted' | 'startAt'>,
@@ -50,6 +81,12 @@ export function bookingCardView(
     previousStartAt: string | null = null,
   ) => bookingData(kind, booking, previousStartAt);
   const moved = booking.startAt.toISOString() !== sent.startAt;
+  if (
+    sent.kind === StaffNotificationKind.CLIENT_LATE &&
+    booking.late &&
+    isExpected(booking)
+  )
+    return lateView(state, booking, booking.late, context);
   switch (state) {
     case CANCELLED:
       return {
@@ -125,6 +162,43 @@ export function bookingCardView(
   }
 }
 
+function lateView(
+  state: StaffBookingCardState,
+  booking: StaffNoticeCardBooking,
+  { minutes, answer }: ClientLateness,
+  context: StaffNotificationTextContext,
+): StaffBookingCardView {
+  const text = staffNotificationText(
+    {
+      ...bookingData(StaffNotificationKind.CLIENT_LATE, booking),
+      lateMinutes: minutes,
+    },
+    context,
+  );
+  return {
+    state,
+    answered: answer !== null,
+    text: answer
+      ? {
+          ...text,
+          tone: 'good',
+          lines: [...text.lines, 'Клиенту ответили: ждём'],
+        }
+      : text,
+  };
+}
+
+/** Who has told a late client «Ждём». */
+export function waitedBy(
+  { late }: Pick<StaffNoticeCardBooking, 'late'>,
+  timezone: string,
+  now: Date,
+): string | null {
+  return late?.answer
+    ? answererText(late.answer.name, late.answer.at, timezone, now)
+    : null;
+}
+
 /**
  * «кто ответил: Мария, 12:41»: who took the request, the first step after the last wait. What came later (the end of
  * the visit, a no-show) is not the answer. Null when nobody of the team decided it, and when the answer was turned
@@ -143,16 +217,23 @@ export function answeredBy(
   if (answer.actorRole === AuditActorRole.CLIENT) return null;
   const { CANCELLED: cancelled } = BookingStatus;
   if ((answer.status === cancelled) !== (status === cancelled)) return null;
-  const [name] = (answer.actorName ?? '')
-    .trim()
-    .split(regularExpressions.whitespace);
+  return answererText(answer.actorName, answer.at, timezone, now);
+}
+
+function answererText(
+  actorName: string | null,
+  answeredAt: Date,
+  timezone: string,
+  now: Date,
+): string | null {
+  const [name] = (actorName ?? '').trim().split(regularExpressions.whitespace);
   if (!name) return null;
   const today =
-    TimeUtils.zonedDateStr(answer.at, timezone) ===
+    TimeUtils.zonedDateStr(answeredAt, timezone) ===
     TimeUtils.zonedDateStr(now, timezone);
   const at = today
-    ? timeText(answer.at, timezone)
-    : dateTimeText(answer.at, timezone, now);
+    ? timeText(answeredAt, timezone)
+    : dateTimeText(answeredAt, timezone, now);
   return `кто ответил: ${name}, ${at}`;
 }
 

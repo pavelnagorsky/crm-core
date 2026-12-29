@@ -5,5 +5,7 @@ import { ClientButton } from './client-button.type.js';
 export interface ClientBotChoice {
   label: string;
   style?: ClientButton['style'];
+  /** Neighbours with the same value stand in one row; missing: a row of its own. */
+  row?: string;
   value: Prisma.InputJsonObject;
 }

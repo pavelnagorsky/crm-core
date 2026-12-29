@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { OLD_BUTTON } from '../../client-bot/constants/client-bot.constants.js';
+import {
+  OLD_BUTTON,
+  WORDS_BEFORE_MS,
+} from '../../client-bot/constants/client-bot.constants.js';
 import { ClientBotEventType } from '../../client-bot/enums/client-bot-event-type.enum.js';
 import { ClientBotHandler } from '../../client-bot/interfaces/client-bot-handler.interface.js';
 import { ClientBotTurn } from '../../client-bot/interfaces/client-bot-turn.interface.js';
@@ -29,16 +32,19 @@ export class AdminHandler implements ClientBotHandler {
   }
 
   async handle(turn: ClientBotTurn): Promise<string | null> {
-    const { chat, event } = turn;
+    const { chat, event, now } = turn;
     if (event.type !== ClientBotEventType.PRESS) return null;
     switch (event.press.do) {
       case 'admin':
         await this.conversations.prompt(newMessage(turn));
         return null;
       case 'showAdmin': {
-        if (!(await this.history.photoKey(chat.id, event.press.id)))
-          return OLD_BUTTON;
-        await this.conversations.ask(inPlace(turn));
+        const saidAt = await this.history.saidAt(chat.id, event.press.id);
+        if (!saidAt) return OLD_BUTTON;
+        // Older words are no part of a question: the person says it again.
+        if (now.getTime() - saidAt.getTime() > WORDS_BEFORE_MS)
+          await this.conversations.prompt(newMessage(turn));
+        else await this.conversations.ask(inPlace(turn));
         return null;
       }
       case 'choice': {

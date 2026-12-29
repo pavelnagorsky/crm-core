@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BookingChannel, Location } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { BookingLatenessService } from '../../booking-lateness/services/booking-lateness.service.js';
 import { BookingRequestPlace } from '../../bookings/interfaces/booking-request-place.interface.js';
 import { BookingStaffNoticeRow } from '../../bookings/interfaces/booking-staff-notice-row.interface.js';
 import { BookingCalendarReadService } from '../../bookings/services/read/booking-calendar-read.service.js';
@@ -23,6 +24,7 @@ export class StaffNoticeReader {
     private readonly db: DatabaseService,
     private readonly bookings: BookingStaffNoticeReadService,
     private readonly calendar: BookingCalendarReadService,
+    private readonly lateness: BookingLatenessService,
   ) {}
 
   /** The staff card when `userId` is its own account; null for someone else's. */
@@ -82,6 +84,7 @@ export class StaffNoticeReader {
       internalNotes: row.internalNotes,
       total: row.total,
       steps: row.steps,
+      late: await this.lateness.find(row),
     };
   }
 

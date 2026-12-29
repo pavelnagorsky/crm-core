@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ClientChangeWay } from '../../bookings/enums/client-change-way.enum.js';
 import { screenText } from '../../client-bot/rules/client-screen.js';
 import { ChangeRefusal } from '../enums/change-refusal.enum.js';
 import { booking, NOW, place } from '../testing/fixtures.js';
@@ -9,7 +10,12 @@ import {
   refusedChangeScreen,
 } from './own-visit-screens.js';
 
-const visit = { booking: booking(), place: place() };
+const visit = {
+  booking: booking(),
+  place: place(),
+  changeWay: ClientChangeWay.SELF,
+  canBeLate: false,
+};
 
 describe('own visits', () => {
   it('shows an upcoming visit with its buttons', () => {
@@ -26,7 +32,11 @@ describe('own visits', () => {
   });
 
   it('has no buttons for a visit that is over', () => {
-    const over = { ...visit, booking: booking({ status: 'CANCELLED' }) };
+    const over = {
+      ...visit,
+      booking: booking({ status: 'CANCELLED' }),
+      changeWay: null,
+    };
     expect(ownVisitScreen(over, NOW).buttons).toEqual([]);
   });
 
@@ -58,9 +68,24 @@ describe('own visits', () => {
     [21 * 60, 'До визита меньше 21 часа.'],
   ])('names the notice of %i minutes', (minutes, text) => {
     expect(
-      screenText(refusedChangeScreen(ChangeRefusal.LATE, 'move', minutes)),
+      screenText(
+        refusedChangeScreen(ChangeRefusal.LATE, 'move', visit, minutes),
+      ),
     ).toContain(text);
   });
+});
+
+it('passes the wish on when only the salon may change the visit', () => {
+  const screen = refusedChangeScreen(
+    ChangeRefusal.SALON_ONLY,
+    'cancel',
+    visit,
+    0,
+  );
+  expect(screen.buttons).toEqual([
+    [expect.objectContaining({ label: 'Попросить отменить' })],
+  ]);
+  expect(screen.notes).toEqual(['+375 17 200-00-00']);
 });
 
 describe('changeRefusal', () => {

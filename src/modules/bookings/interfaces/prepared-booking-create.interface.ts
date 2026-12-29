@@ -4,6 +4,7 @@ import { PromoCodeResult } from '../../pricing/engine/interfaces/promo-code-resu
 import { ManualBookingProductDto } from '../dto/manual-booking-product.dto.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { BookingClientDraft } from './booking-client-draft.interface.js';
+import { BookingInsertedHook } from './booking-inserted-hook.type.js';
 import { BookingPhoneAdmission } from './booking-phone-admission.interface.js';
 import { BookingScheduleRequest } from './booking-schedule-request.interface.js';
 import { BookingTraffic } from './booking-traffic.interface.js';
@@ -59,6 +60,7 @@ export interface PreparedBookingCreate {
   actor: AuditActor | null;
   /** The creator's staff profile in the location (A6); null online or without one. */
   creatorStaffId: string | null;
+  onInserted: BookingInsertedHook | null;
   /** Products to confirm and the payment, after the booking in the same transaction. */
   paymentPlan: VisitPaymentPlan | null;
   /** The limited promotions the items and products use still have room (under their lock). */

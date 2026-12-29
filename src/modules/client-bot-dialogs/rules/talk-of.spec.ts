@@ -16,6 +16,7 @@ const wrote = (
   status: ClientBotMessageStatus = UNANSWERED,
   minute = 0,
 ): Row => ({
+  id: `row-${minute}`,
   author: ClientBotAuthor.CLIENT,
   kind: text ? 'TEXT' : 'OTHER',
   text,
@@ -25,6 +26,7 @@ const wrote = (
   createdAt: at(minute),
 });
 const bot = (line: string, kind = 'ANSWER'): Row => ({
+  id: 'bot',
   author: ClientBotAuthor.BOT,
   kind,
   text: null,
@@ -53,6 +55,7 @@ describe('talkOf', () => {
         { who: 'client', text: 'Привет' },
         { who: 'bot', text: 'Что хотите?', buttons: ['Записаться'] },
       ],
+      lastId: 'row-2',
       until: at(2),
       serverButtons: ['Записаться'],
     });

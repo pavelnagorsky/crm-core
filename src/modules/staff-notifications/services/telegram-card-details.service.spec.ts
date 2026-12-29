@@ -1,4 +1,8 @@
-import { BookingStatus, StaffKind } from '@prisma/client';
+import {
+  BookingStatus,
+  StaffKind,
+  StaffNotificationKind,
+} from '@prisma/client';
 import { cardRow } from '../../telegram/testing/telegram-rows.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { StaffBookingCardAction } from '../interfaces/staff-booking-card-action.type.js';
@@ -18,7 +22,11 @@ function setup(
     brandId: 'brand',
     locationId: 'loc',
     bookingId: 'b1',
-    payload: { notificationId: 'n1', link: { ...bookingLink('loc', 'b1') } },
+    payload: {
+      notificationId: 'n1',
+      link: { ...bookingLink('loc', 'b1') },
+      data: { kind: StaffNotificationKind.BOOKING_REQUESTED },
+    },
   });
   const cards = {
     findOwn: vi.fn(async (): Promise<typeof card | null> => card),

@@ -42,8 +42,8 @@ export class DialogChoiceHandler implements ClientBotHandler {
           await this.messages.forgetSaid(id);
           throw error;
         }
-      // The buttons go away, the question stays above.
-      await this.messages.dropButtons(pressedId);
+      // The buttons go away, the question stays above with the answer.
+      await this.messages.dropButtons(pressedId, `Вы выбрали: ${text}`);
       return null;
     }
     const { locationId } = pressed;

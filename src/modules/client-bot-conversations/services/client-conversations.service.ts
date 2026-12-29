@@ -12,7 +12,6 @@ import { ClientBotChats } from '../../client-bot/services/client-bot-chats.servi
 import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
 import { ClientBotPhones } from '../../client-bot/services/client-bot-phones.service.js';
 import { ClientBotRegistry } from '../../client-bot/services/client-bot-registry.service.js';
-import { BotPlace } from '../../client-bot-booking/interfaces/bot-place.interface.js';
 import { DraftStep } from '../../client-bot-booking/interfaces/draft-step.interface.js';
 import { chosenPlace } from '../../client-bot-booking/rules/chosen-place.js';
 import { newMessage } from '../../client-bot-booking/rules/step-of.js';
@@ -79,29 +78,51 @@ export class ClientConversations {
     return !!open && isLed(open, await this.schedules.of(open.locationId), now);
   }
 
+  /** The words are with the salon already and wait for its people; null: nobody expects them. */
+  async waitingAnswer(
+    chatId: string,
+    now: Date,
+  ): Promise<ReturnType<typeof passedAnswer> | null> {
+    const open = await this.store.findOpen(chatId);
+    // Everyone has given up on a released question: only a new call tells the team.
+    if (open?.status !== WAITING || open.releasedAt) return null;
+    return passedAnswer(await this.passed(open.locationId, now));
+  }
+
   /** «Администратор»: the next text goes to a person. */
   async prompt(step: DraftStep): Promise<void> {
-    if (!step.isTest && !(await this.isAnswered(step.chat, step.now)))
-      return this.refuse(step);
+    if (!step.isTest && !(await this.isAnswered(step.chat, step.now))) {
+      await this.refuse(step);
+      return;
+    }
     await this.chats.expectQuestion(step.chat.id, step.now);
     await this.answer(step, { screen: promptScreen() });
   }
 
-  /** Passes the last words of the client on, into the open conversation or a new one, and tells the client so. */
-  async ask(step: DraftStep): Promise<void> {
+  /**
+   * Passes the last words of the client on, into the open conversation or a new one, and tells the client so. False:
+   * nobody of the salon will answer. `at`: the location the words are about, also one closed for new visits here.
+   */
+  async ask(step: DraftStep, at?: string): Promise<boolean> {
     const { chat, isTest, now } = step;
     const places = await this.places.listed(chat.bot.brandId);
-    const place = chosenPlace(places, chat.locationId);
+    const placeId = at ?? chosenPlace(places, chat.locationId)?.id ?? null;
     if (isTest) {
-      const text = await this.passed(place?.id ?? null, now);
+      const text = await this.passed(placeId, now);
       await this.answer(step, { screen: testScreen(text) });
     } else {
       if (!(await this.isAnswered(chat, now))) return this.refuse(step);
-      const locationId = await this.locationFor(chat, places, place, now);
-      if (!locationId)
-        return places.length
-          ? this.answer(step, whichPlaceAnswer(places))
-          : this.refuse(step);
+      const locationId = await this.locationFor(
+        chat,
+        [...places.map(({ id }) => id), ...(at ? [at] : [])],
+        placeId,
+        now,
+      );
+      if (!locationId) {
+        if (!places.length) return this.refuse(step);
+        await this.answer(step, whichPlaceAnswer(places));
+        return true;
+      }
       const conversation = await this.pass(chat, locationId, now);
       if (!conversation) return this.refuse(step);
       await this.answer(
@@ -110,28 +131,25 @@ export class ClientConversations {
       );
     }
     await this.chats.forgetQuestion(chat.id);
+    return true;
   }
 
   /** Where the open question is, else the chosen place; null: the client has to choose one. A stale question is closed. */
   private async locationFor(
     chat: ClientBotChatWithBot,
-    places: readonly BotPlace[],
-    place: BotPlace | null,
+    places: readonly string[],
+    placeId: string | null,
     now: Date,
   ): Promise<string | null> {
     const open = await this.store.findOpen(chat.id);
     const isOld = (talk: ClientBotConversation) =>
-      isStale(
-        talk,
-        places.map(({ id }) => id),
-        place?.id ?? null,
-      );
+      isStale(talk, places, placeId);
     if (open && !isOld(open)) return open.locationId;
-    if (open && place)
+    if (open && placeId)
       await this.store.change(open.id, (talk) =>
         isOld(talk) ? closed(now) : null,
       );
-    return place?.id ?? null;
+    return placeId;
   }
 
   /** Words or a photo for the open conversation; it after them, null: none is open. */
@@ -234,7 +252,7 @@ export class ClientConversations {
     return passedText(await this.schedules.of(locationId), now);
   }
 
-  private async refuse(step: DraftStep): Promise<void> {
+  private async refuse(step: DraftStep): Promise<false> {
     const { chat } = step;
     await this.answer(step, {
       screen: callSalonScreen(
@@ -242,6 +260,7 @@ export class ClientConversations {
       ),
     });
     await this.chats.forgetQuestion(chat.id);
+    return false;
   }
 
   private async answer(

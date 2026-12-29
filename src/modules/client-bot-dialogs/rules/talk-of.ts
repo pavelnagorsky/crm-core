@@ -13,7 +13,14 @@ import { Talk } from '../interfaces/talk.interface.js';
 
 type Row = Pick<
   ClientBotMessage,
-  'author' | 'kind' | 'text' | 'photoKey' | 'payload' | 'status' | 'createdAt'
+  | 'id'
+  | 'author'
+  | 'kind'
+  | 'text'
+  | 'photoKey'
+  | 'payload'
+  | 'status'
+  | 'createdAt'
 >;
 
 const kindOf = (type: ClientBotEventType) => type.toUpperCase();
@@ -36,6 +43,7 @@ export function talkOf(rows: readonly Row[]): Talk | null {
   return {
     before: rows.filter((row) => !isFresh(row)).flatMap(lineOf),
     fresh: fresh.map(({ text }) => hideContacts(text!)),
+    lastId: fresh.at(-1)!.id,
     until: fresh.at(-1)!.createdAt,
     serverButtons: rows.flatMap(serverButtonsOf),
   };

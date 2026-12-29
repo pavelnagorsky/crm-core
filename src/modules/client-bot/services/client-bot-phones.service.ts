@@ -101,11 +101,12 @@ export class ClientBotPhones {
     return count > 0;
   }
 
-  /** «Забыть мой номер»: also the bookings opened by links. */
+  /** «Забыть мой номер»: also the bookings opened by links and those still to come from the page. */
   async forget(chatId: string): Promise<void> {
     await this.db.$transaction([
       this.db.clientBotPhone.deleteMany({ where: { chatId } }),
       this.db.clientBotBookingAccess.deleteMany({ where: { chatId } }),
+      this.db.clientBotPageCode.deleteMany({ where: { chatId } }),
     ]);
   }
 

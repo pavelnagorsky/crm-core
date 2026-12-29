@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { BillingCoreModule } from '../billing/billing-core.module.js';
 import { BookingChannelsModule } from '../booking-channels/booking-channels.module.js';
 import { BookingPageLinksModule } from '../booking-channels/booking-page-links.module.js';
+import { BookingLatenessModule } from '../booking-lateness/booking-lateness.module.js';
 import { BookingsModule } from '../bookings/bookings.module.js';
 import { BonusProgramModule } from '../loyalty-bonuses/program/bonus-program.module.js';
 import { BrandModule } from '../brand/brand.module.js';
@@ -16,6 +17,7 @@ import { ClientBotLinksController } from './controllers/client-bot-links.control
 import { PublicBookingBotLinkController } from './controllers/public-booking-bot-link.controller.js';
 import { PublicClientBotController } from './controllers/public-client-bot.controller.js';
 import { ForgetHandler } from './handlers/forget.handler.js';
+import { LateHandler } from './handlers/late.handler.js';
 import { OwnVisitsHandler } from './handlers/own-visits.handler.js';
 import { PhoneHandler } from './handlers/phone.handler.js';
 import { PlacesHandler } from './handlers/places.handler.js';
@@ -32,17 +34,20 @@ import { BotPerformers } from './services/bot-performers.service.js';
 import { BotPlaces } from './services/bot-places.service.js';
 import { BotServices } from './services/bot-services.service.js';
 import { BotVisitLimits } from './services/bot-visit-limits.service.js';
+import { LastVisits } from './services/last-visits.service.js';
 import { OwnVisits } from './services/own-visits.service.js';
 import { PlaceGuide } from './services/place-guide.service.js';
 import { PublicBots } from './services/public-bots.service.js';
 import { VisitBooking } from './services/visit-booking.service.js';
 import { VisitCards } from './services/visit-cards.service.js';
+import { LateAnswerSubscriber } from './subscribers/late-answer.subscriber.js';
 
 /** Booking in the bots of salons with buttons: times, the card, own bookings, contacts. Knows nothing of the AI. */
 @Module({
   imports: [
     BillingCoreModule,
     BookingChannelsModule,
+    BookingLatenessModule,
     BookingPageLinksModule,
     BookingsModule,
     BonusProgramModule,
@@ -73,6 +78,9 @@ import { VisitCards } from './services/visit-cards.service.js';
     BotVisitLimits,
     ClientBotDraftsCron,
     ForgetHandler,
+    LastVisits,
+    LateAnswerSubscriber,
+    LateHandler,
     OwnVisits,
     OwnVisitsHandler,
     PhoneHandler,

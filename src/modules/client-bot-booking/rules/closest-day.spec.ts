@@ -7,7 +7,12 @@ const CLOCK = {
   timezone: 'Europe/Minsk',
   now: new Date('2026-12-30T09:00:00Z'),
 };
-const day = { date: '2027-01-02', times: [] };
+const day = {
+  date: '2027-01-02',
+  times: [],
+  hasMore: false,
+  others: { earlier: null, next: [], later: null },
+};
 
 describe('closestDay', () => {
   const triedBy = async (wish: FreeTimeWish) => {
@@ -19,6 +24,7 @@ describe('closestDay', () => {
   it('answers the wish itself without a word', async () => {
     await expect(closestDay({}, CLOCK, async () => day)).resolves.toEqual({
       day,
+      wish: {},
       instead: null,
     });
   });

@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { ClientBotMessage } from '@prisma/client';
+import { ClientBotAuthor, ClientBotMessage } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { ClientBotEventType } from '../enums/client-bot-event-type.enum.js';
 import { SAID, SAID_SQL } from '../rules/said.js';
+
+const WORDS = [ClientBotEventType.TEXT, ClientBotEventType.PHOTO].map((type) =>
+  type.toUpperCase(),
+);
 
 /** Chats as people of the salon read them: only what has really been said. */
 @Injectable()
@@ -67,6 +72,20 @@ export class ClientBotHistory {
       where: { id: { in: last.map(({ id }) => id) } },
     });
     return new Map(messages.map((message) => [message.chatId, message]));
+  }
+
+  /** When the client sent these words or this photo; null: this chat has no such message. */
+  async saidAt(chatId: string, messageId: string): Promise<Date | null> {
+    const message = await this.db.clientBotMessage.findFirst({
+      where: {
+        id: messageId,
+        chatId,
+        author: ClientBotAuthor.CLIENT,
+        kind: { in: WORDS },
+      },
+      select: { createdAt: true },
+    });
+    return message?.createdAt ?? null;
   }
 
   /** Null: this chat has no such photo. */

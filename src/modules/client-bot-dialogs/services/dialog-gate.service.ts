@@ -4,6 +4,8 @@ import { ClientBotChatWithBot } from '../../client-bot/interfaces/client-bot-cha
 import { ClientScreen } from '../../client-bot/interfaces/client-screen.interface.js';
 import { answersClients } from '../../client-bot/rules/client-bot-state.js';
 import { ClientBotSettingsService } from '../../client-bot/services/client-bot-settings.service.js';
+import { ClientBotRegistry } from '../../client-bot/services/client-bot-registry.service.js';
+import { ClientBotMessages } from '../../client-bot/services/client-bot-messages.service.js';
 import { DraftStep } from '../../client-bot-booking/interfaces/draft-step.interface.js';
 import { chosenPlace } from '../../client-bot-booking/rules/chosen-place.js';
 import {
@@ -12,9 +14,11 @@ import {
 } from '../../client-bot-booking/rules/refusal-screens.js';
 import { BotGuests } from '../../client-bot-booking/services/bot-guests.service.js';
 import { BotPlaces } from '../../client-bot-booking/services/bot-places.service.js';
+import { OwnVisits } from '../../client-bot-booking/services/own-visits.service.js';
 import { PlaceGuide } from '../../client-bot-booking/services/place-guide.service.js';
 import { ClientConversations } from '../../client-bot-conversations/services/client-conversations.service.js';
 import { DialogRefusal } from '../enums/dialog-refusal.enum.js';
+import { Talk } from '../interfaces/talk.interface.js';
 import { DialogQuestion } from '../interfaces/dialog-question.interface.js';
 import {
   buttonsScreen,
@@ -22,6 +26,7 @@ import {
   whichPlaceAnswer,
 } from '../rules/dialog-screens.js';
 import { isGreeting } from '../rules/is-greeting.js';
+import { asksBooking, asksChange } from '../rules/asks-change.js';
 import { needsPerson } from '../rules/needs-person.js';
 import { DialogIntake } from './dialog-intake.service.js';
 import { DialogTalk } from './dialog-talk.service.js';
@@ -37,6 +42,9 @@ export class DialogGate {
     private readonly conversations: ClientConversations,
     private readonly talks: DialogTalk,
     private readonly intake: DialogIntake,
+    private readonly own: OwnVisits,
+    private readonly messages: ClientBotMessages,
+    private readonly registry: ClientBotRegistry,
   ) {}
 
   /** Null: the AI is not needed, and the question is over or waits for the person. */
@@ -64,12 +72,21 @@ export class DialogGate {
     const phone = () => this.places.phoneOf(bot.brandId, locationId);
     const place = chosenPlace(places, locationId);
     if (guest.isBanned) return say(callUsScreen(await phone()));
-    if (!places.length || !aiEnabled) {
-      if (!needsPerson(talk.fresh))
-        return say(
-          places.length ? buttonsScreen(place) : closedScreen(await phone()),
-        );
-      await this.passOn(step, answerAt);
+    // Nobody is asked for a location only to hear that the AI does not answer.
+    const isAiOff =
+      !aiEnabled ||
+      (!place &&
+        !isTest &&
+        !(await this.registry.acceptsDialogs(bot.brandId, {
+          isGuest: !guest.phone,
+          isTest,
+        })));
+    if (!places.length || isAiOff) {
+      await this.withoutAi(step, answerAt, talk, async () =>
+        places.length
+          ? buttonsScreen(place, talk.lastId)
+          : closedScreen(await phone()),
+      );
       return null;
     }
     if (isGreeting(talk.fresh)) {
@@ -93,24 +110,59 @@ export class DialogGate {
     refusal: DialogRefusal,
     { step, answerAt, place, talk }: DialogQuestion,
   ): Promise<void> {
-    if (needsPerson(talk.fresh)) return this.passOn(step, answerAt);
-    const { chat } = step;
-    if (refusal === DialogRefusal.PHONE)
-      return this.intake.askFirst(chat.id, answerAt, {
+    if (refusal === DialogRefusal.PHONE) {
+      if (needsPerson(talk.fresh)) return this.passOn(step, answerAt);
+      return this.intake.askFirst(step.chat.id, answerAt, {
         screen: phoneToGoOnScreen(place),
       });
-    await this.intake.answer(chat.id, answerAt, {
-      screen:
-        refusal === DialogRefusal.CLOSED
-          ? closedScreen(place.phone)
-          : buttonsScreen(place),
-    });
+    }
+    await this.withoutAi(step, answerAt, talk, async () =>
+      refusal === DialogRefusal.CLOSED
+        ? closedScreen(place.phone)
+        : buttonsScreen(place, talk.lastId),
+    );
+  }
+
+  /** Rules instead of the AI: to a person, to own visits, else the buttons. */
+  private async withoutAi(
+    step: DraftStep,
+    answerAt: Date,
+    { fresh }: Talk,
+    otherwise: () => Promise<ClientScreen>,
+  ): Promise<void> {
+    const { chat, isTest, now } = step;
+    if (needsPerson(fresh)) return this.passOn(step, answerAt);
+    if (asksChange(fresh)) {
+      if (await this.intake.drop(chat.id, answerAt)) await this.own.list(step);
+      return;
+    }
+    const waiting =
+      isTest || asksBooking(fresh)
+        ? null
+        : await this.conversations.waitingAnswer(chat.id, now);
+    if (!waiting)
+      return this.intake.answer(chat.id, answerAt, {
+        screen: await otherwise(),
+      });
+    if (await this.isJustSaid(chat.id, waiting.kind))
+      await this.intake.drop(chat.id, answerAt);
+    else await this.intake.answer(chat.id, answerAt, waiting);
+  }
+
+  /** The words are with the salon already; it is said once, not after every message. */
+  private async isJustSaid(chatId: string, kind?: string): Promise<boolean> {
+    return !!kind && (await this.messages.lastKind(chatId)) === kind;
   }
 
   /** What a person has to hear reaches them without the AI too. The question ends after that: a crash repeats it. */
   private async passOn(step: DraftStep, answerAt: Date): Promise<void> {
-    await this.conversations.ask(step);
-    await this.intake.drop(step.chat.id, answerAt);
+    const { chat, isTest, now } = step;
+    const waiting = isTest
+      ? null
+      : await this.conversations.waitingAnswer(chat.id, now);
+    if (!(await this.isJustSaid(chat.id, waiting?.kind)))
+      await this.conversations.ask(step);
+    await this.intake.drop(chat.id, answerAt);
   }
 
   private async drop(chatId: string, answerAt: Date): Promise<null> {

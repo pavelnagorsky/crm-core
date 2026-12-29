@@ -16,7 +16,9 @@ export type TelegramScreen =
         /** Version of the booking: a press answers the version the person saw. */
         version: string | null;
         text: TelegramCardText;
-        actions: ('confirm' | 'move' | 'cancel' | 'reviewReply' | 'invite')[];
+        actions: (
+          'wait' | 'confirm' | 'move' | 'cancel' | 'reviewReply' | 'invite'
+        )[];
         phoneUnverified: boolean;
         url: string | null;
         /** «Написать нам»: only the card that asks for it. */

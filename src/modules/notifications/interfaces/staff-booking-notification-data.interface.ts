@@ -23,5 +23,7 @@ export interface StaffBookingNotificationData {
   rating: number | null;
   /** SMS_FAILED: what the SMS was, e.g. «напоминание о записи». */
   smsLabel: string | null;
+  /** CLIENT_LATE: for how long. */
+  lateMinutes: number | null;
   bookingUrl: string;
 }

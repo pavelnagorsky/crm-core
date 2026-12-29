@@ -29,6 +29,8 @@ import {
   answeredBy,
   bookingCardState,
   bookingCardView,
+  isExpected,
+  waitedBy,
 } from '../rules/staff-booking-card.rules.js';
 import {
   staffNotificationPath,
@@ -182,11 +184,15 @@ export class StaffNoticeCardBuilder
     const tellsClient = live && !view.answered && readsClients;
     const [note, actions] = await Promise.all([
       view.answered
-        ? answeredBy(booking, context.timezone, context.now)
+        ? (isLate(sent) ? waitedBy : answeredBy)(
+            booking,
+            context.timezone,
+            context.now,
+          )
         : tellsClient
           ? this.visits(booking, context)
           : null,
-      this.access.actions(reader, booking, context.now),
+      this.access.actions(reader, booking, sent, context.now),
     ]);
     const freed = isFreed(view.state, booking, context.now)
       ? {
@@ -292,12 +298,18 @@ function isSent(card: TelegramCard): boolean {
   return card.messageId !== null;
 }
 
+function isLate({ kind }: StaffNotificationBookingData): boolean {
+  return kind === StaffNotificationKind.CLIENT_LATE;
+}
+
 /** Not worth sending: the request was answered or its time passed, the visit was cancelled or brought back. */
 function isOutdated(
   sent: StaffNotificationBookingData,
   booking: StaffNoticeCardBooking,
   now: Date,
 ): boolean {
+  // A request whose time has passed is late as well.
+  if (isLate(sent)) return !booking.late || !isExpected(booking);
   const state = bookingCardState(booking, now);
   if (sent.kind === StaffNotificationKind.BOOKING_CANCELLED)
     return state !== StaffBookingCardState.CANCELLED;

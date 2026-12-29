@@ -58,6 +58,7 @@ describe.skipIf(!url)('Questions to the bot of a salon', () => {
     db as never,
     jobs as never,
     sender as never,
+    { codeFor: async () => null } as never,
   );
   vi.spyOn(messages, 'deliver').mockResolvedValue(undefined as never);
   const questions = new ClientBotQuestions(db as never);

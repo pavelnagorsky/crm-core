@@ -333,6 +333,12 @@
         "heading": "Клиент отменил запись",
         "body": "Время освободилось."
       },
+      "CLIENT_LATE": {
+        "subject": "Клиент задержится: запись на {{formatVisit startAt 'short'}}",
+        "chip": "Опаздывает",
+        "heading": "Клиент задержится на {{lateMinutes}} мин",
+        "body": "Клиент написал об этом вашему боту в Telegram."
+      },
       "CREATED": {
         "subject": "Новая запись на {{formatVisit startAt 'short'}}",
         "chip": "Новая запись",

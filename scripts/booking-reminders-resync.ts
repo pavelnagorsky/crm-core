@@ -73,7 +73,7 @@ function remindersOf(
       profile: async (id: string) => ({ timezone: timezones.get(id) }),
     } as never,
     new SmsMessageService(db as never),
-    new ClientBotMessages(db as never, {} as never, {} as never),
+    new ClientBotMessages(db as never, {} as never, {} as never, {} as never),
   );
 }
 

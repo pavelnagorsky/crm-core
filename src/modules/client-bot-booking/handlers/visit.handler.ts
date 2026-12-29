@@ -20,6 +20,7 @@ export class VisitHandler implements ClientBotHandler {
     'press:noAbonement',
     'press:otherPerson',
     'press:rename',
+    'press:backToVisit',
   ] as const;
 
   constructor(
@@ -73,6 +74,9 @@ export class VisitHandler implements ClientBotHandler {
         break;
       case 'otherPerson':
         await this.booking.ask(step, draft, 'forWhom');
+        break;
+      case 'backToVisit':
+        await this.booking.backToCard(step, draft);
         break;
     }
     return null;

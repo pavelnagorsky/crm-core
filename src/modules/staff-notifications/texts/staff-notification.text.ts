@@ -6,6 +6,7 @@ import {
   bookingCancelledText,
   bookingChangedText,
   bookingCreatedText,
+  bookingLateText,
   bookingRequestedText,
   bookingUnassignedText,
   memberAbonementEndedText,
@@ -51,6 +52,8 @@ export function staffNotificationText(
       return memberAbonementEndedText(data, context);
     case StaffNotificationKind.WAITLIST_ENROLLED:
       return waitlistEnrolledText(data, context);
+    case StaffNotificationKind.CLIENT_LATE:
+      return bookingLateText(data, context);
     case StaffNotificationKind.REVIEW_CREATED:
       return reviewCreatedText(data, context);
     case StaffNotificationKind.SMS_FAILED:

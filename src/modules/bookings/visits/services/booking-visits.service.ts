@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import {
+  Booking,
   BookingChannel,
   BookingItemPriceAdjustment,
+  BookingStatus,
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
@@ -35,6 +37,26 @@ export class BookingVisitsService {
         row,
       ]);
     return byItem;
+  }
+
+  /**
+   * True: the visit is still to be at this very time and stays so until the caller's transaction ends (FOR SHARE, as in
+   * `lockForOrder`).
+   */
+  async holdExpected(
+    tx: Prisma.TransactionClient,
+    { id, startAt }: Pick<Booking, 'id' | 'startAt'>,
+  ): Promise<boolean> {
+    await tx.$queryRaw`SELECT "id" FROM "Booking" WHERE "id" = ${id} FOR SHARE`;
+    const expected = await tx.booking.count({
+      where: {
+        id,
+        startAt,
+        deletedAt: null,
+        status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
+      },
+    });
+    return expected > 0;
   }
 
   /**

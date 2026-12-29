@@ -3,6 +3,7 @@ import {
   PERSON_TERM_FORMS,
   RESOURCE_TERM_FORMS,
 } from '../../../location/terms/constants/term-forms.constants.js';
+import { ClientChangeWay } from '../../../bookings/enums/client-change-way.enum.js';
 import { BookingMessageKind } from '../enums/booking-message-kind.enum.js';
 import { VisitMessageKind } from '../interfaces/visit-message-kind.type.js';
 import { VisitScreenFacts } from '../interfaces/visit-screen-facts.interface.js';
@@ -34,7 +35,8 @@ const facts = (over: Partial<VisitScreenFacts> = {}): VisitScreenFacts => ({
     },
   ],
   address: 'ул. Немига, 5',
-  canChange: true,
+  changeWay: ClientChangeWay.SELF,
+  canBeLate: false,
   mapUrl: MAP,
   previousStartAt: null,
   remindsDayBefore: false,
@@ -81,11 +83,32 @@ describe('visitScreen', () => {
     });
   });
 
-  it('offers no change the rules of the location forbid, and no map without a place', () => {
+  it('asks the salon when the client cannot change the visit, with its phone', () => {
+    const late = { changeWay: ClientChangeWay.ASK, phone: '+375 17 200-00-00' };
+    for (const kind of [
+      BookingMessageKind.CONFIRMED,
+      BookingMessageKind.REMINDER,
+      BookingMessageKind.STAFF_MOVED,
+    ] as const) {
+      expect(labels(kind, { ...late, mapUrl: null }), kind).toEqual([
+        ['Попросить перенести'],
+        ['Попросить отменить'],
+      ]);
+      expect(screen(kind, late).notes, kind).toContain('+375 17 200-00-00');
+    }
+  });
+
+  it('has «Опаздываю» above the rest when the visit is near', () => {
     expect(
-      labels(BookingMessageKind.BOOKED, { canChange: false, mapUrl: null }),
+      labels(BookingMessageKind.REMINDER, { canBeLate: true, mapUrl: null }),
+    ).toEqual([['Опаздываю'], ['Перенести', 'Отменить']]);
+  });
+
+  it('offers no change of a visit that is over, and no map without a place', () => {
+    expect(
+      labels(BookingMessageKind.BOOKED, { changeWay: null, mapUrl: null }),
     ).toEqual([]);
-    expect(labels(BookingMessageKind.REMINDER, { canChange: false })).toEqual([
+    expect(labels(BookingMessageKind.REMINDER, { changeWay: null })).toEqual([
       ['Как добраться'],
     ]);
   });
@@ -138,7 +161,7 @@ describe('visitScreen', () => {
   it('a refusal and a cancellation offer another time or a person', () => {
     const cancelled = {
       status: BookingStatus.CANCELLED,
-      canChange: false,
+      changeWay: null,
       reason: 'Тренер заболел',
     };
     expect(screen(BookingMessageKind.REQUEST_DECLINED, cancelled).title).toBe(

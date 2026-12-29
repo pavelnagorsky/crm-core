@@ -1,5 +1,5 @@
 import { StaffKind } from '@prisma/client';
-import { OpenedBookingAction } from './staff-booking-card-action.type.js';
+import { TelegramCardAction } from './staff-booking-card-action.type.js';
 
 /** The booking of a card as it is now. */
 export interface TelegramCardDetailsBooking {
@@ -14,5 +14,5 @@ export interface TelegramCardDetailsBooking {
   moveTo: { id: string; name: string }[];
   /** The visit is over and counted: a no-show cancels the accrual of the master. */
   completed: boolean;
-  actions: OpenedBookingAction[];
+  actions: TelegramCardAction[];
 }

@@ -18,7 +18,7 @@ describe('OwnVisits', () => {
   const freeTime = { findForMove: vi.fn() };
   const locations = { getBookingSettings: vi.fn() };
   const messages = { answer: vi.fn(), replace: vi.fn(), send: vi.fn() };
-  const guestPage = { urlFor: vi.fn() };
+  const guestPage = { urlFor: vi.fn(), publicUrl: vi.fn() };
   const own = new OwnVisits(
     guests as never,
     places as never,
@@ -186,6 +186,8 @@ describe('OwnVisits', () => {
     const day = {
       date: '2026-12-31',
       times: [{ time: '14:30', price: '45.00', staffNames: [], session: null }],
+      hasMore: false,
+      others: { earlier: null, next: [], later: null },
     };
     freeTime.findForMove.mockResolvedValueOnce(null).mockResolvedValue(day);
     await own.offerMove(step(), 'booking');
@@ -245,6 +247,8 @@ describe('OwnVisits', () => {
     freeTime.findForMove.mockResolvedValue({
       date: '2027-01-03',
       times: [{ time: '14:30', price: '50.00', session: null }],
+      hasMore: false,
+      others: { earlier: null, next: [], later: null },
     });
     await own.move(step(), 'booking', to);
     expect(said()).toContain('Цена изменилась');

@@ -18,9 +18,11 @@ import {
   todayText,
 } from '../rules/place-screens.js';
 import { closedScreen } from '../rules/refusal-screens.js';
-import { inviteScreen } from '../rules/welcome-screens.js';
+import { inviteScreen, repeatChoice } from '../rules/welcome-screens.js';
+import { BotGuests } from './bot-guests.service.js';
 import { BotPerformers } from './bot-performers.service.js';
 import { BotPlaces } from './bot-places.service.js';
+import { LastVisits } from './last-visits.service.js';
 
 /** Which location a person means, how to book there and how to find it. */
 @Injectable()
@@ -35,6 +37,8 @@ export class PlaceGuide {
     private readonly hours: LocationHoursService,
     private readonly catalog: ServiceCatalogFacade,
     private readonly performers: BotPerformers,
+    private readonly guests: BotGuests,
+    private readonly lastVisits: LastVisits,
   ) {}
 
   /** «Записаться»: how to do it here, or which location first. */
@@ -53,16 +57,26 @@ export class PlaceGuide {
       });
     const place = chosenPlace(open, target.locationId ?? chat.locationId);
     if (!place) return this.answer(step, placesAnswer(open, 'book'));
-    const guest = await this.phones.guestOf(chat.id, undefined, now);
+    const guest = await this.guests.of(chat, now);
     const [hasDialogs, { services }, performer] = await Promise.all([
       this.registry.acceptsDialogs(brandId, {
-        isGuest: !guest,
+        isGuest: !guest.phone,
         isTest: step.isTest,
       }),
       this.catalog.loadForBooking(place.id),
       target.staffId ? this.performers.find(place, target.staffId) : null,
     ]);
+    const isPlain = !target.serviceId && !target.staffId;
+    const last =
+      hasDialogs && isPlain && !guest.isBanned
+        ? await this.lastVisits.requestOf(
+            guest,
+            place,
+            await this.messages.sourceOf(chat.id),
+          )
+        : null;
     await this.answer(step, {
+      choices: last ? [repeatChoice(place, last)] : [],
       screen: inviteScreen({
         place,
         hasDialogs,

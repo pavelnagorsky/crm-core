@@ -34,13 +34,17 @@ export class BotGuestPage {
     // The page finds a client only by the phone, the bot also by a linked card.
     if (!phone || client?.phone !== phone) return null;
     const { brandId } = client;
+    const url = await this.publicUrl(brandId);
+    return url && (await this.hasLoyalty(brandId, client.id)) ? url : null;
+  }
+
+  /** The page of the salon for anybody; null: it is not open. */
+  async publicUrl(brandId: string): Promise<string | null> {
     const [slug, isPaid] = await Promise.all([
       this.links.brandPageSlug(brandId),
       this.billing.isOnlineBookingOpen(brandId),
     ]);
-    if (!slug || !isPaid || !(await this.hasLoyalty(brandId, client.id)))
-      return null;
-    return `${this.origin}/b/${slug}/my`;
+    return slug && isPaid ? `${this.origin}/b/${slug}/my` : null;
   }
 
   private async hasLoyalty(

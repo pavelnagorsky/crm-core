@@ -12,6 +12,8 @@ export const BOOKING_LINK_TTL_MS = 7 * DAY_MS;
 export const MESSAGE_RETENTION_DAYS = 30;
 /** The bot of a person who is no longer an owner works this long. */
 export const LOST_OWNER_DAYS = 14;
+/** What a person said this long before a question for the salon belongs to it. */
+export const WORDS_BEFORE_MS = HOUR_MS;
 /** Length of ClientBotChat.name. */
 export const PERSON_NAME_LENGTH = 130;
 /** Length of ClientBotMessage.text. */
@@ -34,4 +36,11 @@ export const FAREWELL_BATCH = 1000;
 /** Everyone in a replaced bot gets a message: more than the usual 5 seconds. */
 export const CHANGE_TIMEOUT = { timeout: 60_000 };
 /** The note for a button that means nothing any more. */
-export const OLD_BUTTON = 'Эта кнопка больше не работает';
+export const OLD_BUTTON = 'Эта кнопка уже не работает. Откройте «Мои записи»';
+
+/** The booking page opened from a chat brings its booking back within this time. */
+export const PAGE_CODE_TTL_MS = 24 * HOUR_MS;
+/** A code with less time left is not given out again. */
+export const PAGE_CODE_REUSE_MS = 12 * HOUR_MS;
+/** ClientBotPageCode.code. */
+export const PAGE_CODE_LENGTH = 24;

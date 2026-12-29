@@ -1,15 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import { TelegramCard } from '@prisma/client';
+import { StaffNotificationKind, TelegramCard } from '@prisma/client';
 import { AccessService } from '../../access/services/access.service.js';
 import { hasGlobalPermission } from '../../access/utils/has-global-permission.js';
 import { BookingAccessService } from '../../bookings/services/booking-access.service.js';
 import { StaffBookingCardState } from '../enums/staff-booking-card-state.enum.js';
-import { StaffBookingCardAction } from '../interfaces/staff-booking-card-action.type.js';
+import { StaffNoticeCardAction } from '../interfaces/staff-booking-card-action.type.js';
 import { StaffNoticeCardBooking } from '../interfaces/staff-notice-card-booking.interface.js';
 import { StaffNoticeCardPayload } from '../interfaces/staff-notice-card-payload.interface.js';
 import { StaffNoticeViewer } from '../interfaces/staff-notice-viewer.interface.js';
+import { StaffNotificationData } from '../interfaces/staff-notification-data.type.js';
 import {
+  asksToWait,
   bookingCardState,
+  isExpected,
   onlyPerformer,
 } from '../rules/staff-booking-card.rules.js';
 import {
@@ -61,19 +64,30 @@ export class StaffNoticeCardAccess {
   }
 
   /**
-   * Answers for a request whose time has not come. A visit of several masters and a seat in a group class are moved in
-   * the cabinet.
+   * Answers for a request whose time has not come, and for a client who is late (`sent` - what the notification behind
+   * the card said). A visit of several masters and a seat in a group class are moved in the cabinet.
    */
   async actions(
     { principal }: StaffNoticeViewer,
     booking: StaffNoticeCardBooking,
+    sent: StaffNotificationData,
     now: Date,
-  ): Promise<StaffBookingCardAction[]> {
-    if (bookingCardState(booking, now) !== StaffBookingCardState.WAITING)
-      return [];
+  ): Promise<StaffNoticeCardAction[]> {
+    const asks =
+      bookingCardState(booking, now) === StaffBookingCardState.WAITING;
+    const isLate =
+      sent.kind === StaffNotificationKind.CLIENT_LATE &&
+      booking.late !== null &&
+      isExpected(booking);
+    if (!asks && !isLate) return [];
     if (!(await this.bookings.canManage(principal, booking))) return [];
-    return !booking.groupSessionId && onlyPerformer(booking.items)
-      ? ['confirm', 'move', 'cancel']
-      : ['confirm', 'cancel'];
+    const move: StaffNoticeCardAction[] =
+      !booking.groupSessionId && onlyPerformer(booking.items) ? ['move'] : [];
+    return [
+      ...(isLate && asksToWait(booking, sent.lateMinutes, now)
+        ? (['wait'] as const)
+        : []),
+      ...(asks ? (['confirm', ...move, 'cancel'] as const) : move),
+    ];
   }
 }

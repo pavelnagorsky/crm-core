@@ -42,6 +42,14 @@ export const bookingNoShowText = (data: Data, context: Context) =>
 export const waitlistEnrolledText = (data: Data, context: Context) =>
   visitText('good', 'Запись из листа ожидания', data, context);
 
+export const bookingLateText = (data: Data, context: Context) =>
+  visitText(
+    'wait',
+    `Клиент задержится на ${data.lateMinutes ?? 0} мин`,
+    data,
+    context,
+  );
+
 export const bookingUnassignedText = (data: Data, context: Context) =>
   visitText('bad', 'Запись снята с вас', data, context);
 

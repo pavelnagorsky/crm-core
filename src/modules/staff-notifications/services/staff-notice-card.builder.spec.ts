@@ -641,3 +641,87 @@ describe('StaffNoticeCardBuilder', () => {
     });
   });
 });
+
+describe('the card of a client who is late', () => {
+  /** 13:40 in Minsk, the visit is at 14:00. */
+  const near = new Date('2026-12-05T10:40:00Z');
+  const lateCard = requestCard({
+    payload: {
+      notificationId: 'n1',
+      onRequest: false,
+      coalesce: false,
+      byClient: true,
+      data: {
+        ...bookingData(StaffNotificationKind.CLIENT_LATE, cardBooking()),
+        lateMinutes: 20,
+      },
+      link: bookingLink('loc', 'b1'),
+      reviewId: null,
+    } as unknown as TelegramCard['payload'],
+  });
+  const late = { minutes: 20, answer: null };
+  const { CONFIRMED, PENDING, NO_SHOW } = BookingStatus;
+  const drawn = async (
+    over: Partial<StaffNoticeCardBooking>,
+    now = near,
+    card: Partial<TelegramCard> = {},
+  ) =>
+    (
+      await setup(
+        cardBooking({ status: CONFIRMED, late, ...over }),
+      ).builder.build({ ...lateCard, ...card }, 'olga', now)
+    )?.data;
+
+  it('waits for «Ждём» or another time', async () => {
+    await expect(drawn({})).resolves.toMatchObject({
+      text: { tone: 'wait', title: 'Клиент задержится на 20 мин' },
+      actions: ['wait', 'move'],
+    });
+  });
+
+  it('answers the request too while its time has not come', async () => {
+    const actions = async (now: Date) =>
+      (await drawn({ status: PENDING }, now))?.actions;
+    await expect(actions(near)).resolves.toEqual([
+      'wait',
+      'confirm',
+      'move',
+      'cancel',
+    ]);
+    // The visit has begun without the client.
+    const begun = new Date('2026-12-05T11:10:00Z');
+    await expect(actions(begun)).resolves.toEqual(['wait', 'move']);
+  });
+
+  it('has nothing to answer once the client said other minutes or the hour has passed', async () => {
+    // Another card is about the new minutes.
+    await expect(
+      drawn({ late: { minutes: 30, answer: null } }),
+    ).resolves.toMatchObject({ actions: ['move'] });
+    const later = new Date('2026-12-05T12:30:00Z');
+    expect((await drawn({}, later))?.actions).not.toContain('wait');
+  });
+
+  it('names who has answered, and asks no more', async () => {
+    const answer = { at: near, name: 'Ольга Петрова' };
+    const data = await drawn({ late: { minutes: 20, answer } }, near, sent);
+    expect(data).toMatchObject({
+      text: {
+        tone: 'good',
+        lines: ['Маникюр с покрытием, мастер Ольга', 'Клиенту ответили: ждём'],
+        place: 'Центр · кто ответил: Ольга, 13:40',
+      },
+      actions: ['move'],
+    });
+  });
+
+  it.each([
+    ['moved', { startAt: new Date('2026-12-05T12:00:00Z'), late: null }],
+    ['closed', { status: NO_SHOW }],
+  ])('is over once the visit is %s', async (_, over) => {
+    await expect(drawn(over)).resolves.toBeUndefined();
+    const shown = await drawn(over, near, sent);
+    expect(shown?.text.title).not.toContain('задержится');
+    expect(shown?.actions).toEqual([]);
+  });
+});

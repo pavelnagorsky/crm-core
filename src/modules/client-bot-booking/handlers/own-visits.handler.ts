@@ -64,10 +64,10 @@ export class OwnVisitsHandler implements ClientBotHandler {
     const choice = turn.choice as unknown as MoveChoice;
     const step = inPlace(turn);
     switch (choice.do) {
-      case 'moveDay':
-        return this.own.offerMove(step, choice.bookingId, {
-          from: choice.from,
-        });
+      case 'moveDay': {
+        const { do: _do, bookingId, ...wish } = choice;
+        return this.own.offerMove(step, bookingId, wish);
+      }
       case 'moveTo':
         return this.own.askMove(step, choice.bookingId, choice.to);
       case 'moveYes':

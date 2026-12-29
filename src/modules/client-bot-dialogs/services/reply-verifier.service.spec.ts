@@ -21,7 +21,13 @@ const faultWhen = (text: string) => {
     'Да, вай-фай есть.',
     null,
     '{}',
-    { before: [], fresh: ['Есть вай-фай?'], until: NOW, serverButtons: [] },
+    {
+      before: [],
+      fresh: ['Есть вай-фай?'],
+      lastId: 'message',
+      until: NOW,
+      serverButtons: [],
+    },
     nothingSpent(),
     new AbortController().signal,
   );

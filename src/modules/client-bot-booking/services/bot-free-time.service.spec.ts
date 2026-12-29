@@ -62,6 +62,8 @@ describe('BotFreeTime', () => {
           session: null,
         },
       ],
+      hasMore: false,
+      others: { earlier: null, next: [], later: null },
     });
     expect(calendar.getPublicSlotOffers).toHaveBeenCalledExactlyOnceWith(
       'loc',
@@ -72,6 +74,48 @@ describe('BotFreeTime', () => {
       'loc',
       expect.objectContaining({ from: '2027-03-02', to: '2027-03-02' }),
     );
+  });
+
+  it('names the other days with the same hours', async () => {
+    const evening = [{ time: '10:00' }, { time: '18:00' }];
+    calendar.getPublicSlotOffers.mockResolvedValue({
+      days: [
+        { date: '2027-01-01', slots: evening },
+        { date: '2027-01-02', slots: evening },
+        { date: '2027-01-03', slots: [{ time: '10:00' }] },
+        { date: '2027-01-04', slots: evening },
+      ],
+    });
+    slots.getSlots.mockResolvedValue([
+      {
+        date: '2027-01-02',
+        slots: [
+          '17:00',
+          '17:30',
+          '18:00',
+          '18:30',
+          '19:00',
+          '19:30',
+          '20:00',
+        ].map(slot),
+      },
+    ]);
+    const wish = { from: '2027-01-02', only: true, after: 17 * 60 };
+    await expect(free.find(place(), visit(), wish, NOW)).resolves.toMatchObject(
+      {
+        date: '2027-01-02',
+        hasMore: true,
+        others: { earlier: '2027-01-01', next: ['2027-01-04'], later: null },
+      },
+    );
+    const day = await free.find(
+      place(),
+      visit(),
+      { ...wish, whole: true },
+      NOW,
+    );
+    expect(day?.times).toHaveLength(7);
+    expect(day?.hasMore).toBe(false);
   });
 
   it('prices nothing when nothing is free', async () => {
@@ -133,5 +177,32 @@ describe('BotFreeTime', () => {
       { from: '2026-12-30', to: '2027-03-01' },
       { from: '2027-03-02', to: '2027-03-09' },
     ]);
+  });
+
+  it('does not look for a taken day on other pages', async () => {
+    bookings.availableSlots.mockResolvedValue([
+      { date: '2027-01-03', slots: [slot('12:00')] },
+    ]);
+    await expect(
+      free.findForMove(
+        place(),
+        booking(),
+        { from: '2027-01-02', only: true },
+        NOW,
+      ),
+    ).resolves.toBeNull();
+    expect(bookings.availableSlots).toHaveBeenCalledOnce();
+  });
+
+  it('finds a day to go on to past the edge of a page', async () => {
+    bookings.availableSlots
+      .mockResolvedValueOnce([{ date: '2027-03-01', slots: [slot('12:00')] }])
+      .mockResolvedValueOnce([{ date: '2027-03-05', slots: [slot('12:00')] }]);
+    await expect(
+      free.findForMove(place(), booking(), {}, NOW),
+    ).resolves.toMatchObject({
+      date: '2027-03-01',
+      others: { next: ['2027-03-05'] },
+    });
   });
 });
