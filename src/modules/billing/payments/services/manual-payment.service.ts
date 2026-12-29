@@ -178,15 +178,15 @@ export class ManualPaymentService {
     replacePending: boolean,
     tx: Tx,
   ): Promise<void> {
+    await this.operations.assertAllLeftAlone(
+      await this.payments.findAllPending({ brandId, purpose }, tx),
+      tx,
+      new Date(),
+    );
     const open = await this.payments.findPendingByBrand(brandId, purpose, tx);
-    if (open) {
-      if (replacePending && open.id === seen?.id) {
-        await this.operations.assertLeftAlone(open.id, tx, new Date());
-        return;
-      }
+    if (open && !(replacePending && open.id === seen?.id))
       throw paymentPending(open);
-    }
-    if (!seen) return;
+    if (open || !seen) return;
     const current = await this.payments.findById(seen.id, tx);
     if (current.status === SubscriptionPaymentStatus.PAID)
       throw paymentPending(current);

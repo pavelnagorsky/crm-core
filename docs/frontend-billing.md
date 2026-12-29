@@ -247,7 +247,7 @@ Backend API кабинета **не закрывает**: блокирует т�
   reference: string | null, failureReason: string | null, ownerComment: string | null,
   expiresAt, paidAt, periodStart, periodEnd: string | null,
   createdAt: string,
-  createdByRole: 'OWNER' | 'ADMIN' | 'SYSTEM' | 'PROVIDER',
+  createdByRole: 'OWNER' | 'ADMIN' | 'SYSTEM' | 'PROVIDER' | 'PAYER', // PAYER: оплатили по ссылке
   // только в истории платежей
   refundedAmount: string, // сколько вернули, '0.00' - ничего
   isRefunding: boolean,   // возврат начат и ещё не закончен
@@ -352,6 +352,8 @@ responseValue: {
 | `PAYMENT_PAGE_FAILED` | 502 | Страница оплаты не открылась, можно повторить | — |
 | `PAYMENT_DOCUMENT_NOT_FOUND` | 404 | У платежа нет такого документа | — |
 | `PAYMENT_DOCUMENT_UNAVAILABLE` | 502 | Документ сейчас не открыть, можно повторить | — |
+| `PAYMENT_LINK_NOT_ACTIVE` | 409 | Ссылка на оплату не работает | — |
+| `PAYMENT_LINK_NOT_FOUND` | 404 | Админ: такой ссылки нет | — |
 | `PAYMENT_OPENING` | 409 | Страница оплаты открывается прямо сейчас | — |
 | `PAYMENT_IN_PROGRESS` | 409 | Деньги по открытой оплате в пути | — |
 | `PAYMENT_JUST_PAID` | 409 | Открытая оплата уже оплачена: перечитать подписку | — |
@@ -481,6 +483,9 @@ responseValue: {
 - `active` в предпросмотре: ссылка того же назначения, которая работает сейчас. Новая её отключит, об этом спрашиваем.
 - `state`: `ACTIVE`, `PAID`, `HELD` (деньги пришли, решает админ в «Оплатах»), `EXPIRED`, `REVOKED`. `url` есть только у `ACTIVE`.
 - `canPayOnline: false` - ссылку создать нельзя.
+- Новая ссылка на тариф или ИИ закрывает оплату, открытую по прежней. Заявка владельца остаётся, пока не придут деньги.
+- Ошибки создания: `PAYMENT_QUOTE_CHANGED` - сумма уже другая, запросить предпросмотр; `ONLINE_PAYMENT_NOT_AVAILABLE`; `PAYMENT_JUST_PAID`, `PAYMENT_IN_PROGRESS`, `PAYMENT_OPENING` - по прежней ссылке или в кабинете платят сейчас; отказы продажи (`PLAN_USAGE_EXCEEDS_LIMITS`, `AI_OFF`, `AI_PACK_NOT_AVAILABLE`, `SUBSCRIPTION_SUSPENDED` и другие) - как в кабинете.
+- Ошибки отключения: `PAYMENT_LINK_NOT_FOUND`, `PAYMENT_LINK_NOT_ACTIVE` (уже оплачена или деньги ждут решения), `PAYMENT_JUST_PAID`, `PAYMENT_IN_PROGRESS`, `PAYMENT_OPENING`.
 
 ### 10.6 Страница оплаты `/pay`
 
@@ -496,7 +501,8 @@ responseValue: {
 - `state`: `READY` - можно платить; `PAID` - оплачено, есть «Скачать подтверждение»; `HELD` - деньги получили, проверяем; `UNAVAILABLE` - ссылка не работает, причину не говорим.
 - `isChecking: true` - банк проводит платёж: кнопки нет, спрашиваем `check` раз в несколько секунд.
 - `failureReason` - почему не прошла прошлая попытка.
-- `pay` может ответить `409`: `PAYMENT_LINK_NOT_ACTIVE` - запросить `view` ещё раз; `PAYMENT_JUST_PAID` - показать оплаченной; `PAYMENT_STATUS_UNKNOWN`, `PAYMENT_OPENING` - «Попробуйте позже».
+- `pay` может ответить `409`: `PAYMENT_LINK_NOT_ACTIVE` - запросить `view` ещё раз; `PAYMENT_JUST_PAID` - показать оплаченной; `PAYMENT_STATUS_UNKNOWN`, `PAYMENT_OPENING`, `PAYMENT_IN_PROGRESS` - «Попробуйте позже»; `ONLINE_PAYMENT_NOT_AVAILABLE` - онлайн-оплата выключена. `502 PAYMENT_PAGE_FAILED` - платёжка не открыла страницу, можно нажать ещё раз.
+- `document` доступен 30 дней после оплаты, потом `404 PAYMENT_DOCUMENT_NOT_FOUND`.
 
 ## 11. Чеклист интеграции
 

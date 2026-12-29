@@ -44,6 +44,7 @@ import { SubscriptionPaymentService } from './subscription-payment.service.js';
 type Tx = Prisma.TransactionClient;
 type RequestedBy = Pick<PaymentRequestInput, 'price' | 'actor' | 'provider'>;
 type UnpaidStatus = keyof typeof UNPAID_EVENTS;
+type RivalOf = Pick<SubscriptionPayment, 'brandId' | 'purpose' | 'linkId'>;
 type CloseReason = PaymentCloseReason | OnlineDeclineReason | null;
 
 const UNPAID_EVENTS = {
@@ -148,7 +149,10 @@ export class PaymentRequestService {
     );
   }
 
-  /** Cancels the open payment of this purpose, unless its money is moving; returns it when there was one. */
+  /**
+   * Cancels the open request of this purpose; when it is not sold on these terms any more, the links and the payments
+   * begun by them too. Nothing is canceled while money is moving.
+   */
   async cancelPending(
     subscription: Pick<Subscription, 'id' | 'brandId'>,
     purpose: SubscriptionPaymentPurpose,
@@ -156,8 +160,18 @@ export class PaymentRequestService {
     reason: PaymentCloseReason,
     tx: Tx,
     now = new Date(),
-  ): Promise<SubscriptionPayment | null> {
-    if (OUTDATING.has(reason))
+  ): Promise<void> {
+    const isOutdating = OUTDATING.has(reason);
+    const open = await this.payments.findAllPending(
+      {
+        brandId: subscription.brandId,
+        purpose,
+        linkId: isOutdating ? undefined : null,
+      },
+      tx,
+    );
+    await this.closeAll(open, actor, reason, tx, now);
+    if (isOutdating)
       await this.links.revokeAll(
         subscription,
         purpose,
@@ -166,10 +180,29 @@ export class PaymentRequestService {
         tx,
         now,
       );
-    const pending = await this.findOpen(subscription, { purpose }, tx);
-    if (!pending) return null;
-    await this.operations.assertLeftAlone(pending.id, tx, now);
-    return this.closeUnpaid(pending, actor, reason, tx);
+  }
+
+  /** A new link for the plan or for the AI takes the place of the ones before. The request of the owner stays. */
+  async replaceLinks(
+    subscription: Pick<Subscription, 'id' | 'brandId'>,
+    purpose: SubscriptionPaymentPurpose,
+    actor: BillingActor,
+    tx: Tx,
+    now: Date,
+  ): Promise<void> {
+    const open = await this.payments.findAllPending(
+      { brandId: subscription.brandId, purpose, linkId: { not: null } },
+      tx,
+    );
+    await this.closeAll(open, actor, PaymentCloseReason.Replaced, tx, now);
+    await this.links.revokeAll(
+      subscription,
+      purpose,
+      LinkRevokeReason.Replaced,
+      actor,
+      tx,
+      now,
+    );
   }
 
   /** «Отключить ссылку»: the payment somebody has begun by it is closed too, unless its money is moving. */
@@ -180,32 +213,34 @@ export class PaymentRequestService {
     now = new Date(),
   ): Promise<void> {
     const open = openPaymentOf(link);
-    if (open) {
-      await this.operations.assertLeftAlone(open.id, tx, now);
-      await this.closeUnpaid(open, actor, PaymentCloseReason.LinkRevoked, tx);
-    }
+    await this.closeAll(
+      open ? [open] : [],
+      actor,
+      PaymentCloseReason.LinkRevoked,
+      tx,
+      now,
+    );
     if (!link.revokedAt)
       await this.links.revoke(link, LinkRevokeReason.ByAdmin, actor, tx, now);
   }
 
-  /** Money has come: an open payment left beside it would be taken a second time. */
+  /** `paid` has got its money: an open payment left beside it would be taken a second time. */
   async closePaidOtherwise(
-    subscription: Pick<Subscription, 'id' | 'brandId'>,
-    purpose: SubscriptionPaymentPurpose,
+    paid: SubscriptionPayment,
     actor: BillingActor,
     tx: Tx,
   ): Promise<void> {
-    await this.links.revokeAll(
-      subscription,
-      purpose,
-      LinkRevokeReason.PaidOtherwise,
-      actor,
-      tx,
-    );
-    const pending = await this.findOpen(subscription, { purpose }, tx);
-    if (pending)
+    if (paid.purpose !== SubscriptionPaymentPurpose.OTHER)
+      await this.links.revokeAll(
+        { id: paid.subscriptionId },
+        paid.purpose,
+        LinkRevokeReason.PaidOtherwise,
+        actor,
+        tx,
+      );
+    for (const payment of await this.findRivals(paid, tx))
       await this.closeUnpaid(
-        pending,
+        payment,
         actor,
         PaymentCloseReason.PaidOtherwise,
         tx,
@@ -401,17 +436,35 @@ export class PaymentRequestService {
     return closed;
   }
 
-  private findOpen(
-    { brandId }: Pick<Subscription, 'brandId'>,
-    { purpose, linkId = null }: Pick<RequestedPurchase, 'purpose' | 'linkId'>,
+  /** The open payments whose money would buy the same. Services of ours are apart from each other. */
+  private findRivals(
+    { brandId, purpose, linkId }: RivalOf,
     tx: Tx,
-  ): Promise<SubscriptionPayment | null> {
-    return purpose === SubscriptionPaymentPurpose.OTHER
-      ? this.payments.findPendingByLink(linkId, tx)
-      : this.payments.findPendingByBrand(brandId, purpose, tx);
+  ): Promise<SubscriptionPayment[]> {
+    return this.payments.findAllPending(
+      purpose === SubscriptionPaymentPurpose.OTHER
+        ? { brandId, purpose, linkId }
+        : { brandId, purpose },
+      tx,
+    );
   }
 
-  /** A new open payment instead of the one of the same purpose. The same one online is offered again as it is. */
+  private async closeAll(
+    open: SubscriptionPayment[],
+    actor: BillingActor,
+    reason: PaymentCloseReason,
+    tx: Tx,
+    now: Date,
+  ): Promise<void> {
+    await this.operations.assertAllLeftAlone(open, tx, now);
+    for (const payment of open)
+      await this.closeUnpaid(payment, actor, reason, tx);
+  }
+
+  /**
+   * A new open payment instead of the one of the same business or of the same link; the others stay until somebody pays.
+   * The same one online is offered again as it is.
+   */
   private async open(
     subscription: Subscription,
     what: RequestedPurchase,
@@ -420,8 +473,11 @@ export class PaymentRequestService {
     now: Date,
     validUntil: Date | null = null,
   ): Promise<SubscriptionPayment> {
+    const { id: subscriptionId, brandId } = subscription;
+    const linkId = what.linkId ?? null;
     const wanted = {
       ...what,
+      linkId,
       countryCode: price.countryCode,
       currency: price.currency,
       amount: MoneyUtils.quantize(price.amount),
@@ -431,9 +487,13 @@ export class PaymentRequestService {
       createdById: actor.id,
       createdByRole: actor.role,
     };
-    const pending = await this.findOpen(subscription, what, tx);
+    const rivals = await this.findRivals(
+      { brandId, purpose: what.purpose, linkId },
+      tx,
+    );
+    await this.operations.assertAllLeftAlone(rivals, tx, now);
+    const pending = rivals.find((rival) => rival.linkId === linkId);
     if (pending) {
-      await this.operations.assertLeftAlone(pending.id, tx, now);
       if (
         provider &&
         isSamePurchase(pending, wanted) &&
@@ -452,8 +512,8 @@ export class PaymentRequestService {
     const payment = await tx.subscriptionPayment.create({
       data: {
         ...wanted,
-        subscriptionId: subscription.id,
-        brandId: subscription.brandId,
+        subscriptionId,
+        brandId,
         expiresAt: validUntil && validUntil < dueAt ? validUntil : dueAt,
       },
     });

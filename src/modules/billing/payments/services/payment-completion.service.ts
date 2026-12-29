@@ -20,6 +20,7 @@ import { CONFIRMABLE_STATUSES } from '../../rules/payment-acceptance.rules.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { AiPaymentApplicationService } from './ai-payment-application.service.js';
 import { PaymentApplicationService } from './payment-application.service.js';
+import { PaymentRequestService } from './payment-request.service.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -29,6 +30,7 @@ export class PaymentCompletionService {
   constructor(
     private readonly application: PaymentApplicationService,
     private readonly aiApplication: AiPaymentApplicationService,
+    private readonly requests: PaymentRequestService,
     private readonly events: SubscriptionEventService,
     private readonly publisher: DomainEventPublisher,
   ) {}
@@ -82,6 +84,7 @@ export class PaymentCompletionService {
     actor: BillingActor,
     tx: Tx,
   ): Promise<SubscriptionPayment> {
+    await this.requests.closePaidOtherwise(payment, actor, tx);
     await this.events.record(
       subscription,
       SubscriptionEventType.PAYMENT_APPLIED,

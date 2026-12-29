@@ -54,8 +54,11 @@ export class PaymentConfirmationService {
       )
         throw notConfirmable(current);
       assertRequestPlanAgreed(current, locked);
-      const open = await this.payments.findPendingByBrand(brandId, purpose, tx);
-      if (open) await this.operations.assertLeftAlone(open.id, tx, now);
+      await this.operations.assertAllLeftAlone(
+        await this.payments.findAllPending({ brandId, purpose }, tx),
+        tx,
+        now,
+      );
       return this.completion.complete(locked, current, money, actor, tx, now);
     });
   }

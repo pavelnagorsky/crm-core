@@ -37,16 +37,16 @@ export class OnlinePaymentCheckService {
   }
 
   /**
-   * Before anything that closes the open payment of this purpose: it may be paid already, and then the screen the person
-   * looks at is out of date.
+   * Before anything that closes the open payments of this purpose or puts another beside them: one may be paid already,
+   * and then the screen the person looks at is out of date.
    */
   async beforeChange(
     brandId: string,
     purpose: SubscriptionPaymentPurpose,
     actor: BillingActor,
   ): Promise<void> {
-    const open = await this.payments.findPendingByBrand(brandId, purpose);
-    if (open) await this.beforeClosing(open, actor);
+    const open = await this.payments.findAllPending({ brandId, purpose });
+    await Promise.all(open.map((it) => this.beforeClosing(it, actor)));
   }
 
   async beforeClosing(

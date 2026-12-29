@@ -4613,7 +4613,7 @@ model SubscriptionPayment {
   documents    PaymentDocument[]
   link         PaymentLink?          @relation(fields: [linkId], references: [id], onDelete: Restrict)
 
-  // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING', except OTHER.
+  // Raw SQL: SubscriptionPayment_one_pending UNIQUE (subscriptionId, purpose) WHERE status = 'PENDING', except OTHER and links.
   // Raw SQL: SubscriptionPayment_link_pending UNIQUE (linkId) WHERE status = 'PENDING'.
   @@index([linkId])
   @@index([brandId, createdAt, id])

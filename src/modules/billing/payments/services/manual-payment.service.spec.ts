@@ -96,6 +96,7 @@ describe('ManualPaymentService', () => {
       const open = pendingPayment({ id: 'pay-old' });
       m.db.subscriptionPayment.findFirst.mockResolvedValue(open);
       m.tx.subscriptionPayment.findFirst.mockResolvedValue(open);
+      m.tx.subscriptionPayment.findMany.mockResolvedValue([open]);
       await service.recordPayment('brand-1', input({ plan }), now);
       expect(m.tx.subscriptionPayment.update).toHaveBeenCalledWith({
         where: { id: 'pay-old' },

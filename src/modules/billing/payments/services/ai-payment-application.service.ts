@@ -18,7 +18,6 @@ import { AiPackOfferResolver } from '../../compute/ai-pack-offer.resolver.js';
 import { AiPackQuoteCalculator } from '../../compute/ai-pack-quote.calculator.js';
 import { BillingPeriodCalculator } from '../../compute/billing-period.calculator.js';
 import { EventPayload } from '../../compute/event-payload.js';
-import { AI_FEATURES } from '../../constants/ai-features.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
 import { SubscriptionPaymentReceived } from '../../events/billing.events.js';
@@ -150,12 +149,7 @@ export class AiPaymentApplicationService {
         })),
       });
     }
-    await this.requests.closePaidOtherwise(
-      subscription,
-      AI_FEATURES[FEATURE].purpose,
-      actor,
-      tx,
-    );
+    await this.requests.closePaidOtherwise(payment, actor, tx);
     await this.events.record(
       subscription,
       SubscriptionEventType.PAYMENT_APPLIED,

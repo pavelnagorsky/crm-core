@@ -117,26 +117,32 @@ export class SubscriptionPaymentService {
     return payment;
   }
 
-  /** Null too for a payment without a link. */
-  async findPendingByLink(
-    linkId: string | null,
+  /** Everything open for a purpose: the request of the business and what is begun by links. */
+  findAllPending(
+    where: Pick<
+      Prisma.SubscriptionPaymentWhereInput,
+      'brandId' | 'purpose' | 'linkId'
+    >,
     tx: Tx = this.db,
-  ): Promise<SubscriptionPayment | null> {
-    return linkId === null
-      ? null
-      : tx.subscriptionPayment.findFirst({
-          where: { linkId, status: SubscriptionPaymentStatus.PENDING },
-        });
+  ): Promise<SubscriptionPayment[]> {
+    return tx.subscriptionPayment.findMany({
+      where: { ...where, status: SubscriptionPaymentStatus.PENDING },
+    });
   }
 
-  /** The open request of a purpose: the plan and the AI may have one each. */
+  /** The open request of the business itself, not of a link: the plan and the AI may have one each. */
   findPendingByBrand(
     brandId: string,
     purpose: SubscriptionPaymentPurpose,
     tx: Tx = this.db,
   ): Promise<SubscriptionPayment | null> {
     return tx.subscriptionPayment.findFirst({
-      where: { brandId, purpose, status: SubscriptionPaymentStatus.PENDING },
+      where: {
+        brandId,
+        purpose,
+        linkId: null,
+        status: SubscriptionPaymentStatus.PENDING,
+      },
     });
   }
 

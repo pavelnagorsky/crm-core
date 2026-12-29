@@ -1,11 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ProviderTransactionKind } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { PaymentMoneyCalculator } from '../compute/payment-money.calculator.js';
 import { PaymentWithMoney } from '../interfaces/payment-with-money.interface.js';
 import { PaymentDocumentDto } from './payment-document.dto.js';
 import { SubscriptionPaymentDto } from './subscription-payment.dto.js';
+import { isHeldMoney } from '../rules/unresolved-money.rules.js';
 
 /** A payment in the history of the owner. */
 export class OwnerSubscriptionPaymentDto extends SubscriptionPaymentDto {
@@ -36,10 +36,7 @@ export class OwnerSubscriptionPaymentDto extends SubscriptionPaymentDto {
         ),
         isRefunding: PaymentMoneyCalculator.isRefunding(payment),
         documents: PaymentDocumentDto.listOf(payment),
-        isMoneyHeld: PaymentMoneyCalculator.unresolved(payment).some(
-          ({ kind, isTest }) =>
-            kind === ProviderTransactionKind.PAYMENT && !isTest,
-        ),
+        isMoneyHeld: payment.transactions.some(isHeldMoney),
       },
     );
   }

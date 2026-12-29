@@ -30,6 +30,7 @@ export function memoryBillingDb(
 
   const matches = (row: Record<string, unknown>, where: Where) =>
     Object.entries(where).every(([key, condition]) => {
+      if (condition === undefined) return true;
       if (condition && typeof condition === 'object' && 'in' in condition)
         return (condition.in as unknown[]).includes(row[key]);
       if (condition && typeof condition === 'object' && 'lt' in condition)
@@ -94,6 +95,10 @@ export function memoryBillingDb(
         const p = [...payments.values()].find((x) => matches(x, where));
         return p ? { ...p } : null;
       },
+      findMany: async ({ where }: { where: Where }) =>
+        [...payments.values()]
+          .filter((x) => matches({ ...x }, where))
+          .map((x) => ({ ...x })),
       create: async ({ data }: { data: Partial<SubscriptionPayment> }) => {
         lastNumber += 1;
         const p = {
@@ -102,6 +107,7 @@ export function memoryBillingDb(
           reference: null,
           failureReason: null,
           ownerComment: null,
+          linkId: null,
           expiresAt: null,
           paidAt: null,
           confirmedAt: null,

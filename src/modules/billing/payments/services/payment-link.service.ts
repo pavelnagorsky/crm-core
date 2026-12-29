@@ -13,16 +13,19 @@ import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { EventPayload } from '../../compute/event-payload.js';
 import { LinkRevokeReason } from '../../enums/link-revoke-reason.enum.js';
-import { PaymentCloseReason } from '../../enums/payment-close-reason.enum.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { PageWindow } from '../../interfaces/page-window.interface.js';
 import { PaymentLinkWithPayments } from '../../interfaces/payment-link-with-payments.interface.js';
+import { HELD_MONEY_WHERE } from '../../rules/unresolved-money.rules.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 
 type Tx = Prisma.TransactionClient;
 
 const WITH_PAYMENTS = {
-  payments: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] },
+  payments: {
+    include: { transactions: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  },
 } satisfies Prisma.PaymentLinkInclude;
 
 /** ACTIVE of `paymentLinkState` for queries. */
@@ -34,7 +37,7 @@ const workingWhere = (now: Date) =>
       none: {
         OR: [
           { status: SubscriptionPaymentStatus.PAID },
-          { failureReason: PaymentCloseReason.MoneyNotApplied },
+          { transactions: { some: HELD_MONEY_WHERE } },
         ],
       },
     },

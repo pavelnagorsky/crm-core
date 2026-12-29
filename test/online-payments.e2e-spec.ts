@@ -1727,6 +1727,10 @@ describe('online payments', () => {
       expect(await view({ url: `https://x/pay#${'0'.repeat(64)}` })).toEqual(
         nothing,
       );
+      expect(await paymentOf(begun.id)).toMatchObject({
+        status: 'CANCELED',
+        failureReason: 'replaced',
+      });
       // Money that comes by the page opened before is still good: the plan is the same.
       provider.pay(begun.page, 'good');
       await notify(provider.webhook(begun.page)).expect(200);
@@ -1766,6 +1770,129 @@ describe('online payments', () => {
         { decision: 'NOT_APPLIED', reason: 'SECOND_PAYMENT' },
       ]);
       expect(await view(link)).toMatchObject({ state: 'PAID' });
+    });
+
+    it('pressed at once by several people: one payment', async () => {
+      const link = await forPlan(await business());
+      const answers = await Promise.all([1, 2, 3].map(() => page('pay', link)));
+      expect(answers.map(({ status }) => status)).toContain(200);
+      for (const { status, body } of answers)
+        if (status !== 200)
+          expect(JSON.stringify(body)).toContain('PAYMENT_OPENING');
+      expect(await byLink(link.id)).toHaveLength(1);
+    });
+
+    it('the request of the owner stays while somebody opens the page and is closed by the money', async () => {
+      const brandId = await business();
+      const { body } = await ask(brandId, 'master', 'MANUAL').expect(201);
+      const { id: requestId } = (body.responseValue as Started).payment;
+      const link = await forPlan(brandId);
+      const opened = await pay(link);
+      expect(await paymentOf(requestId)).toMatchObject({ status: 'PENDING' });
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      await expectPaid(opened);
+      expect(await paymentOf(requestId)).toMatchObject({
+        status: 'CANCELED',
+        failureReason: 'paid_otherwise',
+      });
+    });
+
+    it('the owner pays: the link and the page opened by it are closed', async () => {
+      const brandId = await business();
+      const link = await forPlan(brandId);
+      const byPayer = await pay(link);
+      const byOwner = await open(brandId);
+      expect(await paymentOf(byPayer.id)).toMatchObject({ status: 'PENDING' });
+      provider.pay(byOwner.page, 'good');
+      await notify(provider.webhook(byOwner.page)).expect(200);
+      expect(await paymentOf(byPayer.id)).toMatchObject({
+        status: 'CANCELED',
+        failureReason: 'paid_otherwise',
+      });
+      expect(await view(link)).toMatchObject({ state: 'UNAVAILABLE' });
+      provider.pay(byPayer.page, 'good');
+      await notify(provider.webhook(byPayer.page)).expect(200);
+      expect(await moneyOf(byPayer.id)).toMatchObject([
+        { decision: 'NOT_APPLIED', reason: 'SUPERSEDED' },
+      ]);
+    });
+
+    it('another plan switches it off; money that comes later is seen as held until somebody decides', async () => {
+      const brandId = await business();
+      const link = await forPlan(brandId);
+      const opened = await pay(link);
+      await http()
+        .put(`/admin/billing/subscriptions/${brandId}/plan`)
+        .set('Authorization', `Bearer ${admin}`)
+        .send({
+          planCode: 'team',
+          billingPeriod: 'MONTH',
+          convertRemaining: true,
+          reason: 'Попросили',
+        })
+        .expect(200);
+      expect(await paymentOf(opened.id)).toMatchObject({
+        status: 'CANCELED',
+        failureReason: 'plan_changed',
+      });
+      expect(await view(link)).toMatchObject({ state: 'UNAVAILABLE' });
+      provider.pay(opened.page, 'good');
+      await notify(provider.webhook(opened.page)).expect(200);
+      const money = await expectHeld(opened, NotAppliedReason.SUPERSEDED);
+      expect(await view(link)).toMatchObject({ state: 'HELD' });
+      await http()
+        .post(`/admin/billing/money/${money.id}/refund`)
+        .set('Authorization', `Bearer ${admin}`)
+        .send({ idempotencyKey: randomUUID() })
+        .expect(200);
+      provider.settle();
+      await db.providerOperation.updateMany({
+        where: { paymentId: opened.id, kind: 'REFUND' },
+        data: { nextCheckAt: inMs(-MINUTE) },
+      });
+      await cron.reconcile(new Date());
+      expect(await view(link)).toMatchObject({ state: 'UNAVAILABLE' });
+    });
+
+    it('the AI: a pack, then a bigger one not longer than the first paid month', async () => {
+      const { brandId } = await openNew();
+      const ai = async (dialogs: number, amount: string) =>
+        make(
+          brandId,
+          { purpose: 'AI_CLIENT_BOOKING', dialogs, billingPeriod: 'MONTH' },
+          amount,
+        );
+      const priceOf = async (dialogs: number) =>
+        (
+          await asAdmin('/preview', {
+            brandId,
+            purpose: 'AI_CLIENT_BOOKING',
+            dialogs,
+            billingPeriod: 'MONTH',
+          }).expect(200)
+        ).body.responseValue as { amount: string; expiresAt: string };
+      const buy = async (dialogs: number) => {
+        const link = await ai(dialogs, (await priceOf(dialogs)).amount);
+        const opened = await pay(link);
+        provider.pay(opened.page, 'good');
+        await notify(provider.webhook(opened.page)).expect(200);
+        expect(await view(link)).toMatchObject({ state: 'PAID' });
+      };
+      const sizes = async () =>
+        (await db.aiAddonPeriod.findMany({ where: { brandId } })).map(
+          ({ dialogs }) => dialogs,
+        );
+      await buy(150);
+      expect(await sizes()).toEqual([150]);
+      const month = await db.aiAddonPeriod.findFirstOrThrow({
+        where: { brandId },
+      });
+      const { expiresAt } = await priceOf(500);
+      expect(+new Date(expiresAt)).toBeLessThanOrEqual(+month.endsAt);
+      expect(+new Date(expiresAt)).toBeGreaterThan(Date.now());
+      await buy(500);
+      expect(await sizes()).toEqual([500]);
     });
 
     it('what it promised is not sold any more: another price, a suspension, another plan', async () => {

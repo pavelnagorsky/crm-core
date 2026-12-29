@@ -26,6 +26,18 @@ describe('BepaidMapper', () => {
     expect(BepaidMapper.transaction(raw({ status }))?.outcome).toBe(outcome);
   });
 
+  it.each([
+    ['https://backoffice.bepaid.by/receipts/1', true],
+    ['http://backoffice.bepaid.by/receipts/1', false],
+    ['https://bepaid.by.example.test/receipts/1', false],
+    ['https://notbepaid.by/receipts/1', false],
+    ['receipts/1', false],
+  ])('the receipt %s is taken: %s', (receipt_url, isTaken) => {
+    expect(BepaidMapper.transaction(raw({ receipt_url }))?.receiptUrl).toBe(
+      isTaken ? receipt_url : null,
+    );
+  });
+
   it('wants the cardholder when the bank does', () => {
     expect(
       BepaidMapper.transaction(

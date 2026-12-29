@@ -106,21 +106,22 @@ export class RefundCompletionService {
     return completed;
   }
 
-  /** An open request for a bigger pack was priced by the months as they were before. */
+  /** Open payments for a bigger pack were priced by the months as they were before. */
   private async closeUpgrade(
     { brandId, purpose }: SubscriptionPayment,
     actor: BillingActor,
     tx: Tx,
   ): Promise<void> {
     if (purpose !== SubscriptionPaymentPurpose.AI_CLIENT_BOOKING) return;
-    const open = await this.payments.findPendingByBrand(brandId, purpose, tx);
-    if (open?.addonKind === AiAddonPaymentKind.UPGRADE)
-      await this.requests.closeUnpaid(
-        open,
-        actor,
-        PaymentCloseReason.TermsChanged,
-        tx,
-      );
+    const open = await this.payments.findAllPending({ brandId, purpose }, tx);
+    for (const payment of open)
+      if (payment.addonKind === AiAddonPaymentKind.UPGRADE)
+        await this.requests.closeUnpaid(
+          payment,
+          actor,
+          PaymentCloseReason.TermsChanged,
+          tx,
+        );
   }
 
   /** Counted anew: while the money was on its way the subscription may have changed. */

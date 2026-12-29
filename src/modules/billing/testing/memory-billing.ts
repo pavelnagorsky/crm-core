@@ -79,6 +79,7 @@ export function memoryBilling(subscription: Subscription, now: Date) {
     new PaymentCompletionService(
       application,
       aiApplication,
+      requests,
       events,
       publisher as never,
     ),

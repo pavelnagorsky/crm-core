@@ -73,9 +73,9 @@ describe('AiPaymentApplicationService', () => {
     });
     // A started month of a year costs as much as a month does.
     expect(data[1].monthlyPrice.toFixed(2)).toBe('69.00');
-    expect(requests.closePaidOtherwise.mock.calls[0][1]).toBe(
-      SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
-    );
+    expect(requests.closePaidOtherwise.mock.calls[0][0]).toMatchObject({
+      id: 'pay-1',
+    });
     expect(publish.mock.calls[0][2].data.purpose).toBe(
       SubscriptionPaymentPurpose.AI_CLIENT_BOOKING,
     );

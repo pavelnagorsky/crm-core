@@ -120,7 +120,14 @@ export class DocumentContentService {
         ],
         subject(),
       ],
-      note: texts.notes[kind],
+      note: [
+        texts.notes[kind],
+        ...(kind === PaymentDocumentKind.REFUND &&
+        isActCorrected(payment, issuedAt)
+          ? [texts.actCorrected]
+          : []),
+        ...(kind === PaymentDocumentKind.ACT ? [] : [texts.electronic]),
+      ].join(' '),
     };
   }
 
@@ -143,6 +150,16 @@ export class DocumentContentService {
     ];
   }
 }
+
+/** What the refund took away is still in an act that was made before it. */
+const isActCorrected = (
+  { documents }: PaymentWithMoney,
+  refundedAt: Date,
+): boolean =>
+  documents.some(
+    ({ kind, createdAt }) =>
+      kind === PaymentDocumentKind.ACT && createdAt < refundedAt,
+  );
 
 const optional = (label: string, value: string | null): DocumentRow[] =>
   value ? [{ label, value }] : [];

@@ -48,9 +48,9 @@ describe('PaymentRequestService', () => {
     };
 
     it('replaces an open request with a new one', async () => {
-      m.tx.subscriptionPayment.findFirst.mockResolvedValue(
+      m.tx.subscriptionPayment.findMany.mockResolvedValue([
         pendingPayment({ id: 'pay-old' }),
-      );
+      ]);
 
       const created = await service.create(
         paidSubscription(),
@@ -78,9 +78,16 @@ describe('PaymentRequestService', () => {
       });
     });
 
-    it('snapshots plan and price and expires at local midnight TTL days later', async () => {
-      m.tx.subscriptionPayment.findFirst.mockResolvedValue(null);
+    it('the payment begun by a link stands beside the request', async () => {
+      m.tx.subscriptionPayment.findMany.mockResolvedValue([
+        pendingPayment({ id: 'by-link', linkId: 'link-1' }),
+      ]);
+      await service.create(paidSubscription(), input, m.tx as never, now);
+      expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
+      expect(m.tx.subscriptionPayment.create).toHaveBeenCalled();
+    });
 
+    it('snapshots plan and price and expires at local midnight TTL days later', async () => {
       await service.create(paidSubscription(), input, m.tx as never, now);
 
       expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
@@ -103,7 +110,6 @@ describe('PaymentRequestService', () => {
     });
 
     it('a request for a manager gets the grace days', async () => {
-      m.tx.subscriptionPayment.findFirst.mockResolvedValue(null);
       const sub = paidSubscription();
       await service.create(sub, input, m.tx as never, now);
       expect(m.periods.extendGraceForRequest).toHaveBeenCalledWith(

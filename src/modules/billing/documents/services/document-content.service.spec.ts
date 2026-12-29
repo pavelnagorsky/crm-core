@@ -67,13 +67,13 @@ locale.onModuleInit();
 const service = new DocumentContentService(locale);
 type OwnKind = Exclude<PaymentDocumentKind, 'RECEIPT'>;
 
-const build = (kind: OwnKind, payer = PAYER) =>
+const build = (kind: OwnKind, payer = PAYER, payment = PAYMENT) =>
   service.build(
-    PaymentDocumentsCalculator.list(PAYMENT, END).find(
+    PaymentDocumentsCalculator.list(payment, END).find(
       (ref) => ref.kind === kind,
     )!,
     kind,
-    PAYMENT,
+    payment,
     payer,
     'Europe/Minsk',
   );
@@ -113,6 +113,19 @@ describe('DocumentContentService', () => {
       'Дата возврата: 20.01.2027',
       'Номер операции: 77',
     ]);
+  });
+
+  it('the refund tells about the act only when it was made before', () => {
+    const noteWith = (createdAt?: string) =>
+      build('REFUND', PAYER, {
+        ...PAYMENT,
+        documents: createdAt
+          ? [{ kind: 'ACT', createdAt: new Date(createdAt) }]
+          : [],
+      }).note;
+    expect(noteWith()).not.toContain('акта');
+    expect(noteWith('2027-01-19T10:00:00Z')).toContain('Сумма акта');
+    expect(noteWith('2027-01-21T10:00:00Z')).not.toContain('акта');
   });
 
   it('the payer: the legal name when there is one, no empty rows', () => {

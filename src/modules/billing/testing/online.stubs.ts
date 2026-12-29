@@ -23,6 +23,7 @@ export function noLinks(): PaymentLinkService {
 export function noOperations(): ProviderOperationService {
   return {
     assertLeftAlone: vi.fn().mockResolvedValue(undefined),
+    assertAllLeftAlone: vi.fn().mockResolvedValue(undefined),
     dropUnopened: vi.fn().mockResolvedValue(undefined),
   } as unknown as ProviderOperationService;
 }

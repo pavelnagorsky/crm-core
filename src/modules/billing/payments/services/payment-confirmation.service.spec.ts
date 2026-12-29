@@ -45,6 +45,7 @@ describe('PaymentConfirmationService', () => {
       new PaymentCompletionService(
         m.application,
         {} as never,
+        {} as never,
         m.events as never,
         m.publisher as never,
       ),

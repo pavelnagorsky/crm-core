@@ -21,5 +21,6 @@ describe('names of the payment providers', () => {
     expect(strangers).toEqual([
       'modules/billing/payments/online/provider-names.spec.ts',
     ]);
-  });
+    // Reads every file of the project.
+  }, 60_000);
 });

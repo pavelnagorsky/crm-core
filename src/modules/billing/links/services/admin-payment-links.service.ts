@@ -7,7 +7,6 @@ import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BrandDirectoryService } from '../../../brand/directory/services/brand-directory.service.js';
 import { BillingActors } from '../../constants/billing-actors.js';
-import { LinkRevokeReason } from '../../enums/link-revoke-reason.enum.js';
 import { PaymentLinkState } from '../../enums/payment-link-state.enum.js';
 import { PaymentLinkWithPayments } from '../../interfaces/payment-link-with-payments.interface.js';
 import { OnlinePaymentCheckService } from '../../payments/online/services/online-payment-check.service.js';
@@ -26,6 +25,7 @@ import { PreviewPaymentLinkDto } from '../dto/preview-payment-link.dto.js';
 import { AdminPaymentLink } from '../interfaces/admin-payment-link.interface.js';
 import { PaymentLinkOffer } from '../interfaces/payment-link-offer.type.js';
 import { PaymentLinkPreview } from '../interfaces/payment-link-preview.interface.js';
+import { linkNotActive } from '../rules/link-not-active.js';
 import { PaymentLinkAddressService } from './payment-link-address.service.js';
 import { PaymentLinkOfferService } from './payment-link-offer.service.js';
 
@@ -79,6 +79,9 @@ export class AdminPaymentLinksService {
   ): Promise<AdminPaymentLink> {
     const actor = BillingActors.admin(adminId);
     await this.assertAlive(brandId);
+    const isService = choice.purpose === SubscriptionPaymentPurpose.OTHER;
+    if (!isService)
+      await this.checks.beforeChange(brandId, choice.purpose, actor);
     const usage = await this.usage.usage(brandId);
     const link = await this.subscriptions.withLock(
       brandId,
@@ -96,11 +99,10 @@ export class AdminPaymentLinksService {
             HttpStatus.CONFLICT,
           );
         this.providers.forSaleOrThrow(offer.price);
-        if (offer.purpose !== SubscriptionPaymentPurpose.OTHER)
-          await this.links.revokeAll(
+        if (!isService)
+          await this.requests.replaceLinks(
             subscription,
             offer.purpose,
-            LinkRevokeReason.Replaced,
             actor,
             tx,
             now,
@@ -153,11 +155,7 @@ export class AdminPaymentLinksService {
     if (open) await this.checks.beforeClosing(open, actor);
     await this.subscriptions.withLock(seen.brandId, async (_, tx) => {
       const link = await this.links.find(id, tx);
-      if (FINISHED.includes(paymentLinkState(link, now)))
-        throw new AppException(
-          ErrorCode.PAYMENT_LINK_NOT_ACTIVE,
-          HttpStatus.CONFLICT,
-        );
+      if (FINISHED.includes(paymentLinkState(link, now))) throw linkNotActive();
       await this.requests.closeLink(link, actor, tx, now);
     });
     return this.withBrand(await this.links.find(id), now);

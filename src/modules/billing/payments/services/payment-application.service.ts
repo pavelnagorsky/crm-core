@@ -49,12 +49,7 @@ export class PaymentApplicationService {
     const { periodStart, periodEnd } = projection.period;
     const payment = await pending.persist({ periodStart, periodEnd });
     if (payment.source !== PaymentSource.GIFT)
-      await this.requests.closePaidOtherwise(
-        subscription,
-        SubscriptionPaymentPurpose.PLAN,
-        actor,
-        tx,
-      );
+      await this.requests.closePaidOtherwise(payment, actor, tx);
     await this.periods.applyPayment(
       subscription,
       payment,

@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   BillingPeriod,
   PaymentLink,
@@ -8,7 +8,6 @@ import {
 } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
-import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { BillingUsage } from '../../interfaces/billing-usage.interface.js';
@@ -21,6 +20,7 @@ import { PurchaseOfferService } from '../../usage/services/purchase-offer.servic
 import { PaymentLinkTermsMapper } from '../compute/payment-link-terms.mapper.js';
 import { PaymentLinkChoice } from '../interfaces/payment-link-choice.interface.js';
 import { PaymentLinkOffer } from '../interfaces/payment-link-offer.type.js';
+import { linkNotActive } from '../rules/link-not-active.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -89,7 +89,10 @@ export class PaymentLinkOfferService {
     }
   }
 
-  /** Throws when what the link promised is not sold today or costs another sum. */
+  /**
+   * PAYMENT_LINK_NOT_ACTIVE when what the link promised is not sold today or costs another sum. Whoever pays is not told
+   * why: it is about the business.
+   */
   async ofLink(
     link: PaymentLink,
     subscription: SubscriptionWithPlan,
@@ -97,30 +100,31 @@ export class PaymentLinkOfferService {
     tx: Tx,
     now: Date,
   ): Promise<PaymentLinkOffer> {
-    const plan =
-      link.planId &&
-      (await this.plans.findAll(tx)).find(({ id }) => id === link.planId);
-    const offer = await this.offer(
-      subscription,
-      {
-        purpose: link.purpose,
-        planCode: plan ? plan.code : undefined,
-        // A bigger pack has no period of its own: any gives the same quote.
-        billingPeriod: link.billingPeriod ?? BillingPeriod.MONTH,
-        dialogs: link.addonDialogs ?? undefined,
-        title: link.title ?? undefined,
-        amount: MoneyUtils.format(link.amount),
-      },
-      usage,
-      tx,
-      now,
+    const plan = (await this.plans.findAll(tx)).find(
+      ({ id }) => id === link.planId,
     );
-    if (!PaymentLinkTermsMapper.isSame(link, offer))
-      throw new AppException(
-        ErrorCode.PAYMENT_LINK_NOT_ACTIVE,
-        HttpStatus.CONFLICT,
+    if (link.planId && !plan) throw linkNotActive();
+    try {
+      const offer = await this.offer(
+        subscription,
+        {
+          purpose: link.purpose,
+          planCode: plan?.code,
+          // A bigger pack has no period of its own: any gives the same quote.
+          billingPeriod: link.billingPeriod ?? BillingPeriod.MONTH,
+          dialogs: link.addonDialogs ?? undefined,
+          title: link.title ?? undefined,
+          amount: MoneyUtils.format(link.amount),
+        },
+        usage,
+        tx,
+        now,
       );
-    return offer;
+      if (PaymentLinkTermsMapper.isSame(link, offer)) return offer;
+    } catch (error) {
+      if (!(error instanceof AppException)) throw error;
+    }
+    throw linkNotActive();
   }
 
   /** Whoever pays is not known to us: the payment belongs to the link. */

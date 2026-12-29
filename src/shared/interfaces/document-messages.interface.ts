@@ -8,6 +8,8 @@ export interface DocumentMessages {
   paymentDocuments: {
     titles: Record<'CONFIRMATION' | 'ACT' | 'REFUND', string>;
     notes: Record<'CONFIRMATION' | 'ACT' | 'REFUND', string>;
+    actCorrected: string;
+    electronic: string;
     fileNames: Record<'CONFIRMATION' | 'ACT' | 'REFUND' | 'RECEIPT', string>;
     service: string;
     card: string;

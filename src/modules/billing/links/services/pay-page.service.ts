@@ -26,8 +26,12 @@ import { SubscriptionService } from '../../subscriptions/services/subscription.s
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
 import { PayPageState } from '../enums/pay-page-state.enum.js';
 import { PaymentLinkView } from '../interfaces/payment-link-view.interface.js';
+import { linkNotActive } from '../rules/link-not-active.js';
 import { PaymentLinkAddressService } from './payment-link-address.service.js';
 import { PaymentLinkOfferService } from './payment-link-offer.service.js';
+
+/** The link stays in the chat it was sent to. */
+const DOCUMENT_LIFETIME_MS = 30 * 86_400_000;
 
 const NOTHING: PaymentLinkView = {
   state: PayPageState.UNAVAILABLE,
@@ -51,7 +55,7 @@ export class PayPageService {
     private readonly operations: ProviderOperationService,
     private readonly pages: PaymentPageService,
     private readonly nextActions: PaymentNextActionService,
-    private readonly addressBook: BillingLinkService,
+    private readonly siteLinks: BillingLinkService,
     private readonly documents: PaymentDocumentService,
   ) {}
 
@@ -61,24 +65,19 @@ export class PayPageService {
     if (!link) return NOTHING;
     const [brand] = await this.brands.findMany([link.brandId]);
     if (!brand || brand.deletedAt) return NOTHING;
-    const shown = { link, businessName: brand.name };
-    switch (paymentLinkState(link, now)) {
-      case PaymentLinkState.PAID:
-        return { ...shown, state: PayPageState.PAID, isChecking: false };
-      case PaymentLinkState.HELD:
-        return { ...shown, state: PayPageState.HELD, isChecking: false };
-      case PaymentLinkState.ACTIVE:
-        break;
-      default:
-        // It has expired or was switched off while the bank was taking the money.
-        return (await this.isMoving(link))
-          ? { ...shown, state: PayPageState.READY, isChecking: true }
-          : NOTHING;
-    }
-    if (await this.isMoving(link))
-      return { ...shown, state: PayPageState.READY, isChecking: true };
-    return (await this.isOnSale(link, now))
-      ? { ...shown, state: PayPageState.READY, isChecking: false }
+    const show = (view: PayPageState, isChecking = false) => ({
+      link,
+      businessName: brand.name,
+      state: view,
+      isChecking,
+    });
+    const state = paymentLinkState(link, now);
+    if (state === PaymentLinkState.PAID) return show(PayPageState.PAID);
+    if (state === PaymentLinkState.HELD) return show(PayPageState.HELD);
+    // The bank may be taking the money for a link that has expired since.
+    if (await this.isMoving(link)) return show(PayPageState.READY, true);
+    return state === PaymentLinkState.ACTIVE && (await this.isOnSale(link, now))
+      ? show(PayPageState.READY)
       : NOTHING;
   }
 
@@ -113,7 +112,7 @@ export class PayPageService {
       },
     );
     await this.pages.open(payment, {
-      returnUrl: this.addressBook.afterPayPage(),
+      returnUrl: this.siteLinks.afterPayPage(),
       payerEmail,
     });
     return this.nextActions.forPayment(payment);
@@ -127,13 +126,13 @@ export class PayPageService {
     return this.view(token);
   }
 
-  /** The confirmation of what was paid by this link, and nothing else. */
-  async document(token: string): Promise<SignedFileUrl> {
+  /** The confirmation of what was paid by this link, and nothing else. Later the owner has it in the cabinet. */
+  async document(token: string, now = new Date()): Promise<SignedFileUrl> {
     const link = await this.links.findByToken(this.addresses.hash(token));
     const paid = link?.payments.find(
       ({ status }) => status === SubscriptionPaymentStatus.PAID,
     );
-    if (!paid)
+    if (!paid?.paidAt || +now - +paid.paidAt > DOCUMENT_LIFETIME_MS)
       throw new AppException(
         ErrorCode.PAYMENT_DOCUMENT_NOT_FOUND,
         HttpStatus.NOT_FOUND,
@@ -151,7 +150,7 @@ export class PayPageService {
   ): Promise<PaymentLinkWithPayments> {
     const link = await this.links.findByToken(this.addresses.hash(token));
     const [brand] = link ? await this.brands.findMany([link.brandId]) : [];
-    if (!link || !brand || brand.deletedAt) throw notActive();
+    if (!link || !brand || brand.deletedAt) throw linkNotActive();
     assertActive(link, now);
     return link;
   }
@@ -183,8 +182,5 @@ export class PayPageService {
 
 function assertActive(link: PaymentLinkWithPayments, now: Date): void {
   if (paymentLinkState(link, now) !== PaymentLinkState.ACTIVE)
-    throw notActive();
+    throw linkNotActive();
 }
-
-const notActive = () =>
-  new AppException(ErrorCode.PAYMENT_LINK_NOT_ACTIVE, HttpStatus.CONFLICT);

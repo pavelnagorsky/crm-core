@@ -175,27 +175,23 @@ export class PaymentDocumentService {
       payment.brandId,
     );
     const { kind, subjectId } = ref;
-    let isFirst = false;
-    try {
-      const { count } = await this.db.paymentDocument.createMany({
-        data: {
-          kind,
-          subjectId,
-          paymentId: payment.id,
-          content: content
-            ? (JSON.parse(JSON.stringify(content)) as Prisma.InputJsonObject)
-            : undefined,
-          storageKey,
-          mimeType,
-          sha256: createHash('sha256').update(bytes).digest('hex'),
-        },
-        skipDuplicates: true,
-      });
-      isFirst = count > 0;
-    } finally {
-      // Two people have opened it at once: the first file is the document. A failed write leaves no file either.
-      if (!isFirst) await this.objects.delete([storageKey]);
-    }
+    // When the answer is lost the row may be there: the file stays, one too many does no harm.
+    const { count } = await this.db.paymentDocument.createMany({
+      data: {
+        kind,
+        subjectId,
+        paymentId: payment.id,
+        content: content
+          ? (JSON.parse(JSON.stringify(content)) as Prisma.InputJsonObject)
+          : undefined,
+        storageKey,
+        mimeType,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      },
+      skipDuplicates: true,
+    });
+    // Two people have opened it at once: the first file is the document.
+    if (!count) await this.objects.delete([storageKey]);
     return this.db.paymentDocument.findUniqueOrThrow({
       where: { kind_subjectId: { kind, subjectId } },
     });

@@ -161,7 +161,7 @@ function paymentClient() {
     subscriptionPayment: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
-      findMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       findUniqueOrThrow: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),

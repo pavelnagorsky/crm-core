@@ -14,6 +14,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { PollingRateLimit } from '../../../../shared/decorators/polling-rate-limit.decorator.js';
 import { PublicRateLimit } from '../../../../shared/decorators/public-rate-limit.decorator.js';
 import { StrictRateLimit } from '../../../../shared/decorators/strict-rate-limit.decorator.js';
 import { ApiResponse } from '../../../../shared/dto/api-response.dto.js';
@@ -57,7 +58,7 @@ export class PublicPaymentLinksController {
   @ApiOkResponse({ type: ApiResponse(PayByLinkResponseDto) })
   @ApiConflictResponse({
     description:
-      'PAYMENT_LINK_NOT_ACTIVE, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN, PAYMENT_OPENING, ONLINE_PAYMENT_NOT_AVAILABLE and the refusals of a sale',
+      'PAYMENT_LINK_NOT_ACTIVE, PAYMENT_JUST_PAID, PAYMENT_STATUS_UNKNOWN, PAYMENT_OPENING, PAYMENT_IN_PROGRESS, ONLINE_PAYMENT_NOT_AVAILABLE',
   })
   @ApiBadGatewayResponse({ description: 'PAYMENT_PAGE_FAILED' })
   async pay(
@@ -70,6 +71,7 @@ export class PublicPaymentLinksController {
 
   @Post('check')
   @HttpCode(HttpStatus.OK)
+  @PollingRateLimit()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary: 'Ask the payment company whether a link is paid',

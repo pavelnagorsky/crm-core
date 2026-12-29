@@ -146,6 +146,14 @@ export class ProviderOperationService {
       );
   }
 
+  async assertAllLeftAlone(
+    payments: Pick<SubscriptionPayment, 'id'>[],
+    tx: Tx,
+    now: Date,
+  ): Promise<void> {
+    for (const { id } of payments) await this.assertLeftAlone(id, tx, now);
+  }
+
   /** The provider may be taking the money right now, by another transaction than the one known to have ended. */
   async isMoneyMoving(
     paymentId: string,
