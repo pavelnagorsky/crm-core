@@ -36,7 +36,7 @@ export class TelegramCardDetailsService {
   constructor(
     private readonly cards: TelegramCardsService,
     private readonly access: StaffNoticeCardAccess,
-    private readonly opened: OpenedBookingAccess,
+    private readonly openedAccess: OpenedBookingAccess,
     private readonly bookings: BookingsFacade,
     private readonly reader: StaffNoticeReader,
     private readonly places: StaffNotificationPlaceService,
@@ -53,6 +53,23 @@ export class TelegramCardDetailsService {
   ): Promise<TelegramCardDetails> {
     const card = await this.cards.findOwn(cardId, userId);
     if (!card) throw new NotFoundException('Card not found');
+    return this.detailsOf(card, userId, now);
+  }
+
+  /** The card on the last screen of the person, for «отмена» said without a card. */
+  async opened(
+    userId: string,
+    now = new Date(),
+  ): Promise<TelegramCardDetails | null> {
+    const card = await this.cards.opened(userId, now);
+    return card && this.detailsOf(card, userId, now);
+  }
+
+  private async detailsOf(
+    card: TelegramCard,
+    userId: string,
+    now: Date,
+  ): Promise<TelegramCardDetails> {
     const [location, booking, viewer] = await Promise.all([
       card.locationId ? this.places.find(card) : null,
       card.bookingId ? this.reader.cardBooking(card.bookingId) : null,
@@ -94,8 +111,8 @@ export class TelegramCardDetailsService {
     now: Date,
   ): Promise<OpenedBookingAction[] | null> {
     if (card.kind === (TelegramCardKind.BOOKING as string)) {
-      const reader = await this.opened.reader(userId, booking);
-      return reader && this.opened.actions(reader, booking, now);
+      const reader = await this.openedAccess.reader(userId, booking);
+      return reader && this.openedAccess.actions(reader, booking, now);
     }
     return viewer && this.access.seesBooking(viewer, booking)
       ? this.access.actions(viewer, booking, now)

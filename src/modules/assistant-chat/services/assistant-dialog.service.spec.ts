@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { ToolAudience } from '../../assistant-tools/enums/tool-audience.enum.js';
+import { CabinetPage } from '../../assistant-tools/enums/cabinet-page.enum.js';
 import { ToolKind } from '../../assistant-tools/enums/tool-kind.enum.js';
+import { ToolRecord } from '../../assistant-tools/interfaces/tool-record.interface.js';
+import { ToolResult } from '../../assistant-tools/interfaces/tool-result.interface.js';
 import { ToolExecutor } from '../../assistant-tools/services/tool-executor.service.js';
 import {
   ADMIN_MAX_STEPS,
@@ -40,10 +43,14 @@ const offered = {
   input: { full: true },
 };
 
+const ANNA: ToolRecord = { kind: 'client', id: 'anna', name: 'Анна Ковалёва' };
+const OLGA: ToolRecord = { kind: 'client', id: 'olga', name: 'Ольга Лис' };
+
 function setup(
   steps: AiCompletion[],
   checked: object = offered,
   audiences = [ToolAudience.SALON],
+  talk: { text?: string; records?: object[] } = {},
 ) {
   const asked: AiCompletionInput[] = [];
   const complete = vi.fn((input: AiCompletionInput) => {
@@ -51,9 +58,10 @@ function setup(
     return Promise.resolve(steps[Math.min(asked.length, steps.length) - 1]);
   });
   const model = { name: 'm', complete } as AiModel;
-  const execute = vi.fn((name: string) =>
+  const execute = vi.fn((name: string): Promise<ToolResult> =>
     Promise.resolve({
       text: name === 'get_context' ? 'Локон, Центр' : 'Анна, +375 29 123-45-67',
+      records: [ANNA, OLGA],
     }),
   );
   const preview = vi.fn(() => Promise.resolve(checked));
@@ -78,8 +86,17 @@ function setup(
   const progress: string[] = [];
   const stop = new AbortController();
   const answer = () =>
-    new AssistantDialogService(contexts, tools, model).answer({
-      request: { userId: 'u', brandId: 'b', text: 'Кто завтра?' },
+    new AssistantDialogService(
+      contexts,
+      { line: () => Promise.resolve('Открыта запись Анны') } as never,
+      {
+        open: () => [CabinetPage.SERVICES],
+        link: () => ({ label: 'Открыть услуги', url: 'https://klendo.by' }),
+      } as never,
+      tools,
+      model,
+    ).answer({
+      request: { userId: 'u', brandId: 'b', text: talk.text ?? 'Кто завтра?' },
       history: [
         {
           id: 'r',
@@ -87,6 +104,8 @@ function setup(
           answer: 'Здравствуйте',
           choices: [],
           clarifies: false,
+          records: (talk.records ?? null) as never,
+          finishedAt: null,
           action: null,
         },
       ],
@@ -182,6 +201,7 @@ describe('AssistantDialogService', () => {
       text: 'Трое',
       choices: [],
       clarifies: false,
+      records: [],
     });
     const [{ messages, tools }] = run.asked;
     expect(messages.map(({ role }) => role)).toEqual([
@@ -199,6 +219,7 @@ describe('AssistantDialogService', () => {
       'create_booking',
       'offer_choices',
       'off_topic',
+      'not_here',
     ]);
   });
 
@@ -233,6 +254,7 @@ describe('AssistantDialogService', () => {
     expect(await run.answer()).toEqual({
       ...next,
       text: '- Анна\n- Ольга\n\nЧто дальше?',
+      records: [],
     });
   });
 
@@ -265,7 +287,7 @@ describe('AssistantDialogService', () => {
       clarifies: false,
     };
     const run = setup([calls(call('offer_choices', start))]);
-    expect(await run.answer()).toEqual(start);
+    expect(await run.answer()).toEqual({ ...start, records: [] });
   });
 
   it.each(['offer_choices', 'off_topic'])(
@@ -295,7 +317,7 @@ describe('AssistantDialogService', () => {
       text: 'Записать?',
       choices: ['Другое время'],
       clarifies: false,
-      action: { tool: 'create_booking', ...offered },
+      action: { tool: 'create_booking', ...offered, rest: null },
     });
     expect(run.preview).toHaveBeenCalledWith(
       'create_booking',
@@ -516,5 +538,80 @@ describe('AssistantDialogService', () => {
     const { content } = run.asked[1].messages.at(-1) as { content: string };
     expect(content.length).toBeGreaterThan(11_000);
     expect(content).toContain('Ответ обрезан');
+  });
+});
+
+describe('what goes with the answer', () => {
+  it('gives the clients it names as buttons', async () => {
+    const run = setup([calls(call('get_day')), says('Придёт Анна Ковалёва.')]);
+    expect(await run.answer()).toMatchObject({
+      records: [{ kind: 'client', id: 'anna', label: 'Анна Ковалёва' }],
+    });
+  });
+
+  it('gives none next to a question', async () => {
+    const run = setup([
+      calls(call('get_day')),
+      says('Анна Ковалёва или Ольга Лис?'),
+    ]);
+    const answer = await run.answer();
+    expect(answer.clarifies).toBe(true);
+    expect(answer.records).toBeUndefined();
+  });
+
+  it('«ещё» never shows the model what the person has seen', async () => {
+    const run = setup(
+      [calls(call('get_day')), says('Больше никого.')],
+      offered,
+      [ToolAudience.SALON],
+      { text: 'Ещё', records: [{ id: 'anna' }] },
+    );
+    run.execute.mockResolvedValue({
+      text: 'Анна [client_id=anna]\nОльга [client_id=olga]',
+    } as never);
+    await run.answer();
+    const read = run.asked[1].messages.at(-1)?.content;
+    expect(read).not.toContain('Анна');
+    expect(read).toContain('Ольга');
+  });
+
+  it('says what is not done here and where it is', async () => {
+    const run = setup([
+      calls(call('not_here', { what: 'Изменить цену', page: 'services' })),
+    ]);
+    expect(await run.answer()).toMatchObject({
+      text: 'Изменить цену здесь нельзя, это делают в Klendo.',
+      link: { label: 'Открыть услуги' },
+    });
+  });
+
+  it('keeps the rest of the request with the action, the tool never sees it', async () => {
+    const run = setup([
+      calls(
+        call('create_booking', { a: 1, rest_of_request: 'отменить Ольгу' }),
+      ),
+    ]);
+    expect(await run.answer()).toMatchObject({
+      choices: ['Другое время', 'отменить Ольгу'],
+      action: { rest: 'отменить Ольгу' },
+    });
+    expect(run.preview).toHaveBeenCalledWith(
+      'create_booking',
+      { a: 1 },
+      expect.anything(),
+    );
+  });
+
+  it('knows what the person has opened', async () => {
+    const run = setup([says('Привет'), says('Привет')]);
+    await run.answer();
+    expect(run.asked[0].messages[0].content).toContain('Открыта запись Анны');
+  });
+
+  it.each([
+    [[calls(call('off_topic'))]],
+    [[calls(call('get_day')), says('Вызвал get_day')]],
+  ])('an answer of no use is free', async (steps) => {
+    expect((await setup(steps).answer()).isFree).toBe(true);
   });
 });

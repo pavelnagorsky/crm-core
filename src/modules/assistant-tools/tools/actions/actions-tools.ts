@@ -11,6 +11,7 @@ import { ClientFinderModule } from '../../../clients/finder/client-finder.module
 import { ClientsModule } from '../../../clients/clients.module.js';
 import { GroupSessionsModule } from '../../../group-sessions/group-sessions.module.js';
 import { InsightsSectionsModule } from '../insights/insights-sections.module.js';
+import { AddClientNoteTool } from './add-client-note.tool.js';
 import { BlockTimeTool } from './block-time.tool.js';
 import { BookingActionSupport } from './booking-action-support.js';
 import { CancelBookingTool } from './cancel-booking.tool.js';
@@ -18,6 +19,7 @@ import { ConfirmBookingTool } from './confirm-booking.tool.js';
 import { CreateBookingRefusals } from './create-booking-refusals.js';
 import { CreateBookingTool } from './create-booking.tool.js';
 import { FreeStarts } from './free-starts.js';
+import { MarkNoShowTool } from './mark-no-show.tool.js';
 import { MoveBookingTool } from './move-booking.tool.js';
 import { ReplyToReviewTool } from './reply-to-review.tool.js';
 import { UnblockTimeTool } from './unblock-time.tool.js';
@@ -51,7 +53,9 @@ export const ACTIONS_TOOLS: Type<AssistantTool>[] = [
   MoveBookingTool,
   ConfirmBookingTool,
   CancelBookingTool,
+  MarkNoShowTool,
   BlockTimeTool,
   UnblockTimeTool,
   ReplyToReviewTool,
+  AddClientNoteTool,
 ];

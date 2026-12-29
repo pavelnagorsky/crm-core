@@ -1,0 +1,1 @@
+export const CLIENT_NOTES_LENGTH = 1000;

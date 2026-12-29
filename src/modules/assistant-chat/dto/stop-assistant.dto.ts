@@ -1,9 +1,12 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsInt, Min } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsInt, IsOptional, Min } from 'class-validator';
 
 export class StopAssistantDto {
-  @ApiProperty()
+  @ApiPropertyOptional({
+    description: 'Of the growing message; without it, whatever is answered now',
+  })
+  @IsOptional()
   @IsInt()
   @Min(1)
-  draftId: number;
+  draftId?: number;
 }

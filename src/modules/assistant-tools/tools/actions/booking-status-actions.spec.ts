@@ -14,6 +14,7 @@ import { CancelBookingTool } from './cancel-booking.tool.js';
 import { confirmationIsTold } from '../../../client-notifications/rules/booking-notice.rules.js';
 import { ConfirmBookingTool } from './confirm-booking.tool.js';
 import { FreeStarts } from './free-starts.js';
+import { MarkNoShowTool } from './mark-no-show.tool.js';
 import { MoveBookingTool } from './move-booking.tool.js';
 import {
   BOOKING_ID,
@@ -76,6 +77,9 @@ function setup(current = visit()) {
       support,
       notifications as never,
     ),
+    noShow: new MarkNoShowTool(bookings as never, access, support, {
+      abonementNoShowWritesOff: () => Promise.resolve(true),
+    } as never),
     cancel: new CancelBookingTool(
       bookings as never,
       access,
@@ -308,5 +312,54 @@ describe('booking actions', () => {
       ).rejects.toThrow();
       expect(bookings.cancel).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('mark_no_show', () => {
+  const started = { startAt: new Date('2026-12-22T06:00:00Z') };
+  const input = { booking_id: BOOKING_ID, version: 4 };
+
+  it('marks a visit that has started', async () => {
+    const { noShow, bookings } = setup(visit(started));
+    const offered = await noShow.preview(input, writeContext());
+    expect(offered).toMatchObject({
+      preview: {
+        titles: { ask: 'Отметить неявку?' },
+        subject: 'Анна Ковалёва',
+      },
+    });
+    const result = await noShow.run(input, writeContext());
+    expect(result.isError).toBeUndefined();
+    expect(bookings.updateStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ id: BOOKING_ID }),
+      expect.objectContaining({ id: 'user-1' }),
+      expect.objectContaining({ status: BookingStatus.NO_SHOW }),
+    );
+  });
+
+  it('tells what goes with a completed visit and one on an abonement', async () => {
+    const done = visit({ ...started, status: BookingStatus.COMPLETED });
+    done.items[0].abonementAccountId = 'account';
+    const { noShow } = setup(done);
+    const offered = await noShow.preview(input, writeContext());
+    const text = JSON.stringify(offered);
+    expect(text).toContain('Посещение спишется с абонемента');
+    expect(text).toContain('начисление мастеру отменится');
+    expect(offered).toMatchObject({ preview: { confirm: [{ danger: true }] } });
+  });
+
+  it.each([
+    ['not started', {}, 'BOOKING_STATUS_BEFORE_START'],
+    [
+      'closed',
+      { ...started, status: BookingStatus.CANCELLED },
+      'BOOKING_CLOSED',
+    ],
+    ['marked', { ...started, status: BookingStatus.NO_SHOW }, undefined],
+  ])('changes nothing: %s', async (_, patch, errorCode) => {
+    const { noShow, bookings } = setup(visit(patch));
+    const result = await noShow.run(input, writeContext());
+    expect(result.errorCode).toBe(errorCode);
+    expect(bookings.updateStatus).not.toHaveBeenCalled();
   });
 });

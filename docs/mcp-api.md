@@ -196,7 +196,7 @@ ConsentRequestResponseDto {
       id: string;
       name: string;
       sections: Array<'bookings' | 'clients' | 'analytics' | 'payroll' | 'inventory' | 'reviews' | 'services' | 'staff'>;
-      actions: Array<'bookings' | 'calendar_blocks' | 'reviews'>; // что меняет «Смотреть и вести записи»; пусто - уровень недоступен
+      actions: Array<'bookings' | 'calendar_blocks' | 'reviews' | 'client_notes'>; // что меняет «Смотреть и вести записи»; пусто - уровень недоступен
     }>;
   }>;
   denyUrl: string | null;        // «Вернуться к ИИ-агенту»: адрес программы с error=access_denied
@@ -209,7 +209,7 @@ ConsentRequestResponseDto {
 - `sections` и `actions` считаются из прав, уже урезанных `narrowClaims` по этому филиалу: разделы - на уровне
   «Только смотреть», действия - на уровне «Смотреть и вести записи» по таблице `assistant-tools/constants/tool-actions.ts`:
   `bookings` - `booking` или `booking.own` запись, `calendar_blocks` - `calendar.blocks` или `calendar.blocks.own` запись, `reviews` - `review`
-  запись. Экран обещает ровно то, что получит агент. Подписи - на фронтенде, порядок как в массиве.
+  запись, `client_notes` - `client` запись. Экран обещает ровно то, что получит агент. Подписи - на фронтенде, порядок как в массиве.
 - `denyUrl` есть у `ok` и `forbidden`; у `expired` - только если запрос ещё существует и не был разрешён, иначе
   null и кнопка скрывается.
 - Чтение запрос ни за кем не закрепляет: после «Войти другим аккаунтом» тот же запрос открывается под новым
@@ -234,7 +234,7 @@ ConsentRequestResponseDto {
           "id": "1b2c3d4e-5f60-4718-9a0b-1c2d3e4f5a6b",
           "name": "Локон на Немиге",
           "sections": ["bookings", "clients", "analytics", "services", "staff"],
-          "actions": ["bookings", "calendar_blocks", "reviews"]
+          "actions": ["bookings", "calendar_blocks", "reviews", "client_notes"]
         }
       ]
     }

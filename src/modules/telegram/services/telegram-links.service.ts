@@ -1,5 +1,5 @@
 import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
-import { TelegramLink } from '@prisma/client';
+import { Prisma, TelegramLink } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -20,6 +20,8 @@ const NEW_BRAND = {
   currentLocationId: null,
   awaitedText: null,
   askedText: null,
+  openedCardId: null,
+  openedDay: null,
 } as const;
 
 function chosenBrand(
@@ -59,6 +61,14 @@ export class TelegramLinksService {
     return this.live(
       await this.db.telegramLink.findUnique({ where: { userId } }),
     );
+  }
+
+  /** Of a person who writes to the bot right now, so the access is checked already. */
+  ofWriter(
+    userId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<TelegramLink | null> {
+    return tx.telegramLink.findUnique({ where: { userId } });
   }
 
   async findByTelegram(telegramUserId: bigint): Promise<TelegramLink | null> {
@@ -150,7 +160,13 @@ export class TelegramLinksService {
           // A name typed for the previous location is not looked for in this one.
           ...(locationId !== link.currentLocationId && { awaitedText: null }),
         }),
-        ...(screen && { screenOpenedAt: now, ...screen }),
+        ...(screen && {
+          screenOpenedAt: now,
+          awaitedText: screen.awaitedText,
+          askedText: screen.askedText,
+          openedCardId: null,
+          openedDay: screen.day ?? null,
+        }),
         ...(typeof menuVersion === 'number' && { menuVersion }),
       },
     });

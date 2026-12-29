@@ -39,7 +39,7 @@ import {
   NARROW_SEARCH_HINT,
   WHOLE_PHONES_OVER,
 } from '../../constants/narrow-search-texts.js';
-import { bookingLine } from './booking-line.js';
+import { bookingLine, bookingRecords } from './booking-line.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
 import { sectionPermissions } from '../../utils/tool-access.js';
@@ -173,16 +173,19 @@ export class ListBookingsTool implements AssistantTool<Input> {
       withDay: period.from !== lastDay,
       statuses,
     };
-    return toolText([
-      `Записи, ${location.name}, ${days}${filters.length ? `, ${filters.join(', ')}` : ''}.`,
-      ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
-      totalItems === 0 &&
-        `Записей нет.${isAhead ? ' Прошедшие - с period=custom, from и to.' : ''}`,
-      totalItems === 0 && hidesPhones && !!input.search && NARROW_SEARCH_HINT,
-      ...items.map((booking) => bookingLine(booking, scope)),
-      totalItems > 0 && pageText(input.page, items.length, totalItems),
-      this.links.check(this.links.bookings(locationId)),
-    ]);
+    return toolText(
+      [
+        `Записи, ${location.name}, ${days}${filters.length ? `, ${filters.join(', ')}` : ''}.`,
+        ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
+        totalItems === 0 &&
+          `Записей нет.${isAhead ? ' Прошедшие - с period=custom, from и to.' : ''}`,
+        totalItems === 0 && hidesPhones && !!input.search && NARROW_SEARCH_HINT,
+        ...items.map((booking) => bookingLine(booking, scope)),
+        totalItems > 0 && pageText(input.page, items.length, totalItems),
+        this.links.check(this.links.bookings(locationId)),
+      ],
+      { records: bookingRecords(items, scope) },
+    );
   }
 
   /**

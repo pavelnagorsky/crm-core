@@ -13,10 +13,29 @@ const { DONE, STOPPED, FAILED, RUNNING } = AssistantRequestStatus;
 
 describe('AssistantCardBuilder', () => {
   it('shows the answer with its buttons', async () => {
-    const request = { id: 'r', status: DONE, answer: 'Трое', choices: ['Да'] };
+    const message = 'Анна, здравствуйте! Есть время завтра.';
+    const record = { kind: 'client', id: 'c', label: 'Анна' };
+    const link = { label: 'Открыть услуги', url: 'https://klendo.by' };
+    const request = {
+      id: 'r',
+      brandId: 'b',
+      status: DONE,
+      answer: `Трое\n\n«${message}»`,
+      choices: ['Да'],
+      records: Array.from({ length: 7 }, () => record),
+      link,
+    };
     expect(await build(request)).toEqual({
       kind: 'answer',
-      data: { request: 'r', markdown: 'Трое', choices: ['Да'] },
+      data: {
+        request: 'r',
+        markdown: 'Трое',
+        choices: ['Да'],
+        brand: 'b',
+        records: Array.from({ length: 5 }, () => record),
+        copy: { label: 'Скопировать текст', text: message },
+        link,
+      },
     });
   });
 

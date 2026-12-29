@@ -5215,6 +5215,10 @@ model TelegramLink {
   awaitedText       TelegramAwaitedText?
   /// What the person typed, for the button «Спросить ИИ».
   askedText         String?              @db.VarChar(500)
+  /// The card with a booking or a client that screen is; null: another screen. The AI knows by it who «её» is.
+  openedCardId      String?
+  /// YYYY-MM-DD: the day of the schedule or of the free time on that screen.
+  openedDay         String?              @db.VarChar(10)
   /// The menu under the field of text the chat has: a new one is sent once.
   menuVersion       Int                  @default(0)
   /// sha256 of the access the opened cards were last drawn by: a change draws them again (TelegramAccessSweep).
@@ -5378,6 +5382,8 @@ enum AssistantRequestStatus {
   DONE
   STOPPED
   FAILED
+  /// The person wrote more before the answer: the next request has these words too. The chat hears nothing of it.
+  REPLACED
 }
 
 /// One question to the AI with its answer. The texts are erased after 30 days, the figures stay for the admin panel.
@@ -5396,6 +5402,10 @@ model AssistantRequest {
   choices    String[]
   /// The choices were asked for: the answer is a question back to the person.
   clarifies  Boolean                @default(false)
+  /// AnswerRecord[]: bookings and clients the answer names, buttons under it. Erased with the texts.
+  records    Json?
+  /// AnswerLink: the page of the cabinet where it is done.
+  link       Json?
   /// Of a button: when the request of its message was asked. The talk it goes on with ends there.
   talkUntil  DateTime?
   /// A press under it is not counted, once: it asked to make the question clear, or was free itself and failed.
@@ -5447,6 +5457,8 @@ model AssistantAction {
   status    AssistantActionStatus @default(WAITING)
   /// For the person: what the client gets, or why it was not done.
   result    String?
+  /// What else the person asked for in the same message, their words: the button «Дальше» once this one has ended.
+  rest      String?               @db.VarChar(100)
   expiresAt DateTime
   startedAt DateTime?
   createdAt DateTime              @default(now())

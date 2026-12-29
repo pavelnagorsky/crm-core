@@ -38,9 +38,9 @@ Settings of «Мои уведомления» (`staff-notifications` settings) g
 `analytics.location`). In an update `telegram` of a topic, `tomorrowSchedule` and `daySummary` are optional: absent or
 `null` keeps the saved value.
 
-`PUT /users/me/telegram/state` `{ locationId?, screen?: { awaitedText, askedText }, menuVersion? }` -> 204: what the bot
+`PUT /users/me/telegram/state` `{ locationId?, screen?: { awaitedText, askedText, day? }, menuVersion? }` -> 204: what the bot
 asks to remember about its chat, it has no memory of its own. Absent fields stay as they are; `screen` also marks the
-moment a screen was opened. A location of another business of the person chooses that business too, and the session
+moment a screen was opened, and its `day` (YYYY-MM-DD) is what «в этот день» means to the AI. A location of another business of the person chooses that business too, and the session
 asked again is already about it. Another business forgets the location and the screen. 403: the person does not work there.
 
 ## The bot (its key)
@@ -141,6 +141,7 @@ interface Session {
 | `POST /telegram/cards/:id/refresh`                                 | 202: the card is drawn again without comparing the hash                                                                                                                                                                                                                                                              |
 | `POST /telegram/cards/open` `{ bookingId, messageId?, clientId? }` | 201 `{ locationId }` of the booking: it comes as the screen `booking`; 404 for one the person does not see; the refusals of `POST /telegram/cards`                                                                                                                                                                   |
 | `POST /telegram/cards/:id/close`                                   | 204: the bot shows a screen of its own in the message of an opened card; 404 for a card that was sent to the person                                                                                                                                                                                                  |
+| `GET /telegram/cards/opened`                                       | The details of the booking or the client on the last screen of the person, opened less than 30 minutes ago; null otherwise                                                                                                                                                                                           |
 | `POST /telegram/cards` `{ locationId, day }`                       | 201 `{ count }`: a new card for every request of the day that waits for an answer and that the person may answer, the first 50 by time; no right to answer requests - 403; no live link - 404 `TELEGRAM_NOT_CONNECTED`; a closed business - 409 `TELEGRAM_BRAND_CLOSED` with `{ brandId }`, not for an administrator |
 
 ```ts
@@ -286,12 +287,12 @@ three visits), else the term of repeating the last service, else a month has pas
 a window of at least 30 minutes that day. Left out: a booking ahead, banned, opted out of mailings, gone for a year, marked
 by anybody of the team. Klendo sends nothing: the person writes from their own Telegram.
 
-| Address                                                       | Answer                                                                                                                                       |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /telegram/invites?locationId&day&from`                   | `{ day, today, staff: { id, name, free }[], clients: { id, name, staffName, reason }[], total }`, five clients from `from`                   |
+| Address                                                       | Answer                                                                                                                                                                                                    |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /telegram/invites?locationId&day&from`                   | `{ day, today, staff: { id, name, free }[], clients: { id, name, staffName, reason }[], total }`, five clients from `from`                                                                                |
 | `GET /telegram/invites/:clientId?locationId&day`              | `{ id, name, phone, day, today, lastVisit, staff, reason, isBooked, refusesInvites, text, mark }`; `text` up to 256 characters, null when the master is busy, the client is booked or refuses invitations |
-| `PUT /telegram/invites/:clientId/mark` `{ locationId, kind }` | 204: `INVITED` hides the client for 14 days, `PAUSED` for 30                                                                                 |
-| `DELETE /telegram/invites/:clientId/mark?locationId`          | 204                                                                                                                                          |
+| `PUT /telegram/invites/:clientId/mark` `{ locationId, kind }` | 204: `INVITED` hides the client for 14 days, `PAUSED` for 30                                                                                                                                              |
+| `DELETE /telegram/invites/:clientId/mark?locationId`          | 204                                                                                                                                                                                                       |
 
 `reason` is `{ kind: 'USUAL' | 'SERVICE' | 'LONG_AGO', everyDays, passedDays }`. A past `day` is read as today. Needs the
 right `invite` of the session, else 403.
@@ -315,11 +316,11 @@ The dialogue lives in `src/modules/assistant-chat`; what a business may spend - 
 on only with `AI_API_KEY` and `AI_MODEL`. The service is OpenRouter; `AI_BASE_URL` replaces it with any other that speaks
 OpenAI Chat Completions.
 
-| Address                    | What                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /assistant/messages` | 202 `{ id, draftId }`. Body: `{ externalId }` and exactly one of `text` (up to 2000) with `brandId`, `choice` `{ requestId, index }`, `retry` (id of a failed request), `reviewCard` (id of the card, «Ответить с ИИ»). The same `externalId` asks once. A button asks about the business of its own message, not the chosen one. For `choice` the answer has `pressed` `{ chosen, answer, action }`: the message with the button as it is now |
-| `POST /assistant/stop`     | 204. Body: `{ draftId }`. A finished or unknown one changes nothing                                                                                                                                                                                                                                                                                                                                                                            |
-| `GET /assistant/waiting`   | `{ kind, brandId, actionId, openedSince }` of the last answer, up to 10 minutes old: `PRESS` - an offered action, `WORDS` - the AI asked something, `ANSWERING` - it is still answering, `null` - nothing. `openedSince`: the person opened a screen of the bot after it                                                                                                                                                                       |
+| Address                    | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /assistant/messages` | 202 `{ id, draftId }`. Body: `{ externalId }` and exactly one of `text` (up to 2000) with `brandId`, `choice` `{ requestId, index }`, `retry` (id of a failed request), `reviewCard` (id of the card, «Ответить с ИИ»). The same `externalId` asks once. A button asks about the business of its own message, not the chosen one. For `choice` the answer has `pressed` `{ chosen, answer, action, brand, records, copy, link }`: the message with the button as it is now. A `text` during an answer joins its question: one answer comes, `draftId` is the same |
+| `POST /assistant/stop`     | 204. Body: `{ draftId? }`; without it, whatever is being answered. A finished or unknown one changes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `GET /assistant/waiting`   | `{ kind, brandId, actionId, openedSince }` of the last answer, up to 10 minutes old: `PRESS` - an offered action, `WORDS` - the AI asked something, `ANSWERING` - it is still answering, `null` - nothing. With `brandId` and `kind: null` the answer is fresh, and only «ещё» goes on with it. `openedSince`: the person opened a screen of the bot after it                                                                                                                                                                                                     |
 
 | Refusal                      | When                                                                    |
 | ---------------------------- | ----------------------------------------------------------------------- |
@@ -328,15 +329,16 @@ OpenAI Chat Completions.
 | 409 `TELEGRAM_BRAND_CLOSED`  | the business is closed, not for an administrator; payload `{ brandId }` |
 | 402 `AI_ALLOWANCE_OVER`      | the business used all requests; payload `{ brandId, limit, renewsOn }`  |
 | 429 `AI_DAILY_LIMIT`         | the person asked 200 times in 24 hours                                  |
-| 409 `AI_BUSY`                | the previous question of the person has no answer yet                   |
+| 409 `AI_BUSY`                | a button was pressed while the previous question has no answer yet      |
 | 410 `AI_BUTTON_OLD`          | the button is from a message that is not kept any more                  |
 | 409 `REVIEW_ALREADY_REPLIED` | `reviewCard`: somebody has answered the review                          |
 | 403                          | the business, or the review is not of the person                        |
 | 400                          | none or several of the fields of the question                           |
 
 One request takes one from the allowance, whatever the number of steps. It is given back when the answer failed or was
-stopped before the start; the press of a button under a clarifying question is free, once
-(words typed instead of the press are counted), and so is the retry of a free request that failed. While the answer is made, crm-core sends what
+stopped before the start, and when the answer was of no use (`off_topic`, «Не получилось ответить»). The answer of the
+person to a clarifying question is free, once: a button, or words typed within 10 minutes with no screen opened in
+between. So is the retry of a free request that failed. While the answer is made, crm-core sends what
 the AI is doing to `POST /draft` of the bot; the end comes through the outbox as `answer`, `answerStopped` or
 `answerFailed`. One answer takes at most 60 seconds and 6 steps of the model. Texts are erased in 30 days.
 
@@ -351,7 +353,9 @@ screen `action` with the words of crm-core and the buttons. The press does it wi
 | `POST /assistant/actions/:id/drop`    | «Не записывать»                                                                       |
 | `POST /assistant/actions/:id/check`   | An `expired` action is checked again and gets fresh buttons; any other stays as it is |
 
-`drop` also comes from «нет» written in the chat: the card of the action is drawn again without its buttons.
+`drop` also comes from «нет» written in the chat: the card of the action is drawn again without its buttons. A new action
+drops the earlier ones that still wait: one card with buttons at a time. Asked for several things at once, the AI offers
+the first, and the others become `next` under it once it has ended.
 
 Each answers the action as it is now, so a second press shows the same end. A foreign or unknown id is 404. An action
 waits 15 minutes; a refusal of the domain is a `final` view with its reason, not an HTTP error. A person who has lost the
@@ -529,7 +533,15 @@ interface DaySummaryScreen {
 /** The end of a request to the AI. */
 interface AnswerScreen {
   kind: 'answer';
-  data: { request: string; markdown: string; choices: string[] }; // up to 6 buttons, `choice.index` is the place
+  data: {
+    request: string;
+    markdown: string;
+    choices: string[]; // up to 6 buttons, `choice.index` is the place
+    brand: string; // of the records
+    records: { kind: 'booking' | 'client'; id: string; label: string }[]; // up to 5 the answer names, buttons that open them
+    copy: { label: string; text: string } | null; // a message for a client, up to 256 characters, not a part of `markdown`
+    link: { label: string; url: string } | null; // the page of the cabinet for what the AI does not do
+  };
 }
 interface AnswerStoppedScreen {
   kind: 'answerStopped';
@@ -551,6 +563,7 @@ interface ActionScreen {
     confirm: { label: string; danger: boolean }[]; // empty unless `waiting`
     other: { label: string; request: string } | null; // «Другое время»: `choice` `{ requestId: request, index: 0 }`
     drop: string; // «Не записывать»
+    next: { label: string; request: string; index: number } | null; // `final`: the rest of the request, a `choice`
   };
 }
 

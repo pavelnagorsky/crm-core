@@ -19,6 +19,8 @@ export function linkRow(overrides: Partial<TelegramLink> = {}): TelegramLink {
     screenOpenedAt: null,
     awaitedText: null,
     askedText: null,
+    openedCardId: null,
+    openedDay: null,
     menuVersion: 0,
     accessHash: null,
     ...overrides,

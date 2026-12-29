@@ -3,6 +3,8 @@ import { TelegramCardKind } from '../enums/telegram-card-kind.enum.js';
 
 /** A card to send. */
 export interface TelegramCardDraft {
+  /** Given when somebody has to know it before the card is made. */
+  id?: string;
   linkId: string;
   kind: TelegramCardKind;
   /** The same key never makes a second card; null: every call makes one. */

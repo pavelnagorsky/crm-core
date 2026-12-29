@@ -7,6 +7,8 @@ export interface TelegramBotState {
   screen?: {
     awaitedText: TelegramAwaitedText | null;
     askedText: string | null;
+    /** YYYY-MM-DD: the day the screen shows. */
+    day?: string | null;
   };
   menuVersion?: number;
 }

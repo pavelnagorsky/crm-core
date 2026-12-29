@@ -31,6 +31,7 @@ import { AcquisitionSourceCount } from '../interfaces/acquisition-source-count.i
 import { ClientAcquisition } from '../interfaces/client-acquisition.interface.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { editTrafficSource } from '../../booking-traffic/rules/traffic-source-edit.rules.js';
+import { withNote } from '../rules/with-note.rules.js';
 import { birthMonthDay } from '../rules/birth-month-day.rules.js';
 import { ClientImportSummary } from '../interfaces/client-import-summary.interface.js';
 import { ClientAcquisitionReadService } from '../../bookings/aggregates/services/client-acquisition-read.service.js';
@@ -162,20 +163,7 @@ export class ClientsService {
           old,
           updated,
         );
-        if (changes.length > 0)
-          await this.publisher.publish(tx, ClientUpdated, {
-            brandId,
-            actor,
-            subject: { type: AuditEntity.CLIENT, id: clientId },
-            data: { clientId },
-            audit: {
-              entityType: AuditEntity.CLIENT,
-              entityId: clientId,
-              eventType: AuditEvent.CLIENT_UPDATED,
-              actionType: AuditActionType.MODIFY,
-              payload: { changes },
-            },
-          });
+        await this.publishUpdated(tx, brandId, clientId, changes, actor);
         return updated;
       });
     } catch (e: any) {
@@ -188,6 +176,53 @@ export class ClientsService {
       throw e;
     }
     return client;
+  }
+
+  /** One more line of the note; null: it does not fit, nothing is written. */
+  addNote(
+    brandId: string,
+    clientId: string,
+    line: string,
+    actor: AuditActor,
+  ): Promise<Client | null> {
+    return this.db.$transaction(async (tx) => {
+      // Two notes at the same moment go one after another.
+      await tx.$queryRaw`SELECT 1 FROM "Client" WHERE "id" = ${clientId} FOR UPDATE`;
+      const old = await this.findInBrand(brandId, clientId, tx);
+      const notes = withNote(old.notes, line);
+      if (notes === null) return null;
+      if (notes === old.notes) return old;
+      const updated = await tx.client.update({
+        where: { id: clientId },
+        data: { notes },
+      });
+      const changes = diffFields(old, updated, CLIENT_AUDIT_FIELDS);
+      await this.publishUpdated(tx, brandId, clientId, changes, actor);
+      return updated;
+    });
+  }
+
+  private async publishUpdated(
+    tx: Prisma.TransactionClient,
+    brandId: string,
+    clientId: string,
+    changes: AuditFieldChange[],
+    actor: AuditActor,
+  ): Promise<void> {
+    if (!changes.length) return;
+    await this.publisher.publish(tx, ClientUpdated, {
+      brandId,
+      actor,
+      subject: { type: AuditEntity.CLIENT, id: clientId },
+      data: { clientId },
+      audit: {
+        entityType: AuditEntity.CLIENT,
+        entityId: clientId,
+        eventType: AuditEvent.CLIENT_UPDATED,
+        actionType: AuditActionType.MODIFY,
+        payload: { changes },
+      },
+    });
   }
 
   async setBan(

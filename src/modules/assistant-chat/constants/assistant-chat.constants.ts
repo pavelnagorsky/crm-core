@@ -27,6 +27,8 @@ export const TOOL_ANSWER_LIMIT = 12_000;
 export const TOOL_ANSWERS_LIMIT = 48_000;
 export const ANSWER_LIMIT = 3_500;
 export const QUESTION_LIMIT = 2_000;
+/** Of several messages written one after another. */
+export const JOINED_LIMIT = 6_000;
 
 /** After that a press first checks whether the action is still possible. */
 export const ACTION_LIFETIME_MINUTES = 15;

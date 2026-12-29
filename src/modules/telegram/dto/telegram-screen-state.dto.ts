@@ -1,9 +1,11 @@
-import { ApiProperty } from '@nestjs/swagger';
+import regularExpressions from '../../../shared/regular-expressions.js';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TelegramAwaitedText } from '@prisma/client';
 import {
   IsEnum,
   IsNotEmpty,
   IsString,
+  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
@@ -31,4 +33,14 @@ export class TelegramScreenStateDto {
   @IsNotEmpty()
   @MaxLength(ASKED_TEXT_LENGTH)
   askedText: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: '2026-12-30',
+    nullable: true,
+    description: 'The day the screen shows, for «а в этот день?» to the AI',
+  })
+  @ValidateIf(({ day }: TelegramScreenStateDto) => day != null)
+  @Matches(regularExpressions.calendarDate)
+  day?: string | null;
 }

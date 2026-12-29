@@ -5,6 +5,7 @@ import {
   AssistantActionStatus,
   AssistantRequest,
   AssistantRequestStatus,
+  Prisma,
 } from '@prisma/client';
 import { subDays, subHours, subMinutes, subSeconds } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
@@ -18,15 +19,17 @@ import {
   TEXT_RETENTION_DAYS,
   WAITS_FOR_MINUTES,
 } from '../constants/assistant-chat.constants.js';
+import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AssistantWaitingKind } from '../enums/assistant-waiting-kind.enum.js';
 import { AiRunCost } from '../../ai-model/interfaces/ai-run-cost.interface.js';
 import { AssistantOutcome } from '../interfaces/assistant-outcome.type.js';
 import { AssistantWaiting } from '../interfaces/assistant-waiting.interface.js';
+import { asksMore } from '../rules/asks-more.js';
 import { asksBack } from '../rules/asks-back.js';
 import { AssistantTelegramService } from '../telegram/assistant-telegram.service.js';
 import { AssistantActionsService } from './assistant-actions.service.js';
 
-const { QUEUED, RUNNING, STOPPING, DONE, STOPPED, FAILED } =
+const { QUEUED, RUNNING, STOPPING, DONE, STOPPED, FAILED, REPLACED } =
   AssistantRequestStatus;
 
 type Asked = Pick<
@@ -58,7 +61,7 @@ export class AssistantRequestsService {
     return this.db.assistantRequest.findUnique({ where: { id } });
   }
 
-  /** What the last answer waits for; null: nothing, so short words of the person are not about it. */
+  /** What the last answer waits for; null: there is none, or it was long ago. */
   async waiting(
     userId: string,
     now = new Date(),
@@ -76,11 +79,12 @@ export class AssistantRequestsService {
       createdAt,
       finishedAt,
       answer,
+      choices,
       clarifies,
       action,
     } = last;
     const waits = async (
-      kind: AssistantWaitingKind,
+      kind: AssistantWaitingKind | null,
       actionId: string | null = null,
     ) => ({
       kind,
@@ -98,9 +102,42 @@ export class AssistantRequestsService {
       return action.status === AssistantActionStatus.WAITING
         ? waits(AssistantWaitingKind.PRESS, action.id)
         : null;
-    return clarifies || asksBack(answer ?? '')
+    return clarifies ||
+      asksBack(answer ?? '') ||
+      // «покажи остальных» is about the list that is not over.
+      choices.some(asksMore)
       ? waits(AssistantWaitingKind.WORDS)
-      : null;
+      : waits(null);
+  }
+
+  /**
+   * The words answer the question the AI has just asked, so they are free, once. Not when the person has opened a screen
+   * since: then they are about it.
+   */
+  async takeFreeWords(
+    userId: string,
+    brandId: string,
+    tx: Prisma.TransactionClient,
+    now: Date,
+  ): Promise<boolean> {
+    const last = await tx.assistantRequest.findFirst({
+      where: { userId, status: DONE },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, brandId: true, finishedAt: true, nextIsFree: true },
+    });
+    if (
+      !last?.nextIsFree ||
+      last.brandId !== brandId ||
+      !last.finishedAt ||
+      last.finishedAt < subMinutes(now, WAITS_FOR_MINUTES) ||
+      (await this.telegram.openedSince(userId, last.finishedAt, tx))
+    )
+      return false;
+    const { count } = await tx.assistantRequest.updateMany({
+      where: { id: last.id, nextIsFree: true },
+      data: { nextIsFree: false },
+    });
+    return count > 0;
   }
 
   /** For the worker; null: stopped or closed meanwhile. */
@@ -121,30 +158,91 @@ export class AssistantRequestsService {
     return row?.status !== RUNNING;
   }
 
-  /** Repeated safely: a finished request stays as it is. */
-  async stop(userId: string, draftId: number): Promise<void> {
-    const request = await this.db.assistantRequest.findFirst({
-      where: { userId, draftId, status: { in: [QUEUED, RUNNING] } },
-    });
-    if (!request) return;
-    const neverRan = await this.end(request.id, {
-      outcome: { status: STOPPED },
-      from: [QUEUED],
-    });
-    if (neverRan) return;
-    await this.db.assistantRequest.updateMany({
-      where: { id: request.id, status: RUNNING },
-      data: { status: STOPPING },
-    });
+  /** Repeated safely: a finished request stays as it is. Without `draftId`: whatever is being answered. */
+  async stop(userId: string, draftId?: number): Promise<void> {
+    // Once more when a new text of the person has just taken the place of the found one.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const request = await this.db.assistantRequest.findFirst({
+        where: { userId, draftId, status: { in: [QUEUED, RUNNING] } },
+      });
+      if (!request) return;
+      const neverRan = await this.end(request.id, {
+        outcome: { status: STOPPED },
+        from: [QUEUED],
+      });
+      if (neverRan) return;
+      const { count } = await this.db.assistantRequest.updateMany({
+        where: { id: request.id, status: RUNNING },
+        data: { status: STOPPING },
+      });
+      if (count) return;
+    }
   }
 
   /** The worker is done. False: somebody has ended the request already, a late answer is lost. */
-  finish(
+  async finish(
     id: string,
     outcome: AssistantOutcome,
     spent: AiRunCost,
   ): Promise<boolean> {
-    return this.end(id, { outcome, from: [RUNNING, STOPPING], spent });
+    if (await this.end(id, { outcome, from: [RUNNING, STOPPING], spent }))
+      return true;
+    // The answer is not needed any more, but it was paid for.
+    await this.db.assistantRequest.updateMany({
+      where: { id, status: { in: [REPLACED, STOPPED] } },
+      data: spent,
+    });
+    return false;
+  }
+
+  /**
+   * The person wrote more before the answer: the request ends without a word in the chat, the next one takes its words,
+   * its growing message and its place in the allowance. Null: nothing to join. One the person has stopped is not waited
+   * for; one about another business is another talk, so the chat tells that it is stopped.
+   */
+  async replace(
+    userId: string,
+    brandId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<AssistantRequest | null> {
+    const finishedAt = new Date();
+    await tx.assistantRequest.updateMany({
+      where: { userId, status: STOPPING },
+      data: { status: REPLACED, finishedAt },
+    });
+    const active = { userId, status: { in: [QUEUED, RUNNING] } };
+    const [other] = await tx.assistantRequest.updateManyAndReturn({
+      where: { ...active, brandId: { not: brandId } },
+      data: { status: STOPPED, finishedAt },
+    });
+    if (other) {
+      // It has never run: its place goes back.
+      if (other.period && !other.startedAt) {
+        await tx.assistantRequest.updateMany({
+          where: { id: other.id },
+          data: { period: null },
+        });
+        await this.allowance.release(
+          { brandId: other.brandId, feature: AiFeature.TEAM_ASSISTANT },
+          other.period,
+          tx,
+        );
+      }
+      const recipient = await this.telegram.writer(userId, tx);
+      if (recipient) await this.telegram.sendEnd(other, recipient, tx);
+      return null;
+    }
+    const [replaced] = await tx.assistantRequest.updateManyAndReturn({
+      where: { ...active, brandId },
+      data: { status: REPLACED, finishedAt },
+    });
+    if (!replaced) return null;
+    // The place is of the next request now: counted once for the person too.
+    await tx.assistantRequest.updateMany({
+      where: { id: replaced.id },
+      data: { period: null },
+    });
+    return replaced;
   }
 
   /**
@@ -230,7 +328,13 @@ export class AssistantRequestsService {
     await this.actions.eraseOld(before);
     const { count } = await this.db.assistantRequest.updateMany({
       where: { createdAt: { lt: before }, text: { not: null } },
-      data: { text: null, answer: null, choices: [] },
+      data: {
+        text: null,
+        answer: null,
+        choices: [],
+        records: Prisma.DbNull,
+        link: Prisma.DbNull,
+      },
     });
     return count;
   }
@@ -246,31 +350,37 @@ export class AssistantRequestsService {
     const request = await this.find(id);
     if (!request) return false;
     const { brandId, period } = request;
+    const answer = outcome.status === DONE ? outcome.answer : null;
     const gaveNothing =
       outcome.status === FAILED ||
-      (outcome.status === STOPPED && from.includes(QUEUED));
+      (outcome.status === STOPPED && from.includes(QUEUED)) ||
+      !!answer?.isFree;
+    // Free once: the answer to a free one is counted, or a talk of questions would never be.
+    const nextIsFree = gaveNothing
+      ? period === null
+      : !!answer?.clarifies && period !== null;
     const recipient = await this.telegram.recipient(request.userId);
-    return this.db.$transaction(async (tx) => {
+    const write = async (tx: Prisma.TransactionClient) => {
       const { count } = await tx.assistantRequest.updateMany({
         where: { id, status: { in: from } },
         data: {
           status: outcome.status,
           finishedAt: new Date(),
-          ...(gaveNothing && { period: null, nextIsFree: period === null }),
-          ...(outcome.status === DONE && {
-            answer: outcome.answer.text,
-            choices: outcome.answer.choices,
-            clarifies: outcome.answer.clarifies,
-            // Free once: the answer to a free one is counted, or a talk of questions would never be.
-            nextIsFree: outcome.answer.clarifies && period !== null,
+          nextIsFree,
+          ...(gaveNothing && { period: null }),
+          ...(answer && {
+            answer: answer.text,
+            choices: answer.choices,
+            clarifies: answer.clarifies,
+            records: asJson(answer.records),
+            link: asJson(answer.link),
           }),
           ...(outcome.status === FAILED && { errorCode: outcome.errorCode }),
           ...spent,
         },
       });
       if (!count) return false;
-      if (outcome.status === DONE && outcome.answer.action)
-        await this.actions.offer(id, outcome.answer.action, tx);
+      if (answer?.action) await this.actions.offer(request, answer.action, tx);
       if (gaveNothing && period)
         await this.allowance.release(
           { brandId, feature: AiFeature.TEAM_ASSISTANT },
@@ -279,6 +389,12 @@ export class AssistantRequestsService {
         );
       if (recipient) await this.telegram.sendEnd(request, recipient, tx);
       return true;
-    });
+    };
+    return withTransactionRetry('assistant answer', () =>
+      this.db.$transaction(write),
+    );
   }
 }
+
+const asJson = (value: object | undefined) =>
+  value && (value as unknown as Prisma.InputJsonObject);

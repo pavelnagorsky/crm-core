@@ -8,7 +8,7 @@ export class AssistantWaitingDto {
     enumName: 'AssistantWaitingKind',
     nullable: true,
     description:
-      'PRESS - an offered action waits for a press; WORDS - the AI asked something; ANSWERING - it is still answering and takes no words; null - nothing in the last 10 minutes',
+      'PRESS - an offered action waits for a press; WORDS - the AI asked something; ANSWERING - it is still answering, words join the question; null - nothing',
   })
   kind: AssistantWaitingKind | null;
 
@@ -16,7 +16,8 @@ export class AssistantWaitingDto {
     type: String,
     format: 'uuid',
     nullable: true,
-    description: 'The business the last answer is about',
+    description:
+      'The business the last answer is about; null - there was none in the last 10 minutes. With kind null only «ещё» is about the answer',
   })
   brandId: string | null;
 

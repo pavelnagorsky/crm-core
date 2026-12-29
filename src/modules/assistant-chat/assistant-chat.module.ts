@@ -18,6 +18,8 @@ import { AiModelModule } from '../ai-model/ai-model.module.js';
 import { AssistantActionsService } from './services/assistant-actions.service.js';
 import { AssistantAskService } from './services/assistant-ask.service.js';
 import { AssistantContextService } from './services/assistant-context.service.js';
+import { AssistantOpenedService } from './services/assistant-opened.service.js';
+import { AssistantPagesService } from './services/assistant-pages.service.js';
 import { AssistantDialogService } from './services/assistant-dialog.service.js';
 import { AssistantQueueService } from './services/assistant-queue.service.js';
 import { AssistantReadyQuestionsService } from './services/assistant-ready-questions.service.js';
@@ -57,6 +59,8 @@ import { AssistantRequestUsageService } from './services/assistant-request-usage
     AssistantAskService,
     AssistantContextService,
     AssistantDialogService,
+    AssistantOpenedService,
+    AssistantPagesService,
     AssistantQueueService,
     AssistantReadyQuestionsService,
     AssistantRequestsService,

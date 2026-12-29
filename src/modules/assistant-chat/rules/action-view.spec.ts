@@ -1,6 +1,6 @@
 import { AssistantAction, AssistantActionStatus } from '@prisma/client';
 import { ToolPreview } from '../../assistant-tools/interfaces/tool-preview.interface.js';
-import { actionForModel, actionView } from './action-view.js';
+import { actionChoices, actionForModel, actionView } from './action-view.js';
 
 const NOW = new Date('2026-12-22T10:00:00Z');
 const preview: ToolPreview = {
@@ -23,6 +23,7 @@ const action = (patch: Partial<AssistantAction> = {}) =>
     preview: preview as object,
     status: AssistantActionStatus.WAITING,
     result: null,
+    rest: null,
     expiresAt: new Date('2026-12-22T10:15:00Z'),
     ...patch,
   }) as AssistantAction;
@@ -46,7 +47,27 @@ describe('actionView', () => {
       confirm: [{ label: 'Записать', danger: false }],
       other: { label: 'Другое время', request: 'r' },
       drop: 'Не записывать',
+      next: null,
     });
+  });
+
+  it('goes on with the rest of the request once it has ended', () => {
+    const rest = 'отменить Ольгу';
+    const next = { label: rest, request: 'r', index: 1 };
+    expect(actionView(action({ rest }), NOW).next).toBeNull();
+    for (const status of ['DONE', 'FAILED', 'DROPPED'] as const)
+      expect(actionView(action({ rest, status }), NOW).next).toEqual(next);
+    expect(actionForModel(action({ rest }), NOW)).toContain(rest);
+  });
+
+  it('names the choices of its request', () => {
+    expect(actionChoices({ preview, rest: 'отменить Ольгу' })).toEqual([
+      'Другое время',
+      'отменить Ольгу',
+    ]);
+    expect(
+      actionChoices({ preview: { ...preview, other: null }, rest: null }),
+    ).toEqual([]);
   });
 
   it.each([

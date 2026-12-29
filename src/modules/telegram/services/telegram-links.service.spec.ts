@@ -129,6 +129,8 @@ describe('TelegramLinksService', () => {
         currentLocationId: null,
         awaitedText: null,
         askedText: null,
+        openedCardId: null,
+        openedDay: null,
       },
     });
   });
@@ -185,7 +187,13 @@ describe('TelegramLinksService', () => {
     );
     expect(telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
       where: { id: 'link-1' },
-      data: { screenOpenedAt: now, awaitedText: 'CLIENT', askedText: null },
+      data: {
+        screenOpenedAt: now,
+        awaitedText: 'CLIENT',
+        askedText: null,
+        openedCardId: null,
+        openedDay: null,
+      },
     });
   });
 
@@ -219,6 +227,8 @@ describe('TelegramLinksService', () => {
         currentLocationId: 'location-1',
         awaitedText: null,
         askedText: null,
+        openedCardId: null,
+        openedDay: null,
       },
     });
   });

@@ -1,7 +1,8 @@
 import { AssistantWaitingKind } from '../enums/assistant-waiting-kind.enum.js';
 
 export interface AssistantWaiting {
-  kind: AssistantWaitingKind;
+  /** Null: nothing, but the answer is fresh, and «ещё» goes on with it. */
+  kind: AssistantWaitingKind | null;
   /** The business the last answer is about: words said about another one are not for it. */
   brandId: string;
   /** Only for PRESS. */

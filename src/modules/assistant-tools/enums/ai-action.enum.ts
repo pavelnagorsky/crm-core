@@ -3,4 +3,5 @@ export enum AiAction {
   BOOKINGS = 'bookings',
   CALENDAR_BLOCKS = 'calendar_blocks',
   REVIEWS = 'reviews',
+  CLIENT_NOTES = 'client_notes',
 }

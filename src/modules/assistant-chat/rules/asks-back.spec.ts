@@ -1,4 +1,9 @@
-import { asksBack, saysNothing, withSaidBefore } from './asks-back.js';
+import {
+  asksBack,
+  onlyAsks,
+  saysNothing,
+  withSaidBefore,
+} from './asks-back.js';
 
 it.each([
   ['К какому мастеру?', true],
@@ -46,4 +51,16 @@ describe('withSaidBefore', () => {
   it('takes the longer of two when one is a part of the other', () => {
     expect(withSaidBefore('Анна. Кого?', 'Кого?')).toBe('Анна. Кого?');
   });
+});
+
+it.each([
+  ['Какую Анну: Ковалёву или Петрову?', true],
+  ['Напишите имя клиента.', true],
+  ['На какой день? Можно 30 или 31 декабря.', true],
+  ['Завтра в 14:00 Анна Ковалёва. Перенести?', false],
+  ['Завтра 3 записи.', false],
+  ['- Анна\n- Ольга\nКого из них?', false],
+  ['Завтра 3 записи.\n\nПоказать остальных?', false],
+])('%s is only a question: %s', (text, only) => {
+  expect(onlyAsks(text)).toBe(only);
 });

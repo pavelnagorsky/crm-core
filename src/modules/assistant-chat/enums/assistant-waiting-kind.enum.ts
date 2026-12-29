@@ -4,6 +4,6 @@ export enum AssistantWaitingKind {
   PRESS = 'PRESS',
   /** Words: it asked something. */
   WORDS = 'WORDS',
-  /** Nothing yet: it is still answering and takes no words. */
+  /** Nothing yet: it is still answering, words join the question. */
   ANSWERING = 'ANSWERING',
 }

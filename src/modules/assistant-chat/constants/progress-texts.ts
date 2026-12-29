@@ -17,6 +17,8 @@ export const PROGRESS_TEXTS: Readonly<Record<string, string>> = {
   move_booking: 'Готовлю перенос...',
   cancel_booking: 'Готовлю отмену...',
   confirm_booking: 'Готовлю подтверждение...',
+  mark_no_show: 'Готовлю отметку...',
+  add_client_note: 'Готовлю заметку...',
   block_time: 'Проверяю время...',
   unblock_time: 'Проверяю время...',
   reply_to_review: 'Готовлю ответ на отзыв...',

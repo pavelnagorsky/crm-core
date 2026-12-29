@@ -5,6 +5,8 @@ import { TelegramCardText } from './telegram-card-text.interface.js';
 import { TelegramClientScreen } from './telegram-client-screen.interface.js';
 import { TelegramDayBooking } from './telegram-day-booking.interface.js';
 
+import { TelegramAnswerExtras } from './telegram-answer-extras.interface.js';
+
 /** What the bot draws, docs/telegram-bot-api.md «Outbox». */
 export type TelegramScreen =
   | {
@@ -60,7 +62,7 @@ export type TelegramScreen =
     }
   | {
       kind: 'answer';
-      data: { request: string; markdown: string; choices: string[] };
+      data: { request: string; choices: string[] } & TelegramAnswerExtras;
     }
   | { kind: 'action'; data: TelegramActionView }
   | { kind: 'answerStopped'; data: Record<string, never> }

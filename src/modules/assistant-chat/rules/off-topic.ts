@@ -15,4 +15,5 @@ export const OFF_TOPIC_ANSWER: AssistantAnswer = {
   text: 'Я помогаю только с работой салона в Klendo: записи, клиенты, смены, выручка.',
   choices: [],
   clarifies: false,
+  isFree: true,
 };

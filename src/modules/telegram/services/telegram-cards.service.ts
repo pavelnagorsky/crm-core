@@ -5,9 +5,13 @@ import {
   TelegramCardStatus,
   TelegramLink,
 } from '@prisma/client';
-import { subDays } from 'date-fns';
+import { subDays, subMinutes } from 'date-fns';
+import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../../database/database.service.js';
-import { CARD_RETENTION_DAYS } from '../constants/telegram.constants.js';
+import {
+  CARD_RETENTION_DAYS,
+  OPENED_FOR_MINUTES,
+} from '../constants/telegram.constants.js';
 import {
   CLIENT_CARD_KINDS,
   OPENED_CARD_KINDS,
@@ -167,6 +171,16 @@ export class TelegramCardsService {
     return (await this.links.isLive(link)) ? card : null;
   }
 
+  /** The booking or the client on the last screen of the person; null: another screen, or it was long ago. */
+  async opened(userId: string, now = new Date()): Promise<TelegramCard | null> {
+    const link = await this.links.findByUser(userId);
+    return link?.openedCardId &&
+      link.screenOpenedAt &&
+      link.screenOpenedAt >= subMinutes(now, OPENED_FOR_MINUTES)
+      ? this.findOwn(link.openedCardId, userId)
+      : null;
+  }
+
   /** The card a message of the bot shows; null: the message is not a card. */
   findByMessage(
     linkId: string,
@@ -220,6 +234,7 @@ export class TelegramCardsService {
     messageId: number | null,
     tx: Prisma.TransactionClient,
   ): Promise<void> {
+    const id = randomUUID();
     // The link is held until commit: two presses in one message go one after another.
     const { count } = await tx.telegramLink.updateMany({
       where: { id: draft.linkId },
@@ -227,6 +242,8 @@ export class TelegramCardsService {
         screenOpenedAt: draft.sendAt,
         awaitedText: null,
         askedText: null,
+        openedCardId: id,
+        openedDay: null,
         // The access may change and come back between two sweeps: the next one draws the card anew.
         accessHash: null,
       },
@@ -244,7 +261,7 @@ export class TelegramCardsService {
         where: { ...place, kind: { notIn: OPENED_CARD_KINDS } },
       })) > 0;
     if (!place || isTaken) {
-      await this.create([draft], tx);
+      await this.create([{ ...draft, id }], tx);
       return;
     }
     await tx.telegramCard.updateMany({
@@ -252,7 +269,7 @@ export class TelegramCardsService {
       data: { status: TelegramCardStatus.CLOSED },
     });
     const card = await tx.telegramCard.create({
-      data: { ...draft, messageId },
+      data: { ...draft, id, messageId },
       select: { id: true, sendAt: true },
     });
     await this.queue.send([jobOf(card)], tx);

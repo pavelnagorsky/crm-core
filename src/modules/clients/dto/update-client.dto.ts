@@ -16,6 +16,8 @@ import { CanonicalAmount } from '../../../shared/transforms/canonical-amount.tra
 import { TRAFFIC_DETAIL_MAX_LENGTH } from '../../booking-traffic/constants/traffic-limits.constants.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 
+import { CLIENT_NOTES_LENGTH } from '../constants/client-notes.constants.js';
+
 export class UpdateClientDto {
   @ApiProperty({ type: String, maxLength: 100 })
   @IsString()
@@ -54,13 +56,13 @@ export class UpdateClientDto {
 
   @ApiProperty({
     type: String,
-    maxLength: 1000,
+    maxLength: CLIENT_NOTES_LENGTH,
     required: false,
     nullable: true,
   })
   @IsOptional()
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(CLIENT_NOTES_LENGTH)
   notes?: string;
 
   @ApiProperty({

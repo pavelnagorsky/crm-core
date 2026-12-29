@@ -240,6 +240,8 @@ async function play({ text, comment = '' }: Attempt): Promise<Outcome> {
           personName: 'Ольга',
         }),
     } as never,
+    { line: () => Promise.resolve(null) } as never,
+    { open: () => [], link: () => null } as never,
     {
       visible: () => tools,
       execute: (name: string) =>

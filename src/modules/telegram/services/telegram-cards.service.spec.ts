@@ -90,6 +90,7 @@ describe('TelegramCardsService: opened cards', () => {
     });
     expect(db.telegramCard.create.mock.calls[0][0].data).toEqual({
       ...opened,
+      id: expect.any(String) as string,
       messageId: 7,
     });
     expect(queue.send).toHaveBeenCalledExactlyOnceWith(

@@ -73,7 +73,7 @@ describe('GetContextTool', () => {
       'записи и календарь, только свои (get_day, list_bookings, find_free_slots)',
     );
     expect(result.text).toContain(
-      'Можно менять: создать, перенести, подтвердить и отменить запись, только свои (create_booking, move_booking, confirm_booking, cancel_booking); закрыть и открыть время сотрудника, только свои (block_time, unblock_time).',
+      'Можно менять: создать, перенести, подтвердить и отменить запись, отметить неявку, только свои (create_booking, move_booking, confirm_booking, cancel_booking, mark_no_show); закрыть и открыть время сотрудника, только свои (block_time, unblock_time).',
     );
   });
 
@@ -93,7 +93,7 @@ describe('GetContextTool', () => {
       runContext(BusinessRole.OWNER, { level: AiAccessLevel.WRITE }),
     );
     expect(result.text).toContain(
-      'Можно менять: создать, перенести, подтвердить и отменить запись (create_booking, move_booking, confirm_booking, cancel_booking); закрыть и открыть время сотрудника (block_time, unblock_time); ответить на отзыв (reply_to_review).',
+      'Можно менять: создать, перенести, подтвердить и отменить запись, отметить неявку (create_booking, move_booking, confirm_booking, cancel_booking, mark_no_show); закрыть и открыть время сотрудника (block_time, unblock_time); ответить на отзыв (reply_to_review); дописать заметку о клиенте (add_client_note).',
     );
   });
 

@@ -13,6 +13,12 @@ class AssistantActionOtherDto {
   request: string;
 }
 
+/** The rest of the request, once this action has ended. */
+class AssistantActionNextDto extends AssistantActionOtherDto {
+  @ApiProperty({ type: Number, description: 'The place of the choice' })
+  index: number;
+}
+
 export class AssistantActionDto implements TelegramActionView {
   @ApiProperty({ type: String, format: 'uuid' })
   id: string;
@@ -41,6 +47,9 @@ export class AssistantActionDto implements TelegramActionView {
 
   @ApiProperty({ type: String })
   drop: string;
+
+  @ApiProperty({ type: () => AssistantActionNextDto, nullable: true })
+  next: TelegramActionView['next'];
 
   static from(action: AssistantAction): AssistantActionDto {
     return Object.assign(

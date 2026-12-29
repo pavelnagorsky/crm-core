@@ -39,14 +39,32 @@ export class AssistantActionsService {
     private readonly telegram: AssistantTelegramService,
   ) {}
 
+  /** The person decides about one action at a time: the cards that still wait lose their buttons. */
   async offer(
-    requestId: string,
-    { tool, input, preview }: OfferedAction,
+    { id: requestId, userId }: Pick<AssistantRequest, 'id' | 'userId'>,
+    { tool, input, preview, rest }: OfferedAction,
     tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<void> {
+    const dropped = await tx.assistantAction.updateManyAndReturn({
+      where: { status: WAITING, request: { userId } },
+      data: { status: DROPPED, rest: null },
+      select: { requestId: true },
+    });
+    for (const earlier of dropped)
+      await this.telegram.redrawEnd(earlier.requestId, tx);
+    // The model carries the rest over to the new card: «Дальше» stays only there.
+    if (rest) {
+      const carried = await tx.assistantAction.updateManyAndReturn({
+        where: { status: DROPPED, rest: { not: null }, request: { userId } },
+        data: { rest: null },
+        select: { requestId: true },
+      });
+      for (const earlier of carried)
+        await this.telegram.redrawEnd(earlier.requestId, tx);
+    }
     await tx.assistantAction.create({
-      data: { requestId, tool, ...offerData({ input, preview }, now) },
+      data: { requestId, tool, rest, ...offerData({ input, preview }, now) },
     });
   }
 
@@ -54,11 +72,19 @@ export class AssistantActionsService {
     return this.db.assistantAction.findUnique({ where: { requestId } });
   }
 
-  /** The person asks for something else instead of it. */
-  async dropOf(requestId: string, tx: Prisma.TransactionClient): Promise<void> {
+  /** The person asks for something else instead of it, or goes on with the rest of the request: that button is gone. */
+  async choose(
+    requestId: string,
+    choice: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
     await tx.assistantAction.updateMany({
       where: { requestId, status: WAITING },
       data: { status: DROPPED },
+    });
+    await tx.assistantAction.updateMany({
+      where: { requestId, rest: choice },
+      data: { rest: null },
     });
   }
 

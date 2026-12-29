@@ -40,7 +40,7 @@ import {
   NARROW_SEARCH_HINT,
   WHOLE_PHONES_OVER,
 } from '../../constants/narrow-search-texts.js';
-import { clientLine } from './client-line.js';
+import { clientLine, clientRecords } from './client-line.js';
 import { INSIGHTS_TEXT } from './constants/insights-texts.js';
 import {
   audienceContext,
@@ -221,11 +221,23 @@ export class FindClientsTool implements AssistantTool<Input> {
           ? `Клиентов по запросу «${query}» не нашлось. Проверьте написание или последние цифры телефона.`
           : 'В этом сегменте клиентов нет.',
       );
-    return toolText([
-      ...items.map((entry) => this.listLine(entry, location, ctx.now)),
-      pageText(input.page, items.length, totalItems),
-      this.links.check(this.links.clients(brandId)),
-    ]);
+    return toolText(
+      [
+        ...items.map((entry) => this.listLine(entry, location, ctx.now)),
+        pageText(input.page, items.length, totalItems),
+        this.links.check(this.links.clients(brandId)),
+      ],
+      {
+        records: clientRecords(
+          items.map(({ client, activity }) => ({
+            ...client,
+            lastVisit: activity?.lastVisitAt
+              ? dayText(activity.lastVisitAt, location.timezone, ctx.now)
+              : undefined,
+          })),
+        ),
+      },
+    );
   }
 
   /** The search of the bot: the start of a name, the last four digits of a number or the whole of it. */
@@ -254,15 +266,28 @@ export class FindClientsTool implements AssistantTool<Input> {
       return toolText(
         `Клиентов по запросу «${query}» не нашлось. ${NARROW_SEARCH_HINT}`,
       );
-    return toolText([
-      ...items.map((client) =>
-        clientLine({ ...client, phone: null }, [
-          visitsText(client, timezone, ctx.now),
-        ]),
-      ),
-      pageText(input.page, items.length, totalItems),
-      this.links.check(this.links.clients(brandId)),
-    ]);
+    return toolText(
+      [
+        ...items.map((client) =>
+          clientLine({ ...client, phone: null }, [
+            visitsText(client, timezone, ctx.now),
+          ]),
+        ),
+        pageText(input.page, items.length, totalItems),
+        this.links.check(this.links.clients(brandId)),
+      ],
+      {
+        records: clientRecords(
+          items.map((client) => ({
+            ...client,
+            lastVisit:
+              client.lastVisitAt === null
+                ? undefined
+                : dayText(client.lastVisitAt, timezone, ctx.now),
+          })),
+        ),
+      },
+    );
   }
 
   /** The audience of a one-off mailing over the connected locations, read 20 at a time. */
@@ -318,11 +343,14 @@ export class FindClientsTool implements AssistantTool<Input> {
           ]
         : [];
     });
-    return toolText([
-      `Клиентов под эти условия: ${countText(entries.length)}. Считаем клиентов с завершённым визитом, последний визит - в подключённых филиалах. Сначала те, кто не был дольше.`,
-      ...lines,
-      pageText(input.page, lines.length, entries.length),
-    ]);
+    return toolText(
+      [
+        `Клиентов под эти условия: ${countText(entries.length)}. Считаем клиентов с завершённым визитом, последний визит - в подключённых филиалах. Сначала те, кто не был дольше.`,
+        ...lines,
+        pageText(input.page, lines.length, entries.length),
+      ],
+      { records: clientRecords([...contacts.values()]) },
+    );
   }
 
   private listLine(

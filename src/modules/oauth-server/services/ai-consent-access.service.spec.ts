@@ -141,6 +141,7 @@ describe('AiConsentAccessService', () => {
       AiAction.BOOKINGS,
       AiAction.CALENDAR_BLOCKS,
       AiAction.REVIEWS,
+      AiAction.CLIENT_NOTES,
     ]);
   });
 

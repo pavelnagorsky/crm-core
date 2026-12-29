@@ -41,6 +41,22 @@ export class TelegramNoticeCardsController {
     private readonly opened: OpenedBookingCards,
   ) {}
 
+  @ApiOperation({
+    summary: 'Get the card the person has open',
+    description:
+      'A booking or a client on the last screen, opened less than 30 minutes ago; null otherwise.',
+  })
+  @ApiOkResponse({
+    type: ApiResponse(TelegramCardDetailsDto),
+  })
+  @Get('opened')
+  @Header('Cache-Control', 'no-store')
+  async openedCard(
+    @TokenPayload() token: TokenPayloadDto,
+  ): Promise<BaseResponseDto<TelegramCardDetailsDto | null>> {
+    return BaseResponseDto.success(await this.details.opened(token.sub));
+  }
+
   @ApiOperation({ summary: 'Get an own card with its booking as it is now' })
   @ApiOkResponse({ type: ApiResponse(TelegramCardDetailsDto) })
   @ApiNotFoundResponse({

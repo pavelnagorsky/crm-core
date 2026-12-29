@@ -8,6 +8,8 @@ const row = (patch: Partial<HistoryRow> = {}): HistoryRow => ({
   answer: 'Трое',
   choices: [],
   clarifies: false,
+  records: null,
+  finishedAt: null,
   action: null,
   ...patch,
 });

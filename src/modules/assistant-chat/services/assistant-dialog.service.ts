@@ -8,6 +8,8 @@ import { textStart } from '../../../shared/utils/text-start.js';
 import { ToolAudience } from '../../assistant-tools/enums/tool-audience.enum.js';
 import { ToolKind } from '../../assistant-tools/enums/tool-kind.enum.js';
 import { ToolContext } from '../../assistant-tools/interfaces/tool-context.interface.js';
+import { ToolRecord } from '../../assistant-tools/interfaces/tool-record.interface.js';
+import { CabinetPage } from '../../assistant-tools/enums/cabinet-page.enum.js';
 import { ToolExecutor } from '../../assistant-tools/services/tool-executor.service.js';
 import {
   ADMIN_MAX_STEPS,
@@ -38,12 +40,19 @@ import {
   hideContacts,
 } from '../../ai-model/rules/hide-contacts.js';
 import { answerFault } from '../rules/answer-fault.js';
-import { saysNothing, withSaidBefore } from '../rules/asks-back.js';
+import { onlyAsks, saysNothing, withSaidBefore } from '../rules/asks-back.js';
+import { actionChoices } from '../rules/action-view.js';
+import { answerRecords } from '../rules/answer-records.js';
+import { asksMore, shownBefore, withoutShown } from '../rules/asks-more.js';
+import { NOT_HERE, notHereSpec, readNotHere } from '../rules/not-here.js';
+import { takeRest, withRest } from '../rules/rest-of-request.js';
 import { HistoryRow, historyMessages } from '../rules/history-messages.js';
 import { OFFER_CHOICES, readChoices } from '../rules/offer-choices.js';
 import { OFF_TOPIC, OFF_TOPIC_ANSWER } from '../rules/off-topic.js';
 import { toolSpec } from '../../ai-model/rules/tool-spec.js';
 import { AssistantContextService } from './assistant-context.service.js';
+import { AssistantOpenedService } from './assistant-opened.service.js';
+import { AssistantPagesService } from './assistant-pages.service.js';
 
 /** Its answer is in the prompt already. */
 const CONTEXT_TOOL = 'get_context';
@@ -66,6 +75,12 @@ interface Toolbox {
   specs: AiToolSpec[];
   /** Names of the tools that change something: they are only offered. */
   actions: Set<string>;
+  /** Pages of the cabinet the person may be sent to. */
+  pages: CabinetPage[];
+  /** What the tools have named so far. */
+  read: ToolRecord[];
+  /** Ids «ещё» must not repeat. */
+  shown: ReadonlySet<string>;
   onProgress: (text: string) => void;
 }
 
@@ -77,11 +92,26 @@ type CallResult = { answer: AssistantAnswer } | { forModel: string };
 export class AssistantDialogService {
   constructor(
     private readonly contexts: AssistantContextService,
+    private readonly opened: AssistantOpenedService,
+    private readonly pages: AssistantPagesService,
     private readonly tools: ToolExecutor,
     private readonly model: AiModel,
   ) {}
 
   async answer(run: DialogRun, now = new Date()): Promise<AssistantAnswer> {
+    const read: ToolRecord[] = [];
+    const answer = await this.talk(run, read, now);
+    // A button next to a question would look like a variant of the answer to it.
+    return answer.action || answer.clarifies
+      ? answer
+      : { ...answer, records: answerRecords(answer.text, read) };
+  }
+
+  private async talk(
+    run: DialogRun,
+    read: ToolRecord[],
+    now: Date,
+  ): Promise<AssistantAnswer> {
     const { request, history, spending, signal, onProgress } = run;
     const { ctx, personName } = await this.contexts.build(
       request.userId,
@@ -91,6 +121,11 @@ export class AssistantDialogService {
     const context = await this.tools.execute(CONTEXT_TOOL, {}, ctx);
     if (context.errorCode && NO_CONTEXT.has(context.errorCode))
       throw new Error(`no context for the question: ${context.errorCode}`);
+    const opened = await this.opened.line(
+      request.brandId,
+      ctx,
+      history.at(-1)?.finishedAt ?? null,
+    );
     const isAdmin = ctx.audiences.includes(ToolAudience.PLATFORM);
     const maxSteps = isAdmin ? ADMIN_MAX_STEPS : MAX_STEPS;
     const messages: AiMessage[] = [
@@ -98,14 +133,20 @@ export class AssistantDialogService {
         role: 'system',
         content: assistantPrompt({
           personName,
-          context: hideContacts(context.text),
+          context: hideContacts(
+            [context.text, opened].filter(Boolean).join('\n'),
+          ),
           adminOfBrand: isAdmin ? request.brandId : null,
         }),
       },
       ...historyMessages(history, now),
       { role: 'user', content: request.text },
     ];
-    const toolbox = this.toolbox(ctx, onProgress);
+    const toolbox = this.toolbox(ctx, {
+      read,
+      shown: asksMore(request.text) ? shownBefore(history) : new Set(),
+      onProgress,
+    });
     const told = messages.filter(({ role }) => role === 'assistant');
     let left = TOOL_ANSWERS_LIMIT;
     let isUnread = true;
@@ -184,12 +225,27 @@ export class AssistantDialogService {
     call: AiToolCall,
     /** What the model wrote next to its calls. */
     said: string,
-    { ctx, actions, onProgress }: Toolbox,
+    { ctx, actions, pages, read, shown, onProgress }: Toolbox,
   ): Promise<CallResult> {
     const input = readCall(call);
     if (input === undefined)
       return { forModel: 'Неверный вход: нужен JSON по схеме инструмента.' };
     if (call.name === OFF_TOPIC.name) return { answer: OFF_TOPIC_ANSWER };
+    if (call.name === NOT_HERE) {
+      const said = readNotHere(input, pages);
+      if (!said)
+        return { forModel: 'Человек этого не увидел. Нужен what по схеме.' };
+      const { text, page, locationId } = said;
+      const link = page && this.pages.link(page, ctx, locationId);
+      if (page && !link)
+        return {
+          forModel:
+            'Человек этого не увидел. Филиалов несколько: нужен location_id того, о котором речь. Неясно, о каком, - спроси через offer_choices.',
+        };
+      return {
+        answer: { text, choices: [], clarifies: false, ...(link && { link }) },
+      };
+    }
     if (call.name === OFFER_CHOICES.name) {
       const choices = readChoices(input);
       if ('mistake' in choices)
@@ -204,16 +260,18 @@ export class AssistantDialogService {
     }
     onProgress(PROGRESS_TEXTS[call.name] ?? THINKING_TEXT);
     if (actions.has(call.name)) return this.offer(call.name, input, ctx);
-    const { text } = await this.tools.execute(call.name, input, ctx);
-    return { forModel: text };
+    const { text, records } = await this.tools.execute(call.name, input, ctx);
+    read.push(...(records ?? []));
+    return { forModel: withoutShown(text, shown) };
   }
 
   /** An action ends the answer: the server words it and shows the button. A refusal goes back to the model. */
   private async offer(
     tool: string,
-    rawInput: unknown,
+    said: unknown,
     ctx: ToolContext,
   ): Promise<CallResult> {
+    const { input: rawInput, rest } = takeRest(said);
     if (hasHiddenContacts(JSON.stringify(rawInput)))
       return {
         forModel:
@@ -225,29 +283,42 @@ export class AssistantDialogService {
     return {
       answer: {
         text: preview.titles.ask,
-        choices: preview.other ? [preview.other] : [],
+        choices: actionChoices({ preview, rest }),
         clarifies: false,
-        action: { tool, input, preview },
+        action: { tool, input, preview, rest },
       },
     };
   }
 
   private toolbox(
     ctx: ToolContext,
-    onProgress: Toolbox['onProgress'],
+    talk: Pick<Toolbox, 'read' | 'shown' | 'onProgress'>,
   ): Toolbox {
     const visible = this.tools
       .visible(ctx)
       .filter(({ name }) => name !== CONTEXT_TOOL);
+    // An administrator of Klendo has the whole API for the rest.
+    const hasPages = !ctx.audiences.includes(ToolAudience.PLATFORM);
+    const pages = hasPages ? this.pages.open(ctx) : [];
     return {
+      ...talk,
       ctx,
-      specs: [...visible.map(toolSpec), OFFER_CHOICES, OFF_TOPIC],
+      pages,
+      specs: [
+        ...visible.map((tool) =>
+          tool.kind === ToolKind.WRITE
+            ? withRest(toolSpec(tool))
+            : toolSpec(tool),
+        ),
+        OFFER_CHOICES,
+        OFF_TOPIC,
+        ...(hasPages ? [notHereSpec(pages)] : []),
+      ],
       actions: new Set(
         visible
           .filter(({ kind }) => kind === ToolKind.WRITE)
           .map(({ name }) => name),
       ),
-      onProgress,
     };
   }
 }
@@ -255,6 +326,7 @@ export class AssistantDialogService {
 const ENDING_CALLS: ReadonlySet<string> = new Set([
   OFFER_CHOICES.name,
   OFF_TOPIC.name,
+  NOT_HERE,
 ]);
 
 const ONLY_WHAT_NEXT =
@@ -290,19 +362,20 @@ function extraCalls(
       (call) =>
         [
           call,
-          'Только одно действие за ответ. Спросите через offer_choices, с какого начать.',
+          'Только одно действие за ответ. Вызови первое, а остальное из просьбы человека напиши в его rest_of_request.',
         ] as const,
     ),
   ]);
 }
 
+/** A question in words clarifies too: the person answers it for free. */
 const plainAnswer = ({ text, isCut }: AiCompletion): AssistantAnswer => ({
   text:
     isCut && text.length <= ANSWER_LIMIT
       ? `${text}...\n\n${LONG}`
       : cutAnswer(text),
   choices: [],
-  clarifies: false,
+  clarifies: onlyAsks(text),
 });
 
 /**
@@ -314,7 +387,7 @@ const LAST_STEP: AiMessage[] = [
   {
     role: 'user',
     content:
-      'Инструментов больше нет. Ответь на мой вопрос словами по тому, что уже известно, и скажи, чего не хватило.',
+      'Инструментов больше нет. Ответь на мой вопрос словами по тому, что уже известно, а если чего-то узнать не вышло, скажи это одной короткой фразой.',
   },
 ];
 
@@ -332,6 +405,7 @@ const UNCLEAR_ANSWER: AssistantAnswer = {
   text: 'Не получилось ответить. Спросите, пожалуйста, другими словами.',
   choices: [],
   clarifies: false,
+  isFree: true,
 };
 
 /** The words of the person and refused answers prove nothing. `told`: answers of the model already shown. */

@@ -42,6 +42,7 @@ function setup(
     updateManyAndReturn: vi.fn(({ data }: { data: object }) =>
       Promise.resolve(options.taken === false ? [] : [{ ...row, ...data }]),
     ),
+    create: vi.fn(),
     update: vi.fn(({ data }: { data: object }) =>
       Promise.resolve({ ...row, ...data }),
     ),
@@ -241,4 +242,38 @@ it('closeLost: ends what a restart cut off without asking to repeat it', async (
       result: expect.stringContaining('Проверьте в кабинете') as string,
     },
   });
+});
+
+describe('offer', () => {
+  it('leaves one card with buttons: the earlier ones are dropped and drawn again', async () => {
+    const { service, table, telegram } = setup();
+    const tx = { assistantAction: table } as never;
+    await service.offer(
+      { id: 'new', userId: 'u' },
+      { tool: 't', input: {}, preview: {} as never, rest: 'отменить Ольгу' },
+      tx,
+      NOW,
+    );
+    expect(table.updateManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: WAITING, request: { userId: 'u' } },
+        data: { status: DROPPED, rest: null },
+      }),
+    );
+    expect(telegram.redrawEnd).toHaveBeenCalledWith('r', tx);
+    expect(table.create.mock.calls[0][0]).toMatchObject({
+      data: { requestId: 'new', rest: 'отменить Ольгу' },
+    });
+  });
+});
+
+it('choose: drops the waiting one and uses up its rest', async () => {
+  const { service, table } = setup();
+  await service.choose('r', 'отменить Ольгу', {
+    assistantAction: table,
+  } as never);
+  expect(table.updateMany.mock.calls.map(([args]) => args as object)).toEqual([
+    { where: { requestId: 'r', status: WAITING }, data: { status: DROPPED } },
+    { where: { requestId: 'r', rest: 'отменить Ольгу' }, data: { rest: null } },
+  ]);
 });
