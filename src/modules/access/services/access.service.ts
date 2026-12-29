@@ -49,6 +49,11 @@ export class AccessService {
     );
   }
 
+  /** The same past the cache: for what stays with the person after their access is gone. */
+  freshUserAccess(userId: string): Promise<UserAccess | null> {
+    return this.loadUserAccess(userId);
+  }
+
   /** Call after the commit of a change to the access of these users. */
   async invalidateUsers(userIds: readonly string[]): Promise<void> {
     await Promise.all(
@@ -509,6 +514,7 @@ function accessFlags(
         ? 'OWN'
         : null,
     manageBookings: any(Write(Claim.BOOKING)),
+    manageBlocks: any(Write(Claim.CALENDAR_BLOCKS)),
     manageSettings: any(Write(Claim.LOCATION_SETTINGS)),
     inventory: any(Read(Claim.INVENTORY)),
     loyalty: shared ? hasGrant(shared, Read(Claim.LOYALTY)) : false,

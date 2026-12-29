@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { TelegramCardStatus } from '@prisma/client';
 import { TelegramCardKind } from '../enums/telegram-card-kind.enum.js';
 import { TelegramCardDraft } from '../interfaces/telegram-card-draft.interface.js';
 import { cardRow, linkRow } from '../testing/telegram-rows.js';
@@ -23,6 +24,8 @@ const draft = (dedupeKey: string | null, linkId = 'link-1') =>
 
 function setup({ enabled = true, live = true } = {}) {
   const db = {
+    $transaction: vi.fn((run: (tx: unknown) => unknown): unknown => run(db)),
+    telegramLink: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     $queryRaw: vi.fn().mockResolvedValue([{ id: 'link-1' }]),
     telegramCard: {
       createManyAndReturn: vi.fn(async ({ data }: { data: object[] }) =>
@@ -30,6 +33,9 @@ function setup({ enabled = true, live = true } = {}) {
       ),
       findMany: vi.fn().mockResolvedValue([{ id: 'card-1', sendAt: SEND_AT }]),
       findFirst: vi.fn().mockResolvedValue({ ...cardRow(), link: linkRow() }),
+      count: vi.fn().mockResolvedValue(0),
+      create: vi.fn().mockResolvedValue({ id: 'opened', sendAt: SEND_AT }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       deleteMany: vi.fn().mockResolvedValue({ count: 2 }),
     },
   };
@@ -70,6 +76,95 @@ describe('TelegramCardsService.showDraft', () => {
       expect(outbox.sendDraft).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('TelegramCardsService: opened cards', () => {
+  const opened = { ...draft(null), kind: TelegramCardKind.BOOKING };
+
+  it('takes the place of the previous card of the message', async () => {
+    const { service, db, queue } = setup();
+    await service.open(opened, 7);
+    expect(db.telegramCard.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { linkId: 'link-1', messageId: 7, status: { not: 'CLOSED' } },
+      data: { status: 'CLOSED' },
+    });
+    expect(db.telegramCard.create.mock.calls[0][0].data).toEqual({
+      ...opened,
+      id: expect.any(String) as string,
+      messageId: 7,
+    });
+    expect(queue.send).toHaveBeenCalledExactlyOnceWith(
+      [{ data: { cardId: 'opened' }, startAfter: SEND_AT }],
+      db,
+    );
+  });
+
+  it('comes as a new message without a place and when the message holds a sent card', async () => {
+    const alone = setup();
+    await alone.service.open(opened, null);
+    const taken = setup();
+    taken.db.telegramCard.count.mockResolvedValue(1);
+    await taken.service.open(opened, 7);
+    for (const { db } of [alone, taken]) {
+      expect(db.telegramCard.create).not.toHaveBeenCalled();
+      expect(db.telegramCard.updateMany).not.toHaveBeenCalled();
+      expect(db.telegramCard.createManyAndReturn).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('is not opened for a link disconnected meanwhile', async () => {
+    const { service, db, queue } = setup();
+    db.telegramLink.updateMany.mockResolvedValue({ count: 0 });
+    await service.open(opened, 7);
+    expect(db.telegramCard.create).not.toHaveBeenCalled();
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
+  it('closes the own opened card, never a card sent to the person', async () => {
+    const { service, db } = setup();
+    await expect(service.closeOwn('card-1', 'user-1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    db.telegramCard.findFirst.mockResolvedValue({
+      ...cardRow({ kind: TelegramCardKind.CLIENT }),
+      link: linkRow(),
+    });
+    await service.closeOwn('card-1', 'user-1');
+    expect(db.telegramCard.updateMany).toHaveBeenCalledOnce();
+  });
+
+  it('an opened card the message does not show any more is not found, a notice is', async () => {
+    const { service, db, queue } = setup();
+    const closed = { status: TelegramCardStatus.CLOSED };
+    db.telegramCard.findFirst.mockResolvedValue({
+      ...cardRow({ ...closed, kind: TelegramCardKind.BOOKING }),
+      link: linkRow(),
+    });
+    await expect(service.findOwn('card-1', 'user-1')).resolves.toBeNull();
+    await expect(service.refreshOwn('card-1', 'user-1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    // «‹ К расписанию» pressed twice.
+    await service.closeOwn('card-1', 'user-1');
+    expect(queue.send).not.toHaveBeenCalled();
+    db.telegramCard.findFirst.mockResolvedValue({
+      ...cardRow(closed),
+      link: linkRow(),
+    });
+    await expect(service.findOwn('card-1', 'user-1')).resolves.toMatchObject(
+      closed,
+    );
+  });
+
+  it('draws the cards with clients again and remembers the access they are drawn by', async () => {
+    const { service, db, queue } = setup();
+    await service.refreshClients('link-1', 'hash');
+    expect(queue.send).toHaveBeenCalledOnce();
+    expect(db.telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'link-1' },
+      data: { accessHash: 'hash' },
+    });
+  });
 });
 
 describe('TelegramCardsService', () => {

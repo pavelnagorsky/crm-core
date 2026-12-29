@@ -1,16 +1,23 @@
 import { Prisma } from '@prisma/client';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
+import {
+  isPhoneTail,
+  wholePhones,
+} from '../../../shared/phone/phone-search-patterns.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingSearchFilterDto } from '../dto/booking-search-filter.dto.js';
+import { BookingStatus } from '../enums/booking-status.enum.js';
 import { catalogItemMatch } from '../utils/catalog-item-filter.js';
 import { parseSerialNumberQuery } from '../../../shared/utils/serial-number-query.js';
 
+/** `narrowSearch`: the text finds no contacts and notes, a phone only by its last four digits or whole. */
 export function bookingSearchWhere(
   locationId: string,
   dto: Partial<BookingSearchFilterDto>,
   participantStaffId?: string,
   timezone?: string,
+  narrowSearch = false,
 ): Prisma.BookingWhereInput {
   const where: Prisma.BookingWhereInput = {
     location: ACTIVE_LOCATION_WHERE,
@@ -68,8 +75,9 @@ export function bookingSearchWhere(
     where.OR = [
       { clientFirstName: { contains: search, mode: 'insensitive' } },
       { clientLastName: { contains: search, mode: 'insensitive' } },
-      { clientPhone: { contains: search } },
-      { clientEmail: { contains: search, mode: 'insensitive' } },
+      ...(narrowSearch
+        ? hiddenPhone(search, !!participantStaffId)
+        : contactsAndNotes(search)),
       {
         items: {
           some: { serviceTitle: { contains: search, mode: 'insensitive' } },
@@ -80,9 +88,6 @@ export function bookingSearchWhere(
           some: { staffName: { contains: search, mode: 'insensitive' } },
         },
       },
-      { notes: { contains: search, mode: 'insensitive' } },
-      { internalNotes: { contains: search, mode: 'insensitive' } },
-      { cancellationReason: { contains: search, mode: 'insensitive' } },
       ...(serialNumber === null ? [] : [{ number: serialNumber }]),
     ];
     if (terms.length > 1)
@@ -108,6 +113,39 @@ export function bookingSearchWhere(
   }
 
   return where;
+}
+
+function contactsAndNotes(search: string): Prisma.BookingWhereInput[] {
+  return [
+    { clientPhone: { contains: search } },
+    { clientEmail: { contains: search, mode: 'insensitive' } },
+    { notes: { contains: search, mode: 'insensitive' } },
+    { internalNotes: { contains: search, mode: 'insensitive' } },
+    { cancellationReason: { contains: search, mode: 'insensitive' } },
+  ];
+}
+
+/** For a person who may not see the number: a part of it would let them guess it digit by digit. */
+function hiddenPhone(
+  search: string,
+  ownBookings: boolean,
+): Prisma.BookingWhereInput[] {
+  if (!regularExpressions.phoneLike.test(search)) return [];
+  const digits = search.replace(regularExpressions.nonDigit, '');
+  if (!digits) return [];
+  return [
+    { clientPhone: { in: wholePhones(digits) } },
+    ...(isPhoneTail(digits) ? [{ clientPhone: { endsWith: digits } }] : []),
+    // A master sees the numbers of the people booked with them, except cancelled ones.
+    ...(ownBookings
+      ? [
+          {
+            clientPhone: { contains: digits },
+            status: { not: BookingStatus.CANCELLED },
+          },
+        ]
+      : []),
+  ];
 }
 
 function catalogStaffFilter(

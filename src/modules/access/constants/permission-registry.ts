@@ -99,6 +99,15 @@ export const PERMISSION_REGISTRY: Readonly<
       ),
     },
   },
+  [Claim.CALENDAR_BLOCKS_OWN]: {
+    scope: PermissionScope.LOCATION,
+    actions: {
+      [PermissionAccess.WRITE]: action(
+        [BusinessRole.STAFF],
+        [Read(Claim.BOOKING_OWN)],
+      ),
+    },
+  },
   [Claim.GROUP_SESSION]: {
     scope: PermissionScope.LOCATION,
     actions: {

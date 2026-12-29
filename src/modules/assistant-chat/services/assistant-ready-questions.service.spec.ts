@@ -3,7 +3,6 @@ import { PermissionAccess } from '../../access/enums/permission-access.enum.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { AssistantReadyQuestionsService } from './assistant-ready-questions.service.js';
 
-const NOW = new Date('2026-12-04T10:00:00Z');
 const user = (access: PermissionAccess) =>
   ({
     sub: 'u',
@@ -22,14 +21,6 @@ function setup(found: object | null = card) {
   });
   const reviewOf = vi.fn().mockResolvedValue(found);
   const service = new AssistantReadyQuestionsService(
-    {
-      findById: async () => ({
-        id: 'loc',
-        brandId: 'brand',
-        name: 'Центр',
-        timezone: 'Europe/Minsk',
-      }),
-    } as never,
     { reviewOf } as never,
     { findUnanswered } as never,
   );
@@ -37,15 +28,6 @@ function setup(found: object | null = card) {
 }
 
 describe('AssistantReadyQuestionsService', () => {
-  it('invite: names the day and the branch', async () => {
-    const { service } = setup();
-    const place = { locationId: 'loc', day: '2026-12-05' };
-    expect(await service.invite(place, NOW)).toEqual({
-      brandId: 'brand',
-      words: expect.stringMatching(/суббота, 5 декабря, Центр/) as string,
-    });
-  });
-
   it('review: gives the model what the card shows', async () => {
     const { service, reviewOf, findUnanswered } = setup();
     const { brandId, words: text } = (await service.reviewReply(

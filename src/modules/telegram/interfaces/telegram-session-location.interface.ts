@@ -8,9 +8,14 @@ export interface TelegramSessionLocation {
   can: {
     bookings: 'ALL' | 'OWN' | null;
     closeOwnTime: boolean;
+    closeAnyTime: boolean;
     revenue: boolean;
     clients: boolean;
     book: boolean;
+    bookAnyone: boolean;
+    invite: boolean;
+    earnings: boolean;
+    stock: boolean;
   };
   /** Absolute, without a query. */
   calendarUrl: string;

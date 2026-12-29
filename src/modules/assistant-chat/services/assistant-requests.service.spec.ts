@@ -2,6 +2,7 @@ import {
   AiFeature,
   AssistantActionStatus,
   AssistantRequestStatus,
+  Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AiAllowanceService } from '../../ai-allowance/services/ai-allowance.service.js';
@@ -11,7 +12,7 @@ import { AssistantTelegramService } from '../telegram/assistant-telegram.service
 import { AssistantActionsService } from './assistant-actions.service.js';
 import { AssistantRequestsService } from './assistant-requests.service.js';
 
-const { QUEUED, RUNNING, STOPPING, DONE, STOPPED, FAILED } =
+const { QUEUED, RUNNING, STOPPING, DONE, STOPPED, FAILED, REPLACED } =
   AssistantRequestStatus;
 const NOW = new Date('2026-12-24T10:00:00Z');
 const spent = {
@@ -38,6 +39,7 @@ function setup(
     findFirst: vi.fn().mockResolvedValue({ id: 'r' }),
     findMany: vi.fn().mockResolvedValue([]),
     updateMany: vi.fn().mockResolvedValue({ count: options.changed ?? 1 }),
+    updateManyAndReturn: vi.fn().mockResolvedValue([]),
   };
   const db = {
     assistantRequest: table,
@@ -51,6 +53,8 @@ function setup(
       .fn()
       .mockResolvedValue(options.chat === false ? null : { linkId: 'l' }),
     sendEnd: vi.fn(),
+    openedSince: vi.fn().mockResolvedValue(false),
+    writer: vi.fn().mockResolvedValue({ linkId: 'l', userId: 'u' }),
   };
   const service = new AssistantRequestsService(
     db,
@@ -129,7 +133,7 @@ describe('finish', () => {
     const offered = { ...answer, action } as never;
     await run.service.finish('r', { status: DONE, answer: offered }, spent);
     expect(run.actions.offer).toHaveBeenCalledWith(
-      'r',
+      expect.objectContaining({ id: 'r', userId: 'u' }),
       action,
       expect.anything(),
     );
@@ -315,7 +319,13 @@ it('erases old texts but keeps the counted requests', async () => {
   expect(actions.eraseOld).toHaveBeenCalledWith(before);
   expect(written()).toEqual({
     where: { createdAt: { lt: before }, text: { not: null } },
-    data: { text: null, answer: null, choices: [] },
+    data: {
+      text: null,
+      answer: null,
+      choices: [],
+      records: Prisma.DbNull,
+      link: Prisma.DbNull,
+    },
   });
 });
 
@@ -324,6 +334,7 @@ describe('waiting', () => {
   const old = new Date('2026-12-24T09:49:00Z');
   const done = {
     brandId: 'b',
+    choices: [],
     status: DONE,
     finishedAt: recent,
     answer: 'Завтра Анна.',
@@ -334,16 +345,19 @@ describe('waiting', () => {
     kind: AssistantWaitingKind.WORDS,
     brandId: 'b',
     actionId: null,
+    openedSince: false,
   };
   const answering = {
     kind: AssistantWaitingKind.ANSWERING,
     brandId: 'b',
     actionId: null,
+    openedSince: false,
   };
   const press = {
     kind: AssistantWaitingKind.PRESS,
     brandId: 'b',
     actionId: 'a',
+    openedSince: false,
   };
   const action = { id: 'a', status: AssistantActionStatus.WAITING };
   const dropped = { id: 'a', status: AssistantActionStatus.DROPPED };
@@ -351,8 +365,9 @@ describe('waiting', () => {
   it.each([
     ['nothing was asked', null, null],
     ['the answer is being made', { ...done, status: RUNNING }, answering],
-    ['a plain answer', done, null],
+    ['a plain answer', done, { ...words, kind: null }],
     ['a question with buttons', { ...done, clarifies: true }, words],
+    ['a list that is not over', { ...done, choices: ['Показать ещё'] }, words],
     ['a question in words', { ...done, answer: 'К кому?' }, words],
     ['an old question', { ...done, answer: 'К кому?', finishedAt: old }, null],
     ['an offered action', { ...done, answer: 'Записать?', action }, press],
@@ -361,5 +376,137 @@ describe('waiting', () => {
     const { service, table } = setup();
     table.findFirst.mockResolvedValue(last);
     expect(await service.waiting('u', NOW)).toEqual(waits);
+  });
+
+  it.each([
+    ['the answer', { ...done, clarifies: true }, recent],
+    [
+      'the question while it is answered',
+      { ...done, status: RUNNING, createdAt: old, finishedAt: null },
+      old,
+    ],
+  ])('says a screen was opened after %s', async (_, last, since) => {
+    const { service, table, telegram } = setup();
+    table.findFirst.mockResolvedValue(last);
+    telegram.openedSince.mockResolvedValue(true);
+    expect(await service.waiting('u', NOW)).toMatchObject({
+      openedSince: true,
+    });
+    expect(telegram.openedSince).toHaveBeenCalledWith('u', since);
+  });
+});
+
+describe('an answer of no use', () => {
+  const useless = { ...answer, choices: [], isFree: true };
+
+  it.each([
+    ['p', false],
+    [null, true],
+  ])(
+    'period %s: is not counted, the next is free: %s',
+    async (period, free) => {
+      const run = setup({ period });
+      await run.service.finish('r', { status: DONE, answer: useless }, spent);
+      expect(run.written().data).toMatchObject({
+        period: null,
+        nextIsFree: free,
+        answer: 'Трое',
+      });
+      expect(run.allowance.release).toHaveBeenCalledTimes(period ? 1 : 0);
+    },
+  );
+});
+
+describe('replace', () => {
+  it('takes what is being answered, without a word in the chat', async () => {
+    const run = setup();
+    const active = { id: 'r' };
+    run.table.updateManyAndReturn
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([active])
+      .mockResolvedValue([]);
+    const tx = { assistantRequest: run.table } as never;
+    expect(await run.service.replace('u', 'b', tx)).toBe(active);
+    expect(run.table.updateManyAndReturn).toHaveBeenLastCalledWith({
+      where: {
+        userId: 'u',
+        brandId: 'b',
+        status: { in: [QUEUED, RUNNING] },
+      },
+      data: { status: REPLACED, finishedAt: expect.any(Date) as Date },
+    });
+    expect(run.table.updateMany.mock.calls).toEqual([
+      [expect.objectContaining({ where: { userId: 'u', status: STOPPING } })],
+      [{ where: { id: 'r' }, data: { period: null } }],
+    ]);
+    expect(run.telegram.sendEnd).not.toHaveBeenCalled();
+    expect(await run.service.replace('u', 'b', tx)).toBeNull();
+  });
+
+  it('one about another business is stopped aloud', async () => {
+    const run = setup();
+    const other = { id: 'other', brandId: 'x' };
+    run.table.updateManyAndReturn.mockReset().mockResolvedValueOnce([other]);
+    const tx = { assistantRequest: run.table } as never;
+    expect(await run.service.replace('u', 'b', tx)).toBeNull();
+    expect(run.telegram.sendEnd).toHaveBeenCalledExactlyOnceWith(
+      other,
+      expect.anything(),
+      tx,
+    );
+    expect(run.allowance.release).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['never ran: its place goes back', null, 1],
+    ['was being answered: it is counted', NOW, 0],
+  ])('the other one %s', async (_, startedAt, released) => {
+    const run = setup();
+    run.table.updateManyAndReturn
+      .mockReset()
+      .mockResolvedValueOnce([
+        { id: 'other', brandId: 'x', period: '2026-12', startedAt },
+      ]);
+    const tx = { assistantRequest: run.table } as never;
+    await run.service.replace('u', 'b', tx);
+    expect(run.allowance.release).toHaveBeenCalledTimes(released);
+  });
+
+  it('what it cost is kept', async () => {
+    const run = setup({ changed: 0 });
+    await run.service.finish('r', { status: STOPPED }, spent);
+    expect(run.table.updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'r', status: { in: [REPLACED, STOPPED] } },
+      data: spent,
+    });
+  });
+});
+
+describe('takeFreeWords', () => {
+  const asked = {
+    id: 'r',
+    brandId: 'b',
+    finishedAt: new Date('2026-12-24T09:55:00Z'),
+    nextIsFree: true,
+  };
+
+  it.each([
+    ['right after the question', asked, false, true],
+    ['nothing was asked', null, false, false],
+    ['it was free already', { ...asked, nextIsFree: false }, false, false],
+    ['another business', { ...asked, brandId: 'x' }, false, false],
+    [
+      'long ago',
+      { ...asked, finishedAt: new Date('2026-12-24T09:40:00Z') },
+      false,
+      false,
+    ],
+    ['a screen was opened since', asked, true, false],
+  ])('%s', async (_, last, opened, free) => {
+    const run = setup();
+    run.table.findFirst.mockResolvedValue(last);
+    run.telegram.openedSince.mockResolvedValue(opened);
+    const tx = { assistantRequest: run.table } as never;
+    expect(await run.service.takeFreeWords('u', 'b', tx, NOW)).toBe(free);
   });
 });

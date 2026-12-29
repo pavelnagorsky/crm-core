@@ -886,6 +886,7 @@ model User {
   clientBotConversations    ClientBotConversation[]
   signIns                   UserSignIn[]
   platformNotes             PlatformNote[]
+  clientInviteMarks         ClientInviteMark[]
 
   @@index([createdAt, id])
   @@index([lastSeenAt])
@@ -1004,6 +1005,7 @@ model Brand {
   platformRequests              PlatformRequest[]
   aiAddons                      AiAddon[]
   aiAddonPeriods                AiAddonPeriod[]
+  clientInviteMarks             ClientInviteMark[]
 
   @@index([deletedAt])
 }
@@ -1030,6 +1032,8 @@ model BrandCounter {
 }
 
 model Location {
+  telegramLinks                 TelegramLink[]
+  teamBookingDrafts             TeamBookingDraft[]
   permissionOverrides           LocationPermissionOverride[]
   aiConnections                 AiConnectionLocation[]
   id                            String                       @id @default(uuid())
@@ -2295,6 +2299,7 @@ model Client {
   mailingSends       MailingSend[]
   groupSeriesMembers GroupSeriesMember[]
   clientBotPhones    ClientBotPhone[]
+  inviteMark         ClientInviteMark?
 
   @@unique([brandId, phone])
   @@index([brandId])
@@ -2793,6 +2798,8 @@ model CalendarEvent {
   endDateTime   DateTime
   daysMask      String?                 @db.VarChar(7)
   repeatUntil   DateTime?               @db.Date
+  /// Who closed the time; a master with `calendar.blocks.own` opens only their own. Null: older rows and no person.
+  createdByUserId String?
   createdAt     DateTime                @default(now())
   updatedAt     DateTime                @updatedAt
 
@@ -3268,6 +3275,8 @@ enum StaffNotificationKind {
   CLIENT_WAITING
   /// The salon's bot stopped working or belongs to a former owner.
   CLIENT_BOT_NOTICE
+  /// A master closed or opened their own time.
+  TIME_CLOSED
 }
 
 /// Rows of the «Мои» settings: CANCELLED covers BOOKING_CANCELLED and BOOKING_UNASSIGNED.
@@ -3290,6 +3299,8 @@ enum StaffNotificationTopic {
   TRANSFERS
   /// People with staff write, and the master about their own schedule.
   SCHEDULE_ENDING
+  /// Only people with calendar.blocks write get it.
+  TIME_CLOSED
   /// Only people with loyalty read get it.
   CERTIFICATES
   /// Brand topic: the inviter and brand owners. Saved to every location of the brand.
@@ -3356,7 +3367,7 @@ model StaffNotificationSettings {
   inApp            StaffNotificationTopic[]
   email            StaffNotificationTopic[]
   /// Counts only while the person has a connected Telegram. The database default serves rows of the previous release.
-  telegram         StaffNotificationTopic[] @default([NEW, REQUESTED, REQUESTS_UNANSWERED, CHANGED, CANCELLED, REVIEW, SMS_FAILED, SMS_SERVICE, SMS_BALANCE, SUBSCRIPTION, CLIENT_WAITING])
+  telegram         StaffNotificationTopic[] @default([NEW, REQUESTED, REQUESTS_UNANSWERED, CHANGED, CANCELLED, REVIEW, SMS_FAILED, SMS_SERVICE, SMS_BALANCE, SUBSCRIPTION, CLIENT_WAITING, TIME_CLOSED])
   /// Telegram at 20:00: the person's schedule of tomorrow.
   tomorrowSchedule Boolean                  @default(true)
   /// Telegram at 22:00: the totals of the location's day.
@@ -5171,26 +5182,145 @@ enum TelegramCardStatus {
   CLOSED
 }
 
+/// Whose name the bot asked to type.
+enum TelegramAwaitedText {
+  CLIENT
+  /// A step of the booking being made.
+  BOOKING
+  BRAND
+}
+
 /// A person's Telegram: one per person and one person per Telegram. Deleted on disconnect. A link older than
 /// User.sessionsRevokedAt counts as absent everywhere.
 model TelegramLink {
-  id             String    @id @default(uuid())
-  userId         String    @unique
-  telegramUserId BigInt    @unique
-  chatId         BigInt
+  id                String               @id @default(uuid())
+  userId            String               @unique
+  telegramUserId    BigInt               @unique
+  chatId            BigInt
   /// Without «@».
-  username       String?   @db.VarChar(64)
-  name           String    @db.VarChar(130)
+  username          String?              @db.VarChar(64)
+  name              String               @db.VarChar(130)
   /// The business of the schedule, free time and AI answers; null: not chosen or lost.
-  currentBrandId String?
-  connectedAt    DateTime  @default(now())
+  currentBrandId    String?
+  /// The location of that business the person works with in the bot; null: not chosen.
+  currentLocationId String?
+  /// The last five businesses chosen in the bot, the newest first: an administrator of Klendo goes back by a button.
+  recentBrandIds    String[]             @default([])
+  connectedAt       DateTime             @default(now())
   /// Last message or button press in the bot, precise to an hour.
-  lastUsedAt     DateTime?
+  lastUsedAt        DateTime?
+  /// When the person opened the last screen of the bot; the two columns below belong to that screen.
+  screenOpenedAt    DateTime?
+  /// What the next text is.
+  awaitedText       TelegramAwaitedText?
+  /// What the person typed, for the button «Спросить ИИ».
+  askedText         String?              @db.VarChar(500)
+  /// The card with a booking or a client that screen is; null: another screen. The AI knows by it who «её» is.
+  openedCardId      String?
+  /// YYYY-MM-DD: the day of the schedule or of the free time on that screen.
+  openedDay         String?              @db.VarChar(10)
+  /// The menu under the field of text the chat has: a new one is sent once.
+  menuVersion       Int                  @default(0)
+  /// sha256 of the access the opened cards were last drawn by: a change draws them again (TelegramAccessSweep).
+  accessHash        String?              @db.VarChar(64)
 
-  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  currentBrand Brand?                 @relation(fields: [currentBrandId], references: [id], onDelete: SetNull)
-  cards        TelegramCard[]
-  replyPrompts ClientBotReplyPrompt[]
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentBrand    Brand?                 @relation(fields: [currentBrandId], references: [id], onDelete: SetNull)
+  currentLocation Location?              @relation(fields: [currentLocationId], references: [id], onDelete: SetNull)
+  cards           TelegramCard[]
+  replyPrompts    ClientBotReplyPrompt[]
+  bookingDrafts   TeamBookingDraft[]
+}
+
+enum TeamBookingDraftStatus {
+  OPEN
+  DONE
+  DROPPED
+}
+
+enum TeamBookingDraftStep {
+  CLIENT
+  SERVICE
+  ADD_SERVICE
+  DURATION
+  STAFF
+  TIME
+  CHECK
+}
+
+enum ClientInviteMarkKind {
+  /// «Уже позвали»: 14 days
+  INVITED
+  /// «Не звать месяц»
+  PAUSED
+}
+
+/// «Кого позвать» of the team bot leaves the client out until then, for the whole team.
+model ClientInviteMark {
+  clientId    String               @id
+  brandId     String
+  kind        ClientInviteMarkKind
+  hiddenUntil DateTime
+  userId      String?
+  createdAt   DateTime             @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  brand  Brand  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([brandId, hiddenUntil])
+  @@index([hiddenUntil])
+  @@index([userId])
+}
+
+/// A booking a person makes by buttons of the team bot: a button of Telegram holds 64 bytes and the bot has no memory.
+/// Takes no time in the calendar. Kept a day: it has the name and the number of a new client.
+model TeamBookingDraft {
+  id              String                 @id @default(uuid())
+  linkId          String
+  locationId      String
+  status          TeamBookingDraftStatus @default(OPEN)
+  /// Grows with every change: «Записать» of an older message shows the check again.
+  version         Int                    @default(1)
+  /// The step the person went back to; null: the first one without an answer.
+  editing         TeamBookingDraftStep?
+  /// «Сначала услуга»: the client is asked last.
+  serviceFirst    Boolean                @default(false)
+  clientId        String?
+  /// The typed name; with `clientId` too, when the typed number belongs to somebody with another one.
+  clientName      String?                @db.VarChar(100)
+  clientPhone     String?                @db.VarChar(20)
+  isNewClient     Boolean                @default(false)
+  isAnonymous     Boolean                @default(false)
+  serviceIds      String[]               @default([])
+  /// Of the hourly service.
+  durationMinutes Int?
+  /// Null: whoever is free.
+  staffId         String?
+  day             String?                @db.VarChar(10)
+  time            String?                @db.VarChar(5)
+  /// Another day looked at while the chosen time stays, on the step «Время» opened from the check.
+  shownDay        String?                @db.VarChar(10)
+  /// The free window the booking was started from: `HH:mm`.
+  windowFrom      String?                @db.VarChar(5)
+  windowTo        String?                @db.VarChar(5)
+  /// What the check showed: other people or another total are not booked without asking.
+  staffIds        String[]               @default([])
+  total           Decimal?               @db.Decimal(10, 2)
+  /// The booking that was made.
+  bookingId       String?
+  idempotencyKey  String                 @default(uuid()) @db.VarChar(36)
+  /// The message that shows the step.
+  messageId       Int?
+  touchedAt       DateTime               @default(now())
+  createdAt       DateTime               @default(now())
+
+  link     TelegramLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  location Location     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([linkId, status, touchedAt])
+  @@index([locationId])
+  @@index([touchedAt])
 }
 
 /// A one-time link of 10 minutes that connects a Telegram.
@@ -5252,6 +5382,8 @@ enum AssistantRequestStatus {
   DONE
   STOPPED
   FAILED
+  /// The person wrote more before the answer: the next request has these words too. The chat hears nothing of it.
+  REPLACED
 }
 
 /// One question to the AI with its answer. The texts are erased after 30 days, the figures stay for the admin panel.
@@ -5270,6 +5402,10 @@ model AssistantRequest {
   choices    String[]
   /// The choices were asked for: the answer is a question back to the person.
   clarifies  Boolean                @default(false)
+  /// AnswerRecord[]: bookings and clients the answer names, buttons under it. Erased with the texts.
+  records    Json?
+  /// AnswerLink: the page of the cabinet where it is done.
+  link       Json?
   /// Of a button: when the request of its message was asked. The talk it goes on with ends there.
   talkUntil  DateTime?
   /// A press under it is not counted, once: it asked to make the question clear, or was free itself and failed.
@@ -5321,6 +5457,8 @@ model AssistantAction {
   status    AssistantActionStatus @default(WAITING)
   /// For the person: what the client gets, or why it was not done.
   result    String?
+  /// What else the person asked for in the same message, their words: the button «Дальше» once this one has ended.
+  rest      String?               @db.VarChar(100)
   expiresAt DateTime
   startedAt DateTime?
   createdAt DateTime              @default(now())

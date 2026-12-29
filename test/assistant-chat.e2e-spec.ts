@@ -75,7 +75,7 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
     db as never,
     allowance,
     actions,
-    { recipient: async () => null } as never,
+    { recipient: async () => null, openedSince: async () => false } as never,
   );
   const asking = new AssistantAskService(
     db as never,
@@ -83,6 +83,7 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
     allowance,
     {} as never,
     actions,
+    requests,
     { send: async () => undefined } as never,
     { tryAcquire: async () => true } as never,
   );
@@ -246,6 +247,7 @@ describe.skipIf(!url)('questions to the AI on PostgreSQL', () => {
             tool: 'create_booking',
             input: { a: 1 },
             preview: preview as never,
+            rest: null,
           },
         },
       },

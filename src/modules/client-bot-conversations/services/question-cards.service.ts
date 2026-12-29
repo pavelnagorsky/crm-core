@@ -23,9 +23,10 @@ import { TelegramCardBuilder } from '../../telegram/interfaces/telegram-card-bui
 import { TelegramScreen } from '../../telegram/interfaces/telegram-screen.type.js';
 import { TelegramCabinetLinks } from '../../telegram/services/telegram-cabinet-links.service.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
+import { QuestionCardPayload } from '../interfaces/question-card-payload.interface.js';
 import { CARD_TEXTS } from '../constants/conversation.constants.js';
 import { isLed } from '../rules/conversation-rules.js';
-import { questionCard } from '../rules/question-card.js';
+import { questionCard, withdrawnQuestion } from '../rules/question-card.js';
 import { unreachableBy } from '../rules/unreachable.js';
 import { ConversationStore } from './conversation-store.service.js';
 import { DialogGuests } from './dialog-guests.service.js';
@@ -56,15 +57,27 @@ export class QuestionCards implements TelegramCardBuilder, OnModuleInit {
     this.cards.registerBuilder(TelegramCardKind.CLIENT_QUESTION, this);
   }
 
+  /** The contact of a client must go from the chat of a closed business too. */
+  sendsWhenClosed({ messageId }: TelegramCard): boolean {
+    return messageId !== null;
+  }
+
+  /** Nothing of the client. */
+  withdrawn({ sourceId }: TelegramCard): TelegramScreen {
+    return { kind: 'clientQuestion', data: withdrawnQuestion(sourceId ?? '') };
+  }
+
   /**
    * A card on its way is not needed when somebody has answered meanwhile, unless the client still waits after the
    * reminder: then a colleague may take over.
    */
   async build(
-    { sourceId, messageId }: TelegramCard,
+    card: TelegramCard,
     userId: string,
     now: Date,
   ): Promise<TelegramScreen | null> {
+    const { sourceId, messageId } = card;
+    const { afterReply = false, note } = card.payload as QuestionCardPayload;
     const conversation = sourceId && (await this.store.find(sourceId));
     if (!conversation || !conversation.locationId) return null;
     const access = await this.access.userAccess(userId);
@@ -72,15 +85,21 @@ export class QuestionCards implements TelegramCardBuilder, OnModuleInit {
       !access ||
       !answersRequests(staffPrincipal(userId, access), conversation.locationId)
     )
-      return null;
+      return messageId === null ? null : this.withdrawn(card);
     const data = await this.of(conversation, userId, now);
     const isLate =
       !!conversation.waitingSince &&
       !!conversation.remindedAt &&
       !!data?.actions.includes('takeOver');
-    if (messageId === null && !isLate && !data?.actions.includes('reply'))
-      return null;
-    return data && { kind: 'clientQuestion', data };
+    const isNeeded = afterReply || isLate || data?.actions.includes('reply');
+    if (!data || (messageId === null && !isNeeded)) return null;
+    return {
+      kind: 'clientQuestion',
+      data:
+        note && messageId === null
+          ? { ...data, notes: [...data.notes, note] }
+          : data,
+    };
   }
 
   /** Null: the chat or the location is gone. */

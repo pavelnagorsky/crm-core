@@ -5,7 +5,11 @@ describe('StaffNoticeReader', () => {
   it('several bookings in one read, in the order they were asked for', async () => {
     const row = (id: string) => ({ ...cardBooking({ id }), deletedAt: null });
     const bookings = { findMany: vi.fn(async () => [row('b1'), row('b3')]) };
-    const reader = new StaffNoticeReader({} as never, bookings as never);
+    const reader = new StaffNoticeReader(
+      {} as never,
+      bookings as never,
+      {} as never,
+    );
     const found = await reader.bookingList(['b3', 'gone', 'b1']);
     expect(found.map((booking) => booking.id)).toEqual(['b3', 'b1']);
     expect(bookings.findMany).toHaveBeenCalledOnce();
@@ -15,6 +19,7 @@ describe('StaffNoticeReader', () => {
     const findMany = vi.fn(async () => [{ dedupeKey: 'a' }]);
     const reader = new StaffNoticeReader(
       { telegramCard: { findMany } } as never,
+      {} as never,
       {} as never,
     );
     await expect(reader.takenCardKeys(['a', 'b'])).resolves.toEqual(

@@ -38,6 +38,10 @@ function setup(
       { telegramLink } as never,
       access as never,
       brands as never,
+      {
+        findActiveByIds: async ([id]: string[]) =>
+          id === 'location-1' ? [{ id, brandId: 'brand-1' }] : [],
+      } as never,
     ),
   };
 }
@@ -119,7 +123,113 @@ describe('TelegramLinksService', () => {
     await service.chooseBrand(user('brand-1'), 'brand-1');
     expect(telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
       where: { id: 'link-1' },
-      data: { currentBrandId: 'brand-1' },
+      data: {
+        currentBrandId: 'brand-1',
+        recentBrandIds: ['brand-1'],
+        currentLocationId: null,
+        awaitedText: null,
+        askedText: null,
+        openedCardId: null,
+        openedDay: null,
+      },
+    });
+  });
+
+  it('keeps five recent businesses, and the location when the same one is chosen again', async () => {
+    const { service, telegramLink } = setup([
+      linkRow({
+        currentBrandId: 'brand-1',
+        recentBrandIds: ['a', 'b', 'brand-1', 'c', 'd'],
+      }),
+    ]);
+    await service.chooseBrand(user('brand-1'), 'brand-1');
+    expect(telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'link-1' },
+      data: {
+        currentBrandId: 'brand-1',
+        recentBrandIds: ['brand-1', 'a', 'b', 'c', 'd'],
+      },
+    });
+  });
+
+  it('the business left behind is a recent one though it was never chosen by a press', async () => {
+    const { service, telegramLink } = setup([
+      linkRow({ currentBrandId: 'brand-0' }),
+    ]);
+    await service.chooseBrand(user('brand-1'), 'brand-1');
+    expect(telegramLink.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          recentBrandIds: ['brand-1', 'brand-0'],
+        }),
+      }),
+    );
+  });
+
+  it('another location waits for no name', async () => {
+    const { service, telegramLink } = setup([
+      linkRow({ currentBrandId: 'brand-1', awaitedText: 'CLIENT' }),
+    ]);
+    await service.saveState(user('brand-1'), { locationId: 'location-1' });
+    expect(telegramLink.updateMany).toHaveBeenCalledWith({
+      where: { id: 'link-1' },
+      data: { currentLocationId: 'location-1', awaitedText: null },
+    });
+  });
+
+  it('remembers an opened screen without touching the rest', async () => {
+    const { service, telegramLink } = setup([linkRow()]);
+    const now = new Date('2026-12-29T09:00:00Z');
+    await service.saveState(
+      user('brand-1'),
+      { screen: { awaitedText: 'CLIENT', askedText: null } },
+      now,
+    );
+    expect(telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'link-1' },
+      data: {
+        screenOpenedAt: now,
+        awaitedText: 'CLIENT',
+        askedText: null,
+        openedCardId: null,
+        openedDay: null,
+      },
+    });
+  });
+
+  it.each([
+    ['the person does not work in', 'location-1', 'location-other'],
+    ['that is deleted', 'location-deleted', 'location-deleted'],
+  ])('refuses a location %s', async (_, own, locationId) => {
+    const { service, telegramLink } = setup([linkRow()]);
+    const person = user('brand-1');
+    person.locationMemberships[0].locationId = own;
+    await expect(
+      service.saveState(person, { locationId }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(telegramLink.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a location of another business chooses that business, with nothing left of the previous one', async () => {
+    const { service, telegramLink } = setup([
+      linkRow({
+        currentBrandId: 'brand-2',
+        currentLocationId: 'location-9',
+        askedText: 'Анна',
+      }),
+    ]);
+    await service.saveState(user('brand-1'), { locationId: 'location-1' });
+    expect(telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'link-1' },
+      data: {
+        currentBrandId: 'brand-1',
+        recentBrandIds: ['brand-1', 'brand-2'],
+        currentLocationId: 'location-1',
+        awaitedText: null,
+        askedText: null,
+        openedCardId: null,
+        openedDay: null,
+      },
     });
   });
 
@@ -136,7 +246,7 @@ describe('TelegramLinksService', () => {
     await service.chooseBrand(admin, 'brand-2');
     expect(telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
       where: { id: 'link-1' },
-      data: { currentBrandId: 'brand-2' },
+      data: expect.objectContaining({ currentBrandId: 'brand-2' }),
     });
   });
 

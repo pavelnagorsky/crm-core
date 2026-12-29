@@ -72,6 +72,7 @@ export class BlockIntervalService {
       endDateTime: endAt,
       daysMask: dto.daysMask ?? null,
       repeatUntil: dto.repeatUntil ? new Date(dto.repeatUntil) : null,
+      createdByUserId: null,
       createdAt: startAt,
       updatedAt: startAt,
       cancelledOccurrences,

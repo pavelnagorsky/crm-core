@@ -1,3 +1,4 @@
+import { quantityText } from '../../../../shared/quantity/quantity-text.js';
 import { Injectable } from '@nestjs/common';
 import { Client, Location } from '@prisma/client';
 import { z } from 'zod';
@@ -37,7 +38,7 @@ import {
 } from '../../utils/tool-result.js';
 import { ClientBookingLine } from './interfaces/client-booking-line.interface.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
-import { clientLine } from './client-line.js';
+import { clientLine, clientRecords } from './client-line.js';
 import { INSIGHTS_TEXT } from './constants/insights-texts.js';
 import {
   countText,
@@ -45,7 +46,6 @@ import {
   daysText,
   decimalText,
   percentText,
-  quantityText,
 } from './report-text.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
 import { sectionPermissions } from '../../utils/tool-access.js';
@@ -117,15 +117,18 @@ export class GetClientTool implements AssistantTool<Input> {
       ctx.now,
     );
     const full = hasPermission(ctx.user, Read(Claim.CLIENT), brandId);
-    return toolText([
-      ...this.contactLines(client),
-      ...this.visitLines(stats, here, ctx.now),
-      ...this.nextBookingLines(stats, ctx),
-      ...(full
-        ? await this.fullLines(client, stats, here, connected, input, ctx)
-        : []),
-      this.links.check(this.links.client(brandId, client.id)),
-    ]);
+    return toolText(
+      [
+        ...this.contactLines(client),
+        ...this.visitLines(stats, here, ctx.now),
+        ...this.nextBookingLines(stats, ctx),
+        ...(full
+          ? await this.fullLines(client, stats, here, connected, input, ctx)
+          : []),
+        this.links.check(this.links.client(brandId, client.id)),
+      ],
+      { records: clientRecords([client]) },
+    );
   }
 
   private contactLines(client: Client): string[] {

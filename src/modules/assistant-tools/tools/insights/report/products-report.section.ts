@@ -1,3 +1,4 @@
+import { quantityText } from '../../../../../shared/quantity/quantity-text.js';
 import { Injectable } from '@nestjs/common';
 import { ProductsReportFactory } from '../../../../products/analytics/factories/products-report.factory.js';
 import { ProductsReportService } from '../../../../products/analytics/services/products-report.service.js';
@@ -9,7 +10,6 @@ import { ReportSection } from '../enums/report-section.enum.js';
 import { ReportRequest } from '../interfaces/report-request.interface.js';
 import { ReportSectionReader } from '../interfaces/report-section-reader.interface.js';
 import { dashboardRange, rangeLines } from '../report-range.js';
-import { quantityText } from '../report-text.js';
 
 /** Products of «Услуги и товары»: what sold, the profit and the stock now. No comparison, as on the screen. */
 @Injectable()

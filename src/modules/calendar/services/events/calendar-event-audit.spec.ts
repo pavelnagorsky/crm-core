@@ -21,6 +21,7 @@ describe('Calendar block audit', () => {
     endDateTime: new Date('2026-11-04T10:00:00Z'),
     daysMask: '1111100',
     repeatUntil: null,
+    createdByUserId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -224,6 +225,67 @@ describe('Calendar block audit', () => {
       actor,
     );
     expect(events.publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps who closed the time', async () => {
+    await service.create(
+      'location',
+      {
+        staffIds: ['staff'],
+        repeatType: CalendarEventRepeatType.NONE,
+        startDateTime: wallStart,
+        endDateTime: wallEnd,
+      },
+      actor,
+    );
+    expect(tx.calendarEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ createdByUserId: 'owner' }),
+    });
+  });
+
+  it.each(['update', 'moveOccurrence'] as const)(
+    'a repeat split off by %s keeps the author of the series',
+    async (method) => {
+      db.calendarEvent.findFirst.mockResolvedValue({
+        ...block,
+        createdByUserId: 'master',
+      });
+      await service[method](
+        'location',
+        'block',
+        {
+          thisOnly: true,
+          occurrenceDate: '2026-11-11',
+          repeatType: CalendarEventRepeatType.WEEKLY,
+          startDateTime: wallStart,
+          endDateTime: wallEnd,
+        },
+        actor,
+      );
+      expect(tx.calendarEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ createdByUserId: 'master' }),
+      });
+    },
+  );
+
+  it('a deleted repeat carries its own instants', async () => {
+    await service.delete(
+      'location',
+      'block',
+      { thisOnly: true, occurrenceDate: '2026-11-11' },
+      actor,
+    );
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.anything(),
+      expect.objectContaining({
+        data: expect.objectContaining({
+          startAt: '2026-11-11T09:00:00.000Z',
+          endAt: '2026-11-11T10:00:00.000Z',
+          repeating: false,
+        }),
+      }),
+    );
   });
 
   it('records reassignment in both affected staff histories', async () => {

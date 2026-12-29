@@ -8,7 +8,7 @@ import {
 } from '../../../shared/database/fragments/local-day.sql.js';
 import { AssistantHealthSnapshot } from '../interfaces/assistant-health-snapshot.interface.js';
 
-/** Questions to the AI of the team, for the platform admin panel. */
+/** Questions to the AI of the team, for the platform admin panel. One written in several messages is one. */
 @Injectable()
 export class AssistantRequestUsageService {
   constructor(private readonly db: DatabaseService) {}
@@ -20,6 +20,7 @@ export class AssistantRequestUsageService {
       SELECT "brandId", ${localDaySql(at, utc)} AS "day", count(*)::int AS "uses"
       FROM "AssistantRequest"
       WHERE ${localDaysSql(at, utc, from, to)}
+        AND "status" <> 'REPLACED'::"AssistantRequestStatus"
       GROUP BY 1, 2`);
   }
 

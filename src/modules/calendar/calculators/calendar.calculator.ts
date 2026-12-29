@@ -38,6 +38,7 @@ export class CalendarCalculator {
     rangeStart: Date,
     rangeEnd: Date,
     staffNames: ReadonlyMap<string, string>,
+    viewerUserId?: string,
   ): CalendarEventItemDto[] {
     return events.flatMap((event) =>
       event.repeatType === CalendarEventRepeatType.NONE
@@ -47,8 +48,15 @@ export class CalendarCalculator {
             rangeStart,
             rangeEnd,
             staffNames,
+            viewerUserId,
           )
-        : this.expandRecurringEvent(event, dates, timezone, staffNames),
+        : this.expandRecurringEvent(
+            event,
+            dates,
+            timezone,
+            staffNames,
+            viewerUserId,
+          ),
     );
   }
 
@@ -58,6 +66,7 @@ export class CalendarCalculator {
     rangeStart: Date,
     rangeEnd: Date,
     staffNames: ReadonlyMap<string, string>,
+    viewerUserId?: string,
   ): CalendarEventItemDto[] {
     if (event.startDateTime >= rangeEnd || event.endDateTime <= rangeStart)
       return [];
@@ -66,7 +75,9 @@ export class CalendarCalculator {
       timezone,
     );
     if (this.buildCancelledSet(event).has(date)) return [];
-    return [this.blockItem(event, date, startHHmm, endHHmm, staffNames)];
+    return [
+      this.blockItem(event, date, startHHmm, endHHmm, staffNames, viewerUserId),
+    ];
   }
 
   private expandRecurringEvent(
@@ -74,10 +85,18 @@ export class CalendarCalculator {
     dates: string[],
     timezone: string,
     staffNames: ReadonlyMap<string, string>,
+    viewerUserId?: string,
   ): CalendarEventItemDto[] {
     const times = this.resolveEventTimes(event, timezone);
     return this.occurrenceDatesFrom(event, dates, times.date).map((date) =>
-      this.blockItem(event, date, times.startHHmm, times.endHHmm, staffNames),
+      this.blockItem(
+        event,
+        date,
+        times.startHHmm,
+        times.endHHmm,
+        staffNames,
+        viewerUserId,
+      ),
     );
   }
 
@@ -87,6 +106,7 @@ export class CalendarCalculator {
     startTime: string,
     endTime: string,
     staffNames: ReadonlyMap<string, string>,
+    viewerUserId?: string,
   ): CalendarEventItemDto {
     const staffName = event.staffId
       ? (staffNames.get(event.staffId) ?? null)
@@ -106,6 +126,7 @@ export class CalendarCalculator {
       startTime,
       endTime,
       staffName,
+      viewerUserId,
     );
   }
 

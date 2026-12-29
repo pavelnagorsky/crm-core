@@ -1,5 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AiFeature, BusinessRole, TelegramLink } from '@prisma/client';
+import {
+  AiFeature,
+  BusinessRole,
+  TelegramAwaitedText,
+  TelegramLink,
+} from '@prisma/client';
+import { subMinutes } from 'date-fns';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -11,7 +17,9 @@ import { UserAccess } from '../../access/interfaces/user-access.interface.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { hasGlobalPermission } from '../../access/utils/has-global-permission.js';
 import { hasRequiredPermissions } from '../../access/utils/has-required-permissions.js';
+import { mayInvite } from '../../access/utils/may-invite.js';
 import { Read, Write } from '../../access/utils/permission.js';
+import { seesOwnPay } from '../../access/utils/sees-own-pay.js';
 import { AiAllowanceService } from '../../ai-allowance/services/ai-allowance.service.js';
 import { AuthService } from '../../auth/services/auth.service.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
@@ -19,7 +27,10 @@ import { BrandService } from '../../brand/services/brand.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { UserService } from '../../user/services/user.service.js';
-import { BOT_SESSION_SECONDS } from '../constants/telegram.constants.js';
+import {
+  BOT_SESSION_SECONDS,
+  SCREEN_STATE_MINUTES,
+} from '../constants/telegram.constants.js';
 import { TelegramContact } from '../interfaces/telegram-contact.interface.js';
 import { TelegramSessionLocation } from '../interfaces/telegram-session-location.interface.js';
 import { TelegramSession } from '../interfaces/telegram-session.interface.js';
@@ -62,20 +73,29 @@ export class TelegramSessionService {
       brands.map((brand) => brand.id),
     );
     const current = brands.find((brand) => brand.id === currentBrandId);
-    const [accessToken, user, locations, assistant] = await Promise.all([
-      this.auth.issueShortAccessToken(link.userId, BOT_SESSION_SECONDS),
-      this.users.findById(link.userId),
-      current && !current.closed
-        ? this.locationsOf(link.userId, access, admin, current.id, now)
-        : [],
-      currentBrandId
-        ? this.allowance.view(
-            access,
-            { brandId: currentBrandId, feature: AiFeature.TEAM_ASSISTANT },
-            now,
-          )
-        : { on: false, allowance: null },
-    ]);
+    const [accessToken, user, locations, assistant, recentBrands] =
+      await Promise.all([
+        this.auth.issueShortAccessToken(link.userId, BOT_SESSION_SECONDS),
+        this.users.findById(link.userId),
+        current && !current.closed
+          ? this.locationsOf(link.userId, access, admin, current.id, now)
+          : [],
+        currentBrandId
+          ? this.allowance.view(
+              access,
+              { brandId: currentBrandId, feature: AiFeature.TEAM_ASSISTANT },
+              now,
+            )
+          : { on: false, allowance: null },
+        admin ? this.recentBrandsOf(link) : [],
+      ]);
+    const isScreenFresh =
+      !!link.screenOpenedAt &&
+      link.screenOpenedAt >= subMinutes(now, SCREEN_STATE_MINUTES);
+    // The screen of a business the person has just lost; a search of a business goes on.
+    const isScreenHere = link.currentBrandId === currentBrandId;
+    const awaitsHere =
+      isScreenHere || link.awaitedText === TelegramAwaitedText.BRAND;
     const name =
       tidy(`${user.firstName ?? ''} ${user.lastName ?? ''}`) || tidy(link.name);
     // Also of a closed business: «Мои уведомления» is where the bot is disconnected.
@@ -91,6 +111,12 @@ export class TelegramSessionService {
       lostBrand,
       currentBrandId,
       locations,
+      currentLocationId:
+        locations.find(({ id }) => id === link.currentLocationId)?.id ?? null,
+      recentBrands,
+      awaitedText: isScreenFresh && awaitsHere ? link.awaitedText : null,
+      askedText: isScreenFresh && isScreenHere ? link.askedText : null,
+      menuVersion: link.menuVersion,
       assistant,
       links: {
         cabinet: this.pages.cabinet(),
@@ -139,6 +165,19 @@ export class TelegramSessionService {
     );
   }
 
+  /** Businesses an administrator of Klendo opened lately, those that still work. */
+  private async recentBrandsOf({
+    recentBrandIds,
+  }: TelegramLink): Promise<TelegramSession['recentBrands']> {
+    const [active, names] = await Promise.all([
+      this.brands.findActiveIds(recentBrandIds),
+      this.brands.findNames(recentBrandIds),
+    ]);
+    return recentBrandIds
+      .filter((id) => active.has(id))
+      .map((id) => ({ id, name: names.get(id) ?? '' }));
+  }
+
   /**
    * The chosen business while the person has it; the only one is chosen by itself. A lost one stays in the link, so its
    * name is given until the person chooses again.
@@ -185,11 +224,9 @@ export class TelegramSessionService {
     return locations
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
       .map((location) => {
+        const place = { brandId, locationId: location.id };
         const may = (requirement: PermissionRequirement) =>
-          hasRequiredPermissions(token, [requirement], {
-            brandId,
-            locationId: location.id,
-          });
+          hasRequiredPermissions(token, [requirement], place);
         const staffId = staffIds.get(location.id) ?? null;
         return {
           id: location.id,
@@ -202,10 +239,18 @@ export class TelegramSessionService {
               : may(Read(Claim.BOOKING_OWN))
                 ? 'OWN'
                 : null,
-            closeOwnTime: staffId !== null && may(Write(Claim.CALENDAR_BLOCKS)),
+            closeOwnTime:
+              staffId !== null &&
+              (may(Write(Claim.CALENDAR_BLOCKS)) ||
+                may(Write(Claim.CALENDAR_BLOCKS_OWN))),
+            closeAnyTime: may(Write(Claim.CALENDAR_BLOCKS)),
             revenue: may(Read(Claim.ANALYTICS_LOCATION)),
             clients: may(Read(Claim.CLIENT)),
             book: may(Write(Claim.BOOKING)) || may(Write(Claim.BOOKING_OWN)),
+            bookAnyone: may(Write(Claim.BOOKING)),
+            invite: mayInvite(token, place),
+            earnings: staffId !== null && seesOwnPay(token, place),
+            stock: may(Read(Claim.INVENTORY)),
           },
           calendarUrl: this.pages.calendar(location.id),
           staffId,

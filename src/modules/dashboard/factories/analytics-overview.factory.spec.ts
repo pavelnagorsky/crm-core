@@ -94,6 +94,13 @@ function period(from: Date, to: Date, factor: number): AnalyticsPeriodData {
         byHour: {},
         byHourOfWeek: { '1-10': dayMetrics(60, 30) },
         byStaff: {},
+        total: {
+          capacityMinutes: 0,
+          bookedMinutes: 0,
+          sessionMinutes: 0,
+          seats: 0,
+          seatsTaken: 0,
+        },
         byStaffWeek: {},
         staffDays: {},
       },

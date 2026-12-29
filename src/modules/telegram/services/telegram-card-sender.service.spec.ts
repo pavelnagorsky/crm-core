@@ -30,6 +30,7 @@ const screen = (version = '1'): TelegramScreen => ({
     supportUrl: null,
     freed: null,
     links: [],
+    opens: null,
   },
 });
 
@@ -45,6 +46,7 @@ function setup(
   const card = options.card === null ? null : cardRow(options.card);
   const telegramCard = {
     findFirst: vi.fn(async () => card && { ...card, link: linkRow() }),
+    count: vi.fn(async () => 1),
     updateMany: vi.fn(async ({ data }: { data: Partial<TelegramCard> }) =>
       Object.assign(card!, data),
     ),
@@ -164,6 +166,32 @@ describe('TelegramCardSender', () => {
     await sender.process({ ...JOB, force: true }, NOW);
     expect(outbox.send).not.toHaveBeenCalled();
     expect(telegramCard.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('takes the client out of an opened card of a dead link, by one last edit', async () => {
+    const withdrawn = vi.fn(() => screen());
+    const { sender, outbox, builder, card } = setup({
+      card: { messageId: 9, status: TelegramCardStatus.SENT },
+      live: false,
+      builder: { withdrawn },
+    });
+    await expect(sender.process(JOB, NOW)).resolves.toBeNull();
+    expect(builder.build).not.toHaveBeenCalled();
+    expect(outbox.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ messageId: 9, screen: screen() }),
+    );
+    expect(card!.status).toBe(TelegramCardStatus.CLOSED);
+  });
+
+  it('waits with the last edit when Telegram asks to', async () => {
+    const { sender, card } = setup({
+      card: { messageId: 9, status: TelegramCardStatus.SENT },
+      live: false,
+      builder: { withdrawn: () => screen() },
+      answer: { status: TelegramOutboxStatus.RETRY, after: 5 },
+    });
+    await expect(sender.process(JOB, NOW)).resolves.toBe(5);
+    expect(card!.status).toBe(TelegramCardStatus.SENT);
   });
 
   it('edits a sent card after its expiry: only the first send has one', async () => {

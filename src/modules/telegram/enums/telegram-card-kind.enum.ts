@@ -10,4 +10,8 @@ export enum TelegramCardKind {
   ASSISTANT = 'assistant',
   /** A client of the salon's bot waits for a person: `sourceId` is the conversation. */
   CLIENT_QUESTION = 'client-question',
+  /** A booking the person opened. */
+  BOOKING = 'booking',
+  /** A client the person opened: `sourceId` is the client. */
+  CLIENT = 'client',
 }

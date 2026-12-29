@@ -28,6 +28,7 @@ import {
   smsServiceFailedText,
 } from './sms.texts.js';
 import { subscriptionNoticeText } from './subscription.text.js';
+import { timeClosedText } from './time-closed.text.js';
 import { transferText } from './transfer.text.js';
 
 /** The words of a notification as of its data: the bell and the bot show the same ones. */
@@ -81,5 +82,7 @@ export function staffNotificationText(
       return certificatesExpiringText(data, context);
     case StaffNotificationKind.ABONEMENTS_EXPIRING:
       return abonementsExpiringText(data, context);
+    case StaffNotificationKind.TIME_CLOSED:
+      return timeClosedText(data, context);
   }
 }

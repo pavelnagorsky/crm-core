@@ -30,6 +30,7 @@ import { CreateCalendarEventDto } from '../../dto/create-calendar-event.dto.js';
 import { DeleteCalendarEventDto } from '../../dto/delete-calendar-event.dto.js';
 import { MoveCalendarEventDto } from '../../dto/move-calendar-event.dto.js';
 import { UpdateCalendarEventDto } from '../../dto/update-calendar-event.dto.js';
+import { occurrenceInterval } from '../../rules/occurrence-interval.js';
 
 @Injectable()
 export class CalendarEventService {
@@ -50,7 +51,10 @@ export class CalendarEventService {
       const events: CalendarEvent[] = [];
       for (const staffId of staffIds) {
         const event = await tx.calendarEvent.create({
-          data: this.buildEventData(locationId, dto, times, staffId),
+          data: {
+            ...this.buildEventData(locationId, dto, times, staffId),
+            createdByUserId: actor.id ?? null,
+          },
         });
         await this.record(
           tx,
@@ -114,6 +118,7 @@ export class CalendarEventService {
           repeatType: CalendarEventRepeatType.NONE,
           daysMask: null,
           repeatUntil: null,
+          createdByUserId: event.createdByUserId,
         },
       });
       await this.record(
@@ -139,6 +144,7 @@ export class CalendarEventService {
     const event = await this.findInLocation(locationId, eventId);
     if (dto.thisOnly) {
       const occurrenceDate = new Date(dto.occurrenceDate!);
+      const { timezone } = await this.locations.getLocale(locationId);
       await this.db.$transaction(async (tx) => {
         const cancellation =
           await tx.calendarEventCancelledOccurrence.createMany({
@@ -154,6 +160,7 @@ export class CalendarEventService {
           null,
           actor,
           dto.occurrenceDate,
+          occurrenceInterval(event, dto.occurrenceDate!, timezone),
         );
       });
       return;
@@ -230,6 +237,7 @@ export class CalendarEventService {
           endDateTime,
           daysMask: null,
           repeatUntil: null,
+          createdByUserId: event.createdByUserId,
         },
       });
       await this.record(
@@ -258,8 +266,10 @@ export class CalendarEventService {
     after: CalendarEvent | null,
     actor: AuditActor,
     occurrenceDate?: string | null,
+    occurrence?: { startDateTime: Date; endDateTime: Date },
   ): Promise<void> {
     const event = after ?? before!;
+    const interval = occurrence ?? event;
     const fields = [
       'staffId',
       'title',
@@ -310,6 +320,11 @@ export class CalendarEventService {
           eventId: event.id,
           staffId: event.staffId,
           occurrenceDate: occurrenceDate ?? null,
+          startAt: interval.startDateTime.toISOString(),
+          endAt: interval.endDateTime.toISOString(),
+          repeating:
+            !occurrenceDate &&
+            event.repeatType !== CalendarEventRepeatType.NONE,
         },
         audit: {
           ...target,

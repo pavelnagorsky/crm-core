@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { TelegramCard } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { mayInvite } from '../../access/utils/may-invite.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { BookingSummaryRequestDto } from '../../bookings/dto/booking-summary-request.dto.js';
 import { BookingStatus } from '../../bookings/enums/booking-status.enum.js';
@@ -18,7 +19,6 @@ import { TelegramScreen } from '../../telegram/interfaces/telegram-screen.type.j
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
 import { StaffDaySummaryCardPayload } from '../interfaces/staff-day-summary-card-payload.interface.js';
 import { answersRequests } from '../rules/staff-principal.rules.js';
-import { StaffCardAssistant } from './staff-card-assistant.service.js';
 import { StaffDailyCardAccess } from './staff-daily-card-access.service.js';
 import { StaffNotificationPlaceService } from './staff-notification-place.service.js';
 
@@ -42,7 +42,6 @@ export class StaffDaySummaryCardBuilder
   constructor(
     private readonly cards: TelegramCardsService,
     private readonly daily: StaffDailyCardAccess,
-    private readonly assistant: StaffCardAssistant,
     private readonly places: StaffNotificationPlaceService,
     private readonly overview: AnalyticsOverviewService,
     private readonly overviewFactory: AnalyticsOverviewFactory,
@@ -96,11 +95,10 @@ export class StaffDaySummaryCardBuilder
           answersRequests(principal, id),
           now,
         ),
-        canInvite: await this.assistant.invites(
-          principal,
-          { brandId: card.brandId, locationId: id },
-          now,
-        ),
+        canInvite: mayInvite(principal, {
+          brandId: card.brandId,
+          locationId: id,
+        }),
       },
     };
   }

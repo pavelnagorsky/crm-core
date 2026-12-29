@@ -106,6 +106,7 @@ defineStaffNotification({
 | `invitation-accepted` | `access.invitation-accepted` | | `INVITATION_ACCEPTED` | `TEAM` | кто пригласил + владельцы; строка бренда, если `locationId` события null |
 | `certificates-expiring` | `loyalty.certificates-expiring` | `count > 0` | `CERTIFICATES_EXPIRING` | `CERTIFICATES` | `loyalty` read |
 | `client-waiting` | `client-bot.question-asked` | | `CLIENT_WAITING` | `CLIENT_WAITING` | `booking` write (ведёт все записи филиала), иначе владельцы |
+| `time-closed` | `calendar-block.created`, `calendar-block.deleted` | автор - сам сотрудник блока | `TIME_CLOSED` | `TIME_CLOSED` | `calendar.blocks` write, без автора |
 | `client-bot-notice` | `client-bot.troubled` | | `CLIENT_BOT_NOTICE` | `SUBSCRIPTION` | владельцы бренда; строка бренда |
 
 `booking.completed` и `booking.paid` уведомлений не дают. Клиентское действие с удалённой записью ничего не сообщает.
@@ -144,6 +145,7 @@ type StaffNotificationAccess = {
   inventory: boolean;             // inventory read
   loyalty: boolean;               // loyalty read (сертификаты)
   staffSchedule: boolean;         // staff write (график)
+  manageBlocks: boolean;          // calendar.blocks write (закрытое время филиала)
   manageTeam: boolean;            // access.staff, access.manager или access.owner write (приглашать)
   owner: boolean;                 // владелец бренда
   locationCount: number;          // филиалы с каким-нибудь доступом: письмо называет филиал, если их больше одного
@@ -225,6 +227,7 @@ enum StaffNotificationTopic {     // строки настроек
   LOW_STOCK        // только с inventory read
   TRANSFERS        // TRANSFER_RECEIVED, TRANSFER_CANCELLED, только с inventory read
   SCHEDULE_ENDING  // со staff write или с booking/booking.own read (свой график)
+  TIME_CLOSED      // только с calendar.blocks write
   CERTIFICATES     // CERTIFICATES_EXPIRING, только с loyalty read
   TEAM             // INVITATION_ACCEPTED, тема бренда; владельцы и кто может приглашать
   CLIENT_WAITING   // только с booking write
@@ -269,6 +272,10 @@ model StaffNotification {
 В сохранённые настройки `CLIENT_WAITING` один раз после релиза дописывает `yarn client-waiting-topic:add`. Миграция этапа B дописала новые темы в `inApp` и `email` сохранённых строк (новые темы
 включены, как по умолчанию); отдельной миграцией, потому что новые значения enum можно использовать только после
 фиксации миграции, которая их добавила.
+
+`TIME_CLOSED` (миграции `20261230100100_time_closed_notification`, `20261230100200_time_closed_telegram_default`)
+включён по умолчанию, в Telegram тоже. В сохранённые настройки его допишет миграция следующего выпуска: код этого
+выпуска ещё работает рядом с кодом, который не прочитает новое значение.
 
 ## Уведомления бренда
 
@@ -449,7 +456,16 @@ type StaffNotificationData =
       messageText: string | null;     // начало последних слов; null - фото без подписи
       isReminder: boolean;            // 15 рабочих минут без ответа
     }
-  | { kind: 'CLIENT_BOT_NOTICE'; trouble: 'BROKEN' | 'OWNER_LOST' }; // Telegram не принимает токен; создатель бота больше не владелец
+  | { kind: 'CLIENT_BOT_NOTICE'; trouble: 'BROKEN' | 'OWNER_LOST' } // Telegram не принимает токен; создатель бота больше не владелец
+  | {
+      kind: 'TIME_CLOSED';
+      closed: boolean;                // false - время снова открыто
+      staffName: string;
+      startAt: string;                // у серии - первый повтор
+      endAt: string;
+      repeating: boolean;             // серия по неделям
+      bookingCount: number;           // записи внутри закрытого времени; при открытии 0
+    };
 ```
 
 В OpenAPI `link` и `data` - `oneOf` с `discriminator` и `mapping` (все виды записи ведут на одну схему
@@ -597,6 +613,12 @@ tomorrowSchedule?: boolean; daySummary?: boolean; weekSummary?: boolean }`, от
 - **Сертификаты истекают** (`CERTIFICATES_EXPIRING`, тема `CERTIFICATES`). С `loyalty` read в филиале продажи.
   `link` - `CERTIFICATES_EXPIRING`. Письмо есть.
 
+Своё время мастера:
+
+- **Мастер закрыл время** (`TIME_CLOSED`). Автор создал или удалил блок на своей карточке сотрудника (в том числе один
+  день серии). Получают те, у кого `calendar.blocks` write в филиале, кроме автора. Изменение и перенос блока не
+  уведомляют, блок всего филиала и блок на другого сотрудника тоже. `link` - `CALENDAR_DAY`. Письмо есть.
+
 Бот салона для клиентов ([client-bot-api](./client-bot-api.md)):
 
 - **Клиент ждёт ответа** (`CLIENT_WAITING`). Приходит сразу и ещё раз через 15 рабочих минут без ответа.
@@ -609,7 +631,7 @@ tomorrowSchedule?: boolean; daySummary?: boolean; weekSummary?: boolean }`, от
 ## Письма
 
 Письмо вида задаёт определение (`emails/`): `staffBookingEmail(variant)` для записей, отзывов и `SMS_FAILED`,
-`staffSmsServiceEmail`, `staffLowStockEmail`, `staffRequestsUnansweredEmail`, `staffScheduleEndingEmail`,
+`staffSmsServiceEmail`, `staffLowStockEmail`, `staffRequestsUnansweredEmail`, `staffScheduleEndingEmail`, `staffTimeClosedEmail`,
 `staffSmsBalanceEmail`, `staffCertificatesExpiringEmail`, `staffClientWaitingEmail`. Имя клиента коротко («Анна К.»), без телефона; филиал назван, если у
 человека доступ к записям больше чем в одном филиале. Варианты письма о записи - `StaffBookingEvent`
 (`CREATED_ONLINE`, `CREATED_IN_BOT`, `REQUESTED`, `REQUESTED_IN_BOT`, `RESCHEDULED_BY_CLIENT`, `CANCELLED_BY_CLIENT`, `CREATED`,

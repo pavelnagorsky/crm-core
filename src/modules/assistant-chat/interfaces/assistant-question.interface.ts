@@ -5,8 +5,6 @@ export type AssistantAsk =
   | { kind: 'choice'; requestId: string; index: number }
   /** A failed request once more. */
   | { kind: 'retry'; requestId: string }
-  /** «Кого позвать?» */
-  | { kind: 'invite'; locationId: string; day: string }
   /** «Ответить с ИИ» under a review. */
   | { kind: 'reviewCard'; cardId: string };
 

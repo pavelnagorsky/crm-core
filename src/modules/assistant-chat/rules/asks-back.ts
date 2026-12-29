@@ -19,6 +19,13 @@ export const asksBack = (text: string): boolean =>
     ).replace(QUOTED, ''),
   );
 
+/** The answer begins with a question: a detail is missing and nothing has been told yet. */
+export const onlyAsks = (text: string): boolean =>
+  !/\n\s*\n|\n\s*[-|]/.test(text.trim()) &&
+  ASKS.test(
+    /^[^.!?\n]*[.!?]?/.exec(text.trim().replace(QUOTED, ''))?.[0] ?? '',
+  );
+
 /** «Что дальше?» and nothing else: the person would be left without the answer they asked for. */
 export const saysNothing = (text: string): boolean =>
   /^(?:(?:и|а|ну)\s+)?что\s+(?:[а-яё]+\s+){0,2}дальше\s*\?$/iu.test(

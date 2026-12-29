@@ -34,9 +34,14 @@ function setup(row: ClientBotConversation | null) {
     { clientDialog: () => 'https://klendo.test/dialog' } as never,
     { registerBuilder: vi.fn() } as never,
   );
-  return (userId: string, minute: number, messageId: number | null = null) =>
+  return (
+    userId: string,
+    minute: number,
+    messageId: number | null = null,
+    payload = {},
+  ) =>
     service.build(
-      { sourceId: 'conversation', messageId } as TelegramCard,
+      { sourceId: 'conversation', messageId, payload } as TelegramCard,
       userId,
       after(minute),
     );
@@ -52,11 +57,31 @@ describe('QuestionCards.build', () => {
     expect(await build('stranger', 1)).toBeNull();
   });
 
+  it('nothing of the client stays with a person who may not answer any more', async () => {
+    const screen = await setup(conversation())('stranger', 1, 5);
+    expect(screen).toMatchObject({
+      data: { subject: 'Больше недоступен', lines: [], notes: [], actions: [] },
+    });
+  });
+
   it('a card on its way is dropped when a colleague has answered, one in the chat is redrawn', async () => {
     const build = setup(led());
     expect(await build('anna', 1)).toBeNull();
     expect(await build('anna', 1, 5)).toMatchObject({
       data: { title: 'Отвечает Мария', actions: ['takeOver'] },
+    });
+  });
+
+  it('below an answer the card comes always, what became of the answer is said once', async () => {
+    const build = setup(led());
+    const payload = { afterReply: true, note: 'Ваш ответ не отправлен.' };
+    const first = await build('anna', 1, null, payload);
+    expect(first).toMatchObject({
+      data: { notes: expect.arrayContaining([payload.note]) },
+    });
+    const later = await build('anna', 1, 5, payload);
+    expect(later).toMatchObject({
+      data: { notes: expect.not.arrayContaining([payload.note]) },
     });
   });
 

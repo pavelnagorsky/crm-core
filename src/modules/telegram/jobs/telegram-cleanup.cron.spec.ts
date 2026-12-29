@@ -11,9 +11,11 @@ describe('TelegramCleanupCron', () => {
     const cron = new TelegramCleanupCron(
       { deleteExpiredTokens: vi.fn().mockResolvedValue(3) } as never,
       { deleteOld: vi.fn().mockResolvedValue(0) } as never,
+      { run: vi.fn().mockResolvedValue(0) } as never,
     );
     await cron.deleteTokens();
     await cron.deleteCards();
+    await cron.sweepAccess();
     expect(log).toHaveBeenCalledExactlyOnceWith(
       'old telegram links removed: count=3',
     );

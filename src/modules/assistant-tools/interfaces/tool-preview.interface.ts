@@ -15,7 +15,8 @@ export interface ToolPreview {
   changes: { label: string; value: string }[];
   lines: string[];
   quote: string | null;
-  place: string;
+  /** Null: it belongs to the whole business. */
+  place: string | null;
   /** What the client gets. */
   notice: string | null;
   /** Buttons that do it; `input` is what the button adds to the call. */

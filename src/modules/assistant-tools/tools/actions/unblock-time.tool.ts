@@ -3,6 +3,7 @@ import { Location } from '@prisma/client';
 import { z } from 'zod';
 import { auditActorFromToken } from '../../../audit/utils/audit-actor-from-token.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
+import { CalendarBlockAccessService } from '../../../calendar/services/events/calendar-block-access.service.js';
 import { DeleteCalendarEventDto } from '../../../calendar/dto/delete-calendar-event.dto.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';
 import { AiAction } from '../../enums/ai-action.enum.js';
@@ -72,6 +73,7 @@ export class UnblockTimeTool implements AssistantTool<Input> {
   constructor(
     private readonly calendar: CalendarFacade,
     private readonly closedTime: ClosedTime,
+    private readonly access: CalendarBlockAccessService,
     private readonly links: CabinetLinks,
   ) {}
 
@@ -140,6 +142,13 @@ export class UnblockTimeTool implements AssistantTool<Input> {
       location.id,
       input.block_id,
     );
+    if (!(await this.access.mayChange(ctx.user, location.id, event)))
+      return {
+        refusal: toolRefusal(
+          'Открыть можно только своё время, которое закрыто вами.',
+          'BLOCK_NOT_OWN',
+        ),
+      };
     if (!event.staffId)
       return {
         refusal: toolRefusal(

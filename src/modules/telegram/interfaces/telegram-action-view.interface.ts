@@ -15,4 +15,6 @@ export interface TelegramActionView {
   /** `choice` 0 of the request that offered the action. */
   other: { label: string; request: string } | null;
   drop: string;
+  /** Once it has ended: what else the person asked for, as `choice` `index` of the request. */
+  next: { label: string; request: string; index: number } | null;
 }

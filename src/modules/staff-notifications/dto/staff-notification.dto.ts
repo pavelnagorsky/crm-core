@@ -32,6 +32,7 @@ import { StaffNotificationStaffScheduleLinkDto } from './staff-notification-staf
 import { StaffNotificationSubscriptionDataDto } from './staff-notification-subscription-data.dto.js';
 import { StaffNotificationTeamMemberLinkDto } from './staff-notification-team-member-link.dto.js';
 import { StaffNotificationTextDto } from './staff-notification-text.dto.js';
+import { StaffNotificationTimeClosedDataDto } from './staff-notification-time-closed-data.dto.js';
 import { StaffNotificationTransferDataDto } from './staff-notification-transfer-data.dto.js';
 import { StaffNotificationRequestsUnansweredDataDto } from './staff-notification-requests-unanswered-data.dto.js';
 
@@ -68,6 +69,7 @@ const BOOKING_DATA = getSchemaPath(StaffNotificationBookingDataDto);
   StaffNotificationClientBotDataDto,
   StaffNotificationClientDialogLinkDto,
   StaffNotificationClientBotLinkDto,
+  StaffNotificationTimeClosedDataDto,
 )
 export class StaffNotificationDto {
   @ApiProperty({ type: String, format: 'uuid' })
@@ -177,6 +179,7 @@ export class StaffNotificationDto {
       { $ref: getSchemaPath(StaffNotificationAbonementsDataDto) },
       { $ref: getSchemaPath(StaffNotificationClientWaitingDataDto) },
       { $ref: getSchemaPath(StaffNotificationClientBotDataDto) },
+      { $ref: getSchemaPath(StaffNotificationTimeClosedDataDto) },
     ],
     discriminator: {
       propertyName: 'kind',
@@ -235,6 +238,9 @@ export class StaffNotificationDto {
         ),
         [StaffNotificationKind.ABONEMENTS_EXPIRING]: getSchemaPath(
           StaffNotificationAbonementsDataDto,
+        ),
+        [StaffNotificationKind.TIME_CLOSED]: getSchemaPath(
+          StaffNotificationTimeClosedDataDto,
         ),
       },
     },

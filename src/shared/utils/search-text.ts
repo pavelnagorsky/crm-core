@@ -13,7 +13,17 @@ export function normalizeSearchText(value: string): string {
 
 /** `LIKE` pattern of a text anywhere in a value. */
 export function containsPattern(text: string): string {
-  return `%${text.replace(regularExpressions.likeSpecialChars, '\\$&')}%`;
+  return `%${escapeLike(text)}%`;
+}
+
+/** `LIKE` pattern of a text a value starts with. */
+export function prefixPattern(text: string): string {
+  return `${escapeLike(text)}%`;
+}
+
+/** `LIKE` treats `%`, `_` and the backslash as special: typed ones match themselves. */
+function escapeLike(text: string): string {
+  return text.replace(regularExpressions.likeSpecialChars, '\\$&');
 }
 
 /**

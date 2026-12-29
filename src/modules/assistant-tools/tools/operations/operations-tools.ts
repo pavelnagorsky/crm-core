@@ -3,6 +3,7 @@ import { BookingsModule } from '../../../bookings/bookings.module.js';
 import { BrandModule } from '../../../brand/brand.module.js';
 import { CalendarApiModule } from '../../../calendar/api/calendar-api.module.js';
 import { CalendarModule } from '../../../calendar/calendar.module.js';
+import { ClientFinderModule } from '../../../clients/finder/client-finder.module.js';
 import { GroupSessionsModule } from '../../../group-sessions/group-sessions.module.js';
 import { OccupancyModule } from '../../../occupancy/occupancy.module.js';
 import { OverviewModule } from '../../../overview/overview.module.js';
@@ -24,6 +25,7 @@ export const OPERATIONS_TOOL_IMPORTS: (
   BookingsModule,
   CalendarApiModule,
   CalendarModule,
+  ClientFinderModule,
   GroupSessionsModule,
   OccupancyModule,
   OverviewModule,

@@ -2,7 +2,7 @@ import { russianPlural } from '../../../shared/i18n/russian-plural.js';
 import { TelegramCardText } from '../../telegram/interfaces/telegram-card-text.interface.js';
 import { StaffNotificationLowStockData } from '../interfaces/staff-notification-low-stock-data.interface.js';
 import { StaffNotificationTextContext } from '../interfaces/staff-notification-text-context.interface.js';
-import { quantityText } from '../rules/staff-quantity.rules.js';
+import { quantityText } from '../../../shared/quantity/quantity-text.js';
 import { cardText } from './staff-text.format.js';
 
 /** One product with what is left and its minimum; several: the first one and how many more. */

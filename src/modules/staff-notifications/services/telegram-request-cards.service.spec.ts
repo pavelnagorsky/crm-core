@@ -10,9 +10,6 @@ const DAY = '2026-12-04';
 function setup() {
   const tx = {};
   const cards = {
-    liveLinks: vi.fn(
-      async () => new Map([['olga', { linkId: 'link', userId: 'olga' }]]),
-    ),
     create: vi.fn(async (drafts: TelegramCardDraft[]) => drafts.length),
   };
   const bookings = {
@@ -28,10 +25,17 @@ function setup() {
   const access = {
     createStaffId: vi.fn(async (): Promise<string | undefined> => 's-olga'),
   };
-  const billing = {
-    isBrandBlocked: vi.fn(async () => false),
+  const chat = {
+    linkId: vi.fn(async () => 'link'),
   };
   const reader = {
+    countRequests: vi.fn(
+      async () =>
+        new Map([
+          ['loc', 2],
+          ['busy', 70],
+        ]),
+    ),
     bookingList: vi.fn(async (ids: string[]) =>
       ids.map((id) => cardBooking({ id })),
     ),
@@ -41,11 +45,11 @@ function setup() {
     { transaction: (work: (value: object) => unknown) => work(tx) } as never,
     bookings as never,
     access as never,
-    billing as never,
+    chat as never,
     { findById: async () => ({ brandId: 'brand' }) } as never,
     reader as never,
   );
-  return { service, cards, bookings, access, billing, reader, tx };
+  return { service, cards, bookings, access, reader, tx };
 }
 
 describe('TelegramRequestCardsService', () => {
@@ -88,32 +92,40 @@ describe('TelegramRequestCardsService', () => {
     expect(cards.create).not.toHaveBeenCalled();
   });
 
-  it('409 for a closed business', async () => {
-    const { service, billing } = setup();
-    billing.isBrandBlocked.mockResolvedValue(true);
-    await expect(service.send('loc', DAY, token, NOW)).rejects.toMatchObject({
-      status: 409,
-      errorCode: 'TELEGRAM_BRAND_CLOSED',
-      payload: expect.objectContaining({ brandId: expect.any(String) }),
-    });
+  it('counts by locations, own ones of a master, no more than are sent', async () => {
+    const { service, reader } = setup();
+    await expect(service.count(['loc', 'busy'], token, NOW)).resolves.toEqual(
+      new Map([
+        ['loc', 2],
+        ['busy', 50],
+      ]),
+    );
+    expect(reader.countRequests).toHaveBeenCalledExactlyOnceWith(
+      [
+        { locationId: 'loc', staffId: 's-olga' },
+        { locationId: 'busy', staffId: 's-olga' },
+      ],
+      NOW,
+    );
   });
 
-  it('nothing is closed for an administrator of Klendo', async () => {
-    const { service, billing } = setup();
-    billing.isBrandBlocked.mockResolvedValue(true);
-    const admin: TokenPayloadDto = {
-      ...token,
-      permissions: { '*': ['*'] },
-    };
-    await expect(service.send('loc', DAY, admin, NOW)).resolves.toBeDefined();
+  it('a location without a working profile of the person does not hide the others', async () => {
+    const { service, access, reader } = setup();
+    access.createStaffId.mockRejectedValueOnce(new ForbiddenException());
+    await service.count(['left', 'loc'], token, NOW);
+    expect(reader.countRequests).toHaveBeenCalledExactlyOnceWith(
+      [{ locationId: 'loc', staffId: 's-olga' }],
+      NOW,
+    );
   });
 
-  it('404 without a connected Telegram', async () => {
-    const { service, cards } = setup();
-    cards.liveLinks.mockResolvedValue(new Map());
-    await expect(service.send('loc', DAY, token, NOW)).rejects.toMatchObject({
-      status: 404,
-      errorCode: 'TELEGRAM_NOT_CONNECTED',
-    });
+  it('sends those of all days ahead', async () => {
+    const { service, bookings } = setup();
+    await expect(service.send('loc', null, token, NOW)).resolves.toBe(2);
+    expect(bookings.search).toHaveBeenCalledWith(
+      'loc',
+      expect.objectContaining({ startFrom: NOW.toISOString() }),
+      's-olga',
+    );
   });
 });

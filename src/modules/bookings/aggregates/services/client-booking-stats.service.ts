@@ -120,6 +120,57 @@ export class ClientBookingStatsService {
     `;
   }
 
+  /**
+   * The client has any booking in the locations, or one that is not cancelled to the staff members. Asked per client
+   * (index `clientId`): a list of everyone booked in a big business would be read again for each row.
+   */
+  clientBookedSql(
+    clientId: Prisma.Sql,
+    locationIds: readonly string[],
+    staffIds: readonly string[],
+  ): Prisma.Sql {
+    const conditions: Prisma.Sql[] = [];
+    if (locationIds.length)
+      conditions.push(
+        Prisma.sql`b."locationId" IN (${Prisma.join([...locationIds])})`,
+      );
+    if (staffIds.length)
+      conditions.push(Prisma.sql`(
+        b."status"::text <> ${BookingStatus.CANCELLED}
+        AND EXISTS (
+          SELECT 1 FROM "BookingItem" bi
+          WHERE bi."bookingId" = b."id" AND bi."staffId" IN (${Prisma.join([...staffIds])})
+        )
+      )`);
+    if (!conditions.length) return Prisma.sql`FALSE`;
+    return Prisma.sql`EXISTS (
+      SELECT 1 FROM "Booking" b
+      WHERE b."clientId" = ${clientId}
+        AND b."deletedAt" IS NULL
+        AND (${Prisma.join(conditions, ' OR ')})
+    )`;
+  }
+
+  /** Clients who come to the locations between the moments, cancelled bookings aside. Column: `clientId`. */
+  clientIdsComingSql(
+    locationIds: readonly string[],
+    from: Date,
+    to: Date,
+  ): Prisma.Sql {
+    if (locationIds.length === 0)
+      return Prisma.sql`SELECT NULL::text AS "clientId" WHERE FALSE`;
+    return Prisma.sql`
+      SELECT b."clientId" AS "clientId"
+      FROM "Booking" b
+      WHERE b."locationId" IN (${Prisma.join([...locationIds])})
+        AND b."startAt" >= ${from}::timestamptz AT TIME ZONE 'UTC'
+        AND b."startAt" < ${to}::timestamptz AT TIME ZONE 'UTC'
+        AND b."status"::text <> ${BookingStatus.CANCELLED}
+        AND b."clientId" IS NOT NULL
+        AND b."deletedAt" IS NULL
+    `;
+  }
+
   private async favouriteStaff(
     clientId: string,
     tx: Prisma.TransactionClient,

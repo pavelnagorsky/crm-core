@@ -28,6 +28,10 @@ function setup(
     seesBooking: vi.fn(() => true),
     actions: vi.fn(async () => actions),
   };
+  const opened = {
+    reader: vi.fn(async (): Promise<object | null> => ({ sub: 'maria' })),
+    actions: vi.fn(async () => ['noShow']),
+  };
   const bookings = {
     findByIdInLocation: vi.fn(async () => ({})),
     moveTargets: vi.fn(async () => [maria, olga]),
@@ -35,6 +39,7 @@ function setup(
   const service = new TelegramCardDetailsService(
     cards as never,
     access as never,
+    opened as never,
     bookings as never,
     { cardBooking: async () => booking } as never,
     {
@@ -46,7 +51,7 @@ function setup(
     } as never,
     { get: () => ({ domain: 'https://app.example.com' }) } as never,
   );
-  return { service, cards, access, bookings, card };
+  return { service, cards, access, opened, bookings, card };
 }
 
 describe('TelegramCardDetailsService', () => {
@@ -72,8 +77,10 @@ describe('TelegramCardDetailsService', () => {
           endTime: '15:30',
           staff: { ...olga, kind: StaffKind.PERSON },
           moveTo: [maria, olga],
+          completed: false,
           actions: ['confirm', 'move', 'cancel'],
         },
+        fromStaffId: null,
       },
     );
   });
@@ -116,6 +123,26 @@ describe('TelegramCardDetailsService', () => {
     await expect(service.find('card-1', 'maria', NOW)).resolves.toMatchObject({
       booking: null,
       url: null,
+    });
+  });
+
+  it('an opened booking has the rights of the cabinet, not of a notification', async () => {
+    const { service, cards, card, access, opened } = setup(
+      cardBooking({ status: BookingStatus.COMPLETED }),
+    );
+    cards.findOwn.mockResolvedValue({
+      ...card,
+      kind: TelegramCardKind.BOOKING,
+      payload: { clientId: null },
+    });
+    await expect(service.find('card-1', 'maria', NOW)).resolves.toMatchObject({
+      url: null,
+      booking: { completed: true, actions: ['noShow'] },
+    });
+    expect(access.viewer).not.toHaveBeenCalled();
+    opened.reader.mockResolvedValue(null);
+    await expect(service.find('card-1', 'maria', NOW)).resolves.toMatchObject({
+      booking: null,
     });
   });
 

@@ -8,6 +8,7 @@ import { AssistantActionsService } from './assistant-actions.service.js';
 import { AssistantAskService } from './assistant-ask.service.js';
 import { AssistantContextService } from './assistant-context.service.js';
 import { AssistantQueueService } from './assistant-queue.service.js';
+import { AssistantRequestsService } from './assistant-requests.service.js';
 import { AssistantReadyQuestionsService } from './assistant-ready-questions.service.js';
 
 const user = { sub: 'u' } as TokenPayloadDto;
@@ -37,6 +38,9 @@ function setup(
     review?: string;
     period?: string | null;
     createFails?: Error;
+    /** What is being answered. */
+    active?: object;
+    freeWords?: boolean;
   } = {},
 ) {
   const table = {
@@ -45,6 +49,7 @@ function setup(
     create: options.createFails
       ? vi.fn().mockRejectedValue(options.createFails)
       : vi.fn().mockResolvedValue({ id: 'r' }),
+    findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'r' }),
     update: vi.fn(({ data }: { data: object }) =>
       Promise.resolve({ id: 'r', ...data }),
     ),
@@ -59,26 +64,28 @@ function setup(
     take: vi
       .fn()
       .mockResolvedValue(options.period === undefined ? 'p' : options.period),
+    release: vi.fn(),
   };
   const send = vi.fn();
-  const dropOf = vi.fn();
+  const choose = vi.fn();
+  const requests = {
+    replace: vi.fn().mockResolvedValue(options.active ?? null),
+    takeFreeWords: vi.fn().mockResolvedValue(options.freeWords ?? false),
+  };
   const assertOpenBrand = vi.fn().mockResolvedValue(undefined);
   const service = new AssistantAskService(
     db,
     { assertOpenBrand } as unknown as AssistantContextService,
     allowance as unknown as AiAllowanceService,
     {
-      invite: vi.fn().mockResolvedValue({
-        brandId: 'other',
-        words: 'Кого позвать на субботу?',
-      }),
       reviewReply: vi
         .fn()
         .mockResolvedValue(
           options.review ? { brandId: 'other', words: options.review } : null,
         ),
     } as unknown as AssistantReadyQuestionsService,
-    { dropOf } as unknown as AssistantActionsService,
+    { choose } as unknown as AssistantActionsService,
+    requests as unknown as AssistantRequestsService,
     { send } as unknown as AssistantQueueService,
     {
       tryAcquire: () => Promise.resolve(options.within ?? true),
@@ -90,7 +97,12 @@ function setup(
   const written = () =>
     (
       table.create.mock.calls[0][0] as {
-        data: { text: string; talkUntil: Date | null };
+        data: {
+          text: string;
+          talkUntil: Date | null;
+          draftId: number;
+          period?: string | null;
+        };
       }
     ).data;
   const wordsAsked = () => written().text;
@@ -102,7 +114,8 @@ function setup(
     table,
     allowance,
     send,
-    dropOf,
+    choose,
+    requests,
     assertOpenBrand,
   };
 }
@@ -173,7 +186,11 @@ describe('ask', () => {
         where: { id: 'r0', nextIsFree: true },
         data: { nextIsFree: false },
       });
-      expect(run.dropOf).toHaveBeenCalledWith('r0', expect.anything());
+      expect(run.choose).toHaveBeenCalledWith(
+        'r0',
+        'Дмитрий',
+        expect.anything(),
+      );
       expect(run.allowance.take.mock.calls[0][2]).toEqual({ free });
     },
   );
@@ -182,7 +199,7 @@ describe('ask', () => {
     const run = setup({ earlier: { ...earlier, status: 'FAILED' } });
     await run.ask({ kind: 'retry', requestId: 'r0' });
     expect(run.wordsAsked()).toBe('Запиши Анну');
-    expect(run.dropOf).not.toHaveBeenCalled();
+    expect(run.choose).not.toHaveBeenCalled();
   });
 
   it('a button goes on with the talk of its message, a written question with the last one', async () => {
@@ -217,11 +234,7 @@ describe('ask', () => {
     expect(run.allowance.take).not.toHaveBeenCalled();
   });
 
-  it.each([
-    choice,
-    { kind: 'invite', locationId: 'l', day: '2026-12-26' },
-    { kind: 'reviewCard', cardId: 'c' },
-  ] as AssistantAsk[])(
+  it.each([choice, { kind: 'reviewCard', cardId: 'c' }] as AssistantAsk[])(
     'a button asks about the business of its message: %j',
     async (what) => {
       const run = setup({ earlier, review: 'Напиши ответ' });
@@ -236,14 +249,11 @@ describe('ask', () => {
     },
   );
 
-  it('asks the ready questions as any other', async () => {
-    const invite = setup();
-    await invite.ask({ kind: 'invite', locationId: 'l', day: '2026-12-26' });
-    expect(invite.wordsAsked()).toBe('Кого позвать на субботу?');
-    expect(invite.allowance.take.mock.calls[0][2]).toEqual({ free: false });
+  it('asks the ready question as any other', async () => {
     const review = setup({ review: 'Напиши ответ' });
     await review.ask({ kind: 'reviewCard', cardId: 'c' });
     expect(review.wordsAsked()).toBe('Напиши ответ');
+    expect(review.allowance.take.mock.calls[0][2]).toEqual({ free: false });
   });
 });
 
@@ -251,20 +261,101 @@ describe('pressed', () => {
   const pressedChoice = { requestId: 'r1', index: 1 };
 
   it('gives the answer with what was chosen, or the action', async () => {
-    const row = { choices: ['a', 'b'], answer: 'Кому?', action: null };
+    const row = {
+      brandId: 'b',
+      choices: ['a', 'b'],
+      answer: 'Кому?',
+      records: null,
+      link: null,
+      action: null,
+    };
+    const extras = { brand: 'b', records: [], copy: null, link: null };
     expect(
       await setup({ earlier: row }).service.pressed('u', pressedChoice),
-    ).toEqual({ chosen: 'b', answer: 'Кому?', action: null });
+    ).toEqual({ ...extras, chosen: 'b', answer: 'Кому?', action: null });
     const action = { id: 'act' };
     expect(
       await setup({ earlier: { ...row, action } }).service.pressed(
         'u',
         pressedChoice,
       ),
-    ).toEqual({ chosen: 'b', answer: null, action });
+    ).toEqual({ ...extras, chosen: 'b', answer: null, action });
   });
 
   it('is empty for a message that is gone', async () => {
     expect(await setup().service.pressed('u', pressedChoice)).toBeNull();
   });
+});
+
+describe('words during an answer', () => {
+  const active = {
+    id: 'r1',
+    brandId: 'b',
+    text: 'Запиши Анну',
+    draftId: 7,
+    period: 'p',
+    talkUntil: new Date('2026-12-24T07:00:00Z'),
+  };
+
+  it('are one question with it, in the same place of the allowance', async () => {
+    const run = setup({ active });
+    await run.ask({ kind: 'text', brandId: 'b', text: 'на 14:00' });
+    expect(run.written()).toMatchObject({
+      text: 'Запиши Анну\nна 14:00',
+      draftId: 7,
+      period: 'p',
+      talkUntil: active.talkUntil,
+    });
+    expect(run.allowance.take).not.toHaveBeenCalled();
+    expect(run.send).toHaveBeenCalledWith('r', expect.anything());
+  });
+
+  it('keeps the new words whole when there are too many', async () => {
+    const words = 'б'.repeat(1500);
+    const run = setup({ active: { ...active, text: 'а'.repeat(5500) } });
+    await run.ask({ kind: 'text', brandId: 'b', text: words });
+    expect(run.wordsAsked()).toHaveLength(6000);
+    expect(run.wordsAsked().endsWith(words)).toBe(true);
+  });
+
+  it('two at the same moment: the second one joins the first', async () => {
+    const run = setup();
+    run.table.create
+      .mockRejectedValueOnce(violation('userId'))
+      .mockResolvedValue({ id: 'r' });
+    run.requests.replace
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(active);
+    await run.ask();
+    expect(run.table.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ text: 'Запиши Анну\nКто завтра?' }),
+    });
+  });
+
+  it('«Ответить с ИИ» never joins it', async () => {
+    const run = setup({
+      active,
+      review: 'Напиши ответ',
+      createFails: violation('userId'),
+    });
+    await expect(
+      run.ask({ kind: 'reviewCard', cardId: 'c' }),
+    ).rejects.toMatchObject({ errorCode: 'AI_BUSY' });
+    expect(run.requests.replace).not.toHaveBeenCalled();
+    expect(run.requests.takeFreeWords).not.toHaveBeenCalled();
+  });
+
+  it('a button never replaces it', async () => {
+    const run = setup({ earlier, createFails: violation('userId') });
+    await expect(run.ask(choice)).rejects.toMatchObject({
+      errorCode: 'AI_BUSY',
+    });
+    expect(run.requests.replace).not.toHaveBeenCalled();
+  });
+});
+
+it('words that answer a question of the AI are free', async () => {
+  const run = setup({ freeWords: true });
+  await run.ask();
+  expect(run.allowance.take.mock.calls[0][2]).toEqual({ free: true });
 });

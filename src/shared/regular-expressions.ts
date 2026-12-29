@@ -23,6 +23,11 @@ const regularExpressions = {
   phoneSearchDigits: /^\d{1,20}$/,
   // A search term typed as a phone: digits with spaces, brackets, dashes, dots or +
   phoneLike: /^[\d\s()+.-]+$/,
+  // A phone number inside a text: «Анна +375 29 123-45-67»
+  phoneInText: /\+?\d(?:[\s().-]*\d){6,}/,
+  // A length of a visit in lower case: «2 часа», «1,5 ч», «1 ч 30 мин», «90 мин», «90»
+  typedLength:
+    /^(?:(\d{1,2}(?:[.,]5)?)\s*(?:ч|час|часа|часов)\.?(?:\s*(\d{1,2})\s*(?:м|мин|минут)?\.?)?|(\d{1,4})\s*(?:м|мин|минут|минуты)?\.?)$/,
   // Characters LIKE treats as special: %, _ and the escape backslash
   likeSpecialChars: /[\\%_]/g,
   contactScheme: /^(?:https?:[\s\S]*|(?![a-z][a-z\d+.-]*:)[\s\S]*)$/i,

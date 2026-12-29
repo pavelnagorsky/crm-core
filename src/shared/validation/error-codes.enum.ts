@@ -1807,6 +1807,10 @@ export const ErrorCode = {
     message:
       'The person has not confirmed a phone: there is nothing to tie to a client',
   },
+  BOOKING_DRAFT_GONE: {
+    code: 'BOOKING_DRAFT_GONE',
+    message: 'The booking being made was dropped or is a day old',
+  },
   TELEGRAM_BRAND_CLOSED: {
     code: 'TELEGRAM_BRAND_CLOSED',
     message: 'The business is closed: its subscription does not work now',
@@ -1833,7 +1837,8 @@ export const ErrorCode = {
   },
   HISTORY_DATE_INVALID: {
     code: 'HISTORY_DATE_INVALID',
-    message: 'The moment is in the future or in the part that is filled already',
+    message:
+      'The moment is in the future or in the part that is filled already',
   },
   HISTORY_DATE_NOT_ACCEPTED: {
     code: 'HISTORY_DATE_NOT_ACCEPTED',

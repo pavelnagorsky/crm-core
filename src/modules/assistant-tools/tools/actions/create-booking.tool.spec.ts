@@ -50,6 +50,10 @@ function setup(booking = visit(), created = true) {
     ]),
   };
   const access = bookingAccess();
+  const phones = {
+    reach: vi.fn(async () => ({ all: false, locationIds: [], staffIds: [] })),
+    mayTry: vi.fn(async () => true),
+  };
   const tool = new CreateBookingTool(
     commands as never,
     access,
@@ -62,8 +66,9 @@ function setup(booking = visit(), created = true) {
         staffId: STAFF_ID,
       }),
     } as never,
+    phones as never,
   );
-  return { tool, commands, notifications, calendarView };
+  return { tool, commands, notifications, calendarView, phones };
 }
 
 describe('CreateBookingTool', () => {

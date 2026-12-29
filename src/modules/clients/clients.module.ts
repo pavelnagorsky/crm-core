@@ -12,6 +12,7 @@ import { ClientsImportService } from './import/services/clients-import.service.j
 import { ClientsSheetService } from './import/services/clients-sheet.service.js';
 import { ClientActivityReconcileCron } from './jobs/client-activity-reconcile.cron.js';
 import { ClientActivityService } from './services/client-activity.service.js';
+import { ClientInviteReadService } from './services/client-invite-read.service.js';
 import { ClientListService } from './services/client-list.service.js';
 import { ClientMailingReadService } from './services/client-mailing-read.service.js';
 import { ClientsService } from './services/clients.service.js';
@@ -32,6 +33,7 @@ import { ClientActivitySubscriber } from './subscribers/client-activity.subscrib
   controllers: [ClientsController],
   providers: [
     ClientsService,
+    ClientInviteReadService,
     ClientListService,
     ClientMailingReadService,
     ClientReferralViewService,
@@ -43,6 +45,11 @@ import { ClientActivitySubscriber } from './subscribers/client-activity.subscrib
     ClientsImportService,
     ClientsExportService,
   ],
-  exports: [ClientsService, ClientListService, ClientMailingReadService],
+  exports: [
+    ClientsService,
+    ClientInviteReadService,
+    ClientListService,
+    ClientMailingReadService,
+  ],
 })
 export class ClientsModule {}

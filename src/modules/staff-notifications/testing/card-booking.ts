@@ -1,4 +1,4 @@
-import { BookingStatus, StaffKind } from '@prisma/client';
+import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
 import { StaffNoticeCardBooking } from '../interfaces/staff-notice-card-booking.interface.js';
 
@@ -41,6 +41,9 @@ export function cardBooking(
     cancelledBy: null,
     cancellationReason: null,
     groupSessionId: null,
+    clientPhone: '+375291234567',
+    internalNotes: null,
+    total: new Prisma.Decimal(45),
     steps: [],
     ...overrides,
   };

@@ -42,7 +42,17 @@ export class CalendarEventResponseDto {
   @ApiProperty({ type: String, nullable: true })
   repeatUntil: string | null;
 
-  static fromEntity(event: CalendarEvent): CalendarEventResponseDto {
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The caller closed this time: with calendar.blocks.own only such a block of their own can be changed',
+  })
+  createdByMe: boolean;
+
+  static fromEntity(
+    event: CalendarEvent,
+    viewerUserId: string,
+  ): CalendarEventResponseDto {
     const dto = new CalendarEventResponseDto();
     dto.id = event.id;
     dto.locationId = event.locationId;
@@ -58,6 +68,7 @@ export class CalendarEventResponseDto {
     dto.repeatUntil = event.repeatUntil
       ? event.repeatUntil.toISOString().slice(0, 10)
       : null;
+    dto.createdByMe = event.createdByUserId === viewerUserId;
     return dto;
   }
 }

@@ -7,12 +7,14 @@ import {
   StaffNotificationKind,
   StaffNotificationScope,
   StaffNotificationTopic,
+  TelegramCardStatus,
 } from '@prisma/client';
 import { StaffNotificationLinkType } from '../src/modules/staff-notifications/enums/staff-notification-link-type.enum.js';
 import { daySummaryDraft } from '../src/modules/staff-notifications/rules/staff-daily-cards.rules.js';
 import { StaffNotificationDeliveryService } from '../src/modules/staff-notifications/services/staff-notification-delivery.service.js';
 import { StaffNotificationSettingsService } from '../src/modules/staff-notifications/services/staff-notification-settings.service.js';
 import { StaffNotificationService } from '../src/modules/staff-notifications/services/staff-notification.service.js';
+import { TelegramCardKind } from '../src/modules/telegram/enums/telegram-card-kind.enum.js';
 import { TelegramCardsService } from '../src/modules/telegram/services/telegram-cards.service.js';
 import { TelegramSettings } from '../src/modules/telegram/services/telegram-settings.service.js';
 
@@ -261,5 +263,67 @@ describe.skipIf(!url)('Telegram cards of notifications on PostgreSQL', () => {
     await expect(readAt(same)).resolves.toEqual(NOW);
     for (const id of [after, waiting, elsewhere, foreign])
       await expect(readAt(id)).resolves.toBeNull();
+  });
+
+  describe('what the person opens in a message', () => {
+    const opened = ({ linkId, brandId }: World, bookingId: string) => ({
+      linkId,
+      kind: TelegramCardKind.BOOKING,
+      dedupeKey: null,
+      brandId,
+      locationId: null,
+      bookingId,
+      sourceId: null,
+      payload: {},
+      silent: true,
+      sendAt: NOW,
+      expiresAt: null,
+    });
+    const live = (world: World) =>
+      db.telegramCard.findMany({
+        where: {
+          linkId: world.linkId,
+          status: { not: TelegramCardStatus.CLOSED },
+        },
+      });
+
+    it('several presses at once leave one live card in the message', async () => {
+      const world = await seed();
+      const bookings = Array.from({ length: 5 }, () => randomUUID());
+      await Promise.all(bookings.map((id) => cards.open(opened(world, id), 7)));
+      await expect(live(world)).resolves.toHaveLength(1);
+      await expect(cardsOf(world)).resolves.toHaveLength(5);
+      await expect(
+        db.telegramLink.findUnique({ where: { id: world.linkId } }),
+      ).resolves.toMatchObject({ screenOpenedAt: NOW, awaitedText: null });
+    });
+
+    it('a message with a card sent to the person keeps it', async () => {
+      const world = await seed();
+      const { id } = await db.telegramCard.create({
+        data: {
+          ...opened(world, randomUUID()),
+          kind: TelegramCardKind.NOTICE,
+          messageId: 7,
+          status: TelegramCardStatus.SENT,
+        },
+      });
+      await cards.open(opened(world, randomUUID()), 7);
+      const rows = await live(world);
+      expect(rows.map(({ messageId }) => messageId).sort()).toEqual([7, null]);
+      expect(rows.find((row) => row.messageId === 7)!.id).toBe(id);
+    });
+
+    it('a booking changed later does not touch a closed card', async () => {
+      const world = await seed();
+      const [first, second] = [randomUUID(), randomUUID()];
+      await cards.open(opened(world, first), 7);
+      await cards.open(opened(world, second), 7);
+      send.mockClear();
+      await db.$transaction((tx) => cards.refreshBooking(first, tx));
+      expect(send).toHaveBeenLastCalledWith([], expect.anything());
+      await db.$transaction((tx) => cards.refreshBooking(second, tx));
+      expect(send.mock.lastCall![0]).toHaveLength(1);
+    });
   });
 });

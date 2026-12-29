@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
+import { CABINET_PAGES } from '../constants/cabinet-pages.js';
+import { CabinetPage } from '../enums/cabinet-page.enum.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 
 /**
@@ -17,6 +19,19 @@ export class CabinetLinks {
     this.origin = regularExpressions.urlScheme.test(base)
       ? base
       : `https://${base}`;
+  }
+
+  /** A page a person is sent to for what the AI does not do. */
+  page(
+    page: CabinetPage,
+    { brandId, locationId }: { brandId: string; locationId: string },
+  ): string {
+    const { path, ofBrand } = CABINET_PAGES[page];
+    return this.url(
+      ofBrand
+        ? `/app/brands/${brandId}/${path}`
+        : `/app/locations/${locationId}/${path}`,
+    );
   }
 
   /** The location home with the week card. */

@@ -5,4 +5,6 @@ import { CalendarSessionView } from './calendar-session-view.interface.js';
 export interface CalendarFeed {
   bookings: CalendarBookingView[];
   sessions: CalendarSessionView[];
+  /** Who reads: their own blocks are marked `createdByMe`. */
+  viewerUserId?: string;
 }

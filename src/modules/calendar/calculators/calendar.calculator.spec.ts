@@ -24,6 +24,7 @@ function block(
     endDateTime: new Date('2026-10-17T02:00:00Z'),
     daysMask: null,
     repeatUntil: null,
+    createdByUserId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     cancelledOccurrences: [],

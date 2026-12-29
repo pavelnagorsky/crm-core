@@ -183,7 +183,7 @@ With the token of the person, `/telegram/client-questions`:
 | `POST /:conversationId/release` |                                          | `ClientQuestionCard`                                                                                                                                                 |
 | `POST /:conversationId/close`   |                                          | `ClientQuestionCard`                                                                                                                                                 |
 | `PUT /:conversationId/mute`     | `{ muted }`                              | `ClientQuestionCard`                                                                                                                                                 |
-| `POST /reply`                   | `{ replyToMessageId, text, externalId }` | `{ status, card: ClientQuestionCard \| null }`                                                                                                                       |
+| `POST /reply`                   | `{ replyToMessageId, text, externalId }` | `{ status }`                                                                                                                                                         |
 
 A press that no longer applies (someone was faster, the question is closed) is not an error: 200 with the card as it is now.
 403 - no right to this conversation, 404 - it is gone. The bot puts the returned card in place of the pressed message; the
@@ -194,13 +194,13 @@ client again and answers `SENT`.
 
 `POST /reply` is asked for every text that is a reply to a message of the bot (not a word of the menu), before the assistant:
 
-| `status`         | When                                                      | What the bot does                                                     |
-| ---------------- | --------------------------------------------------------- | --------------------------------------------------------------------- |
-| `SENT`           | the answer went to the client                             | sends `card`                                                          |
-| `TAKEN`          | another employee answers                                  | sends `card`: its words say the answer did not go                     |
-| `CLOSED`         | the question is closed                                    | the same                                                              |
-| `NOT_A_QUESTION` | a reply to an answer of the AI or anything the AI may get | gives the text to the assistant, as any other text                    |
-| `UNCLEAR`        | a reply to another message of the bot                     | «Не понял, кому ответ. Нажмите «Ответить» в карточке», `card` is null |
+| `status`         | When                                                      | What the bot does                                                 |
+| ---------------- | --------------------------------------------------------- | ----------------------------------------------------------------- |
+| `SENT`           | the answer went to the client                             | nothing: a card of the question comes through the outbox          |
+| `TAKEN`          | another employee answers                                  | the same: the card says the answer did not go                     |
+| `CLOSED`         | the question is closed                                    | the same                                                          |
+| `NOT_A_QUESTION` | a reply to an answer of the AI or anything the AI may get | gives the text to the assistant, as any other text                |
+| `UNCLEAR`        | a reply to another message of the bot                     | «Не понял, кому ответ. Нажмите «Ответить» в карточке»             |
 
 ## The cabinet
 

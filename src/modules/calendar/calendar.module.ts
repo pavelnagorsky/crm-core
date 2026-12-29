@@ -11,6 +11,7 @@ import { AvailabilityLoader } from './services/availability/availability-loader.
 import { CalendarAvailabilityService } from './services/availability/calendar-availability.service.js';
 import { StaffDayLock } from './services/availability/staff-day-lock.service.js';
 import { SlotSelectionService } from './services/availability/slot-selection.service.js';
+import { CalendarBlockAccessService } from './services/events/calendar-block-access.service.js';
 import { BlockIntervalService } from './services/events/block-interval.service.js';
 import { CalendarEventService } from './services/events/calendar-event.service.js';
 import { CalendarViewBuilderService } from './services/view/calendar-view-builder.service.js';
@@ -32,11 +33,12 @@ import { WorkingTimeService } from './services/availability/working-time.service
     SlotSelectionService,
     CalendarAvailabilityService,
     CalendarEventService,
+    CalendarBlockAccessService,
     BlockIntervalService,
     CalendarViewBuilderService,
     WorkingTimeService,
     StaffDayLock,
   ],
-  exports: [CalendarFacade, StaffDayLock],
+  exports: [CalendarFacade, CalendarBlockAccessService, StaffDayLock],
 })
 export class CalendarModule {}

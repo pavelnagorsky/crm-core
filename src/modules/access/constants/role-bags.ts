@@ -21,6 +21,7 @@ export const ROLE_BAGS: Readonly<Record<BusinessRole, readonly Permission[]>> =
       Write(Claim.GROUP_SESSION),
       ReadWrite(Claim.BOOKING),
       ReadWrite(Claim.BOOKING_OWN),
+      Write(Claim.CALENDAR_BLOCKS_OWN),
       Write(Claim.BOOKING_DELETE),
       Read(Claim.BOOKING_EXPORT),
       Write(Claim.BOOKING_CLIENT_TOKEN),
@@ -105,6 +106,7 @@ export const ROLE_BAGS: Readonly<Record<BusinessRole, readonly Permission[]>> =
     [BusinessRole.STAFF]: [
       Read(Claim.LOCATION),
       ReadWrite(Claim.BOOKING_OWN),
+      Write(Claim.CALENDAR_BLOCKS_OWN),
       Read(Claim.PRODUCT_CATALOG),
       Read(Claim.PRODUCT_LOCATION),
       Read(Claim.SERVICE),

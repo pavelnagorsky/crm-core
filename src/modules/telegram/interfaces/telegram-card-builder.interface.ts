@@ -14,6 +14,12 @@ export interface TelegramCardBuilder {
   ): Promise<TelegramScreen | null>;
 
   /**
+   * What stays in the chat of a person whose link does not work any more (a password reset): nothing of the client.
+   * Absent: such a card is left as it is.
+   */
+  withdrawn?(card: TelegramCard): TelegramScreen;
+
+  /**
    * The card is sent although its business is closed by billing: the notice about the subscription, a card the
    * person asked for, the end of a request to the AI. Absent or false: a closed business sends nothing.
    */

@@ -296,12 +296,14 @@ export class BookingsFacade {
     locationId: string,
     dto: BookingSearchRequestDto,
     participantStaffId?: string,
+    narrowSearch = false,
   ): Promise<PaginatedResult<BookingWithItems>> {
     return this.read.search(
       locationId,
       dto,
       participantStaffId,
       await this.dayFilterTimezone(locationId, dto),
+      narrowSearch,
     );
   }
 

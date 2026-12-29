@@ -5,7 +5,6 @@ import {
   moneyLine,
   percentLine,
   percentText,
-  quantityText,
   relativeChange,
 } from './report-text.js';
 import { changesLine, revenueDrivers } from './revenue-movers.js';
@@ -27,7 +26,6 @@ describe('report text', () => {
 
   it('never prints raw floats', () => {
     expect(percentText(0.6333 * 100)).toBe('63,3%');
-    expect(quantityText('1.500')).toBe('1,5');
     expect(daysText(1)).toBe('1 день');
     expect(daysText(24)).toBe('24 дня');
     expect(daysText(5)).toBe('5 дней');

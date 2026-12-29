@@ -1,3 +1,4 @@
+import { quantityText } from '../../../../../shared/quantity/quantity-text.js';
 import { Injectable } from '@nestjs/common';
 import { AnalyticsServiceRowDto } from '../../../../services/analytics/dto/analytics-service-row.dto.js';
 import { ServicesReportFactory } from '../../../../services/analytics/factories/services-report.factory.js';
@@ -19,7 +20,6 @@ import {
   moneyLine,
   percentLine,
   percentText,
-  quantityText,
 } from '../report-text.js';
 
 /** Categories shown: the biggest ones tell where the money is. */

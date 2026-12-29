@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { BookingChannel, Location } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { BookingRequestPlace } from '../../bookings/interfaces/booking-request-place.interface.js';
 import { BookingStaffNoticeRow } from '../../bookings/interfaces/booking-staff-notice-row.interface.js';
+import { BookingCalendarReadService } from '../../bookings/services/read/booking-calendar-read.service.js';
 import { BookingStaffNoticeReadService } from '../../bookings/services/read/booking-staff-notice-read.service.js';
+import { StaffNoticeOwnTime } from '../interfaces/staff-notice-own-time.interface.js';
 import { StaffNoticeCardBooking } from '../interfaces/staff-notice-card-booking.interface.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeReview } from '../interfaces/staff-notice-review.interface.js';
@@ -19,7 +22,34 @@ export class StaffNoticeReader {
   constructor(
     private readonly db: DatabaseService,
     private readonly bookings: BookingStaffNoticeReadService,
+    private readonly calendar: BookingCalendarReadService,
   ) {}
+
+  /** The staff card when `userId` is its own account; null for someone else's. */
+  async ownTime(
+    locationId: string,
+    staffId: string,
+    userId: string,
+  ): Promise<StaffNoticeOwnTime | null> {
+    const row = await this.db.staff.findFirst({
+      where: { id: staffId, locationId, userId },
+      select: { name: true, location: { select: { timezone: true } } },
+    });
+    return row && { staffName: row.name, timezone: row.location.timezone };
+  }
+
+  /** Visits of the staff member inside the stretch. */
+  async visitsInside(
+    locationId: string,
+    staffId: string,
+    startAt: Date,
+    endAt: Date,
+  ): Promise<number> {
+    const { total } = await this.calendar.visitsOverlapping(locationId, [
+      { staffId, startAt, endAt },
+    ]);
+    return total;
+  }
 
   /** Deleted bookings too: a deleted booking is cancelled for its masters. */
   async booking(id: string): Promise<StaffNoticeBooking | null> {
@@ -48,8 +78,22 @@ export class StaffNoticeReader {
       cancelledBy: row.cancelledBy,
       cancellationReason: row.cancellationReason,
       groupSessionId: row.groupSessionId,
+      clientPhone: row.clientPhone,
+      internalNotes: row.internalNotes,
+      total: row.total,
       steps: row.steps,
     };
+  }
+
+  countRequests(
+    places: BookingRequestPlace[],
+    now: Date,
+  ): Promise<Map<string, number>> {
+    return this.bookings.countRequests(places, now);
+  }
+
+  clientIdOf(bookingId: string): Promise<string | null> {
+    return this.bookings.clientIdOf(bookingId);
   }
 
   /** What the client wrote in a review; null when nothing or the review is gone. */

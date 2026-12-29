@@ -98,6 +98,13 @@ const report = {
         byHour: {},
         byHourOfWeek: {},
         byStaff: {},
+        total: {
+          capacityMinutes: 0,
+          bookedMinutes: 0,
+          sessionMinutes: 0,
+          seats: 0,
+          seatsTaken: 0,
+        },
         byStaffWeek: {},
         staffDays: {},
       },
@@ -119,7 +126,6 @@ function setup(
   options: {
     hours?: Record<string, { day: object | null; closed: boolean }>;
     shifts?: object[];
-    invites?: boolean;
     wanted?: boolean;
     grants?: object;
   } = {},
@@ -155,7 +161,6 @@ function setup(
       wanting: async (userIds: string[]) =>
         options.wanted === false ? [] : userIds,
     } as never,
-    { invites: async () => options.invites ?? false } as never,
     {
       find: async () => ({ id: 'loc', name: 'Центр' }),
       brandName: async () => 'Локон',

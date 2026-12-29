@@ -38,6 +38,19 @@ export function questionCard(facts: QuestionFacts): ClientQuestionCard {
   };
 }
 
+/** What stays in the chat of a person who may not answer clients any more. */
+export const withdrawnQuestion = (id: string): ClientQuestionCard => ({
+  id,
+  tone: 'bad',
+  title: 'Вопрос клиента',
+  subject: 'Больше недоступен',
+  lines: [],
+  notes: [],
+  photoUrl: null,
+  historyUrl: null,
+  actions: [],
+});
+
 function viewOf(facts: QuestionFacts): View {
   const { status, leader, unreachable } = facts;
   if (facts.isMuted)

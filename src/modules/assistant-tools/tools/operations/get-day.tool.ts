@@ -37,7 +37,7 @@ import { locationRequired, toolText } from '../../utils/tool-result.js';
 import { attentionLine } from './attention-lines.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
-import { bookingLine } from './booking-line.js';
+import { bookingLine, bookingRecords } from './booking-line.js';
 import { weekdayDayText } from '../../../../shared/time/date-text.js';
 import { durationText } from './day-words.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
@@ -152,25 +152,30 @@ export class GetDayTool implements AssistantTool<Input> {
       statuses,
     };
     const shown = page.items.length;
-    return toolText([
-      `${location.name}, ${weekdayDayText(day, timezone, ctx.now)}${day === today ? ' (сегодня)' : ''}.`,
-      ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
-      ...this.summaryLines(summary, loadDay, currency, statuses),
-      ...this.locationBlockLines(blocks, timezone, ctx.now),
-      ...this.staffLines(loadDay, names, blocks, {
-        day,
-        upcoming: day >= today,
-        timezone,
-        now: ctx.now,
-      }),
-      summary.count > 0 && 'Записи:',
-      ...page.items.map((booking) => bookingLine(booking, scope)),
-      page.totalItems > shown &&
-        `Показано ${shown} из ${page.totalItems}. Остальные - в list_bookings с period=custom, from=${day}, to=${day}, page=2.`,
-      attention.length > 0 && 'Требует внимания:',
-      ...attention.map((item) => `- ${attentionLine(item, timezone, ctx.now)}`),
-      this.links.check(this.links.calendar(locationId, day)),
-    ]);
+    return toolText(
+      [
+        `${location.name}, ${weekdayDayText(day, timezone, ctx.now)}${day === today ? ' (сегодня)' : ''}.`,
+        ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
+        ...this.summaryLines(summary, loadDay, currency, statuses),
+        ...this.locationBlockLines(blocks, timezone, ctx.now),
+        ...this.staffLines(loadDay, names, blocks, {
+          day,
+          upcoming: day >= today,
+          timezone,
+          now: ctx.now,
+        }),
+        summary.count > 0 && 'Записи:',
+        ...page.items.map((booking) => bookingLine(booking, scope)),
+        page.totalItems > shown &&
+          `Показано ${shown} из ${page.totalItems}. Остальные - в list_bookings с period=custom, from=${day}, to=${day}, page=2.`,
+        attention.length > 0 && 'Требует внимания:',
+        ...attention.map(
+          (item) => `- ${attentionLine(item, timezone, ctx.now)}`,
+        ),
+        this.links.check(this.links.calendar(locationId, day)),
+      ],
+      { records: bookingRecords(page.items, scope) },
+    );
   }
 
   private summaryLines(

@@ -1,9 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AssistantRequest, Prisma } from '@prisma/client';
+import { subMinutes } from 'date-fns';
 import { StaffNoticeCardPayload } from '../../staff-notifications/interfaces/staff-notice-card-payload.interface.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
 import { TelegramRecipient } from '../../telegram/interfaces/telegram-recipient.interface.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
+import { TelegramLinksService } from '../../telegram/services/telegram-links.service.js';
+import { OPENED_FOR_MINUTES } from '../../telegram/constants/telegram.constants.js';
+import { LastOpened } from '../interfaces/last-opened.interface.js';
 import { DRAFT_REPEAT_MS } from '../constants/assistant-chat.constants.js';
 import { THINKING_TEXT } from '../constants/progress-texts.js';
 
@@ -18,7 +22,10 @@ interface AssistantProgress {
 export class AssistantTelegramService {
   private readonly logger = new Logger(AssistantTelegramService.name);
 
-  constructor(private readonly cards: TelegramCardsService) {}
+  constructor(
+    private readonly cards: TelegramCardsService,
+    private readonly links: TelegramLinksService,
+  ) {}
 
   /** Telegram hides the growing message, so the same words are repeated. A lost one hurts nothing. */
   showProgress({
@@ -64,6 +71,58 @@ export class AssistantTelegramService {
   /** Null: the person has no chat with the bot any more. */
   async recipient(userId: string): Promise<TelegramRecipient | null> {
     return (await this.cards.liveLinks([userId])).get(userId) ?? null;
+  }
+
+  /** `recipient` for a transaction: the person is writing to the bot right now. */
+  async writer(
+    userId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<TelegramRecipient | null> {
+    const link = await this.links.ofWriter(userId, tx);
+    return link && { linkId: link.id, userId };
+  }
+
+  /** The person opened a screen of the bot after the moment. */
+  async openedSince(
+    userId: string,
+    at: Date,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const link = await (tx
+      ? this.links.ofWriter(userId, tx)
+      : this.links.findByUser(userId));
+    return !!link?.screenOpenedAt && link.screenOpenedAt > at;
+  }
+
+  /** Null: nothing of the kind on the last screen, or it was opened long ago. */
+  async lastOpened(userId: string, now: Date): Promise<LastOpened | null> {
+    const link = await this.links.findByUser(userId);
+    if (
+      !link?.screenOpenedAt ||
+      link.screenOpenedAt < subMinutes(now, OPENED_FOR_MINUTES)
+    )
+      return null;
+    const at = link.screenOpenedAt;
+    if (link.openedDay)
+      return {
+        at,
+        brandId: link.currentBrandId,
+        locationId: link.currentLocationId,
+        bookingId: null,
+        clientId: null,
+        day: link.openedDay,
+      };
+    const card = await this.cards.opened(userId, now);
+    return card
+      ? {
+          at,
+          brandId: card.brandId,
+          locationId: card.locationId,
+          bookingId: card.bookingId,
+          clientId: card.sourceId,
+          day: null,
+        }
+      : null;
   }
 
   /** The end of the request in the chat, `AssistantCardBuilder` draws it. */

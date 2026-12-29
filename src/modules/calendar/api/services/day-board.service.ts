@@ -9,6 +9,7 @@ import { StaffService } from '../../../staff/services/staff.service.js';
 import { CalendarEventItemDto } from '../../dto/calendar-event-item.dto.js';
 import { CalendarItemType } from '../../enums/calendar-item-type.enum.js';
 import { DayBoardBooking } from '../../interfaces/day-board-booking.interface.js';
+import { DayBoardShift } from '../../interfaces/day-board-shift.interface.js';
 import { DayBoardStaff } from '../../interfaces/day-board-staff.interface.js';
 import { DayBoard } from '../../interfaces/day-board.interface.js';
 import { CalendarViewFacade } from '../calendar-view.facade.js';
@@ -16,6 +17,8 @@ import { CalendarViewFacade } from '../calendar-view.facade.js';
 const NO_NAME = 'Без имени';
 /** The free time of today starts on such a minute: «16:57» is no time to offer. */
 const FREE_STEP_MINUTES = 5;
+/** How far the next shift is looked for. */
+const NEXT_SHIFT_DAYS = 14;
 
 /**
  * The day of a location for the Telegram bot. Nothing is computed here: bookings are the cards of the calendar, shifts
@@ -67,8 +70,13 @@ export class DayBoardService {
       today: TimeUtils.zonedDateStr(now, timezone),
       minute: TimeUtils.dateToMinutes(now, timezone),
     };
+    const own = staffId ? work.get(staffId) : undefined;
     return {
       day,
+      nextShift:
+        staffId && !own?.shiftStart
+          ? await this.nextShift(locationId, day, staffId, now)
+          : null,
       staff: [
         ...shown.filter((member) => member.kind === StaffKind.PERSON),
         ...shown.filter((member) => member.kind === StaffKind.RESOURCE),
@@ -89,6 +97,29 @@ export class DayBoardService {
         };
       }),
     };
+  }
+
+  private async nextShift(
+    locationId: string,
+    day: string,
+    staffId: string,
+    now: Date,
+  ): Promise<DayBoardShift | null> {
+    const { days } = await this.occupancy.calendarLoad(
+      locationId,
+      TimeUtils.addDaysStr(day, 1),
+      TimeUtils.addDaysStr(day, NEXT_SHIFT_DAYS),
+      [staffId],
+      now,
+      false,
+      StaffScope.PERFORMERS,
+    );
+    for (const { date, staff } of days) {
+      const row = staff.find((item) => item.staffId === staffId);
+      if (row?.shiftStart && row.shiftEnd)
+        return { day: date, from: row.shiftStart, to: row.shiftEnd };
+    }
+    return null;
   }
 }
 
@@ -132,17 +163,23 @@ function boardBooking(
     return {
       visit: card.entityId!,
       time: start,
+      endTime: card.endTime,
+      group: true,
       title: card.title ?? '',
       note: `${card.seatsTaken ?? 0} из ${card.seats ?? 0} мест`,
       waiting: false,
+      noShow: false,
       past,
     };
   return {
     visit: card.entityId!,
     time: start,
+    endTime: card.endTime,
+    group: false,
     title: shortFullName(card.clientName) ?? NO_NAME,
     note: card.subtitle ?? '',
     waiting: card.status === BookingStatus.PENDING && !reached(start),
+    noShow: card.status === BookingStatus.NO_SHOW,
     past,
   };
 }

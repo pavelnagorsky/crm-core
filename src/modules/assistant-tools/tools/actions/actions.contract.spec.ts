@@ -36,6 +36,7 @@ import {
   bookingAccess,
   visit,
   writeContext,
+  blockAccess,
 } from './testing/actions-context.js';
 
 /**
@@ -111,6 +112,7 @@ function bookingSetup(current = visit()) {
       support,
       new CreateBookingRefusals(access, new FreeStarts({} as never)),
       {} as never,
+      { reach: async () => ({}), mayTry: async () => true } as never,
     ),
     move: new MoveBookingTool(
       facade as never,
@@ -319,15 +321,22 @@ describe('actions: route and tool contract', () => {
           calendar as never,
           calendarView as never,
           {} as never,
+          blockAccess(),
           {} as never,
         ),
         block: new BlockTimeTool(
           calendar as never,
           calendarView as never,
           blocks,
+          blockAccess(),
           testLinks(),
         ),
-        unblock: new UnblockTimeTool(calendar as never, blocks, testLinks()),
+        unblock: new UnblockTimeTool(
+          calendar as never,
+          blocks,
+          blockAccess(),
+          testLinks(),
+        ),
       };
     }
 

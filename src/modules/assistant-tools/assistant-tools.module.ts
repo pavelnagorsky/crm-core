@@ -26,6 +26,8 @@ import {
   OPERATIONS_TOOL_IMPORTS,
   OPERATIONS_TOOLS,
 } from './tools/operations/operations-tools.js';
+import { InsightsSectionsModule } from './tools/insights/insights-sections.module.js';
+import { OpenedRecordText } from './services/opened-record-text.service.js';
 import { AiToolUsageService } from './services/ai-tool-usage.service.js';
 
 const TOOLS = [
@@ -63,7 +65,14 @@ const TOOLS = [
       inject: TOOLS,
     },
     AiToolUsageService,
+    OpenedRecordText,
   ],
-  exports: [ToolExecutor, AiUsageService, AiToolUsageService],
+  exports: [
+    ToolExecutor,
+    AiUsageService,
+    AiToolUsageService,
+    InsightsSectionsModule,
+    OpenedRecordText,
+  ],
 })
 export class AssistantToolsModule {}

@@ -205,6 +205,29 @@
         }
       }
     },
+    "calendar.blocks.own": {
+      "scope": "L",
+      "group": "Записи и календарь",
+      "actions": {
+        "write": {
+          "label": "Закрывать своё время",
+          "defaultRoles": [
+            "OWNER",
+            "STAFF"
+          ],
+          "configurableRoles": [
+            "STAFF"
+          ],
+          "description": "Сотрудник закрывает своё время в календаре и открывает то, что закрыл сам. Чужое время и весь филиал не трогает.",
+          "dependencies": [
+            {
+              "claim": "booking.own",
+              "access": "read"
+            }
+          ]
+        }
+      }
+    },
     "group-session": {
       "scope": "L",
       "group": "Записи и календарь",

@@ -12,6 +12,7 @@ import { StaffNotificationSmsBalanceData } from './staff-notification-sms-balanc
 import { StaffNotificationSmsFailedData } from './staff-notification-sms-failed-data.interface.js';
 import { StaffNotificationSmsServiceData } from './staff-notification-sms-service-data.interface.js';
 import { StaffNotificationSubscriptionData } from './staff-notification-subscription-data.interface.js';
+import { StaffNotificationTimeClosedData } from './staff-notification-time-closed-data.interface.js';
 import { StaffNotificationTransferData } from './staff-notification-transfer-data.interface.js';
 import { StaffNotificationRequestsUnansweredData } from './staff-notification-requests-unanswered-data.interface.js';
 
@@ -32,4 +33,5 @@ export type StaffNotificationData =
   | StaffNotificationCertificatesData
   | StaffNotificationAbonementsData
   | StaffNotificationClientWaitingData
-  | StaffNotificationClientBotData;
+  | StaffNotificationClientBotData
+  | StaffNotificationTimeClosedData;

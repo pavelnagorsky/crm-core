@@ -16,6 +16,7 @@ import {
   LOCATION_ID,
   STAFF_ID,
   writeContext,
+  blockAccess,
 } from './testing/actions-context.js';
 
 const BLOCK_ID = '00000000-0000-4000-8000-0000000000b1';
@@ -75,9 +76,15 @@ function setup(
       calendar as never,
       calendarView as never,
       blocks,
+      blockAccess(),
       testLinks(),
     ),
-    unblockTime: new UnblockTimeTool(calendar as never, blocks, testLinks()),
+    unblockTime: new UnblockTimeTool(
+      calendar as never,
+      blocks,
+      blockAccess(),
+      testLinks(),
+    ),
   };
 }
 

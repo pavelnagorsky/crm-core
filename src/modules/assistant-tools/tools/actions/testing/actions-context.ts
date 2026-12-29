@@ -12,6 +12,7 @@ import {
   runContext,
 } from '../../operations/testing/operations-tool-context.js';
 import { BookingActionSupport } from '../booking-action-support.js';
+import { CalendarBlockAccessService } from '../../../../calendar/services/events/calendar-block-access.service.js';
 
 export {
   LOCATION,
@@ -60,6 +61,16 @@ export function bookingAccess(ownStaffId = STAFF_ID): BookingAccessService {
     new StaffAccessService({
       resolveOwnProfile: vi.fn(async () => ({ id: ownStaffId })),
     } as never),
+  );
+}
+
+/** The block access of the routes over the same staff mock. */
+export function blockAccess(ownStaffId = STAFF_ID): CalendarBlockAccessService {
+  return new CalendarBlockAccessService(
+    new StaffAccessService({
+      resolveOwnProfile: vi.fn(async () => ({ id: ownStaffId })),
+    } as never),
+    {} as never,
   );
 }
 

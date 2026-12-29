@@ -158,6 +158,7 @@ function setup() {
       notes: null,
       daysMask: null,
       repeatUntil: null,
+      createdByUserId: null,
       createdAt: new Date(),
       updatedAt: new Date(),
       cancelledOccurrences: [],

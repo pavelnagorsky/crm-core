@@ -1,0 +1,20 @@
+/** Pages of the cabinet a person is sent to for what the AI does not do. */
+export enum CabinetPage {
+  CALENDAR = 'calendar',
+  BOOKINGS = 'bookings',
+  CLIENTS = 'clients',
+  SERVICES = 'services',
+  PRICES_AND_PROMOTIONS = 'prices_and_promotions',
+  STAFF_AND_SHIFTS = 'staff_and_shifts',
+  PAYROLL = 'payroll',
+  SALES = 'sales',
+  STOCK = 'stock',
+  PRODUCTS = 'products',
+  REVIEWS = 'reviews',
+  LOYALTY = 'loyalty',
+  MAILINGS = 'mailings',
+  ONLINE_BOOKING = 'online_booking',
+  LOCATION_SETTINGS = 'location_settings',
+  BUSINESS_SETTINGS = 'business_settings',
+  SUBSCRIPTION = 'subscription',
+}

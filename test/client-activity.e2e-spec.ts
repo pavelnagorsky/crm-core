@@ -21,6 +21,8 @@ import {
 import { ClientActivitySegment } from '../src/modules/clients/enums/client-activity-segment.enum.js';
 import { ClientSearchOrderBy } from '../src/modules/clients/enums/client-search-order-by.enum.js';
 import { ClientSegment } from '../src/modules/clients/enums/client-segment.enum.js';
+import { ClientPhoneReach } from '../src/modules/clients/finder/interfaces/client-phone-reach.interface.js';
+import { ClientFinderService } from '../src/modules/clients/finder/services/client-finder.service.js';
 import { ClientActivityService } from '../src/modules/clients/services/client-activity.service.js';
 import { ClientListService } from '../src/modules/clients/services/client-list.service.js';
 import { ClientActivitySubscriber } from '../src/modules/clients/subscribers/client-activity.subscriber.js';
@@ -282,6 +284,9 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
     });
 
     return {
+      finder: new ClientFinderService(inTx, bookingStats),
+      location,
+      anna,
       brand,
       bus,
       activity,
@@ -481,6 +486,86 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
       ).items;
       expect(bookedEntry.segment).toBe(ClientActivitySegment.ONE_TIME);
       expect(bookedEntry.activity?.nextBookingAt).not.toBeNull();
+    });
+  });
+
+  it('finds a client in the bot and gives no number the person may not see', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const { finder, brand, location, anna, client, visit } = await world(tx);
+      const named = (firstName: string, lastName: string, phone: string) =>
+        client({ firstName, lastName, phone });
+      const mine = await named('Алёна', 'Петрова-Рудая', '+375291234567');
+      const other = await named('Анна', 'Алексеева', '+375297654321');
+      const cancelled = await named('Анна', 'Рудакова', '+375291114321');
+      await named('Инна', 'Кананова', '+375290000000');
+      await client({ notes: 'Анна, 7654321', email: 'anna@example.com' });
+      await visit(mine.id, '2026-11-10');
+      await visit(cancelled.id, '2026-11-11', BookingStatus.CANCELLED);
+      await visit(other.id, TODAY, BookingStatus.CONFIRMED);
+      await tx.bookingItem.updateMany({
+        where: { booking: { clientId: other.id } },
+        data: {
+          staffId: (
+            await tx.staff.create({
+              data: { kind: 'PERSON', locationId: location.id, name: 'Olga' },
+            })
+          ).id,
+        },
+      });
+      const master = { all: false, locationIds: [], staffIds: [anna.id] };
+      const find = async (query: string, reach: ClientPhoneReach = master) =>
+        (
+          await finder.find({
+            brandId: brand.id,
+            query,
+            reach,
+            locationIds: [location.id],
+            timezone: 'Europe/Minsk',
+            now: new Date(`${TODAY}T08:00:00Z`),
+            page: 1,
+            pageSize: 5,
+          })
+        ).items.map(({ id, phone }) => [id, phone.text]);
+
+      // The client of today first; the start of a word only, no notes and emails.
+      expect(await find('анна')).toEqual([
+        [other.id, '···-43-21'],
+        [cancelled.id, '···-43-21'],
+      ]);
+      expect(await find('рудая ален')).toEqual([
+        [mine.id, '+375 29 123-45-67'],
+      ]);
+      // The last four digits and a whole number find anyone, a part only the person's own clients.
+      expect((await find('43-21')).map(([id]) => id).sort()).toEqual(
+        [other.id, cancelled.id].sort(),
+      );
+      expect(await find('8 (029) 765-43-21')).toEqual([
+        [other.id, '···-43-21'],
+      ]);
+      expect(await find('654')).toEqual([]);
+      expect(await find('76543')).toEqual([]);
+      expect(await find('23456')).toEqual([[mine.id, '+375 29 123-45-67']]);
+      expect(await find('%')).toEqual([]);
+      expect(await find('()')).toEqual([]);
+      const administrator = {
+        all: false,
+        locationIds: [location.id],
+        staffIds: [],
+      };
+      expect(await find('111 43 21', administrator)).toEqual([
+        [cancelled.id, '+375 29 111-43-21'],
+      ]);
+      expect(
+        await find('291', { ...administrator, staffIds: [anna.id] }),
+      ).toEqual([
+        [cancelled.id, '+375 29 111-43-21'],
+        [mine.id, '+375 29 123-45-67'],
+      ]);
+      expect(await find('Алена - Петрова')).toEqual([
+        [mine.id, '+375 29 123-45-67'],
+      ]);
+      const nobody = { all: false, locationIds: [], staffIds: [] };
+      expect(await find('4567', nobody)).toEqual([[mine.id, '···-45-67']]);
     });
   });
 });

@@ -24,6 +24,7 @@ import { Auth } from '../../auth/decorators/auth.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { ChooseTelegramBrandDto } from '../dto/choose-telegram-brand.dto.js';
+import { SaveTelegramStateDto } from '../dto/save-telegram-state.dto.js';
 import { TelegramLinkUrlDto } from '../dto/telegram-link-url.dto.js';
 import { TelegramStateDto } from '../dto/telegram-state.dto.js';
 import { TelegramConnectService } from '../services/telegram-connect.service.js';
@@ -92,5 +93,24 @@ export class UserTelegramController {
     @Body() dto: ChooseTelegramBrandDto,
   ): Promise<void> {
     await this.links.chooseBrand(user, dto.brandId);
+  }
+
+  @Put('state')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Remember the location, the opened screen and the menu of the bot',
+    description:
+      'Absent fields stay as they are. A location of another business chooses that business too.',
+  })
+  @ApiNoContentResponse()
+  @ApiForbiddenResponse({
+    description: 'The person does not work in the location',
+  })
+  @ApiNotFoundResponse({ description: 'TELEGRAM_NOT_CONNECTED' })
+  async saveState(
+    @TokenPayload() user: TokenPayloadDto,
+    @Body() dto: SaveTelegramStateDto,
+  ): Promise<void> {
+    await this.links.saveState(user, dto);
   }
 }

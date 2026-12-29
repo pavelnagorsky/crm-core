@@ -12,8 +12,17 @@ export function linkRow(overrides: Partial<TelegramLink> = {}): TelegramLink {
     username: 'olga',
     name: 'Ольга',
     currentBrandId: null,
+    currentLocationId: null,
+    recentBrandIds: [],
     connectedAt: new Date('2026-12-20T10:00:00Z'),
     lastUsedAt: null,
+    screenOpenedAt: null,
+    awaitedText: null,
+    askedText: null,
+    openedCardId: null,
+    openedDay: null,
+    menuVersion: 0,
+    accessHash: null,
     ...overrides,
   };
 }

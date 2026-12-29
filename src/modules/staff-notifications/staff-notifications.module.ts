@@ -8,6 +8,8 @@ import { BookingReadModule } from '../bookings/booking-read.module.js';
 import { BookingsModule } from '../bookings/bookings.module.js';
 import { BrandModule } from '../brand/brand.module.js';
 import { CalendarApiModule } from '../calendar/api/calendar-api.module.js';
+import { ClientsModule } from '../clients/clients.module.js';
+import { ClientFinderModule } from '../clients/finder/client-finder.module.js';
 import { DashboardModule } from '../dashboard/dashboard.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
@@ -22,6 +24,9 @@ import { TelegramNoticeCardsController } from './controllers/telegram-notice-car
 import { StaffDailyCardsCron } from './jobs/staff-daily-cards.cron.js';
 import { StaffNotificationRetentionCron } from './jobs/staff-notification-retention.cron.js';
 import { WeekSummaryCron } from './jobs/week-summary.cron.js';
+import { OpenedBookingAccess } from './services/opened-booking-access.service.js';
+import { OpenedBookingCardBuilder } from './services/opened-booking-card.builder.js';
+import { OpenedBookingCards } from './services/opened-booking-cards.service.js';
 import { StaffDailyCardAccess } from './services/staff-daily-card-access.service.js';
 import { StaffDailyCardsService } from './services/staff-daily-cards.service.js';
 import { StaffDaySummaryCardBuilder } from './services/staff-day-summary-card.builder.js';
@@ -48,7 +53,7 @@ import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.
 /**
  * Staff notifications: domain events turned into the bell feed, emails and Telegram cards by the definitions, «Мои»
  * settings, colleague-change folding, delivery, the two daily messages of the bot, the weekly email. Builds what the cards say; the
- * telegram module links people and sends. Nothing is exported: other modules publish events.
+ * telegram module links people and sends. Other modules publish events; only the requests of the bot are exported.
  */
 @Module({
   imports: [
@@ -59,6 +64,8 @@ import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.
     BookingsModule,
     BrandModule,
     CalendarApiModule,
+    ClientFinderModule,
+    ClientsModule,
     DashboardModule,
     I18nModule,
     JobQueueModule,
@@ -91,6 +98,9 @@ import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.
     TelegramSettings,
     StaffTomorrowCardBuilder,
     StaffDaySummaryCardBuilder,
+    OpenedBookingAccess,
+    OpenedBookingCardBuilder,
+    OpenedBookingCards,
     TelegramCardDetailsService,
     TelegramRequestCardsService,
     WeekSummaryReader,
@@ -100,5 +110,6 @@ import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.
     WeekSummaryCron,
     StaffNotificationRetentionCron,
   ],
+  exports: [TelegramRequestCardsService],
 })
 export class StaffNotificationsModule {}

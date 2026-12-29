@@ -6,7 +6,7 @@ import { OFFER_CHOICES } from './offer-choices.js';
 
 export type HistoryRow = Pick<
   AssistantRequest,
-  'id' | 'text' | 'answer' | 'choices' | 'clarifies'
+  'id' | 'text' | 'answer' | 'choices' | 'clarifies' | 'records' | 'finishedAt'
 > & { action: AssistantAction | null };
 
 /** Some services take only letters and digits, nine of them. */

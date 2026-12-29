@@ -5,4 +5,6 @@ export interface OfferedAction {
   tool: string;
   input: Record<string, unknown>;
   preview: ToolPreview;
+  /** What else the person asked for, their words. */
+  rest: string | null;
 }

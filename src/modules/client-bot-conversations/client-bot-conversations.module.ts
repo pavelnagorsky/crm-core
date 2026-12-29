@@ -37,6 +37,7 @@ import { ReplyPrompts } from './services/reply-prompts.service.js';
 import { StaffConversations } from './services/staff-conversations.service.js';
 import { StaffNames } from './services/staff-names.service.js';
 import { TelegramQuestions } from './services/telegram-questions.service.js';
+import { WaitingQuestions } from './services/waiting-questions.service.js';
 import { WordsLeft } from './services/words-left.service.js';
 import { WorkSchedules } from './services/work-schedules.service.js';
 import { ConversationEventsSubscriber } from './subscribers/conversation-events.subscriber.js';
@@ -87,9 +88,10 @@ import { ConversationEventsSubscriber } from './subscribers/conversation-events.
     StaffConversations,
     StaffNames,
     TelegramQuestions,
+    WaitingQuestions,
     WordsLeft,
     WorkSchedules,
   ],
-  exports: [ClientConversations],
+  exports: [ClientConversations, WaitingQuestions],
 })
 export class ClientBotConversationsModule {}

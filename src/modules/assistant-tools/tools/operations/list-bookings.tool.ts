@@ -1,10 +1,15 @@
 import { Injectable } from '@nestjs/common';
+import { Location } from '@prisma/client';
 import { z } from 'zod';
+import { Claim } from '../../../access/enums/claim.enum.js';
+import { hasPermission } from '../../../access/utils/assert-permission.js';
+import { Read, Write } from '../../../access/utils/permission.js';
 import { BookingsFacade } from '../../../bookings/bookings.facade.js';
 import { BookingSearchRequestDto } from '../../../bookings/dto/booking-search-request.dto.js';
 import { BookingSearchOrderBy } from '../../../bookings/enums/booking-search-order-by.enum.js';
 import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
+import { ClientPhoneAccessService } from '../../../clients/finder/services/client-phone-access.service.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
@@ -29,7 +34,12 @@ import {
 } from '../../utils/tool-result.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
-import { bookingLine } from './booking-line.js';
+import { RATE_LIMITED } from '../../constants/tool-error-messages.js';
+import {
+  NARROW_SEARCH_HINT,
+  WHOLE_PHONES_OVER,
+} from '../../constants/narrow-search-texts.js';
+import { bookingLine, bookingRecords } from './booking-line.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
 import { sectionPermissions } from '../../utils/tool-access.js';
@@ -83,6 +93,7 @@ export class ListBookingsTool implements AssistantTool<Input> {
   constructor(
     private readonly bookings: BookingsFacade,
     private readonly access: BookingAccessService,
+    private readonly phones: ClientPhoneAccessService,
     private readonly links: CabinetLinks,
     private readonly locale: LocaleService,
   ) {}
@@ -116,6 +127,17 @@ export class ListBookingsTool implements AssistantTool<Input> {
       ? undefined
       : TimeUtils.addDaysStr(period.toExclusive, -1);
     const ownStaffId = await this.access.readStaffId(ctx.user, locationId);
+    const hidesPhones = this.hidesPhones(ctx, location);
+    if (
+      hidesPhones &&
+      input.search &&
+      !(await this.phones.mayTry(
+        ctx.user.sub,
+        input.search,
+        await this.phones.reach(ctx.user, location.brandId),
+      ))
+    )
+      return toolError(WHOLE_PHONES_OVER, RATE_LIMITED);
     const { items, totalItems } = await this.bookings.search(
       locationId,
       validateDto(BookingSearchRequestDto, {
@@ -131,6 +153,7 @@ export class ListBookingsTool implements AssistantTool<Input> {
         orderDirection: OrderDirection.ASC,
       }),
       ownStaffId,
+      hidesPhones,
     );
 
     const days = isAhead
@@ -150,14 +173,30 @@ export class ListBookingsTool implements AssistantTool<Input> {
       withDay: period.from !== lastDay,
       statuses,
     };
-    return toolText([
-      `Записи, ${location.name}, ${days}${filters.length ? `, ${filters.join(', ')}` : ''}.`,
-      ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
-      totalItems === 0 &&
-        `Записей нет.${isAhead ? ' Прошедшие - с period=custom, from и to.' : ''}`,
-      ...items.map((booking) => bookingLine(booking, scope)),
-      totalItems > 0 && pageText(input.page, items.length, totalItems),
-      this.links.check(this.links.bookings(locationId)),
-    ]);
+    return toolText(
+      [
+        `Записи, ${location.name}, ${days}${filters.length ? `, ${filters.join(', ')}` : ''}.`,
+        ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
+        totalItems === 0 &&
+          `Записей нет.${isAhead ? ' Прошедшие - с period=custom, from и to.' : ''}`,
+        totalItems === 0 && hidesPhones && !!input.search && NARROW_SEARCH_HINT,
+        ...items.map((booking) => bookingLine(booking, scope)),
+        totalItems > 0 && pageText(input.page, items.length, totalItems),
+        this.links.check(this.links.bookings(locationId)),
+      ],
+      { records: bookingRecords(items, scope) },
+    );
+  }
+
+  /**
+   * In the bot a person without the client base or all bookings of the location sees hidden numbers of other people's
+   * clients: its AI finds them only by the last four digits or a whole number, as «Найти клиента» does.
+   */
+  private hidesPhones(ctx: ToolRunContext, location: Location): boolean {
+    return (
+      ctx.connectionId === null &&
+      !hasPermission(ctx.user, Read(Claim.CLIENT), location.brandId) &&
+      !hasPermission(ctx.user, Write(Claim.BOOKING), location.id)
+    );
   }
 }

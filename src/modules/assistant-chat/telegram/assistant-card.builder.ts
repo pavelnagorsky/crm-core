@@ -9,6 +9,7 @@ import { TelegramCardBuilder } from '../../telegram/interfaces/telegram-card-bui
 import { TelegramScreen } from '../../telegram/interfaces/telegram-screen.type.js';
 import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
 import { actionView } from '../rules/action-view.js';
+import { answerExtras } from '../rules/answer-extras.js';
 import { AssistantActionsService } from '../services/assistant-actions.service.js';
 import { AssistantRequestsService } from '../services/assistant-requests.service.js';
 
@@ -57,8 +58,8 @@ export class AssistantCardBuilder implements TelegramCardBuilder, OnModuleInit {
       kind: 'answer',
       data: {
         request: request.id,
-        markdown: request.answer,
         choices: request.choices,
+        ...answerExtras(request),
       },
     };
   }

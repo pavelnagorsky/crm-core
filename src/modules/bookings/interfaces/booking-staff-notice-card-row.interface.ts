@@ -1,4 +1,4 @@
-import { BookingStatus, CancelledBy } from '@prisma/client';
+import { BookingStatus, CancelledBy, Prisma } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BookingStaffNoticeRow } from './booking-staff-notice-row.interface.js';
 
@@ -11,6 +11,10 @@ export interface BookingStaffNoticeCardRow extends BookingStaffNoticeRow {
   cancelledBy: CancelledBy | null;
   cancellationReason: string | null;
   groupSessionId: string | null;
+  clientPhone: string | null;
+  internalNotes: string | null;
+  /** What the client pays for the services. */
+  total: Prisma.Decimal;
   /** The status path, oldest first; empty for bookings older than it. */
   steps: {
     status: BookingStatus;

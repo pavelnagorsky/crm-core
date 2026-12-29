@@ -1,7 +1,11 @@
 import { ClientQuestionCard } from './client-question-card.interface.js';
 import { TelegramActionView } from './telegram-action-view.interface.js';
+import { TelegramBookingScreen } from './telegram-booking-screen.interface.js';
 import { TelegramCardText } from './telegram-card-text.interface.js';
+import { TelegramClientScreen } from './telegram-client-screen.interface.js';
 import { TelegramDayBooking } from './telegram-day-booking.interface.js';
+
+import { TelegramAnswerExtras } from './telegram-answer-extras.interface.js';
 
 /** What the bot draws, docs/telegram-bot-api.md «Outbox». */
 export type TelegramScreen =
@@ -20,6 +24,8 @@ export type TelegramScreen =
         freed: { location: string; day: string } | null;
         /** Buttons in one row instead of «Открыть в Klendo». */
         links: { label: string; url: string }[];
+        /** The booking behind «Открыть запись». */
+        opens: string | null;
       };
     }
   | {
@@ -56,10 +62,12 @@ export type TelegramScreen =
     }
   | {
       kind: 'answer';
-      data: { request: string; markdown: string; choices: string[] };
+      data: { request: string; choices: string[] } & TelegramAnswerExtras;
     }
   | { kind: 'action'; data: TelegramActionView }
   | { kind: 'answerStopped'; data: Record<string, never> }
   | { kind: 'answerFailed'; data: { request: string } }
+  | { kind: 'booking'; data: TelegramBookingScreen }
+  | { kind: 'client'; data: TelegramClientScreen }
   | { kind: 'clientQuestion'; data: ClientQuestionCard }
   | { kind: 'replaced'; data: { account: string; url: string } };

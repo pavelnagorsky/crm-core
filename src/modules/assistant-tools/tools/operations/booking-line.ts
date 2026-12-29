@@ -6,7 +6,14 @@ import { dayText, timeText } from '../../../../shared/time/date-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { namesText } from '../../format/names-text.js';
 import { moneyText } from '../../format/money-text.js';
+import { ToolRecord } from '../../interfaces/tool-record.interface.js';
 import { BookingLineScope } from './interfaces/booking-line-scope.interface.js';
+
+const visitorName = ({
+  clientFirstName,
+  clientLastName,
+}: Pick<BookingWithItems, 'clientFirstName' | 'clientLastName'>) =>
+  `${clientFirstName} ${clientLastName}`.trim();
 
 /**
  * «15:00-16:00 Анна Ковалёва; стрижка, укладка; Мария; Подтверждена; 45,00 BYN [booking_id=... version=4
@@ -20,9 +27,7 @@ export function bookingLine(
   const when = withDay
     ? `${dayText(booking.startAt, timezone, now)}, ${time}`
     : time;
-  const client =
-    `${booking.clientFirstName} ${booking.clientLastName}`.trim() ||
-    'Клиент без имени';
+  const client = visitorName(booking) || 'Клиент без имени';
   const total = booking.items.reduce(
     (sum, item) => sum.plus(item.customPrice ?? item.chargedPrice),
     MoneyUtils.decimal(0),
@@ -44,3 +49,17 @@ export function bookingLine(
   });
   return `${parts.join('; ')}.${comment} ${tail}`;
 }
+
+/** The bookings of the lines, for the buttons under an answer. */
+export const bookingRecords = (
+  bookings: readonly BookingWithItems[],
+  { timezone, now }: Pick<BookingLineScope, 'timezone' | 'now'>,
+): ToolRecord[] =>
+  bookings.map((booking) => ({
+    kind: 'booking',
+    id: booking.id,
+    clientId: booking.clientId,
+    name: visitorName(booking),
+    day: dayText(booking.startAt, timezone, now),
+    time: timeText(booking.startAt, timezone),
+  }));

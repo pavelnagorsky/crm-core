@@ -7,6 +7,8 @@ import { canReadBrandClients } from '../../../access/utils/can-read-brand-client
 import { Read } from '../../../access/utils/permission.js';
 import { ClientSearchOrderBy } from '../../../clients/enums/client-search-order-by.enum.js';
 import { ClientSegment } from '../../../clients/enums/client-segment.enum.js';
+import { ClientFinderService } from '../../../clients/finder/services/client-finder.service.js';
+import { ClientPhoneAccessService } from '../../../clients/finder/services/client-phone-access.service.js';
 import { ClientListEntry } from '../../../clients/interfaces/client-list-entry.interface.js';
 import { ClientListService } from '../../../clients/services/client-list.service.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
@@ -33,7 +35,12 @@ import {
   toolText,
 } from '../../utils/tool-result.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
-import { clientLine } from './client-line.js';
+import { RATE_LIMITED } from '../../constants/tool-error-messages.js';
+import {
+  NARROW_SEARCH_HINT,
+  WHOLE_PHONES_OVER,
+} from '../../constants/narrow-search-texts.js';
+import { clientLine, clientRecords } from './client-line.js';
 import { INSIGHTS_TEXT } from './constants/insights-texts.js';
 import {
   audienceContext,
@@ -65,7 +72,9 @@ const input = z.object({
     .min(1)
     .max(100)
     .optional()
-    .describe('Name or phone digits, as the client search of Klendo.'),
+    .describe(
+      'Name or phone digits. For a person without the client base: the start of a name, the last 4 digits or a whole number.',
+    ),
   segment: z
     .enum(Object.keys(SEGMENTS) as [keyof typeof SEGMENTS])
     .optional()
@@ -122,6 +131,8 @@ export class FindClientsTool implements AssistantTool<Input> {
   constructor(
     private readonly locationService: LocationService,
     private readonly clientList: ClientListService,
+    private readonly finder: ClientFinderService,
+    private readonly phones: ClientPhoneAccessService,
     private readonly clients: ClientsService,
     private readonly mailingAudience: MailingAudienceService,
     private readonly links: CabinetLinks,
@@ -153,8 +164,14 @@ export class FindClientsTool implements AssistantTool<Input> {
       (location) => ctx.locationIds.includes(location.id),
     );
     if (!connected.length) return locationNotConnected();
-    return filtered
-      ? this.byFilters(input, connected, ctx)
+    if (filtered) return this.byFilters(input, connected, ctx);
+    // The bot shows a master only the numbers of their own clients, so its AI gives no way to guess the others. An
+    // administrator of Klendo reads every client in the cabinet: there is nothing to guess.
+    const narrow =
+      ctx.connectionId === null &&
+      !hasPermission(ctx.user, Read(Claim.CLIENT), brandId);
+    return narrow
+      ? this.byNarrowSearch(input, connected, ctx)
       : this.bySearch(input, connected[0], ctx);
   }
 
@@ -204,11 +221,73 @@ export class FindClientsTool implements AssistantTool<Input> {
           ? `Клиентов по запросу «${query}» не нашлось. Проверьте написание или последние цифры телефона.`
           : 'В этом сегменте клиентов нет.',
       );
-    return toolText([
-      ...items.map((entry) => this.listLine(entry, location, ctx.now)),
-      pageText(input.page, items.length, totalItems),
-      this.links.check(this.links.clients(brandId)),
-    ]);
+    return toolText(
+      [
+        ...items.map((entry) => this.listLine(entry, location, ctx.now)),
+        pageText(input.page, items.length, totalItems),
+        this.links.check(this.links.clients(brandId)),
+      ],
+      {
+        records: clientRecords(
+          items.map(({ client, activity }) => ({
+            ...client,
+            lastVisit: activity?.lastVisitAt
+              ? dayText(activity.lastVisitAt, location.timezone, ctx.now)
+              : undefined,
+          })),
+        ),
+      },
+    );
+  }
+
+  /** The search of the bot: the start of a name, the last four digits of a number or the whole of it. */
+  private async byNarrowSearch(
+    input: Input,
+    connected: Location[],
+    ctx: ToolRunContext,
+  ): Promise<ToolResult> {
+    const brandId = ctx.brandId!;
+    const query = input.query!;
+    const reach = await this.phones.reach(ctx.user, brandId);
+    if (!(await this.phones.mayTry(ctx.user.sub, query, reach)))
+      return toolError(WHOLE_PHONES_OVER, RATE_LIMITED);
+    const { timezone } = connected[0];
+    const { items, totalItems } = await this.finder.find({
+      brandId,
+      query,
+      reach,
+      locationIds: connected.map(({ id }) => id),
+      timezone,
+      now: ctx.now,
+      page: input.page,
+      pageSize: TOOL_PAGE_SIZE,
+    });
+    if (totalItems === 0)
+      return toolText(
+        `Клиентов по запросу «${query}» не нашлось. ${NARROW_SEARCH_HINT}`,
+      );
+    return toolText(
+      [
+        ...items.map((client) =>
+          clientLine({ ...client, phone: null }, [
+            visitsText(client, timezone, ctx.now),
+          ]),
+        ),
+        pageText(input.page, items.length, totalItems),
+        this.links.check(this.links.clients(brandId)),
+      ],
+      {
+        records: clientRecords(
+          items.map((client) => ({
+            ...client,
+            lastVisit:
+              client.lastVisitAt === null
+                ? undefined
+                : dayText(client.lastVisitAt, timezone, ctx.now),
+          })),
+        ),
+      },
+    );
   }
 
   /** The audience of a one-off mailing over the connected locations, read 20 at a time. */
@@ -264,24 +343,43 @@ export class FindClientsTool implements AssistantTool<Input> {
           ]
         : [];
     });
-    return toolText([
-      `Клиентов под эти условия: ${countText(entries.length)}. Считаем клиентов с завершённым визитом, последний визит - в подключённых филиалах. Сначала те, кто не был дольше.`,
-      ...lines,
-      pageText(input.page, lines.length, entries.length),
-    ]);
+    return toolText(
+      [
+        `Клиентов под эти условия: ${countText(entries.length)}. Считаем клиентов с завершённым визитом, последний визит - в подключённых филиалах. Сначала те, кто не был дольше.`,
+        ...lines,
+        pageText(input.page, lines.length, entries.length),
+      ],
+      { records: clientRecords([...contacts.values()]) },
+    );
   }
 
   private listLine(
-    entry: ClientListEntry,
-    location: Location,
+    { client, activity }: ClientListEntry,
+    { timezone }: Location,
     now: Date,
   ): string {
-    const visits = entry.activity?.visitsCount ?? 0;
-    const last = entry.activity?.lastVisitAt;
-    if (!visits || !last)
-      return clientLine(entry.client, ['визитов ещё не было']);
-    return clientLine(entry.client, [
-      `${countWord(visits, 'визит', 'визита', 'визитов')}, последний ${dayText(last, location.timezone, now)}`,
+    return clientLine(client, [
+      visitsText(
+        {
+          visitsCount: activity?.visitsCount ?? 0,
+          lastVisitAt: activity?.lastVisitAt ?? null,
+        },
+        timezone,
+        now,
+      ),
     ]);
   }
+}
+
+function visitsText(
+  {
+    visitsCount,
+    lastVisitAt,
+  }: { visitsCount: number; lastVisitAt: Date | null },
+  timezone: string,
+  now: Date,
+): string {
+  return visitsCount && lastVisitAt
+    ? `${countWord(visitsCount, 'визит', 'визита', 'визитов')}, последний ${dayText(lastVisitAt, timezone, now)}`
+    : 'визитов ещё не было';
 }

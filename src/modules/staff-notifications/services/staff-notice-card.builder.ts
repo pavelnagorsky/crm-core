@@ -7,10 +7,9 @@ import {
   TelegramCard,
 } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
-import { russianPlural } from '../../../shared/i18n/russian-plural.js';
-import { dayText } from '../../../shared/time/date-text.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { canReadBrandClients } from '../../access/utils/can-read-brand-clients.js';
+import { mayInvite } from '../../access/utils/may-invite.js';
 import { BookingAccessService } from '../../bookings/services/booking-access.service.js';
 import { BookingHistoryReadService } from '../../bookings/services/read/booking-history-read.service.js';
 import { TelegramCardKind } from '../../telegram/enums/telegram-card-kind.enum.js';
@@ -25,6 +24,7 @@ import { StaffNoticeCardPayload } from '../interfaces/staff-notice-card-payload.
 import { StaffNoticeViewer } from '../interfaces/staff-notice-viewer.interface.js';
 import { StaffNotificationBookingData } from '../interfaces/staff-notification-booking-data.interface.js';
 import { StaffNotificationTextContext } from '../interfaces/staff-notification-text-context.interface.js';
+import { clientVisitsText } from '../rules/client-visits-text.rules.js';
 import {
   answeredBy,
   bookingCardState,
@@ -196,11 +196,10 @@ export class StaffNoticeCardBuilder
       : null;
     const invites =
       freed &&
-      (await this.assistant.invites(
-        reader.principal,
-        { brandId: card.brandId, locationId: freed.location },
-        context.now,
-      ));
+      mayInvite(reader.principal, {
+        brandId: card.brandId,
+        locationId: freed.location,
+      });
     return {
       ...this.cardData(card, reader, {
         ...view.text,
@@ -217,28 +216,24 @@ export class StaffNoticeCardBuilder
       }),
       version: String(booking.version),
       actions: invites ? [...actions, 'invite'] : actions,
+      opens: booking.deleted ? null : booking.id,
       phoneUnverified: live && !view.answered && booking.phoneUnverified,
       freed,
     };
   }
 
-  /**
-   * «первый визит», «4 визита, последний 12 ноября», as in the booking dialog of the cabinet. Only before the visit:
-   * then it is one of those counted.
-   */
+  /** Only before the visit: then it is one of those counted. */
   private async visits(
     booking: StaffNoticeCardBooking,
     { timezone, now }: StaffNotificationTextContext,
   ): Promise<string | null> {
     if (!booking.clientId || !isAhead(booking, now)) return null;
-    const { visits, lastVisit } = await this.history.clientSummary(
+    const summary = await this.history.clientSummary(
       booking.locationId,
       booking.clientId,
       now,
     );
-    if (!visits || !lastVisit) return 'первый визит';
-    const last = dayText(lastVisit.booking.startAt, timezone, now);
-    return `${visits} ${russianPlural(visits, 'визит', 'визита', 'визитов')}, последний ${last}`;
+    return clientVisitsText(summary, { timezone, now });
   }
 
   private cardData(
@@ -269,6 +264,7 @@ export class StaffNoticeCardBuilder
           : null,
       freed: null,
       links: viewer ? this.botLinks(card) : [],
+      opens: null,
     };
   }
 

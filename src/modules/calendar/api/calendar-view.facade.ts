@@ -34,6 +34,7 @@ export class CalendarViewFacade {
   async getCalendar(
     locationId: string,
     dto: GetCalendarRequestDto,
+    viewerUserId?: string,
   ): Promise<GetCalendarResponseDto> {
     const { timezone } = await this.locationService.getLocale(locationId);
     const windowStart = TimeUtils.localToUtc(`${dto.from}T00:00:00`, timezone);
@@ -58,7 +59,11 @@ export class CalendarViewFacade {
         })),
       ),
     ]);
-    return this.calendar.getCalendar(locationId, dto, { bookings, sessions });
+    return this.calendar.getCalendar(locationId, dto, {
+      bookings,
+      sessions,
+      viewerUserId,
+    });
   }
 
   /** Visits and group sessions that would end up inside a block before it is saved (C1). */

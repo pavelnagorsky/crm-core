@@ -40,6 +40,7 @@ async function loadWindows(
     {} as never,
     {} as never,
     { readStaffId: async () => staffId } as never,
+    {} as never,
     occupancy,
   );
   const load = await controller.getLoad('loc', { from: DAY, to: DAY }, {
@@ -159,6 +160,19 @@ describe('DayBoardService', () => {
     }
   });
 
+  it('a day off tells the next own shift, others see no such line', async () => {
+    const { board } = setup();
+    const next = { day: DAY, from: '09:00', to: '18:00' };
+    const off = await board.read('loc', '2026-12-04', 'olga', NOW);
+    expect(off.nextShift).toEqual(next);
+    const all = await board.read('loc', '2026-12-04', undefined, NOW);
+    expect(all.nextShift).toBeNull();
+    const works = await board.read('loc', DAY, 'olga', NOW);
+    expect(works.nextShift).toBeNull();
+    const last = await board.read('loc', '2026-12-06', 'olga', NOW);
+    expect(last.nextShift).toBeNull();
+  });
+
   it('another day is not rounded', async () => {
     const { board } = setup();
     const yesterday = new Date(NOW.getTime() - 24 * 3_600_000 + 2 * 60_000);
@@ -204,6 +218,11 @@ describe('DayBoardService', () => {
         seats: 10,
         seatsTaken: 6,
       }),
+      card({
+        startTime: '14:00',
+        endTime: '14:30',
+        status: BookingStatus.NO_SHOW,
+      }),
       card({ type: CalendarItemType.BLOCK, startTime: '12:00' }),
     ]);
     const { staff } = await board.read('loc', DAY, 'olga', NOW);
@@ -218,8 +237,10 @@ describe('DayBoardService', () => {
           title: 'Анна К.',
           note: 'Маникюр',
           waiting: false,
+          noShow: false,
           past: true,
         },
+        { time: '14:00', noShow: true },
         { time: '15:00', waiting: false, past: false },
         { time: '16:00', waiting: true, past: false },
         { time: '17:00', title: 'Йога', note: '6 из 10 мест', waiting: false },

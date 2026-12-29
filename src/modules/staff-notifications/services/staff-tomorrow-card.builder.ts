@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TelegramCard } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
+import { mayInvite } from '../../access/utils/may-invite.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { DayBoardService } from '../../calendar/api/services/day-board.service.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -17,7 +18,6 @@ import {
   staffNotificationUrl,
 } from '../rules/staff-notification-path.rules.js';
 import { answersOwnRequests } from '../rules/staff-principal.rules.js';
-import { StaffCardAssistant } from './staff-card-assistant.service.js';
 import { StaffDailyCardAccess } from './staff-daily-card-access.service.js';
 import { StaffNotificationPlaceService } from './staff-notification-place.service.js';
 
@@ -34,7 +34,6 @@ export class StaffTomorrowCardBuilder
   constructor(
     private readonly cards: TelegramCardsService,
     private readonly daily: StaffDailyCardAccess,
-    private readonly assistant: StaffCardAssistant,
     private readonly locations: LocationService,
     private readonly staff: StaffService,
     private readonly board: DayBoardService,
@@ -88,11 +87,10 @@ export class StaffTomorrowCardBuilder
         day,
         brand: await this.places.brandName(brandId, principal),
         shifts,
-        canInvite: await this.assistant.invites(
-          principal,
-          { brandId, locationId: shifts[0].location.id },
-          now,
-        ),
+        canInvite: mayInvite(principal, {
+          brandId,
+          locationId: shifts[0].location.id,
+        }),
         calendarUrl: staffNotificationUrl(path, null, this.frontendDomain),
       },
     };

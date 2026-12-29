@@ -11,12 +11,13 @@ import { ToolAction } from '../interfaces/tool-action.interface.js';
 export const TOOL_ACTIONS: readonly ToolAction[] = [
   {
     action: AiAction.BOOKINGS,
-    title: 'создать, перенести, подтвердить и отменить запись',
+    title: 'создать, перенести, подтвердить и отменить запись, отметить неявку',
     tools: [
       'create_booking',
       'move_booking',
       'confirm_booking',
       'cancel_booking',
+      'mark_no_show',
     ],
     full: [Write(Claim.BOOKING)],
     own: [Write(Claim.BOOKING_OWN)],
@@ -26,11 +27,18 @@ export const TOOL_ACTIONS: readonly ToolAction[] = [
     title: 'закрыть и открыть время сотрудника',
     tools: ['block_time', 'unblock_time'],
     full: [Write(Claim.CALENDAR_BLOCKS)],
+    own: [Write(Claim.CALENDAR_BLOCKS_OWN)],
   },
   {
     action: AiAction.REVIEWS,
     title: 'ответить на отзыв',
     tools: ['reply_to_review'],
     full: [Write(Claim.REVIEW)],
+  },
+  {
+    action: AiAction.CLIENT_NOTES,
+    title: 'дописать заметку о клиенте',
+    tools: ['add_client_note'],
+    full: [Write(Claim.CLIENT)],
   },
 ];

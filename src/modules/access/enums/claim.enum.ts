@@ -11,6 +11,7 @@ export enum Claim {
   ACCESS_POLICY = 'access.policy',
   AI_CONNECTION = 'ai.connection',
   CALENDAR_BLOCKS = 'calendar.blocks',
+  CALENDAR_BLOCKS_OWN = 'calendar.blocks.own',
   GROUP_SESSION = 'group-session',
   BOOKING = 'booking',
   BOOKING_OWN = 'booking.own',
