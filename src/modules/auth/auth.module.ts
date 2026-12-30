@@ -6,11 +6,15 @@ import { PassportModule } from '@nestjs/passport';
 import { AccessModule } from '../access/access.module.js';
 import { UserController } from '../user/controllers/user.controller.js';
 import { UserModule } from '../user/user.module.js';
+import { AccountController } from './controllers/account.controller.js';
 import { AuthController } from './controllers/auth.controller.js';
 import { PermissionGuard } from './guards/permission.guard.js';
 import { SessionGuard } from './guards/session.guard.js';
 import { UserFromTokenPipe } from './pipes/user-from-token.pipe.js';
 import { AccountAdminService } from './services/account-admin.service.js';
+import { AccountCodesService } from './services/account-codes.service.js';
+import { AccountCredentialsService } from './services/account-credentials.service.js';
+import { AccountSessionsService } from './services/account-sessions.service.js';
 import { AuthCleanupService } from './services/auth-cleanup.service.js';
 import { AuthService } from './services/auth.service.js';
 import { PasswordResetService } from './services/password-reset.service.js';
@@ -32,8 +36,11 @@ import { YandexOAuthStrategy } from './strategies/yandex.strategy.js';
     HttpModule,
     NotificationsModule,
   ],
-  controllers: [AuthController, UserController],
+  controllers: [AuthController, AccountController, UserController],
   providers: [
+    AccountCodesService,
+    AccountCredentialsService,
+    AccountSessionsService,
     PasswordResetService,
     PermissionGuard,
     AuthService,

@@ -1,6 +1,7 @@
 import { hash } from 'bcrypt';
 import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PASSWORD_HASH_ROUNDS } from '../constants/auth.constants.js';
+import { AccountCodesService } from './account-codes.service.js';
 import { PasswordResetService } from './password-reset.service.js';
 
 describe('PasswordResetService', () => {
@@ -19,13 +20,13 @@ describe('PasswordResetService', () => {
       createdAt: new Date(Date.now() - 120_000),
     };
     const tx = {
-      passwordResetCode: {
+      accountCode: {
         deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       refreshToken: { deleteMany: vi.fn() },
     };
     const db = {
-      passwordResetCode: {
+      accountCode: {
         findUnique: vi.fn().mockResolvedValue(record),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         create: vi.fn(),
@@ -51,11 +52,13 @@ describe('PasswordResetService', () => {
       }),
     };
     const notifications = { sendSecret: vi.fn() };
+    const database = testDb(db);
     const service = new PasswordResetService(
-      testDb(db),
+      database,
       users as never,
       notifications as never,
       access as never,
+      new AccountCodesService(database),
     );
     return { record, tx, db, users, access, notifications, service };
   }
@@ -82,7 +85,7 @@ describe('PasswordResetService', () => {
   it('consumes the code, changes the password, confirms the email and revokes refresh tokens in the same transaction', async () => {
     const { service, tx, users, access } = setup();
     await service.reset(request);
-    expect(tx.passwordResetCode.deleteMany).toHaveBeenCalledWith({
+    expect(tx.accountCode.deleteMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: 'reset',
         codeHash,
@@ -102,7 +105,7 @@ describe('PasswordResetService', () => {
   });
   it('rejects a code consumed or replaced while the password was being hashed', async () => {
     const { service, tx, users, access } = setup();
-    tx.passwordResetCode.deleteMany.mockResolvedValue({ count: 0 });
+    tx.accountCode.deleteMany.mockResolvedValue({ count: 0 });
     await expect(service.reset(request)).rejects.toMatchObject({
       errorCode: 'INVALID_RESET_CODE',
     });
@@ -115,7 +118,7 @@ describe('PasswordResetService', () => {
     await expect(
       service.reset({ ...request, code: '000000' }),
     ).rejects.toMatchObject({ errorCode: 'INVALID_RESET_CODE' });
-    expect(db.passwordResetCode.updateMany).toHaveBeenCalledWith({
+    expect(db.accountCode.updateMany).toHaveBeenCalledWith({
       where: { id: 'reset', codeHash, failedAttempts: { lt: 5 } },
       data: { failedAttempts: { increment: 1 } },
     });
@@ -138,7 +141,7 @@ describe('PasswordResetService', () => {
   });
   it('does not email a code if a concurrent request already refreshed it', async () => {
     const { service, db, notifications } = setup();
-    db.passwordResetCode.updateMany.mockResolvedValue({ count: 0 });
+    db.accountCode.updateMany.mockResolvedValue({ count: 0 });
     await expect(
       service.request({ email: request.email }),
     ).rejects.toMatchObject({ errorCode: 'RESET_CODE_RESEND_TOO_SOON' });

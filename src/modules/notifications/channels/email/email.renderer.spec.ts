@@ -86,6 +86,16 @@ describe('EmailRenderer', () => {
     expect(email.html).toContain('href="https://klendo.by/app"');
   });
 
+  it('tells the old address about the new email and where to write', () => {
+    const email = renderer.render(EmailTemplate.EMAIL_CHANGED, {
+      newEmail: 'new@klendo.test',
+      supportEmail: 'support@klendo.test',
+    });
+    expect(email.senderName).toBe('Klendo');
+    expect(email.html).toContain('new@klendo.test');
+    expect(email.html).toContain('href="mailto:support@klendo.test"');
+  });
+
   describe('the weekly summary', () => {
     const week = {
       brandName: 'STUDIO 12',

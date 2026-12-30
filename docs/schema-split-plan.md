@@ -32,7 +32,7 @@ Enum лежит рядом с моделью, которая его объявл
 | Файл | Блоки |
 | --- | --- |
 | `main.prisma` | `generator`, `datasource`, комментарий о SQL-view (`ServiceCatalogView`, `InventoryStockView`) |
-| `user.prisma` | `User`, `UserRole`, `RefreshToken`, `PasswordResetCode` |
+| `user.prisma` | `User`, `UserRole`, `RefreshToken`, `AccountCode`, `PasswordResetCode` (до следующего релиза) |
 | `phone-verification.prisma` | `VerifiedPhone`, `PhoneVerification`, `PhoneCodeSms`, их статусы |
 | `brand.prisma` | `Brand`, `BrandCounter`, `BrandCounterKind`, `BusinessType` |
 | `location.prisma` | `Location`, `LocationBookingSlugRedirect`, `LocationFeature`, `PersonTerm`, `ResourceTerm`, `BookingVisibility`, `PaymentTrackingMode`, `AnyStaffRule` |

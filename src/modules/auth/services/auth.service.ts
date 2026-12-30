@@ -9,7 +9,7 @@ import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { Prisma, SignInMethod, SignUpMethod, User } from '@prisma/client';
 import { compare, hash } from 'bcrypt';
 import { isEmail } from 'class-validator';
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { IJwtConfig } from '../../../config/interfaces/jwt-config.interface.js';
 import {
@@ -37,6 +37,7 @@ import { ResetPasswordDto } from '../dto/reset-password.dto.js';
 import { TokenPayloadDto } from '../dto/token-payload.dto.js';
 import { LoginErrorEnum } from '../enums/login-error.enum.js';
 import { ITokens } from '../interfaces/tokens.interface.js';
+import { hashRefreshToken } from '../utils/hash-refresh-token.js';
 import { loginErrorCode } from '../utils/login-error-code.js';
 import { PasswordResetService } from './password-reset.service.js';
 import { UserSignInsService } from './user-sign-ins.service.js';
@@ -154,26 +155,24 @@ export class AuthService {
       );
     }
 
-    const valid = await compare(dto.password, user.passwordHash);
-    if (!valid) {
-      this.logger.warn(
-        `login failed: userId=${user.id} reason=INVALID_PASSWORD`,
-      );
-      throw new AppException(
-        loginErrorCode(LoginErrorEnum.INVALID_DATA),
-        HttpStatus.UNAUTHORIZED,
-      );
-    }
-
-    const tokens = await this.issueTokens(user, userAgent);
-    await this.signIns.record(user.id, SignInMethod.PASSWORD, userAgent);
+    if (!(await compare(dto.password, user.passwordHash)))
+      this.wrongPassword(user.id);
+    const tokens = await this.db.$transaction(async () => {
+      // The password may have been changed while this one was being checked.
+      const current = await this.userService.findLocked(user.id);
+      if (current?.passwordHash !== user.passwordHash)
+        this.wrongPassword(user.id);
+      const issued = await this.issueTokens(current, userAgent);
+      await this.signIns.record(user.id, SignInMethod.PASSWORD, userAgent);
+      return issued;
+    });
     this.logger.log(`login success: userId=${user.id}`);
     return tokens;
   }
 
   async logout(userId: string, refreshToken: string): Promise<void> {
     await this.db.refreshToken.deleteMany({
-      where: { tokenHash: this.hashRefreshToken(refreshToken), userId },
+      where: { tokenHash: hashRefreshToken(refreshToken), userId },
     });
     this.logger.log(`logout: userId=${userId}`);
   }
@@ -183,23 +182,25 @@ export class AuthService {
     refreshToken: string,
     userAgent: string | null,
   ): Promise<ITokens> {
-    const { count } = await this.db.refreshToken.deleteMany({
-      where: {
-        tokenHash: this.hashRefreshToken(refreshToken),
-        userId,
-        expiryDate: { gt: new Date() },
-      },
+    const tokens = await this.db.$transaction(async () => {
+      const user = await this.userService.findLocked(userId);
+      const { count } = await this.db.refreshToken.deleteMany({
+        where: {
+          tokenHash: hashRefreshToken(refreshToken),
+          userId,
+          expiryDate: { gt: new Date() },
+        },
+      });
+      if (!user || count !== 1) {
+        this.logger.warn(
+          `refresh failed: userId=${userId} reason=TOKEN_INVALID_OR_CONSUMED`,
+        );
+        throw new AppException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
+      }
+      const issued = await this.issueTokens(user, userAgent);
+      await this.userService.markSeen(userId);
+      return issued;
     });
-    if (count !== 1) {
-      this.logger.warn(
-        `refresh failed: userId=${userId} reason=TOKEN_INVALID_OR_CONSUMED`,
-      );
-      throw new AppException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
-    }
-
-    const user = await this.userService.findById(userId);
-    const tokens = await this.issueTokens(user, userAgent);
-    await this.userService.markSeen(userId);
     this.logger.log(`refresh success: userId=${userId}`);
     return tokens;
   }
@@ -306,10 +307,16 @@ export class AuthService {
     }
   }
 
-  private async issueTokens(
-    user: User,
-    userAgent: string | null,
-  ): Promise<ITokens> {
+  private wrongPassword(userId: string): never {
+    this.logger.warn(`login failed: userId=${userId} reason=INVALID_PASSWORD`);
+    throw new AppException(
+      loginErrorCode(LoginErrorEnum.INVALID_DATA),
+      HttpStatus.UNAUTHORIZED,
+    );
+  }
+
+  /** Opens one more session: an access token and a stored refresh token. */
+  async issueTokens(user: User, userAgent: string | null): Promise<ITokens> {
     const [accessToken, refreshToken] = await Promise.all([
       this.generateAccessToken(user),
       this.generateRefreshToken(user),
@@ -328,7 +335,7 @@ export class AuthService {
     await this.db.refreshToken.create({
       data: {
         userId,
-        tokenHash: this.hashRefreshToken(token),
+        tokenHash: hashRefreshToken(token),
         userAgent,
         expiryDate,
       },
@@ -421,10 +428,6 @@ export class AuthService {
       cfg.refreshTokenSecret,
       jwtExpirationConfig.refreshToken,
     );
-  }
-
-  private hashRefreshToken(token: string): string {
-    return createHash('sha256').update(token).digest('hex');
   }
 
   private async sendConfirmationEmail(user: User): Promise<void> {

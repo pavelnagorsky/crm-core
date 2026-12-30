@@ -72,7 +72,7 @@ export class AccessService {
   private async loadUserAccess(userId: string): Promise<UserAccess | null> {
     const user = await this.db.user.findUnique({
       where: { id: userId },
-      select: { role: true, sessionsRevokedAt: true },
+      select: { role: true, sessionsRevokedAt: true, signedOutAt: true },
     });
     if (!user) return null;
     const { brandMemberships, locationMemberships, permissions } =
@@ -80,6 +80,7 @@ export class AccessService {
     return {
       role: user.role,
       sessionsRevokedAt: user.sessionsRevokedAt?.getTime() ?? null,
+      signedOutAt: user.signedOutAt?.getTime() ?? null,
       brandMemberships,
       locationMemberships,
       permissions,

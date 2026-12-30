@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, User, UserRole } from '@prisma/client';
+import { hash } from 'bcrypt';
 import { createHash } from 'crypto';
 import { testDb } from '../../../shared/database/transactions/testing/test-database.js';
 import { PermissionCalculator } from '../../access/calculators/permission.calculator.js';
@@ -43,11 +44,16 @@ describe('AuthService refresh token storage', () => {
       findMany: vi.fn().mockResolvedValue([]),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
+    $transaction: vi.fn(),
   };
+  db.$transaction.mockImplementation((run: (tx: typeof db) => unknown) =>
+    run(db),
+  );
   const users = {
     create: vi.fn(),
     findByEmail: vi.fn().mockResolvedValue(user),
     findById: vi.fn().mockResolvedValue(user),
+    findLocked: vi.fn().mockResolvedValue(user),
     markSeen: vi.fn().mockResolvedValue(undefined),
     confirmEmailByProvider: vi.fn().mockResolvedValue(true),
   };
@@ -358,7 +364,7 @@ describe('AuthService refresh token storage', () => {
     async (method) => {
       const admin = { ...user, role: UserRole.ADMIN };
       if (method === 'refresh') {
-        users.findById.mockResolvedValueOnce(admin);
+        users.findLocked.mockResolvedValueOnce(admin);
         db.refreshToken.deleteMany.mockResolvedValueOnce({ count: 1 });
         await service.refresh(user.id, 'old-refresh-token', 'browser');
       } else {
@@ -394,7 +400,11 @@ describe('AuthService refresh token storage', () => {
         expiryDate: { gt: expect.any(Date) },
       },
     });
-    expect(users.findById).toHaveBeenCalledWith(user.id);
+    // The person is locked before the token is taken: the end of all sessions waits for this one.
+    expect(users.findLocked).toHaveBeenCalledWith(user.id);
+    expect(users.findLocked.mock.invocationCallOrder[0]).toBeLessThan(
+      db.refreshToken.deleteMany.mock.invocationCallOrder[0],
+    );
     expect(db.refreshToken.create).toHaveBeenCalledOnce();
   });
 
@@ -403,7 +413,16 @@ describe('AuthService refresh token storage', () => {
       service.refresh(user.id, 'invalid-refresh-token', null),
     ).rejects.toMatchObject({ errorCode: 'UNAUTHORIZED' });
 
-    expect(users.findById).not.toHaveBeenCalled();
+    expect(db.refreshToken.create).not.toHaveBeenCalled();
+  });
+
+  it('opens no session with a password changed while it was checked', async () => {
+    const passwordHash = await hash('OldPassword1', 4);
+    users.findByEmail.mockResolvedValueOnce({ ...user, passwordHash });
+    users.findLocked.mockResolvedValueOnce({ ...user, passwordHash: 'new' });
+    await expect(
+      service.login({ email: user.email!, password: 'OldPassword1' }, null),
+    ).rejects.toMatchObject({ status: 401 });
     expect(db.refreshToken.create).not.toHaveBeenCalled();
   });
 });

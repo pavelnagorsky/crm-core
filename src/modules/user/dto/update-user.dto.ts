@@ -16,5 +16,5 @@ export class UpdateUserDto {
   lastName?: string;
 
   @IsOptionalPhone()
-  phone?: string;
+  phone?: string | null;
 }

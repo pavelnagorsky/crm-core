@@ -19,6 +19,7 @@ describe('Location reference endpoints (HTTP)', () => {
   const freshAccess = {
     role: UserRole.USER,
     sessionsRevokedAt: null,
+    signedOutAt: null,
     brandMemberships: [],
     locationMemberships: [],
     permissions: {},

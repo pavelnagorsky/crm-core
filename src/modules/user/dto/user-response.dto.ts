@@ -26,6 +26,12 @@ export class UserResponseDto {
   @ApiProperty({ type: Date, nullable: true })
   emailVerifiedAt: Date | null;
 
+  @ApiProperty({
+    type: Boolean,
+    description: 'False: the person signs in with Google, VK or Yandex only',
+  })
+  hasPassword: boolean;
+
   @ApiProperty({ type: Boolean })
   isMarketingEmailsEnabled: boolean;
 
@@ -50,6 +56,7 @@ export class UserResponseDto {
     dto.email = user.email;
     dto.phoneVerifiedAt = user.phoneVerifiedAt;
     dto.emailVerifiedAt = user.emailVerifiedAt;
+    dto.hasPassword = user.passwordHash !== null;
     dto.isMarketingEmailsEnabled = user.isMarketingEmailsEnabled;
     dto.createdAt = user.createdAt;
     dto.updatedAt = user.updatedAt;

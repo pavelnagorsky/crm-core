@@ -26,7 +26,7 @@
 Переопределение — декораторами на методе или контроллере:
 
 ```ts
-@StrictRateLimit()  // 10 req / мин: login, register, reset-password, OAuth,
+@StrictRateLimit()  // 10 req / мин: login, register, reset-password, OAuth, смена пароля и почты,
                     // invitations preview/accept, public feedback/support,
                     // POST /mcp/oauth/register (DCR программ ИИ-агентов),
                     // GET /mcp/oauth/authorize (скачивает документ программы)
@@ -155,10 +155,10 @@ API - [mcp-api.md](./mcp-api.md).
 | Зона       | Ключ | Лимит                       | Что покрывает                                     |
 | ---------- | ---- | --------------------------- | ------------------------------------------------- |
 | `req_api`  | IP   | 30 r/s, burst 60            | все запросы                                       |
-| `req_auth` | IP   | 10 r/min, burst 10          | `/auth/*`, кроме `/auth/refresh` и `/auth/logout` |
+| `req_auth` | IP   | 10 r/min, burst 10          | `/auth/*`, кроме `/auth/refresh`, `/auth/logout` и `GET /auth/sessions` |
 | `conn_ip`  | IP   | 50 одновременных соединений | все запросы                                       |
 
-`refresh` и `logout` исключены, потому что вызываются в каждой сессии: офис за одним NAT
+`refresh`, `logout` и список входов исключены, потому что это обычная работа в кабинете: офис за одним NAT
 упёрся бы в 10/мин. При превышении nginx отвечает `429` без тела `BaseResponseDto` и без
 `Retry-After`. Это единственный общий лимит по IP на весь API: в приложении его нет. Точные
 лимиты по endpoint и по телефону есть только в приложении.
