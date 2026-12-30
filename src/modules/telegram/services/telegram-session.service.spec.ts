@@ -23,6 +23,7 @@ function access(brands: string[]): UserAccess {
   return {
     role: UserRole.USER,
     sessionsRevokedAt: null,
+    signedOutAt: null,
     brandMemberships: own
       ? [{ brandId: 'brand-1', role: BusinessRole.OWNER }]
       : [],

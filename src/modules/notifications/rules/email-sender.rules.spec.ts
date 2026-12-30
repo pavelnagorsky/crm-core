@@ -47,6 +47,8 @@ describe('resolveEmailSender', () => {
     expect(footers).toMatchObject({
       [EmailTemplate.CONFIRM_EMAIL]: EmailFooter.NO_REPLY,
       [EmailTemplate.RESET_PASSWORD]: EmailFooter.NO_REPLY,
+      [EmailTemplate.NEW_EMAIL_CODE]: EmailFooter.NO_REPLY,
+      [EmailTemplate.EMAIL_CHANGED]: EmailFooter.NO_REPLY,
       [EmailTemplate.PASSWORD_HELP]: EmailFooter.NO_REPLY,
       [EmailTemplate.ACCESS_INVITATION]: EmailFooter.NO_REPLY,
       [EmailTemplate.STAFF_BOOKING_EVENT]: EmailFooter.NO_REPLY,
@@ -60,6 +62,8 @@ describe('resolveEmailSender', () => {
   it.each([
     EmailTemplate.CONFIRM_EMAIL,
     EmailTemplate.RESET_PASSWORD,
+    EmailTemplate.NEW_EMAIL_CODE,
+    EmailTemplate.EMAIL_CHANGED,
     EmailTemplate.PASSWORD_HELP,
     EmailTemplate.ACCESS_INVITATION,
     EmailTemplate.STAFF_BOOKING_EVENT,

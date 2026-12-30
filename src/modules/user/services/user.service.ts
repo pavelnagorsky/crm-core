@@ -1,8 +1,11 @@
 import { HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Prisma, User } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { isUniqueViolationOf } from '../../../shared/database/errors/unique-violation.js';
+import { requireTransaction } from '../../../shared/database/transactions/transaction-context.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { UpdateUserDto } from '../dto/update-user.dto.js';
 
 @Injectable()
 export class UserService {
@@ -13,6 +16,16 @@ export class UserService {
     if (!user)
       throw new AppException(ErrorCode.USER_NOT_FOUND, HttpStatus.NOT_FOUND);
     return user;
+  }
+
+  /**
+   * The person locked until the end of the transaction. Everything that opens or ends sessions takes this lock first:
+   * otherwise a session opened at the same moment would outlive the end of all sessions.
+   */
+  async findLocked(id: string): Promise<User | null> {
+    await requireTransaction()
+      .$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${id} FOR UPDATE`;
+    return this.db.user.findUnique({ where: { id } });
   }
 
   findByEmail(email: string): Promise<User | null> {
@@ -50,6 +63,39 @@ export class UserService {
 
   update(id: string, data: Prisma.UserUpdateInput): Promise<User> {
     return this.db.user.update({ where: { id }, data });
+  }
+
+  /** Own contacts. A new phone is not confirmed yet; an account has its own phone, no two share one. */
+  async updateProfile(id: string, dto: UpdateUserDto): Promise<User> {
+    const { phone } = await this.findById(id);
+    const phoneChanged = dto.phone !== undefined && dto.phone !== phone;
+    try {
+      return await this.update(id, {
+        ...dto,
+        ...(phoneChanged && { phoneVerifiedAt: null }),
+      });
+    } catch (error) {
+      if (isUniqueViolationOf(error, 'phone', 'User_phone_key'))
+        throw new AppException(
+          ErrorCode.PHONE_ALREADY_IN_USE,
+          HttpStatus.CONFLICT,
+        );
+      throw error;
+    }
+  }
+
+  /** The email was proven by a code sent to it. */
+  async changeEmail(id: string, email: string): Promise<void> {
+    try {
+      await this.update(id, { email, emailVerifiedAt: new Date() });
+    } catch (error) {
+      if (isUniqueViolationOf(error, 'email', 'User_email_key'))
+        throw new AppException(
+          ErrorCode.EMAIL_ALREADY_IN_USE,
+          HttpStatus.CONFLICT,
+        );
+      throw error;
+    }
   }
 
   /** The person opened the cabinet: signed in or the session was refreshed. */
@@ -114,9 +160,19 @@ export class UserService {
   async revokeSessions(id: string): Promise<void> {
     await this.db.user.update({
       where: { id },
-      data: {
-        sessionsRevokedAt: new Date(Math.floor(Date.now() / 1000) * 1000),
-      },
+      data: { sessionsRevokedAt: currentSecond() },
     });
   }
+
+  /** The same for the cabinet only: the Telegram and the AI agents of the person go on. */
+  async signOut(id: string): Promise<void> {
+    await this.db.user.update({
+      where: { id },
+      data: { signedOutAt: currentSecond() },
+    });
+  }
+}
+
+function currentSecond(): Date {
+  return new Date(Math.floor(Date.now() / 1000) * 1000);
 }

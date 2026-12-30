@@ -19,14 +19,14 @@ export const jwtExpirationConfig = {
   refreshToken: `${REFRESH_TOKEN_TTL_DAYS}d`,
 } as const;
 
-/** How long a password-reset code stays valid after it is issued. */
-export const RESET_CODE_TTL_MINUTES = 15;
+/** How long a code sent by email (new password, new email) stays valid. */
+export const ACCOUNT_CODE_TTL_MINUTES = 15;
 
-/** Minimum interval between two password-reset code requests for one user. */
-export const RESET_CODE_RESEND_COOLDOWN_SECONDS = 60;
+/** Minimum interval between two codes of one purpose for one user. */
+export const ACCOUNT_CODE_RESEND_COOLDOWN_SECONDS = 60;
 
 /** Minimum interval between two confirmation emails for one user. */
 export const EMAIL_CONFIRMATION_RESEND_COOLDOWN_SECONDS = 60;
 
-/** Failed guesses allowed for one password-reset code generation. */
-export const RESET_CODE_MAX_ATTEMPTS = 5;
+/** Failed guesses allowed for one code. */
+export const ACCOUNT_CODE_MAX_ATTEMPTS = 5;

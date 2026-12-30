@@ -105,6 +105,7 @@ describe('Access membership participant details', () => {
         email: 'manager@example.com',
         passwordHash: 'private',
         sessionsRevokedAt: null,
+        signedOutAt: null,
       },
     ]);
     const request = Object.assign(new AccessSearchRequestDto(), {

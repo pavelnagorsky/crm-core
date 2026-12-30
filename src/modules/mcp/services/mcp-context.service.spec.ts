@@ -54,6 +54,7 @@ function setup(blocked = false) {
     userAccess: vi.fn(async () => ({
       role: owner.role,
       sessionsRevokedAt: null,
+      signedOutAt: null,
       brandMemberships: owner.brandMemberships,
       locationMemberships: owner.locationMemberships,
       permissions: { ...owner.permissions, '*': ['*'] as ['*'] },

@@ -12,7 +12,7 @@ export class ResetPasswordDto {
 
   @ApiProperty({ type: String })
   @IsString()
-  @Matches(regularExpressions.passwordResetCode)
+  @Matches(regularExpressions.accountCode)
   code: string;
 
   @ApiProperty({ type: String })

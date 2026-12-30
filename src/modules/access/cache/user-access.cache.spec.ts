@@ -22,6 +22,7 @@ function ownerOfLocations(count: number): UserAccess {
   return {
     role: UserRole.USER,
     sessionsRevokedAt: null,
+    signedOutAt: null,
     brandMemberships,
     locationMemberships,
     permissions: new PermissionCalculator().claims(
@@ -66,8 +67,8 @@ describe('USER_ACCESS_CACHE', () => {
   });
 
   it('depends only on the user when the user does not exist', () => {
-    expect(
-      USER_ACCESS_CACHE.dependencies({ userId: 'user-1' }, null),
-    ).toEqual([CacheDependency.userAccess('user-1')]);
+    expect(USER_ACCESS_CACHE.dependencies({ userId: 'user-1' }, null)).toEqual([
+      CacheDependency.userAccess('user-1'),
+    ]);
   });
 });

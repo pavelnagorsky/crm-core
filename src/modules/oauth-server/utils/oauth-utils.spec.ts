@@ -85,6 +85,7 @@ describe('isConnectionLive', () => {
   const access = (sessionsRevokedAt: number | null) => ({
     role: 'USER' as const,
     sessionsRevokedAt,
+    signedOutAt: null,
     brandMemberships: [],
     locationMemberships: [],
     permissions: {},

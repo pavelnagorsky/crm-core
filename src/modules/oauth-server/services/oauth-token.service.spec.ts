@@ -37,6 +37,7 @@ function setup(role: UserRole = UserRole.USER) {
     userAccess: vi.fn(async () => ({
       role,
       sessionsRevokedAt: null,
+      signedOutAt: null,
       brandMemberships: [],
       locationMemberships: [],
       permissions: {},

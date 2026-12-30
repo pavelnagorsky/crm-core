@@ -1,5 +1,5 @@
 /**
- * A link works while its person exists and did not end the sessions (a password reset) after
+ * A link works while its person exists and did not end the sessions (a new password) after
  * connecting. `sessionsRevokedAt` is kept to the second, so the connection time is floored to the second: a reset in
  * the same second stops it too. A link that is not live counts as absent everywhere.
  */

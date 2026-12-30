@@ -88,8 +88,9 @@ bookings. План: [companies-groups-tech](../companies-groups-tech.md), кон
 | AccessService / AccessAdministrationService | Чтение эффективных прав и изменение политик/участников с проверкой полномочий. |
 | PermissionCalculator | Чистый расчёт permissions, overrides и зависимостей. |
 | AuthService / PasswordResetService | Сессии/OAuth и отдельный сценарий сброса пароля. |
+| AccountCredentialsService / AccountSessionsService / AccountCodesService | «Настройки профиля»: смена пароля и почты, список входов и выход на других устройствах, коды из писем. |
 | SessionGuard | После проверки JWT берёт доступ пользователя из кэша доступа, отклоняет токены удалённого пользователя и выданные до отзыва сессий. |
-| UserService | Пользователи и момент отзыва сессий (`sessionsRevokedAt`). |
+| UserService | Пользователи и моменты отзыва сессий (`sessionsRevokedAt`, `signedOutAt`). |
 | BrandService / LocationService | Бренды и филиалы. Изменения членства принадлежат AccessModule. |
 | StaffService | Сотрудники, смены, выполняемые услуги и привязка профиля к доступу. |
 | StaffScheduleService | `staff`: действующие смены (`effectiveShifts`, `WorkShift`): своя смена человека или ресурса, у ресурса без смены - часы филиала. Кэш расписания, `previewWorkShifts` для проверки конфликтов часов, `listPeopleShifts` для зарплаты. |

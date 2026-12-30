@@ -9,6 +9,7 @@ import { SessionGuard } from './session.guard.js';
 const access: UserAccess = {
   role: UserRole.USER,
   sessionsRevokedAt: null,
+  signedOutAt: null,
   brandMemberships: [{ brandId: 'brand-1', role: BusinessRole.OWNER }],
   locationMemberships: [
     {
@@ -99,6 +100,20 @@ describe('SessionGuard', () => {
       );
       await expect(guard.canActivate(context)).resolves.toBe(true);
     }
+  });
+
+  it('rejects a token issued before the sign-out on other devices', async () => {
+    const value = {
+      ...access,
+      sessionsRevokedAt: 1_700_000_000_000,
+      signedOutAt: 1_800_000_010_000,
+    };
+    const old = setup(value, { iat: 1_800_000_009 });
+    await expect(old.guard.canActivate(old.context)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    const fresh = setup(value, { iat: 1_800_000_010 });
+    await expect(fresh.guard.canActivate(fresh.context)).resolves.toBe(true);
   });
 
   it('rejects a request without a verified token', async () => {

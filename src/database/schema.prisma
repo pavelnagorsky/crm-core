@@ -848,8 +848,11 @@ model User {
   phone                     String?                     @unique @db.VarChar(30)
   email                     String?                     @unique @db.VarChar(254)
   passwordHash              String?
-  /// Access tokens issued before this moment are rejected (password reset).
+  /// Access tokens issued before this moment are rejected, the Telegram and the AI agents connected before it stop
+  /// (new password).
   sessionsRevokedAt         DateTime?
+  /// «Выйти на других устройствах»: access tokens issued before this moment are rejected, nothing else stops.
+  signedOutAt               DateTime?
   phoneVerifiedAt           DateTime?
   emailVerifiedAt           DateTime?
   emailConfirmationSentAt   DateTime?
@@ -865,6 +868,7 @@ model User {
   createdAt                 DateTime                    @default(now())
   updatedAt                 DateTime                    @updatedAt
   refreshTokens             RefreshToken[]
+  accountCodes              AccountCode[]
   passwordResetCode         PasswordResetCode?
   brandMemberships          BrandMembership[]
   locationMemberships       LocationMembership[]
@@ -933,6 +937,7 @@ model RefreshToken {
   @@index([userId, expiryDate])
 }
 
+/// Replaced by AccountCode and unused: the previous release reads it during the deploy, the next migration drops it.
 model PasswordResetCode {
   id             String   @id @default(uuid())
   userId         String   @unique
@@ -942,6 +947,30 @@ model PasswordResetCode {
   createdAt      DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// What a code sent by email confirms.
+enum AccountCodePurpose {
+  /// A new password: sent to the account email.
+  PASSWORD
+  /// A new email: sent to that new email.
+  EMAIL
+}
+
+model AccountCode {
+  id             String             @id @default(uuid())
+  userId         String
+  purpose        AccountCodePurpose
+  codeHash       String             @db.VarChar(255)
+  /// EMAIL only: the email the account gets when the code is right.
+  email          String?            @db.VarChar(254)
+  failedAttempts Int                @default(0)
+  expiresAt      DateTime
+  createdAt      DateTime           @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, purpose])
 }
 
 model Brand {

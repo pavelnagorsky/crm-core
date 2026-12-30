@@ -109,7 +109,9 @@
 | `staff-booking-event` | сотрудники | Клиент записался, перенёс или отменил |
 | `access-invitation` | приглашённый | Приглашение в команду |
 | `confirm-email` | аккаунт | Подтверждение email |
-| `reset-password` | аккаунт | Код сброса пароля |
+| `reset-password` | аккаунт | Код для нового пароля |
+| `new-email-code` | новый адрес аккаунта | Код для смены почты |
+| `email-changed` | старый адрес аккаунта | Почта для входа изменена |
 | `password-help` | аккаунт | Администратор платформы прислал ссылку на восстановление пароля, кода в письме нет |
 | `subscription-trial-ending` | владелец | Заканчивается пробный период |
 | `subscription-period-ending` | владелец | Заканчивается оплаченный период |
@@ -138,7 +140,7 @@
 | Письма | From | Reply-To | Строка в подвале |
 | --- | --- | --- | --- |
 | `subscription-*`, `feedback-received` | sales | - | Ответ получит менеджер |
-| `confirm-email`, `reset-password`, `password-help`, `access-invitation`, `staff-booking-event` | noreply | support | Отвечать не нужно |
+| `confirm-email`, `reset-password`, `new-email-code`, `email-changed`, `password-help`, `access-invitation`, `staff-booking-event` | noreply | support | Отвечать не нужно |
 | `support-request-received` | noreply | support | Ответьте, чтобы дополнить обращение |
 | `support-request-forwarded`, `feedback-forwarded` | noreply | автор (из данных письма) | Ответ уйдёт клиенту |
 | Письма клиентам бизнеса, `admin-subscription-payment-requested`, `smtp-test` | noreply | - | Отвечать не нужно |

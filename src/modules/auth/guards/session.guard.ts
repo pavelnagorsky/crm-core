@@ -8,7 +8,7 @@ import { AccessService } from '../../access/services/access.service.js';
 import { AuthenticatedRequest } from '../interfaces/authenticated-request.interface.js';
 
 /**
- * Runs after the JWT check. Rejects tokens of a deleted user or issued before the sessions were revoked, and fills
+ * Runs after the JWT check. Rejects tokens of a deleted user or issued before the sessions ended, and fills
  * `request.user` with the current access from the shared cache: no database query on a cache hit.
  */
 @Injectable()
@@ -22,10 +22,11 @@ export class SessionGuard implements CanActivate {
 
     const access = await this.access.userAccess(token.sub);
     if (!access) throw new UnauthorizedException();
-    if (
-      access.sessionsRevokedAt !== null &&
-      (token.iat ?? 0) * 1000 < access.sessionsRevokedAt
-    )
+    const validFrom = Math.max(
+      access.sessionsRevokedAt ?? 0,
+      access.signedOutAt ?? 0,
+    );
+    if (validFrom && (token.iat ?? 0) * 1000 < validFrom)
       throw new UnauthorizedException();
 
     request.user = {

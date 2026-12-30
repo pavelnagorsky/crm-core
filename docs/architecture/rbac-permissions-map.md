@@ -43,6 +43,11 @@
 | `POST /auth/google` | `googleOAuth` | P: `existing-auth` | — |
 | `POST /auth/vk` | `vkOAuth` | P: `existing-auth` | — |
 | `POST /auth/yandex` | `yandexOAuth` | P: `existing-auth` | — |
+| `GET /auth/sessions` | `findSessions` | U: `own-account` | Браузеры, где выполнен вход; текущий первым. |
+| `POST /auth/sessions/end-others` | `endOtherSessions` | U: `own-account` | Закрывает остальные браузеры. Telegram и ИИ-агенты работают дальше. |
+| `POST /auth/password` | `changePassword` | U: `own-account` | По текущему паролю или коду из письма. Закрывает остальные браузеры, Telegram и ИИ-агентов. Rate limit. |
+| `POST /auth/email/code` | `requestEmailChange` | U: `own-account` | Нужен текущий пароль. Rate limit. |
+| `POST /auth/email` | `changeEmail` | U: `own-account` | По коду, пришедшему на новую почту. Rate limit. |
 
 ## billing
 

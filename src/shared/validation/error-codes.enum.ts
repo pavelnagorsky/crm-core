@@ -36,6 +36,10 @@ export const ErrorCode = {
     message: 'Email already confirmed',
   },
   PASSWORD_NOT_SET: { code: 'PASSWORD_NOT_SET', message: 'Password not set' },
+  INVALID_CURRENT_PASSWORD: {
+    code: 'INVALID_CURRENT_PASSWORD',
+    message: 'The current password is wrong',
+  },
   INVALID_RESET_CODE: {
     code: 'INVALID_RESET_CODE',
     message: 'Invalid or expired reset code',

@@ -37,7 +37,11 @@ export class UserController {
     return BaseResponseDto.success(UserResponseDto.fromEntity(user, payload));
   }
 
-  @ApiOperation({ summary: 'Update the profile of the current user' })
+  @ApiOperation({
+    summary: 'Update the profile of the current user',
+    description:
+      'Conflict PHONE_ALREADY_IN_USE when another account has this phone. An empty phone (null) removes it.',
+  })
   @ApiOkResponse({ type: ApiResponse(UserResponseDto) })
   @ApiUnauthorizedResponse({ type: UnauthorizedResponseDto })
   @Auth()
@@ -46,7 +50,7 @@ export class UserController {
     @TokenPayload() payload: TokenPayloadDto,
     @Body() dto: UpdateUserDto,
   ): Promise<BaseResponseDto<UserResponseDto>> {
-    const user = await this.userService.update(payload.sub, dto);
+    const user = await this.userService.updateProfile(payload.sub, dto);
     return BaseResponseDto.success(UserResponseDto.fromEntity(user, payload));
   }
 
