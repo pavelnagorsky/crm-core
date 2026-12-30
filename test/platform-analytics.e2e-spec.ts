@@ -271,7 +271,6 @@ describe('platform analytics', () => {
     await person('admin', 1, { role: UserRole.ADMIN });
     token = await auth.issueShortAccessToken(users.admin, 600);
     before = await tabs();
-    queriesBefore = await countQueries();
 
     await person('old', 60);
     await person('owner', 3, { signUpSource: 'INSTAGRAM' });
@@ -282,6 +281,8 @@ describe('platform analytics', () => {
     outsider = await auth.issueShortAccessToken(users.owner, 600);
 
     const paying = await business('paying', 'owner', 3, 20, true);
+    // With one business there already: nothing is read for an empty list.
+    queriesBefore = await countQueries();
     await paying.payment(129, 'BYN');
     await paying.payment(1000, 'RUB');
     await paying.payment(0, 'BYN', { provider: 'COMPLIMENTARY' });
