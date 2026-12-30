@@ -1,5 +1,6 @@
 import {
   Prisma,
+  ProviderOperationState,
   RenewalConsent,
   RenewalProblem,
   SubscriptionPaymentStatus,
@@ -125,7 +126,6 @@ export class RenewalPlanner {
     offer,
     attempts,
     canCharge,
-    isLost,
     timezone,
     now,
   }: RenewalQuestion): RenewalProblem | null {
@@ -139,7 +139,11 @@ export class RenewalPlanner {
         last.payment.status !== SubscriptionPaymentStatus.PENDING &&
         (!last.retryAt || last.retryAt >= offer.graceEndsAt);
       if (!isOver) return null;
-      return isLost
+      // Longer than we ask the provider about it: the money may still have been taken.
+      const isUnknown = last.payment.operations.some(
+        ({ state }) => state === ProviderOperationState.EXPIRED,
+      );
+      return isUnknown
         ? RenewalProblem.CHARGE_UNKNOWN
         : RenewalProblem.CHARGE_FAILED;
     }

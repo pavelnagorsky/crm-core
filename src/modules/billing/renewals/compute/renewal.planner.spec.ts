@@ -57,8 +57,11 @@ const step = (now: string, over: Partial<RenewalQuestion> = {}) =>
     now: at(now),
     ...over,
   });
-const attempt = (status: string, retryAt: Date | null) =>
-  ({ retryAt, payment: { status } }) as RenewalQuestion['attempts'][number];
+const attempt = (status: string, retryAt: Date | null, state = 'DECLINED') =>
+  ({
+    retryAt,
+    payment: { status, operations: [{ state }] },
+  }) as RenewalQuestion['attempts'][number];
 
 describe('RenewalPlanner', () => {
   it.each([
@@ -135,12 +138,18 @@ describe('RenewalPlanner', () => {
   });
 
   it('no more tries: a refusal and an unknown end are not the same', () => {
-    const over = { attempts: [attempt('EXPIRED', null)] };
-    expect(step('2027-02-13T08:00:00Z', over).problem).toBe('CHARGE_FAILED');
-    expect(
-      step('2027-02-13T08:00:00Z', { ...over, isHeld: true, isLost: true })
-        .problem,
-    ).toBe('CHARGE_UNKNOWN');
+    const problemOf = (state: string, over: Partial<RenewalQuestion> = {}) =>
+      step('2027-02-13T08:00:00Z', {
+        attempts: [attempt('EXPIRED', null, state)],
+        ...over,
+      }).problem;
+    expect(problemOf('EXPIRED', { isHeld: true, isLost: true })).toBe(
+      'CHARGE_UNKNOWN',
+    );
+    // We do not ask any more, and it is still not known.
+    expect(problemOf('EXPIRED')).toBe('CHARGE_UNKNOWN');
+    // The refusal came late.
+    expect(problemOf('DECLINED')).toBe('CHARGE_FAILED');
   });
 
   it('nobody was told: a day is left to change one’s mind', () => {

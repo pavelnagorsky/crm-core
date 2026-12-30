@@ -24,7 +24,11 @@ export class RenewalAttemptService {
   ): Promise<AttemptWithPayment[]> {
     return tx.renewalAttempt.findMany({
       where: { subscriptionId, purpose, periodEnd },
-      include: { payment: { select: { status: true } } },
+      include: {
+        payment: {
+          select: { status: true, operations: { select: { state: true } } },
+        },
+      },
       orderBy: { number: 'asc' },
     });
   }
