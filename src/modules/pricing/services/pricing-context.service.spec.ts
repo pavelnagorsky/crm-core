@@ -441,13 +441,13 @@ describe('PricingContextService', () => {
       const limits = [limited('a', { usageLimitTotal: 5 })];
       const outside = setup({ limits });
       await build(outside.service, outside.request);
-      expect(outside.calls.map(sqlOf).join()).not.toContain('FOR UPDATE');
+      expect(outside.calls.map(sqlOf).join()).not.toMatch(/FOR .*UPDATE/);
       const inside = setup({ limits });
       await build(inside.service, {
         ...inside.request,
         tx: inside.db as never,
       });
-      expect(sqlOf(inside.calls[0])).toContain('FOR UPDATE');
+      expect(sqlOf(inside.calls[0])).toContain('FOR NO KEY UPDATE');
       expect(sqlOf(inside.calls[1])).toContain('WITH uses');
     });
 
@@ -458,7 +458,7 @@ describe('PricingContextService', () => {
       await build(service, { ...request, tx: db as never, preview: true });
       expect(calls).toHaveLength(1);
       expect(sqlOf(calls[0])).toContain('WITH uses');
-      expect(sqlOf(calls[0])).not.toContain('FOR UPDATE');
+      expect(sqlOf(calls[0])).not.toMatch(/FOR .*UPDATE/);
     });
 
     it('a preview takes the uses from the 30-second cache', async () => {
@@ -472,7 +472,7 @@ describe('PricingContextService', () => {
     it('lockLimits locks the limited promotions of the location', async () => {
       const { service, db, calls } = setup();
       await inTransaction(db, () => service.lockLimits('location-1'));
-      expect(sqlOf(calls[0])).toContain('FOR UPDATE');
+      expect(sqlOf(calls[0])).toContain('FOR NO KEY UPDATE');
       expect(valuesOf(calls[0])).toContain('location-1');
     });
   });

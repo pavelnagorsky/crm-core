@@ -155,7 +155,9 @@ Every write transaction takes its locks in this order. It may skip a step, never
 1. Request keys (advisory, one per request): booking create, payment operation, order operation, manual bonus
    adjustment (`bonus-adjustment`). The payment key nested in a sale or a confirmation belongs to that request alone,
    so it may come later.
-2. Limited promotions of the location (`PricingFacade.lockLimits`, `PriceRule` FOR UPDATE).
+2. Limited promotions of the location (`PricingFacade.lockLimits`, `PriceRule` FOR NO KEY
+   UPDATE). A price layer with a `ruleId` takes the rule FOR KEY SHARE through its foreign key at any later step: the
+   two do not conflict, so never lock `PriceRule` FOR UPDATE.
 3. Abonement accounts of a booking (`LoyaltyFacade.lockAbonementAccounts`, id order).
 3a. Group series row, then group sessions (`GroupSessionsFacade.lockForSeats` / `GroupSessionLocks.lockSessions`,
    FOR UPDATE in startAt, then id order), then the series member row. A booking write that adds, moves or restores a

@@ -19,11 +19,17 @@ import {
   ValidityUnit,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { DatabaseService } from '../src/database/database.service.js';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
+import { AuditEntity } from '../src/modules/audit/enums/audit-entity.enum.js';
+import { withSubjectLock } from '../src/modules/domain-events/with-subject-lock.js';
+import { LoyaltyFacade } from '../src/modules/loyalty/loyalty.facade.js';
+import { ErrorCode } from '../src/shared/validation/error-codes.enum.js';
 import { BookingCommands } from '../src/modules/bookings/booking-commands.js';
 import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
 import { BookingRepricingMode } from '../src/modules/bookings/enums/booking-repricing-mode.enum.js';
 import { BookingSelectionService } from '../src/modules/bookings/services/booking-selection.service.js';
+import { BookingAbonementReleaseService } from '../src/modules/bookings/services/write/booking-abonement-release.service.js';
 import { InventoryDocumentTargetStatus } from '../src/modules/inventory/enums/inventory-document-target-status.enum.js';
 import { InventoryFacade } from '../src/modules/inventory/inventory.facade.js';
 import { OrderCreationService } from '../src/modules/orders/services/order-creation.service.js';
@@ -44,6 +50,8 @@ import { plainToInstance } from 'class-transformer';
  *   it wrote the number to the Brand row.
  * - A booking edit locked the abonements and then the limits, a create the other way round.
  * - Adding and removing a service (P2) takes the same order as any edit.
+ * - An abonement release held the abonement and wrote a price layer with a limited promotion,
+ *   whose foreign key waited for the promotion a booking edit held FOR UPDATE.
  * - A booking page write takes the brand page limits and then the page row; the draft page of a
  *   location takes the location subject lock and then the same limits (docs/booking-network-tech.md).
  * The spec makes its own brand and removes it in afterAll; the app runs as API only.
@@ -558,6 +566,103 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
       ]),
     );
     expect(failures).toEqual([]);
+    expect(retries).toEqual([]);
+  }, 120_000);
+
+  it('takes bookings off an abonement while one of them is edited with a limited promotion', async () => {
+    const bookings = app.get(BookingsFacade);
+    const release = app.get(BookingAbonementReleaseService);
+    const loyalty = app.get(LoyaltyFacade);
+    const service = app.get(DatabaseService);
+    const byAbonement = { abonementAccountId: { not: null } };
+    const failures: unknown[] = [];
+    for (let round = 0; round < ROUNDS; round++) {
+      const { id } = await book(world.holder, round);
+      const { abonementAccountId } = await db.bookingItem.findFirstOrThrow({
+        where: { bookingId: id, ...byAbonement },
+      });
+      const old = await bookings.findById(id);
+      failures.push(
+        ...(await settle([
+          () => [
+            // As BookingAbonementReleaseSubscriber does.
+            service.$transaction(async () => {
+              await withSubjectLock({
+                type: AuditEntity.LOYALTY_ACCOUNT,
+                id: abonementAccountId!,
+              });
+              await loyalty.lockAbonementAccounts([abonementAccountId!]);
+              await release.release({
+                accountId: abonementAccountId!,
+                reason: 'REFUND',
+              });
+            }),
+            bookings.update(old, actor, {
+              pricing: BookingRepricingMode.RECALCULATE,
+              expectedTotal: '100000.00',
+            } as never),
+          ],
+        ])),
+      );
+      expect(
+        await db.bookingItem.count({
+          where: { bookingId: id, ...byAbonement },
+        }),
+      ).toBe(0);
+    }
+    // The edit that comes second finds the booking changed since it was opened.
+    expect(
+      failures.filter(
+        (error) =>
+          (error as { errorCode?: string }).errorCode !==
+          ErrorCode.BOOKING_CONCURRENT_UPDATE.code,
+      ),
+    ).toEqual([]);
+    expect(retries).toEqual([]);
+  }, 120_000);
+
+  it('gives the last use of a limited promotion to one of two bookings made at once', async () => {
+    const rule = await db.priceRule.findFirstOrThrow({
+      where: { locationId: world.locationId, usageLimitTotal: { not: null } },
+    });
+    const uses = async () =>
+      (await db.booking.count({
+        where: {
+          locationId: world.locationId,
+          items: { some: { priceAdjustments: { some: { ruleId: rule.id } } } },
+        },
+      })) +
+      (await db.order.count({
+        where: {
+          locationId: world.locationId,
+          bookingId: null,
+          items: { some: { priceAdjustments: { some: { ruleId: rule.id } } } },
+        },
+      }));
+    const setLimit = (usageLimitTotal: number | null) =>
+      db.priceRule.update({
+        where: { id: rule.id },
+        data: { usageLimitTotal },
+      });
+    try {
+      for (let round = 0; round < ROUNDS; round++) {
+        const limit = (await uses()) + 1;
+        await setLimit(limit);
+        const failures = await settle([
+          () => [book(world.regular, round), book(world.holder, round + 6)],
+        ]);
+        expect(
+          failures.filter(
+            (error) =>
+              (error as { errorCode?: string }).errorCode !==
+              ErrorCode.PROMOTION_NOT_APPLICABLE.code,
+          ),
+        ).toEqual([]);
+        expect(await uses()).toBe(limit);
+      }
+    } finally {
+      await setLimit(rule.usageLimitTotal);
+    }
     expect(retries).toEqual([]);
   }, 120_000);
 

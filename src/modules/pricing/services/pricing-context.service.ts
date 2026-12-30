@@ -121,7 +121,7 @@ export class PricingContextService {
   }
 
   /**
-   * Locks the limited promotions of the location (FOR UPDATE) until the transaction ends.
+   * Locks the limited promotions of the location (FOR NO KEY UPDATE) until the transaction ends.
    * Lock order: payment key, limited promotions, booking, slots, order. A transaction that will
    * fix product prices (confirmation) takes this lock before the booking and the order, so it
    * cannot deadlock with a booking edit that checks its limits.
@@ -259,8 +259,10 @@ export class PricingContextService {
   }
 
   /**
-   * Live promotions of the location with a limit, locked (FOR UPDATE) until the transaction
-   * ends, so two writes cannot both take the last use.
+   * Live promotions of the location with a limit, locked until the transaction ends, so two
+   * writes cannot both take the last use. FOR NO KEY UPDATE, not FOR UPDATE: a price layer that
+   * refers to a promotion takes its row FOR KEY SHARE and must not wait for this lock (the
+   * abonement release writes such layers after it locked the abonement).
    */
   private limitedPromotions(locationId: string): Promise<PromotionLimitRow[]> {
     requireTransaction();
@@ -272,7 +274,7 @@ export class PricingContextService {
         AND "archivedAt" IS NULL
         AND ("usageLimitTotal" IS NOT NULL OR "usageLimitPerClient" IS NOT NULL)
       ORDER BY "id"
-      FOR UPDATE`;
+      FOR NO KEY UPDATE`;
   }
 
   /** Uses of a session: from the 30-second cache when the session only shows prices. */
