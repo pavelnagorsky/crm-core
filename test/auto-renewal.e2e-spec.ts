@@ -357,6 +357,24 @@ describe('auto-renewal', () => {
       },
     );
 
+    it.each([
+      ['the same pack', 150, 'MONTH', false],
+      ['another term', 150, 'YEAR', true],
+      ['a bigger pack', 500, 'MONTH', false],
+    ])(
+      'AI paid once, %s: the quote says whether auto-renewal is switched off',
+      async (_, dialogs, billingPeriod, stopsRenewal) => {
+        const brandId = await renewing();
+        await buyAi(brandId, 150);
+        const { body } = await call(
+          'post',
+          `/brands/${brandId}/client-bot/ai/quote`,
+          { dialogs, billingPeriod },
+        ).expect(200);
+        expect(body.responseValue).toMatchObject({ stopsRenewal });
+      },
+    );
+
     it('the quote says what will be charged and when', async () => {
       const brandId = await business();
       const { body } = await call(
@@ -683,6 +701,11 @@ describe('auto-renewal', () => {
       provider.forget();
       provider.chargeOutcome = OnlineOutcome.SUCCEEDED;
       await checks.reconcile(plus(chargeAt, 40 * HOUR));
+      // The refusal came after we had stopped waiting: the history and the block of auto-renewal say the same.
+      expect(await charges(brandId)).toMatchObject([{ status: 'FAILED' }]);
+      expect((await details(brandId)).autoRenewal).toMatchObject({
+        problem: 'CHARGE_FAILED',
+      });
       await job.run(plus(chargeAt, 41 * HOUR));
       expect(await charges(brandId)).toHaveLength(1);
     });

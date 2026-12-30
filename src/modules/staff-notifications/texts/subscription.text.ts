@@ -59,7 +59,7 @@ const NOTICES: Record<
   [SubscriptionNoticeKind.RENEWAL_INVOICED]: {
     tone: 'wait',
     title: 'Ждём оплату по счёту',
-    line: 'Пока заявка открыта, с карты ничего не спишем',
+    line: 'Пока запрос открыт, с карты ничего не спишем',
     date: 'Подписка до',
   },
   [SubscriptionNoticeKind.RENEWAL_FAILED]: {
@@ -89,7 +89,7 @@ const NOTICES: Record<
   [SubscriptionNoticeKind.AI_RENEWAL_INVOICED]: {
     tone: 'wait',
     title: 'Ждём оплату по счёту за ИИ',
-    line: 'Пока заявка открыта, с карты ничего не спишем',
+    line: 'Пока запрос открыт, с карты ничего не спишем',
     date: 'Пакет до',
   },
   [SubscriptionNoticeKind.AI_RENEWAL_FAILED]: {

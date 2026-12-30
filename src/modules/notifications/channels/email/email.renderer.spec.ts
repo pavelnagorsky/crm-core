@@ -731,15 +731,15 @@ describe('EmailRenderer', () => {
       EmailTemplate.SUBSCRIPTION_PERIOD_ENDING,
       EmailTemplate.SUBSCRIPTION_ACCESS_ENDED,
       EmailTemplate.SUBSCRIPTION_ACCESS_LIMITED,
-    ])('%s with an open request says we will contact', (template) => {
+    ])('%s with an open request says that we have it', (template) => {
       const email = renderer.render(template, {
         ...billing,
         variant: 'PENDING',
         daysLeft: 1,
         paymentNumber: 'KL-000123',
       });
-      expect(email.html).toContain('мы свяжемся с вами');
-      expect(email.html).toContain('>Открыть заявку</a>');
+      expect(email.html).toContain('запрос на оплату уже у нас');
+      expect(email.html).toContain('>Открыть запрос</a>');
       expect(email.html).toContain('KL-000123');
     });
 
@@ -836,7 +836,7 @@ describe('EmailRenderer', () => {
           amount: '29.00 BYN',
         },
       );
-      expect(email.subject).toBe('Заявка KL-000124 на ИИ для клиентов');
+      expect(email.subject).toBe('Запрос KL-000124 на ИИ для клиентов');
       expect(email.html).toContain('Диалогов в месяц');
       expect(email.html).not.toContain('Тариф');
     });
@@ -853,7 +853,7 @@ describe('EmailRenderer', () => {
           expiresAt: new Date('2026-11-20T12:00:00Z'),
         },
       );
-      expect(email.subject).toBe('Заявка KL-000123 на оплату Klendo');
+      expect(email.subject).toBe('Запрос KL-000123 на оплату Klendo');
       expect(email.html).toContain('свяжемся с вами');
       expect(email.html).toContain('590.00 BYN');
       expect(email.html).toContain('Год');

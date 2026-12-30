@@ -12,6 +12,7 @@ import {
   ANNOUNCED_FOR_MS,
   PRICE_NOTICE_MS,
 } from '../../payments/renewals/constants/renewal-timing.js';
+import { AttemptWithPayment } from '../../payments/renewals/interfaces/attempt-with-payment.interface.js';
 import { RenewalOffer } from '../interfaces/renewal-offer.interface.js';
 import { RenewalQuestion } from '../interfaces/renewal-question.interface.js';
 import { RenewalStep } from '../interfaces/renewal-step.interface.js';
@@ -130,22 +131,17 @@ export class RenewalPlanner {
     now,
   }: RenewalQuestion): RenewalProblem | null {
     if (!offer) return RenewalProblem.TERMS_CHANGED;
+    const last = attempts.at(-1);
+    // Before anything that tells the owner to pay by themselves, and also when we do not ask the provider any more.
+    if (last && isMoneyUnknown(last)) return RenewalProblem.CHARGE_UNKNOWN;
     if (offer.problem) return offer.problem;
     if (!isAgreed(consent, offer)) return RenewalProblem.TERMS_CHANGED;
     if (!canCharge) return RenewalProblem.PROVIDER;
-    const last = attempts.at(-1);
     if (last) {
       const isOver =
         last.payment.status !== SubscriptionPaymentStatus.PENDING &&
         (!last.retryAt || last.retryAt >= offer.graceEndsAt);
-      if (!isOver) return null;
-      // Longer than we ask the provider about it: the money may still have been taken.
-      const isUnknown = last.payment.operations.some(
-        ({ state }) => state === ProviderOperationState.EXPIRED,
-      );
-      return isUnknown
-        ? RenewalProblem.CHARGE_UNKNOWN
-        : RenewalProblem.CHARGE_FAILED;
+      return isOver ? RenewalProblem.CHARGE_FAILED : null;
     }
     // Agreed on the last grace day: there is no time left to tell about the charge.
     return RenewalPlanner.chargeAt(consent, offer, timezone, now) >=
@@ -225,3 +221,15 @@ function isAgreed(consent: RenewalConsent, offer: RenewalOffer): boolean {
     !(offer.hasOwnPrice && price.amount.gt(consent.amount))
   );
 }
+
+/** Closed by us while the charge has no end, or the money has come and does not count for the time to come. */
+const isMoneyUnknown = ({
+  payment: { status, operations },
+}: AttemptWithPayment): boolean =>
+  status !== SubscriptionPaymentStatus.PENDING &&
+  status !== SubscriptionPaymentStatus.PAID &&
+  operations.some(
+    ({ state }) =>
+      state === ProviderOperationState.EXPIRED ||
+      state === ProviderOperationState.SUCCEEDED,
+  );

@@ -388,7 +388,7 @@ export class ChargeSettlementService {
       );
   }
 
-  /** The payment may be closed already: by us a day ago or with the business. */
+  /** The payment may be closed already: by us a day ago, then a refusal tells how it ended, or with the business. */
   private async close(
     { paymentId }: OperationWithPayment,
     status:
@@ -398,7 +398,10 @@ export class ChargeSettlementService {
     tx: Tx,
   ): Promise<void> {
     const payment = await this.payments.findById(paymentId, tx);
-    if (payment.status === SubscriptionPaymentStatus.PENDING)
+    const isLateRefusal =
+      payment.status === SubscriptionPaymentStatus.EXPIRED &&
+      status === SubscriptionPaymentStatus.FAILED;
+    if (payment.status === SubscriptionPaymentStatus.PENDING || isLateRefusal)
       await this.requests.closeUnpaid(
         payment,
         BillingActors.provider(),
