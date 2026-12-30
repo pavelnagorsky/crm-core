@@ -234,11 +234,7 @@ export class BookingSchedulingService {
     const anyStaff: (string[] | null)[] = services.map(() => null);
     // One snapshot prices the ranking and the quote, so they cannot disagree.
     const [candidates, book] = await Promise.all([
-      Promise.all(
-        services.map((_, index) =>
-          this.itemCandidates(request, requested, index, intervals, anyStaff),
-        ),
-      ),
+      this.candidates(request, requested, intervals, anyStaff),
       request.pricing.book(),
     ]);
     const staffIds = [
@@ -289,49 +285,68 @@ export class BookingSchedulingService {
   }
 
   /**
-   * Qualified staff of one item, with who is busy at its interval. Notes the "any staff"
-   * candidates of the item in `anyStaff`.
+   * Qualified staff of each item, with who is busy at its interval; the day is read once for all
+   * items. Notes the "any staff" candidates of the items in `anyStaff`.
    */
-  private async itemCandidates(
+  private async candidates(
     request: BookingTeamRequest,
     requested: readonly (string | null)[],
-    index: number,
     intervals: { startAt: Date; endAt: Date }[] | null,
     anyStaff: (string[] | null)[],
-  ): Promise<Pick<StaffRankCandidate, 'id' | 'busy'>[]> {
-    const { locationId, timezone } = request;
-    const service = request.services[index];
-    const requestedId = requested[index] ?? undefined;
-    const qualified = await this.staffService.resolveStaffForService(
+  ): Promise<Pick<StaffRankCandidate, 'id' | 'busy'>[][]> {
+    const { locationId, timezone, services } = request;
+    const qualified = await Promise.all(
+      services.map((service, index) =>
+        this.qualified(request, service.id, requested[index]),
+      ),
+    );
+    qualified.forEach((group, index) => {
+      if (!requested[index]) anyStaff[index] = group.map((staff) => staff.id);
+    });
+    if (!intervals)
+      return qualified.map((group) =>
+        group.map((staff) => ({ id: staff.id, busy: false })),
+      );
+    const free = await this.calendar.freeStaffByLine(
       locationId,
-      service.id,
-      requestedId,
+      qualified.map((candidates, index) => ({
+        candidates,
+        startAt: intervals[index].startAt,
+        ...this.timing(request, index, intervals[index]),
+      })),
+      timezone,
+    );
+    if (!request.allowConflicts)
+      return free.map((group) =>
+        group.map((staff) => ({ id: staff.id, busy: false })),
+      );
+    return qualified.map((group, index) => {
+      const freeIds = new Set(free[index].map((staff) => staff.id));
+      return group.map((staff) => ({
+        id: staff.id,
+        busy: !freeIds.has(staff.id),
+      }));
+    });
+  }
+
+  /** Staff who perform a service, or the one asked for, who must perform it. */
+  private async qualified(
+    request: BookingTeamRequest,
+    serviceId: string,
+    requestedId: string | null,
+  ): Promise<{ id: string }[]> {
+    const staff = await this.staffService.resolveStaffForService(
+      request.locationId,
+      serviceId,
+      requestedId ?? undefined,
       request.onlineOnly,
     );
-    if (requestedId && qualified.length === 0) {
+    if (requestedId && staff.length === 0)
       throw new AppException(
         ErrorCode.BOOKING_STAFF_NOT_FOUND,
         HttpStatus.NOT_FOUND,
       );
-    }
-    anyStaff[index] = requestedId ? null : qualified.map((staff) => staff.id);
-    if (!intervals)
-      return qualified.map((staff) => ({ id: staff.id, busy: false }));
-    const interval = intervals[index];
-    const free = await this.calendar.filterAvailableStaff(
-      locationId,
-      qualified,
-      interval.startAt,
-      this.timing(request, index, interval),
-      timezone,
-    );
-    if (!request.allowConflicts)
-      return free.map((staff) => ({ id: staff.id, busy: false }));
-    const freeIds = new Set(free.map((staff) => staff.id));
-    return qualified.map((staff) => ({
-      id: staff.id,
-      busy: !freeIds.has(staff.id),
-    }));
+    return staff;
   }
 
   private async ranking(

@@ -96,6 +96,16 @@ type CatalogDb = {
   location: { findUnique: () => Promise<unknown> };
 };
 
+/** CalendarFacade.freeStaffByLine: the same staff free for every line. */
+function freeForEveryLine(staff: { id: string }[]) {
+  return vi.fn(
+    async (
+      _locationId: string,
+      lines: readonly { candidates: readonly { id: string }[] }[],
+    ): Promise<{ id: string }[][]> => lines.map(() => staff),
+  );
+}
+
 function catalogMock(db: CatalogDb) {
   return {
     resolveServicesForBooking: vi.fn(
@@ -153,7 +163,7 @@ function setup(
     findById: vi.fn(),
   };
   const calendar = {
-    filterAvailableStaff: vi.fn().mockResolvedValue([]),
+    freeStaffByLine: freeForEveryLine([]),
     lineEnds: vi.fn(wholeLineEnds),
   };
   const db = {
@@ -348,7 +358,7 @@ function pricingSetup(priceRules: PriceRuleRecord[] = []) {
   const service = createBookingService(
     db as never,
     {
-      filterAvailableStaff: vi.fn().mockResolvedValue([]),
+      freeStaffByLine: freeForEveryLine([]),
       lineEnds: vi.fn(wholeLineEnds),
     } as never,
     {} as never,
@@ -799,7 +809,7 @@ describe('BookingCommands online booking write', () => {
       }),
     };
     const calendar = {
-      filterAvailableStaff: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
+      freeStaffByLine: freeForEveryLine([{ id: 'staff-1' }]),
       lineEnds: vi.fn(wholeLineEnds),
       findUnavailableSlot: vi.fn().mockResolvedValue(null),
     };
@@ -956,7 +966,7 @@ describe('BookingCommands manual item prices', () => {
       }),
     };
     const calendar = {
-      filterAvailableStaff: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
+      freeStaffByLine: freeForEveryLine([{ id: 'staff-1' }]),
       lineEnds: vi.fn(wholeLineEnds),
       findUnavailableSlot: vi.fn().mockResolvedValue(null),
     };
@@ -1116,7 +1126,7 @@ function customTimeSetup(
     publishEmailFilled: vi.fn(),
   };
   const calendar = {
-    filterAvailableStaff: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
+    freeStaffByLine: freeForEveryLine([{ id: 'staff-1' }]),
     lineEnds: vi.fn(wholeLineEnds),
     findUnavailableSlot: vi.fn(async (_locationId: string, items: unknown[]) =>
       (options.isSlotFree ?? true) ? null : items[0],
@@ -1710,7 +1720,7 @@ describe('BookingCommands custom time', () => {
 
   it('books custom time over a busy interval of the staff member', async () => {
     const { service, tx, calendar } = customTimeSetup({ isSlotFree: false });
-    calendar.filterAvailableStaff.mockResolvedValue([]);
+    calendar.freeStaffByLine.mockResolvedValue([[]]);
 
     const booking = await service.createManual(
       'business-1',
@@ -2086,7 +2096,7 @@ describe('BookingCommands own bookings', () => {
     const { service, tx, staff, calendar, db } = customTimeSetup();
     const both = [{ id: 'staff-1' }, { id: 'staff-2' }];
     staff.resolveStaffForService.mockResolvedValue(both);
-    calendar.filterAvailableStaff.mockResolvedValue(both);
+    calendar.freeStaffByLine.mockResolvedValue([both]);
     db.bookingItem.groupBy.mockResolvedValue([
       {
         staffId: 'staff-1',
@@ -2432,8 +2442,8 @@ describe('BookingCommands online price', () => {
       async (_locationId: string, _serviceId: string, staffId?: string) =>
         both.filter((member) => !staffId || member.id === staffId),
     );
-    calendar.filterAvailableStaff.mockImplementation(
-      async (_locationId: string, free: { id: string }[]) => free,
+    calendar.freeStaffByLine.mockImplementation(async (_locationId, lines) =>
+      lines.map((line) => [...line.candidates]),
     );
     staff.findById.mockImplementation(async (id: string) => ({
       id,
@@ -2705,9 +2715,10 @@ describe('BookingCommands online price', () => {
 
   it('falls back to the rule when the preferred staff member is busy: a lower total books', async () => {
     const { service, tx, calendar } = twoStaff();
-    calendar.filterAvailableStaff.mockImplementation(
-      async (_locationId: string, free: { id: string }[]) =>
-        free.filter((member) => member.id !== 'staff-1'),
+    calendar.freeStaffByLine.mockImplementation(async (_locationId, lines) =>
+      lines.map((line) =>
+        line.candidates.filter((member) => member.id !== 'staff-1'),
+      ),
     );
     await service.createPublic(
       'business-1',
@@ -2721,9 +2732,10 @@ describe('BookingCommands online price', () => {
 
   it('falls back to the rule when the preferred staff member is busy: a higher total names the new one', async () => {
     const { service, tx, calendar } = twoStaff();
-    calendar.filterAvailableStaff.mockImplementation(
-      async (_locationId: string, free: { id: string }[]) =>
-        free.filter((member) => member.id !== 'staff-1'),
+    calendar.freeStaffByLine.mockImplementation(async (_locationId, lines) =>
+      lines.map((line) =>
+        line.candidates.filter((member) => member.id !== 'staff-1'),
+      ),
     );
     await expect(
       service.createPublic(

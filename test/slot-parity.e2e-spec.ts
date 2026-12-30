@@ -187,23 +187,29 @@ describe.skipIf(!enabled)('Slot parity on the local stage copy', () => {
               orderBy: { staffId: 'asc' },
               select: { staffId: true },
             });
-            await settle(`${locationId}:free:${item.id}:${shiftMs}`, () =>
-              calendar.filterAvailableStaff(
-                locationId,
-                staff.map((row) => ({ id: row.staffId })),
-                startAt,
-                {
-                  serviceMinutes: item.serviceDuration,
-                  bufferMinutes: Math.max(
-                    0,
-                    (item.endAt.getTime() -
-                      item.startAt.getTime() -
-                      serviceMs) /
-                      60_000,
-                  ),
-                },
-                location.timezone,
-              ),
+            await settle(
+              `${locationId}:free:${item.id}:${shiftMs}`,
+              async () => {
+                const [free] = await calendar.freeStaffByLine(
+                  locationId,
+                  [
+                    {
+                      candidates: staff.map((row) => ({ id: row.staffId })),
+                      startAt,
+                      serviceMinutes: item.serviceDuration,
+                      bufferMinutes: Math.max(
+                        0,
+                        (item.endAt.getTime() -
+                          item.startAt.getTime() -
+                          serviceMs) /
+                          60_000,
+                      ),
+                    },
+                  ],
+                  location.timezone,
+                );
+                return free;
+              },
             );
           }
           const moved = new Date(booking.startAt.getTime() + shiftMs);
@@ -247,7 +253,6 @@ describe.skipIf(!enabled)('Slot parity on the local stage copy', () => {
     const services = await db.service.findMany({
       where: {
         status: 'ACTIVE',
-        deletedAt: null,
         staffServices: { some: {} },
         location: { bookingVisibility: { not: 'PRIVATE' } },
       },

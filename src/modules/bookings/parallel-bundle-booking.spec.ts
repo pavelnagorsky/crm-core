@@ -254,9 +254,7 @@ function setup() {
     occupancy: { listBooked: vi.fn(async () => booked) },
   });
   const calendar = {
-    filterAvailableStaff: vi.fn(
-      availability.filterAvailableStaff.bind(availability),
-    ),
+    freeStaffByLine: vi.fn(availability.freeStaffByLine.bind(availability)),
     findUnavailableSlot: vi.fn(
       availability.findUnavailableSlot.bind(availability),
     ),
@@ -382,7 +380,8 @@ describe('Parallel bundle booking', () => {
       '2026-11-10T11:10:00.000Z',
       '2026-11-10T11:30:00.000Z',
     ]);
-    expect(calendar.filterAvailableStaff).toHaveBeenCalledTimes(2);
+    // One read of the day for the choice of the team, however many services, and one for the ends.
+    expect(db.calendarEvent.findMany).toHaveBeenCalledTimes(2);
     expect(db.bookingItem.groupBy).toHaveBeenCalledTimes(1);
   });
 

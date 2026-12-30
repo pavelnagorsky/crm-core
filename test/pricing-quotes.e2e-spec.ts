@@ -951,9 +951,11 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
       // 78 before the pricing session (two contexts, two books), 49 with one session, 51 since
       // visits hold time through booking items (Ф8: one read per staff check, no copies), 52 with
       // the bonus program read for the level discount, 60 with the work rule (docs/resources-rental-tech.md, 4.2):
-      // performer kinds and the location hours, read twice with the cache off as here.
+      // performer kinds and the location hours, read twice with the cache off as here;
+      // 66 with group sessions in every read of the day, 56 since the day is read once for all services
+      // (CalendarFacade.freeStaffByLine).
       expect(count).toBeGreaterThan(0);
-      expect(count).toBeLessThanOrEqual(60);
+      expect(count).toBeLessThanOrEqual(56);
     } finally {
       spy.mockRestore();
     }

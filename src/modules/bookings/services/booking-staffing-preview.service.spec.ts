@@ -14,7 +14,7 @@ describe('BookingStaffingPreviewService', () => {
     resolveStaffForService: vi.fn(),
     resolveStaffingForServices: vi.fn(),
   };
-  const calendar = { filterAvailableStaff: vi.fn() };
+  const calendar = { freeStaffByLine: vi.fn() };
   const locations = { getBookingSettings: vi.fn() };
   const catalog = {
     resolveServicesForAvailability: vi.fn(),
@@ -67,9 +67,8 @@ describe('BookingStaffingPreviewService', () => {
       { id: 'anna' },
       { id: 'boris' },
     ]);
-    calendar.filterAvailableStaff.mockResolvedValue([
-      { id: 'anna' },
-      { id: 'boris' },
+    calendar.freeStaffByLine.mockResolvedValue([
+      [{ id: 'anna' }, { id: 'boris' }],
     ]);
     staffLoad.dayLoads.mockResolvedValue(new Map());
     staffLoad.lastAssignedAt.mockResolvedValue(new Map());
@@ -82,9 +81,14 @@ describe('BookingStaffingPreviewService', () => {
       freeStaffIds: ['anna', 'boris'],
       assignedStaffId: 'boris',
     });
-    const [, , startAt, timing] = calendar.filterAvailableStaff.mock.calls[0];
-    expect(startAt.toISOString()).toBe('2026-12-04T18:00:00.000Z');
-    expect(timing).toEqual({ serviceMinutes: 50, bufferMinutes: 10 });
+    expect(calendar.freeStaffByLine.mock.calls[0][1]).toEqual([
+      {
+        candidates: [{ id: 'anna' }, { id: 'boris' }],
+        startAt: new Date('2026-12-04T18:00:00.000Z'),
+        serviceMinutes: 50,
+        bufferMinutes: 10,
+      },
+    ]);
   });
 
   it('checks a single hourly service for the asked length', async () => {
@@ -101,23 +105,25 @@ describe('BookingStaffingPreviewService', () => {
       },
     ]);
     await service.preview('location', { ...request, durationMinutes: 125 });
-    const [, , , timing] = calendar.filterAvailableStaff.mock.calls[0];
-    expect(timing).toEqual({ serviceMinutes: 125, bufferMinutes: 10 });
+    expect(calendar.freeStaffByLine.mock.calls[0][1][0]).toMatchObject({
+      serviceMinutes: 125,
+      bufferMinutes: 10,
+    });
   });
 
   it('ranks only the free staff and reports nobody when none is free', async () => {
-    calendar.filterAvailableStaff.mockResolvedValue([{ id: 'anna' }]);
+    calendar.freeStaffByLine.mockResolvedValue([[{ id: 'anna' }]]);
     expect((await service.preview('location', request)).assignedStaffId).toBe(
       'anna',
     );
-    calendar.filterAvailableStaff.mockResolvedValue([]);
+    calendar.freeStaffByLine.mockResolvedValue([[]]);
     const none = await service.preview('location', request);
     expect(none.assignedStaffId).toBeNull();
     expect(none.qualifiedStaffIds).toEqual(['anna', 'boris']);
   });
 
   it('keeps the staff member that was asked for, free or not', async () => {
-    calendar.filterAvailableStaff.mockResolvedValue([]);
+    calendar.freeStaffByLine.mockResolvedValue([[]]);
     const result = await service.preview('location', {
       ...request,
       staffId: 'anna',
@@ -140,16 +146,16 @@ describe('BookingStaffingPreviewService', () => {
     const bundle = { ...request, serviceIds: ['cut', 'color'], bundleId: 'b' };
     await service.preview('location', bundle);
     // The last buffer is cut by the shift end: only the services must fit.
-    expect(calendar.filterAvailableStaff.mock.calls[0][3]).toEqual({
+    expect(calendar.freeStaffByLine.mock.calls[0][1][0]).toMatchObject({
       serviceMinutes: 75,
       bufferMinutes: 15,
     });
     catalog.resolveBundleForAvailability.mockResolvedValue({
       executionMode: 'PARALLEL',
     });
-    calendar.filterAvailableStaff.mockClear();
+    calendar.freeStaffByLine.mockClear();
     await service.preview('location', bundle);
-    expect(calendar.filterAvailableStaff.mock.calls[0][3]).toEqual({
+    expect(calendar.freeStaffByLine.mock.calls[0][1][0]).toMatchObject({
       serviceMinutes: 45,
       bufferMinutes: 15,
     });

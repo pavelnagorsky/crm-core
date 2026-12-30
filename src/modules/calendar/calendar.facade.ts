@@ -13,8 +13,8 @@ import { SlotCheckRequestDto } from './dto/slot-check-request.dto.js';
 import { SlotCheckResult } from './interfaces/slot-check-result.interface.js';
 import { UpdateCalendarEventDto } from './dto/update-calendar-event.dto.js';
 import { CalendarFeed } from './interfaces/calendar-feed.interface.js';
+import { LineCandidates } from './interfaces/line-candidates.interface.js';
 import { LinePlacement } from './interfaces/line-placement.interface.js';
-import { LineTiming } from './interfaces/line-timing.interface.js';
 import { CalendarRescheduleItem } from './interfaces/calendar-reschedule-item.interface.js';
 import { CalendarSlotOffers } from './interfaces/calendar-slot-offers.interface.js';
 import { PublicSlotRange } from './interfaces/public-slot-range.interface.js';
@@ -165,23 +165,16 @@ export class CalendarFacade {
   }
 
   /**
-   * The candidates free for a line at `startAt` (the service in the shift, the buffer cut by
-   * its end). Read in the booking transaction, under the staff-day locks.
+   * The candidates of each line free for it at its start (the service in the shift, the buffer
+   * cut by its end), one read for all lines. Read in the booking transaction, under the
+   * staff-day locks.
    */
-  filterAvailableStaff<T extends { id: string }>(
+  freeStaffByLine<T extends { id: string }>(
     locationId: string,
-    candidates: readonly T[],
-    startAt: Date,
-    timing: LineTiming,
+    lines: readonly LineCandidates<T>[],
     timezone: string,
-  ): Promise<T[]> {
-    return this.availability.filterAvailableStaff(
-      locationId,
-      candidates,
-      startAt,
-      timing,
-      timezone,
-    );
+  ): Promise<T[][]> {
+    return this.availability.freeStaffByLine(locationId, lines, timezone);
   }
 
   /** The end each line stores: the service, then the buffer cut by its staff member's shift. */

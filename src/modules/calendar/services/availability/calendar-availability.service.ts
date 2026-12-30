@@ -16,8 +16,8 @@ import { AvailabilityWindow } from '../../interfaces/availability-window.interfa
 import { CalendarRescheduleItem } from '../../interfaces/calendar-reschedule-item.interface.js';
 import { CalendarSlotOffers } from '../../interfaces/calendar-slot-offers.interface.js';
 import { CalendarSlotSelection } from '../../interfaces/calendar-slot-selection.interface.js';
+import { LineCandidates } from '../../interfaces/line-candidates.interface.js';
 import { LinePlacement } from '../../interfaces/line-placement.interface.js';
-import { LineTiming } from '../../interfaces/line-timing.interface.js';
 import { PublicSlotRange } from '../../interfaces/public-slot-range.interface.js';
 import { StaffTimeConflict } from '../../interfaces/staff-time-conflict.interface.js';
 import { StaffTimeItem } from '../../interfaces/staff-time-item.interface.js';
@@ -300,34 +300,40 @@ export class CalendarAvailabilityService {
   }
 
   /**
-   * The candidates free for a line at `startAt`: the service inside the shift, the service and
-   * the buffer cut by the shift end clear of visits and blocks (docs/resources-rental-tech.md
-   * 5.1). Read in the booking transaction, under the staff-day locks.
+   * The candidates of each line free for it at its start: the service inside the shift, the
+   * service and the buffer cut by the shift end clear of visits and blocks
+   * (docs/resources-rental-tech.md 5.1). One read for all lines. Read in the booking
+   * transaction, under the staff-day locks.
    */
-  async filterAvailableStaff<T extends { id: string }>(
+  async freeStaffByLine<T extends { id: string }>(
     locationId: string,
-    candidates: readonly T[],
-    startAt: Date,
-    timing: LineTiming,
+    lines: readonly LineCandidates<T>[],
     timezone: string,
-  ): Promise<T[]> {
-    if (!candidates.length) return [];
-    const date = TimeUtils.zonedDateStr(startAt, timezone);
+  ): Promise<T[][]> {
+    const staffIds = new Set(
+      lines.flatMap((line) => line.candidates.map((staff) => staff.id)),
+    );
+    if (staffIds.size === 0) return lines.map(() => []);
+    const dates = lines
+      .map((line) => TimeUtils.zonedDateStr(line.startAt, timezone))
+      .sort();
     const window = await this.loader.load({
       locationId,
       timezone,
-      staffIds: [...new Set(candidates.map((candidate) => candidate.id))],
-      from: date,
-      to: date,
+      staffIds: [...staffIds],
+      from: dates[0],
+      to: dates[dates.length - 1],
       freshShifts: true,
     });
-    return candidates.filter((candidate) =>
-      this.engine.isFree(
-        window,
-        candidate.id,
-        startAt,
-        this.engine.lineEnd(window, candidate.id, startAt, timing, timezone),
-        timezone,
+    return lines.map((line) =>
+      line.candidates.filter((staff) =>
+        this.engine.isFree(
+          window,
+          staff.id,
+          line.startAt,
+          this.engine.lineEnd(window, staff.id, line.startAt, line, timezone),
+          timezone,
+        ),
       ),
     );
   }

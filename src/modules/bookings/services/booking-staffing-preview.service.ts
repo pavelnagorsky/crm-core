@@ -55,11 +55,9 @@ export class BookingStaffingPreviewService {
       location.timezone,
     );
     // One staff member takes the whole visit: its services must fit in the shift, the last buffer is cut.
-    const free = await this.calendar.filterAvailableStaff(
+    const [free] = await this.calendar.freeStaffByLine(
       locationId,
-      qualified,
-      startAt,
-      visit.timing,
+      [{ candidates: qualified, startAt, ...visit.timing }],
       location.timezone,
     );
     const freeStaffIds = free.map((member) => member.id);
@@ -112,7 +110,11 @@ export class BookingStaffingPreviewService {
         const service = found[line.service];
         return {
           ...service,
-          durationMinutes: lineDuration(service, durationMinutes, LineDurationChannel.CABINET),
+          durationMinutes: lineDuration(
+            service,
+            durationMinutes,
+            LineDurationChannel.CABINET,
+          ),
           stage: line.stage,
           clientShare: true,
           people: line.people,
