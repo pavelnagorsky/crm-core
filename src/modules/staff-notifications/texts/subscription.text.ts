@@ -53,7 +53,7 @@ const NOTICES: Record<
   [SubscriptionNoticeKind.RENEWAL_UPCOMING]: {
     tone: 'wait',
     title: 'Скоро продлим подписку',
-    line: 'Оплату спишем с карты сами',
+    line: 'Спишем оплату с карты',
     date: 'Спишем',
   },
   [SubscriptionNoticeKind.RENEWAL_INVOICED]: {
@@ -65,13 +65,13 @@ const NOTICES: Record<
   [SubscriptionNoticeKind.RENEWAL_FAILED]: {
     tone: 'bad',
     title: 'Не получилось списать оплату',
-    line: 'Оплатите подписку сами или проверьте карту',
+    line: 'Проверьте карту или оплатите подписку вручную',
     date: null,
   },
   [SubscriptionNoticeKind.RENEWAL_UNKNOWN]: {
     tone: 'bad',
     title: 'Не знаем, прошла ли оплата',
-    line: 'Проверьте, ушли ли деньги с карты. Не ушли - оплатите подписку сами',
+    line: 'Проверьте, списались ли деньги. Если нет, оплатите подписку',
     date: null,
   },
   [SubscriptionNoticeKind.RENEWAL_PRICE_CHANGED]: {
@@ -83,7 +83,7 @@ const NOTICES: Record<
   [SubscriptionNoticeKind.AI_RENEWAL_UPCOMING]: {
     tone: 'wait',
     title: 'Скоро продлим ИИ для клиентов',
-    line: 'Оплату спишем с карты сами',
+    line: 'Спишем оплату с карты',
     date: 'Спишем',
   },
   [SubscriptionNoticeKind.AI_RENEWAL_INVOICED]: {
@@ -95,13 +95,13 @@ const NOTICES: Record<
   [SubscriptionNoticeKind.AI_RENEWAL_FAILED]: {
     tone: 'bad',
     title: 'Не получилось списать оплату за ИИ',
-    line: 'Оплатите пакет сами или проверьте карту',
+    line: 'Проверьте карту или оплатите пакет вручную',
     date: null,
   },
   [SubscriptionNoticeKind.AI_RENEWAL_UNKNOWN]: {
     tone: 'bad',
     title: 'Не знаем, прошла ли оплата за ИИ',
-    line: 'Проверьте, ушли ли деньги с карты. Не ушли - оплатите пакет сами',
+    line: 'Проверьте, списались ли деньги. Если нет, оплатите пакет',
     date: null,
   },
   [SubscriptionNoticeKind.AI_RENEWAL_PRICE_CHANGED]: {
