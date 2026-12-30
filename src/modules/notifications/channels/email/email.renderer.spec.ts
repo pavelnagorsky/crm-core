@@ -854,7 +854,7 @@ describe('EmailRenderer', () => {
         },
       );
       expect(email.subject).toBe('Запрос KL-000123 на оплату Klendo');
-      expect(email.html).toContain('свяжемся с вами');
+      expect(email.html).toContain('Счёт пришлём на почту');
       expect(email.html).toContain('590.00 BYN');
       expect(email.html).toContain('Год');
       expect(email.html).toContain('20 ноября');
