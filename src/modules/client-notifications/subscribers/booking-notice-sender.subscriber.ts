@@ -77,8 +77,9 @@ export class BookingNoticeSender {
         return null;
       }
       // The creation event of an online booking says what the client saw; it is not handled yet.
-      // The queue tries again.
-      if (awaitsClientCreation(booking, row))
+      // The queue tries again. Of a visit that has started nothing is told, so nothing is awaited:
+      // bookings written by a script (demo salons) never get that event.
+      if (booking.startAt > at && awaitsClientCreation(booking, row))
         throw new Error(
           `The client's view of booking ${bookingId} is not recorded yet`,
         );

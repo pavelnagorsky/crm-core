@@ -5,6 +5,10 @@
 # Alerting where a missing series is itself the failure (api, worker).
 # execErrState: OK everywhere except the two "Grafana не видит ..." rules, which fire on a failed query.
 apiVersion: 1
+# Grafana keeps a rule that is gone from this file: name it here, or it goes on sending letters.
+deleteRules:
+  - orgId: 1
+    uid: klendo-container-memory
 groups:
   - orgId: 1
     name: Сайт и API
@@ -917,8 +921,8 @@ groups:
         labels:
           severity: warning
         isPaused: false
-      - uid: klendo-container-memory
-        title: Контейнеру не хватает памяти
+      - uid: klendo-server-memory
+        title: На сервере заканчивается память
         condition: C
         data:
           - refId: A
@@ -931,7 +935,74 @@ groups:
                 type: prometheus
                 uid: prometheus
               editorMode: code
-              expr: max by (name) (container_memory_working_set_bytes{name=~"klendo-core-.+"}) / on (name) max by (name) (container_spec_memory_limit_bytes{name=~"klendo-core-.+"} > 0)
+              expr: min(node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 0.1
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 10m
+        annotations:
+          summary: На сервере 10 минут свободно меньше 10% памяти. Если она кончится, система начнёт завершать сервисы.
+          check: 'docker stats: кто занял память и растёт ли она постоянно (утечка); перезапуск этого контейнера снимает симптом.'
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-oom-kill
+        title: Процесс завершён из-за нехватки памяти
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: sum(increase(node_vmstat_oom_kill[15m]))
               instant: true
               range: false
               refId: A
@@ -966,7 +1037,7 @@ groups:
                 - evaluator:
                     type: gt
                     params:
-                      - 0.9
+                      - 0
                   operator:
                     type: and
                   query:
@@ -977,12 +1048,12 @@ groups:
                     params: []
         noDataState: OK
         execErrState: OK
-        for: 10m
+        for: 0s
         annotations:
-          summary: Контейнер {{ .Labels.name }} использует больше 90% своего лимита памяти.
-          check: docker stats; не растёт ли память постоянно (утечка); лимит mem_limit в compose.yaml.
+          summary: За последние 15 минут система завершила процесс на сервере, потому что ему не хватило памяти.
+          check: 'journalctl -k | grep -i "killed process": какой процесс; docker compose ps: поднялся ли контейнер; docker stats.'
         labels:
-          severity: warning
+          severity: critical
         isPaused: false
       - uid: klendo-disk-low
         title: Диск сервера заполняется
@@ -1485,7 +1556,7 @@ groups:
                 type: loki
                 uid: loki
               editorMode: code
-              expr: sum(count_over_time({service="nginx-host", log_type="access", status=~"400|413"}[5m]))
+              expr: 'sum(count_over_time({service="nginx-host", log_type="access", status=~"400|413"} !~ `"(- - -|POST / HTTP/[0-9.]+)"` [5m]))'
               queryType: instant
               refId: A
           - refId: B

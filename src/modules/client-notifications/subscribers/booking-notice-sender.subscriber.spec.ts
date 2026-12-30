@@ -244,6 +244,18 @@ describe('BookingNoticeSender', () => {
     nothingSent(ctx);
   });
 
+  it('does not wait for the creation event once the visit has started', async () => {
+    const ctx = setup({
+      booking: visit({
+        channel: BookingChannel.PUBLIC_PAGE,
+        startAt: new Date('2026-12-04T09:00:00Z'),
+      }),
+    });
+    await ctx.sender.onDue(due(), NOW);
+    nothingSent(ctx);
+    expect(ctx.store.rows.get('b1')?.dueAt).toBeNull();
+  });
+
   it('handles an event once', async () => {
     const ctx = setup();
     const event = due();
