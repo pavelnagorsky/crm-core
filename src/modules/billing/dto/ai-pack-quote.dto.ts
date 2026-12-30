@@ -62,6 +62,12 @@ export class AiPackQuoteDto {
   })
   renewal: RenewalQuoteDto | null;
 
+  @ApiProperty({
+    description:
+      'Paid without auto-renewal, this switches off the one that is on: it goes on with something else',
+  })
+  stopsRenewal: boolean;
+
   static fromEntity(quote: PayableAiPackQuote): AiPackQuoteDto {
     return Object.assign(new AiPackQuoteDto(), {
       kind: quote.kind,
@@ -74,6 +80,7 @@ export class AiPackQuoteDto {
       planEndsAt: quote.planEndsAt,
       canPayOnline: quote.canPayOnline,
       renewal: RenewalQuoteDto.of(quote.renewal),
+      stopsRenewal: quote.stopsRenewal,
     });
   }
 }

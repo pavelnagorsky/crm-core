@@ -1,4 +1,5 @@
 import {
+  BillingPeriod,
   Prisma,
   RenewalProblem,
   SubscriptionPaymentPurpose,
@@ -12,6 +13,8 @@ export interface AutoRenewalView {
   nextChargeAt: Date | null;
   amount: Prisma.Decimal;
   currency: string;
+  /** For which term the amount is. */
+  billingPeriod: BillingPeriod;
   /** Why the card will not be charged, or why it cannot be switched on. */
   problem: RenewalProblem | null;
 }

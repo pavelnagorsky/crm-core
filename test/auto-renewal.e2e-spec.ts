@@ -339,6 +339,24 @@ describe('auto-renewal', () => {
       expect(JSON.stringify(saved)).not.toContain('card-');
     });
 
+    it.each([
+      ['MONTH', false],
+      ['YEAR', true],
+    ])(
+      'paid once for a %s: the quote says whether auto-renewal is switched off',
+      async (billingPeriod, stopsRenewal) => {
+        const brandId = await renewing();
+        const { body } = await call(
+          'get',
+          at(
+            brandId,
+            `/payment-quote?planCode=master&billingPeriod=${billingPeriod}`,
+          ),
+        ).expect(200);
+        expect(body.responseValue).toMatchObject({ stopsRenewal });
+      },
+    );
+
     it('the quote says what will be charged and when', async () => {
       const brandId = await business();
       const { body } = await call(
@@ -615,7 +633,8 @@ describe('auto-renewal', () => {
         (await notices(brandId)).filter((kind) => kind === 'RENEWAL_UNKNOWN'),
       ).toHaveLength(1);
       expect((await details(brandId)).autoRenewal).toMatchObject({
-        problem: 'CHARGE_FAILED',
+        problem: 'CHARGE_UNKNOWN',
+        billingPeriod: 'MONTH',
       });
       await call('put', at(brandId, '/auto-renewal/PLAN'), {
         ...VERSION,

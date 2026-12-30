@@ -29,7 +29,10 @@ function setup(
   };
   const requests = { createForAi: vi.fn().mockResolvedValue(payment()) };
   const packs = { findAll: async () => AI_PACKS };
-  const renewalQuotes = { afterAiPayment: vi.fn().mockResolvedValue(null) };
+  const renewalQuotes = {
+    afterAiPayment: vi.fn().mockResolvedValue(null),
+    isStoppedBy: vi.fn().mockResolvedValue(false),
+  };
   const renewals = { agreement: vi.fn() };
   const service = new BrandAiPurchaseService(
     h.subscriptions,

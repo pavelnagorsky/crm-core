@@ -100,6 +100,15 @@ export class BrandPaymentRequestService {
             now,
           )
         : null,
+      stopsRenewal: await this.renewalQuotes.isStoppedBy(
+        subscription,
+        SubscriptionPaymentPurpose.PLAN,
+        {
+          planId: offer.plan.id,
+          addonDialogs: null,
+          billingPeriod: dto.billingPeriod,
+        },
+      ),
     };
   }
 

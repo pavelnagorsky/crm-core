@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  AiAddonPaymentKind,
   AiFeature,
   SubscriptionPayment,
   SubscriptionPaymentPurpose,
@@ -79,6 +80,14 @@ export class BrandAiPurchaseService {
         quote,
         now,
       ),
+      // A bigger pack is not a new term: auto-renewal goes on or waits for the owner.
+      stopsRenewal:
+        quote.kind !== AiAddonPaymentKind.UPGRADE &&
+        (await this.renewalQuotes.isStoppedBy(terms.subscription, PURPOSE, {
+          planId: null,
+          addonDialogs: quote.dialogs,
+          billingPeriod: quote.billingPeriod,
+        })),
     };
   }
 

@@ -1,5 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { RenewalProblem, SubscriptionPaymentPurpose } from '@prisma/client';
+import {
+  BillingPeriod,
+  RenewalProblem,
+  SubscriptionPaymentPurpose,
+} from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { AutoRenewalView } from '../renewals/interfaces/auto-renewal-view.interface.js';
@@ -35,9 +39,18 @@ export class AutoRenewalDto {
   currency: string;
 
   @ApiProperty({
+    enum: BillingPeriod,
+    enumName: 'BillingPeriod',
+    description: 'For which term the amount is',
+  })
+  billingPeriod: BillingPeriod;
+
+  @ApiProperty({
     enum: RenewalProblem,
     enumName: 'RenewalProblem',
     nullable: true,
+    description:
+      'CHARGE_FAILED: refused, there will be no more tries for this term. CHARGE_UNKNOWN: the bank has not told how the charge ended, it may still turn out to be paid',
   })
   problem: RenewalProblem | null;
 

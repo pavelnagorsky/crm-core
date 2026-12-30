@@ -30,7 +30,10 @@ function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
         }),
     ),
   };
-  const renewalQuotes = { afterPlanPayment: vi.fn().mockResolvedValue(null) };
+  const renewalQuotes = {
+    afterPlanPayment: vi.fn().mockResolvedValue(null),
+    isStoppedBy: vi.fn().mockResolvedValue(false),
+  };
   const renewals = { agreement: vi.fn() };
   const service = new BrandPaymentRequestService(
     {} as never,

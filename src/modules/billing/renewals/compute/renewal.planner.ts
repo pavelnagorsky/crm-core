@@ -125,6 +125,7 @@ export class RenewalPlanner {
     offer,
     attempts,
     canCharge,
+    isLost,
     timezone,
     now,
   }: RenewalQuestion): RenewalProblem | null {
@@ -137,7 +138,10 @@ export class RenewalPlanner {
       const isOver =
         last.payment.status !== SubscriptionPaymentStatus.PENDING &&
         (!last.retryAt || last.retryAt >= offer.graceEndsAt);
-      return isOver ? RenewalProblem.CHARGE_FAILED : null;
+      if (!isOver) return null;
+      return isLost
+        ? RenewalProblem.CHARGE_UNKNOWN
+        : RenewalProblem.CHARGE_FAILED;
     }
     // Agreed on the last grace day: there is no time left to tell about the charge.
     return RenewalPlanner.chargeAt(consent, offer, timezone, now) >=

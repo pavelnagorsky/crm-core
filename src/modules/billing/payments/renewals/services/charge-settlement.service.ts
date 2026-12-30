@@ -44,15 +44,20 @@ import { RenewalTermService } from './renewal-term.service.js';
 import { SavedCardService } from './saved-card.service.js';
 
 type Tx = Prisma.TransactionClient;
-type FailureNotices = Record<'plan' | 'ai', SubscriptionNoticeKind>;
+/** How a failure is told and what stays with the auto-renewal when there are no more tries. */
+type FailureNotices = Record<'plan' | 'ai', SubscriptionNoticeKind> & {
+  problem: RenewalProblem;
+};
 
 const FAILED: FailureNotices = {
   plan: SubscriptionNoticeKind.RENEWAL_FAILED,
   ai: SubscriptionNoticeKind.AI_RENEWAL_FAILED,
+  problem: RenewalProblem.CHARGE_FAILED,
 };
 const NOT_KNOWN: FailureNotices = {
   plan: SubscriptionNoticeKind.RENEWAL_UNKNOWN,
   ai: SubscriptionNoticeKind.AI_RENEWAL_UNKNOWN,
+  problem: RenewalProblem.CHARGE_UNKNOWN,
 };
 
 const UNKNOWN: OperationResult = {
@@ -364,7 +369,7 @@ export class ChargeSettlementService {
       consent.id,
       {
         nextChargeAt: retryAt,
-        problem: retryAt ? null : RenewalProblem.CHARGE_FAILED,
+        problem: retryAt ? null : notices.problem,
       },
       tx,
     );

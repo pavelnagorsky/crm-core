@@ -308,11 +308,14 @@ type AutoRenewal = {
   purpose, enabled: boolean,   // false: карта есть, можно включить без новой оплаты
   nextChargeAt: string | null, // null с problem: не спишем; null без problem: списываем сейчас; в прошлом: ждём другую оплату или возврат
   amount: string, currency: string,
-  problem: 'CLOSED' | 'AI_OFF' | 'NOT_SOLD' | 'OVER_LIMIT' | 'TERMS_CHANGED' | 'PROVIDER' | 'CHARGE_FAILED' | null,
+  billingPeriod: 'MONTH' | 'YEAR', // за какой срок сумма
+  problem: 'CLOSED' | 'AI_OFF' | 'NOT_SOLD' | 'OVER_LIMIT' | 'TERMS_CHANGED' | 'PROVIDER' | 'CHARGE_FAILED' | 'CHARGE_UNKNOWN' | null,
 };
 ```
 
 - Включить: `PUT` с `expectedAmount: autoRenewal.amount`. Так же подтверждают новую сумму при `TERMS_CHANGED`. Нет карты - `RENEWAL_NO_CARD`: автопродление начинается с оплаты.
+- `CHARGE_UNKNOWN` - банк сутки не говорит, чем кончилось списание. Это не отказ: пусть владелец проверит карту, прежде чем платить самому.
+- Расчёт оплаты отдаёт `stopsRenewal`: если заплатить без автопродления, включённое отключится. `false` при включённом - останется.
 - `consentVersion` - версия текста рядом с кнопкой, меняется вместе с текстом.
 - Включает, выключает и удаляет карту только владелец. Администратор платформы выключает своей ручкой, с причиной.
 - Списание само - платёж `source: 'ONLINE'`, `createdByRole: 'SYSTEM'`.

@@ -63,6 +63,7 @@ export class AutoRenewalService {
         nextChargeAt: step.nextChargeAt,
         amount: step.amount ?? offer?.price?.amount ?? consent.amount,
         currency: offer?.price?.currency ?? consent.currency,
+        billingPeriod: (offer ?? consent).billingPeriod,
         problem: step.problem,
       };
     }
@@ -90,6 +91,7 @@ export class AutoRenewalService {
           ),
       amount: offer.price.amount,
       currency: offer.price.currency,
+      billingPeriod: offer.billingPeriod,
       problem,
     };
   }

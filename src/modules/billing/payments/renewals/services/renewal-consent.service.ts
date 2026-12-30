@@ -27,6 +27,7 @@ import {
   isRenewalExpected,
   WORKING_CONSENT_WHERE,
 } from '../rules/working-renewal.rules.js';
+import { isSameTerms } from '../rules/same-terms.rules.js';
 import { SavedCardService } from './saved-card.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -349,13 +350,7 @@ export class RenewalConsentService {
     )
       return;
     const working = await this.findWorking(subscription.id, purpose, tx);
-    if (
-      !working ||
-      (working.planId === payment.planId &&
-        working.addonDialogs === payment.addonDialogs &&
-        working.billingPeriod === payment.billingPeriod)
-    )
-      return;
+    if (!working || isSameTerms(working, payment)) return;
     await this.stop(
       subscription,
       {

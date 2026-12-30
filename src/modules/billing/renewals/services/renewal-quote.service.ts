@@ -16,6 +16,10 @@ import { AiPackQuote } from '../../interfaces/ai-pack-quote.interface.js';
 import { SubscriptionPrice } from '../../interfaces/subscription-price.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { OnlineProviders } from '../../payments/online/services/online-providers.service.js';
+import {
+  type BoughtTerms,
+  isSameTerms,
+} from '../../payments/renewals/rules/same-terms.rules.js';
 import { RenewalConsentService } from '../../payments/renewals/services/renewal-consent.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
@@ -121,6 +125,16 @@ export class RenewalQuoteService {
       ),
       RenewalPlanner.firstChargeAt(periodEnd, subscription.timezone, now),
     );
+  }
+
+  /** Paid without auto-renewal, the purchase switches off the one that is on: it goes on with something else. */
+  async isStoppedBy(
+    subscription: Pick<SubscriptionWithPlan, 'id'>,
+    purpose: SubscriptionPaymentPurpose,
+    bought: BoughtTerms,
+  ): Promise<boolean> {
+    const consent = await this.consents.findWorking(subscription.id, purpose);
+    return !!consent && !isSameTerms(consent, bought);
   }
 
   private quote(

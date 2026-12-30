@@ -134,6 +134,15 @@ describe('RenewalPlanner', () => {
     });
   });
 
+  it('no more tries: a refusal and an unknown end are not the same', () => {
+    const over = { attempts: [attempt('EXPIRED', null)] };
+    expect(step('2027-02-13T08:00:00Z', over).problem).toBe('CHARGE_FAILED');
+    expect(
+      step('2027-02-13T08:00:00Z', { ...over, isHeld: true, isLost: true })
+        .problem,
+    ).toBe('CHARGE_UNKNOWN');
+  });
+
   it('nobody was told: a day is left to change one’s mind', () => {
     expect(step('2027-02-11T12:00:00Z')).toMatchObject({
       announces: true,

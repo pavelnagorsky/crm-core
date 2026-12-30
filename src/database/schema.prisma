@@ -4370,6 +4370,8 @@ enum RenewalProblem {
   PROVIDER
   /// The bank has refused and there will be no more tries for this period.
   CHARGE_FAILED
+  /// The bank has not told for a day how the charge ended: it may still turn out to be paid.
+  CHARGE_UNKNOWN
 }
 
 /// A card kept by a provider. We have only its name for it, encrypted.

@@ -68,6 +68,12 @@ export class PaymentQuoteResponseDto {
   })
   renewal: RenewalQuoteDto | null;
 
+  @ApiProperty({
+    description:
+      'Paid without auto-renewal, this switches off the one that is on: it goes on with something else',
+  })
+  stopsRenewal: boolean;
+
   static fromEntity(quote: PaymentQuote): PaymentQuoteResponseDto {
     return Object.assign(new PaymentQuoteResponseDto(), {
       plan: BillingPlanSummaryDto.fromEntity(quote.plan),
@@ -84,6 +90,7 @@ export class PaymentQuoteResponseDto {
       allowed: quote.allowed,
       canPayOnline: quote.canPayOnline,
       renewal: RenewalQuoteDto.of(quote.renewal),
+      stopsRenewal: quote.stopsRenewal,
     });
   }
 }
