@@ -127,13 +127,15 @@ export class RenewalPlanner {
     offer,
     attempts,
     canCharge,
+    isHeld,
     timezone,
     now,
   }: RenewalQuestion): RenewalProblem | null {
     if (!offer) return RenewalProblem.TERMS_CHANGED;
     const last = attempts.at(-1);
     // Before anything that tells the owner to pay by themselves, and also when we do not ask the provider any more.
-    if (last && isMoneyUnknown(last)) return RenewalProblem.CHARGE_UNKNOWN;
+    if (last && isMoneyUnknown(last, isHeld))
+      return RenewalProblem.CHARGE_UNKNOWN;
     if (offer.problem) return offer.problem;
     if (!isAgreed(consent, offer)) return RenewalProblem.TERMS_CHANGED;
     if (!canCharge) return RenewalProblem.PROVIDER;
@@ -222,14 +224,15 @@ function isAgreed(consent: RenewalConsent, offer: RenewalOffer): boolean {
   );
 }
 
-/** Closed by us while the charge has no end, or the money has come and does not count for the time to come. */
-const isMoneyUnknown = ({
-  payment: { status, operations },
-}: AttemptWithPayment): boolean =>
+/** Closed by us while the charge has no end, or its money has come and waits for a decision. */
+const isMoneyUnknown = (
+  { payment: { status, operations } }: AttemptWithPayment,
+  isHeld: boolean,
+): boolean =>
   status !== SubscriptionPaymentStatus.PENDING &&
   status !== SubscriptionPaymentStatus.PAID &&
   operations.some(
     ({ state }) =>
       state === ProviderOperationState.EXPIRED ||
-      state === ProviderOperationState.SUCCEEDED,
+      (isHeld && state === ProviderOperationState.SUCCEEDED),
   );

@@ -152,7 +152,8 @@ describe('RenewalPlanner', () => {
     const closed = { offer: offer({ problem: 'CLOSED' }) };
     expect(problemOf('EXPIRED', closed)).toBe('CHARGE_UNKNOWN');
     // The money has come and is held for a decision.
-    expect(problemOf('SUCCEEDED')).toBe('CHARGE_UNKNOWN');
+    expect(problemOf('SUCCEEDED', { isHeld: true })).toBe('CHARGE_UNKNOWN');
+    expect(problemOf('SUCCEEDED')).toBe('CHARGE_FAILED');
     // The refusal came late.
     expect(problemOf('DECLINED')).toBe('CHARGE_FAILED');
   });
